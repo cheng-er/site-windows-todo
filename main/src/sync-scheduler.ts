@@ -1,0 +1,213 @@
+/* 同步调度 —— 什么时候跑一轮
+ *
+ * 逻辑本身（拉/摄取/组/推）在 `core/src/sync/engine.ts` 且有 71 项测试守着。
+ * 这里只管三件事：**多久跑一次 · 失败了怎么退避 · 状态怎么告诉界面**。
+ */
+
+import type { BrowserWindow } from 'electron'
+import type { Db } from '@core/db.ts'
+import { DOWNLINK_FILE, runSync, summarize, type SyncReport } from '@core/sync/engine.ts'
+import { createWebdavClient, davFor, type WebdavClient } from '@core/sync/webdav.ts'
+import { isConfigured, loadSettings } from './sync-settings.ts'
+import { archiveDryRun } from '@core/sync/dryrun-archive.ts'
+
+export const SYNC_STATUS_CHANNEL = 'app:sync-status'
+
+export interface SyncStatus {
+  running: boolean
+  /** 上一轮的结果摘要（人话一行） */
+  lastSummary: string
+  lastOutcome: SyncReport['outcome'] | 'NEVER'
+  lastAtMs: number
+  /** 连续失败次数，用来算退避 */
+  consecutiveFailures: number
+  /** 下一次预计什么时候跑；0 = 没有安排 */
+  nextAtMs: number
+  /** 写闸是不是关着（只试跑）。托盘和设置页都要显示——见 `sync-settings.ts` 的理由。 */
+  dryRunOnly: boolean
+}
+
+export interface SchedulerDeps {
+  db: Db
+  windows: () => BrowserWindow[]
+  /** 变更广播用的，摄取会改库 */
+  onChanged: () => void
+  /** dry-run 存档目录。阶段 6 逐日比对的原料就落在这儿。 */
+  archiveDir: string
+  /** 业务日。ingest 的 repeat B 分支要用；由 main 从 clock 传入，与 service 同源。 */
+  today: () => string
+}
+
+/**
+ * 失败退避。
+ *
+ * 云盘挂了、密码错了、网断了——不退避的话每 2 分钟撞一次墙，
+ * 日志刷满、流量白费，而且**真正恢复的那一刻反而看不出来**
+ * （满屏都是失败，多一条少一条没区别）。
+ *
+ * 上限 30 分钟：再长就会让「网恢复了但要等半小时才同步」变成新的抱怨。
+ */
+const BACKOFF_MS = [0, 30_000, 2 * 60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000]
+const backoffFor = (failures: number): number =>
+  BACKOFF_MS[Math.min(failures, BACKOFF_MS.length - 1)]!
+
+export class SyncScheduler {
+  /** 状态变了通知谁（托盘用）。**不上事件总线**——只有一个订阅者，一个字段就够。 */
+  onStatus: ((s: SyncStatus) => void) | null = null
+  readonly #deps: SchedulerDeps
+  #timer: NodeJS.Timeout | null = null
+  #status: SyncStatus = {
+    running: false, lastSummary: '', lastOutcome: 'NEVER',
+    lastAtMs: 0, consecutiveFailures: 0, nextAtMs: 0, dryRunOnly: true,
+  }
+
+  constructor(deps: SchedulerDeps) { this.#deps = deps }
+
+  get status(): SyncStatus { return { ...this.#status } }
+
+  /** 启动。配置没齐就只是待命，不报错也不重试。 */
+  start(): void {
+    this.#schedule(5_000)     // 开机后先等一会，别和启动自检抢
+  }
+
+  stop(): void {
+    if (this.#timer) { clearTimeout(this.#timer); this.#timer = null }
+    this.#status.nextAtMs = 0
+  }
+
+  /** 手动触发。**忽略退避**——用户按了按钮就是要现在试。 */
+  async runNow(opts: { dryRun?: boolean } = {}): Promise<SyncReport | null> {
+    return await this.#run({ dryRun: opts.dryRun ?? false, manual: true })
+  }
+
+  #schedule(ms: number): void {
+    if (this.#timer) clearTimeout(this.#timer)
+    this.#status.nextAtMs = Date.now() + ms
+    this.#timer = setTimeout(() => { void this.#tick() }, ms)
+    this.#timer.unref?.()
+  }
+
+  async #tick(): Promise<void> {
+    await this.#run({ dryRun: false, manual: false })
+
+    const s = loadSettings(this.#deps.db)
+    if (!isConfigured(s) || s.intervalMinutes <= 0) {
+      /* 没配好或设成只手动：**不排下一次，但也不算失败**。
+       * 配置改了之后由 `reschedule()` 重新启动。 */
+      this.#status.nextAtMs = 0
+      this.#timer = null
+      return
+    }
+    const base = s.intervalMinutes * 60_000
+    this.#schedule(Math.max(base, backoffFor(this.#status.consecutiveFailures)))
+  }
+
+  /** 配置变了之后调，立刻按新配置重排。 */
+  reschedule(): void {
+    const s = loadSettings(this.#deps.db)
+    if (!isConfigured(s) || s.intervalMinutes <= 0) { this.stop(); return }
+    this.#schedule(1_000)
+  }
+
+  async #run(opts: { dryRun: boolean; manual: boolean }): Promise<SyncReport | null> {
+    if (this.#status.running) return null      // 上一轮还没完，别叠
+    const s = loadSettings(this.#deps.db)
+
+    if (!isConfigured(s)) {
+      this.#status.lastSummary = s.enabled ? '同步已开启，但云盘配置不完整' : '同步未开启'
+      this.#status.lastOutcome = 'SKIPPED'
+      this.#emit()
+      return null
+    }
+
+    this.#status.running = true
+    this.#status.dryRunOnly = s.dryRunOnly
+    this.#emit()
+
+    try {
+      const base: WebdavClient = createWebdavClient({
+        baseUrl: s.baseUrl, user: s.user, password: s.password, dir: s.dir,
+      })
+      /* **唯一的写闸。** 不在这里写 `opts.dryRun ? … : base`——
+       * 那样定时 tick（它传 dryRun:false）就绕过了配置里的长期闸，
+       * 而那正是「配好凭据两分钟后往真云盘 PUT」的来路。 */
+      const dav = davFor(base, {
+        dryRunOnly: s.dryRunOnly,
+        requestedDryRun: opts.dryRun,
+      })
+      const report = await runSync({
+        db: this.#deps.db,
+        dav,
+        nowMs: () => Date.now(),
+        today: this.#deps.today,
+      })
+
+      /* 试跑存档：把「本该写什么」连同「云上现在是什么」一起落盘。
+       * 阶段 6 的逐日比对全靠它——引擎那边特意保留了组装结果
+       * （`engine.ts` 的 dry-run 分支），但**调度器原先把它扔了**，
+       * 只留一行摘要。摘要比对不出差异。
+       *
+       * 云上那份要单独取一次：引擎只读 `上行.json`，不读 `下行.json`。
+       * 取它是纯读操作，闸不闸都安全。 */
+      if (report.dryRun && report.downlink) {
+        await archiveDryRun({
+          dir: this.#deps.archiveDir,
+          nowMs: Date.now(),
+          proposed: report.downlink.envelope,
+          actual: await peekActual(base),
+          ingest: report.ingest,
+        })
+      }
+
+      this.#status.lastSummary = summarize(report)
+      this.#status.lastOutcome = report.outcome
+      this.#status.lastAtMs = Date.now()
+      this.#status.consecutiveFailures =
+        report.outcome === 'FAILURE' ? this.#status.consecutiveFailures + 1 : 0
+
+      /* 摄取会改库，界面要重拉。**即使这一轮什么都没变也发**——
+       * 判断「变没变」要比对，比对的成本比多拉一次高。 */
+      if (report.ingest && (report.ingest.inserted || report.ingest.updated || report.ingest.tombstoned)) {
+        this.#deps.onChanged()
+      }
+      console.log(`  同步：${this.#status.lastSummary}`)
+      return report
+    } catch (e) {
+      /* 引擎自己不抛（它把失败收进 report），走到这里说明是更外层的问题，
+       * 比如配置里 baseUrl 根本不是个 URL。**同样不能让应用崩。** */
+      this.#status.lastSummary = `同步出错：${e instanceof Error ? e.message : String(e)}`
+      this.#status.lastOutcome = 'FAILURE'
+      this.#status.lastAtMs = Date.now()
+      this.#status.consecutiveFailures++
+      console.error(this.#status.lastSummary)
+      return null
+    } finally {
+      this.#status.running = false
+      this.#emit()
+    }
+  }
+
+  #emit(): void {
+    const st = this.status
+    for (const w of this.#deps.windows()) {
+      if (!w.isDestroyed()) w.webContents.send(SYNC_STATUS_CHANNEL, st)
+    }
+    this.onStatus?.(st)
+  }
+}
+
+/**
+ * 读一次云上现有的 `下行.json`（老 C# 版写的那份）。
+ *
+ * **读失败不算错**：文件可能还不存在（老版本轮没写）、网络可能刚断。
+ * 存档里 `actual` 为 null 时，比对脚本会**明说「这一轮没有对照」**，
+ * 而不是把它当成「零差异」——那种谎报比没有存档更糟。
+ */
+async function peekActual(dav: WebdavClient): Promise<unknown> {
+  try {
+    const raw = await dav.get(DOWNLINK_FILE)
+    return raw === null ? null : JSON.parse(raw)
+  } catch {
+    return null
+  }
+}

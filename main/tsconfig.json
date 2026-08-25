@@ -1,0 +1,14 @@
+{
+  // main —— Electron 主进程 + preload。只做壳。
+  // include 带上 ../core/src，因为 main 会 import 进来，一起检查。
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],   // DOM 是给 webContents.executeJavaScript 之类的类型用的
+    "types": ["node"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "noUncheckedIndexedAccess": true,
+    "paths": { "@core/*": ["../core/src/*"] }
+  },
+  "include": ["src", "../core/src"]
+}

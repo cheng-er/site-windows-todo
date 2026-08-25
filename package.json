@@ -1,0 +1,42 @@
+{
+  "name": "gongcheng-jilu",
+  "productName": "工程记录",
+  "version": "0.1.0",
+  "private": true,
+  "description": "工程记录 —— 三类事项的桌面 to-do，与手机端闪记 App 同步",
+  "author": "程环宇",
+  "type": "module",
+  "main": "dist/main/main.cjs",
+  "scripts": {
+    "dev": "node build/dev.mjs",
+    "typecheck": "node build/check-boundaries.mjs && tsc --noEmit -p core && tsc --noEmit -p main && tsc --noEmit -p app && tsc --noEmit -p .",
+    "build": "npm run typecheck && npm test && node build/esbuild.mjs && vite build",
+    "pack": "npm run build && node build/pack.mjs",
+    "dist": "npm run build && node build/pack.mjs --dist",
+    "test": "node --test core/test/*.test.ts",
+    "accept": "node build/accept-1e.mjs",
+    "lint": "oxlint",
+    "db:import": "node core/import/import.mjs",
+    "db:verify": "node core/import/verify.mjs",
+    "dryrun:compare": "node build/compare-dryrun.mjs",
+    "soak:check": "node --experimental-strip-types build/soak-check.ts",
+    "remote:shot": "node build/run-remote-shot.mjs",
+    "sync:check": "cross-env SYNCCHECK=1 npm run dev"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@tanstack/react-query": "^5.102.0",
+    "@types/node": "^24.13.3",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.4",
+    "electron": "43.4.1",
+    "electron-builder": "^26.15.3",
+    "esbuild": "^0.28.2",
+    "oxlint": "^1.75.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "typescript": "~6.0.2",
+    "vite": "^8.2.2"
+  }
+}

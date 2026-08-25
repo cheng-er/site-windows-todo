@@ -1,0 +1,5 @@
+<!-- 用于复制图标的占位符，实际项目中可能已经有复制图标 -->
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M10.5 2H3C2.44772 2 2 2.44772 2 3V10.5C2 11.0523 2.44772 11.5 3 11.5H10.5C11.0523 11.5 11.5 11.0523 11.5 10.5V3C11.5 2.44772 11.0523 2 10.5 2Z" stroke="#4A5568" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M5.5 11.5V13C5.5 13.5523 5.94772 14 6.5 14H13C13.5523 14 14 13.5523 14 13V6.5C14 5.94772 13.5523 5.5 13 5.5H11.5" stroke="#4A5568" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

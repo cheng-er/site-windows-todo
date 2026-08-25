@@ -1,0 +1,61 @@
+/* 同步的界面接线
+ *
+ * 设置页只需要三件事：**当前配置 · 当前状态 · 两个按钮**。
+ * 配置与「立即同步」都是 `local-only` 的 RPC（`core/src/rpc.ts` 里标的），
+ * 所以这个模块只在桌面端有意义——阶段 4 的远程浏览器调不到，
+ * 那正是设计意图：云盘凭据不该经远程改。
+ */
+
+import { useCallback, useEffect, useState } from 'react'
+import type { AppClient } from '@core/client.ts'
+import { ClientError } from '@core/client.ts'
+import type { SyncSettingsView, SyncStatusView } from '../components/SettingsView'
+
+/** main 主动推的同步状态。与「缓存失效」广播分开——那是两件事。 */
+function onSyncStatus(cb: (s: SyncStatusView) => void): () => void {
+  const api = (window as { api?: { onSyncStatus?: (c: (s: SyncStatusView) => void) => () => void } }).api
+  if (!api?.onSyncStatus) return () => {}
+  return api.onSyncStatus(cb)
+}
+
+export interface SyncUi {
+  settings: SyncSettingsView | null
+  status: SyncStatusView | null
+  configure: (patch: Record<string, unknown>) => void
+  runNow: (dryRun: boolean) => void
+}
+
+export function useSyncUi(client: AppClient, toast: (m: string) => void): SyncUi {
+  const [settings, setSettings] = useState<SyncSettingsView | null>(null)
+  const [status, setStatus] = useState<SyncStatusView | null>(null)
+
+  const refresh = useCallback(() => {
+    void client.request<SyncSettingsView>('sync.settings', {})
+      .then(setSettings)
+      /* 远程浏览器（阶段 4）调这个会拿到 FORBIDDEN —— 那是对的，
+       * 界面上就不显示同步设置，不该弹错误吓人。 */
+      .catch((e: unknown) => { if (!(e instanceof ClientError && e.code === 'FORBIDDEN')) setSettings(null) })
+    void client.request<SyncStatusView>('sync.status', {}).then(setStatus).catch(() => {})
+  }, [client])
+
+  useEffect(() => { refresh() }, [refresh])
+  useEffect(() => onSyncStatus(setStatus), [])
+
+  const configure = useCallback((patch: Record<string, unknown>) => {
+    void client.mutate<SyncSettingsView>('sync.configure', patch)
+      .then(setSettings)
+      .catch((e: unknown) => toast(e instanceof ClientError ? e.message : '保存同步设置失败'))
+  }, [client, toast])
+
+  const runNow = useCallback((dryRun: boolean) => {
+    void client.mutate<SyncStatusView>('sync.runNow', { dryRun })
+      .then(s => {
+        setStatus(s)
+        // 试跑的结果值得单独说一句：用户按它就是想知道配置对不对
+        if (dryRun) toast(s.lastSummary || '试跑完成')
+      })
+      .catch((e: unknown) => toast(e instanceof ClientError ? e.message : '同步失败'))
+  }, [client, toast])
+
+  return { settings, status, configure, runNow }
+}

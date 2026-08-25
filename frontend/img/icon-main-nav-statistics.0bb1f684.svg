@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="20px" height="20px" viewBox="0 0 20 20" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <title>auto_graph_black_48dp</title>
+    <g id="主窗口" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
+        <g id="主页---DayTodo" transform="translate(-28, -281)">
+            <g id="auto_graph_black_48dp" transform="translate(28, 281)">
+                <rect id="矩形" x="0" y="0" width="20" height="20"></rect>
+                <path d="M11.72,8.28 L10,7.5 L11.72,6.72 L12.5,5 L13.28,6.72 L15,7.5 L13.28,8.28 L12.5,10 L11.72,8.28 Z M3.5,12 L4.28,10.28 L6,9.5 L4.28,8.72 L3.5,7 L2.72,8.72 L1,9.5 L2.72,10.28 L3.5,12 Z M7,8 L7.94,5.94 L10,5 L7.94,4.06 L7,2 L6.06,4.06 L4,5 L6.06,5.94 L7,8 Z M17.88,6.5 L12.27,12.81 L9,9.54 L3,15.55 L4.06,16.61 L9,11.67 L12.33,15 L19,7.5 L17.88,6.5 Z" id="形状" fill="#11ABAC" fill-rule="nonzero"></path>
+            </g>
+        </g>
+    </g>
+</svg>

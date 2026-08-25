@@ -1,0 +1,192 @@
+-- ============================================================
+-- 工程记录 · schema v1
+-- 2026-08-22 ｜ 阶段 1
+--
+-- 从旧库 schema 2.4 收敛而来。旧库 items 有 47 列，这里 31 列。
+-- （早先估的"26 列"偏乐观：协议要求的 promote 四件套、同步用的
+--   sync_rev / sj_last_status、以及原型新增的 note / my_day_date /
+--   repeat_rule 都得占位，实际收敛到 31。数字以本文件为准。）
+--
+-- 上位约束：site-windows-r2\设计\契约\02-数据字典（现行）.md、03-同步协议（现行）.md
+-- 凡标「协议」的列，取值与语义由契约决定，不得自行改动。
+-- ============================================================
+
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+-- ── 事项 ────────────────────────────────────────────────────
+CREATE TABLE items (
+  id                    TEXT PRIMARY KEY,
+
+  -- 协议：三类型 / 三状态，CR-099 永久定版
+  canonical_type        TEXT NOT NULL CHECK (canonical_type IN ('SITE_ISSUE','WORK_TASK','WORK_NOTE')),
+  canonical_status      TEXT NOT NULL CHECK (canonical_status IN ('OPEN','FOLLOW_UP','DONE')),
+  -- 旧库另存了 item_type / status 两列 legacy 投影。
+  -- 这里不存：契约写明三类三状态与 legacy 1:1 双向可逆，导出时现算即可，
+  -- 存两份只会给"两列不一致"留后门。
+  text                  TEXT NOT NULL DEFAULT '',
+  business_date         TEXT NOT NULL,               -- YYYY-MM-DD
+  created_by            TEXT NOT NULL DEFAULT 'pc',  -- 'pc' | 'sj'
+
+  -- 协议：时间戳一律只存毫秒。旧库同时存 ISO 文本与 ms 两份，
+  -- ISO 可由 ms + 时区现算，存两份同样是给不一致留后门。
+  created_at_ms         INTEGER NOT NULL,
+  updated_at_ms         INTEGER NOT NULL,
+  status_updated_at_ms  INTEGER NOT NULL,            -- 生命周期版本，独立于 updated_at_ms
+
+  -- 协议：截止与提醒，各自带独立版本戳（字段级 LWW）
+  due_at                TEXT,                        -- YYYY-MM-DD
+  due_updated_at_ms     INTEGER,
+  remind_at             TEXT,                        -- ISO8601
+  remind_updated_at_ms  INTEGER,
+
+  -- 协议：照片。JSON 数组。
+  -- 注意历史数据有两种形态：`附件/历史/xxx.jpg`（19 条）与
+  -- `{业务日}/原图/{recordId}/{file}`（62 条，契约规范形态）。
+  -- 导入时原样保留，不强行规范化——那些老文件确实躺在老路径上。
+  photos                TEXT NOT NULL DEFAULT '[]',
+
+  -- 协议：问题分类，SITE_ISSUE 必填且只能是四值之一
+  category              TEXT CHECK (category IS NULL OR category IN ('安全','质量','进度','协调')),
+
+  -- 协议：闭环
+  result                TEXT,
+  closed_at_ms          INTEGER,
+  closed_by             TEXT,
+
+  -- 协议：升格。生产库里 4 列全空、从未使用过，但 promote 是协议的下行事件之一，
+  -- 实现必须支持，所以留列。UI 不给入口。
+  promoted_to           TEXT,
+  promoted_from         TEXT,
+  origin_ref            TEXT,
+  archived              INTEGER NOT NULL DEFAULT 0,
+
+  -- 同步内部
+  sync_rev              INTEGER NOT NULL DEFAULT 0,
+  sj_last_status        TEXT,                        -- 对端状态镜像，判断要不要下发
+
+  -- ── 以下为电脑本地字段，不进同步，可自由改设计 ──
+  severity              TEXT CHECK (severity IS NULL OR severity IN ('high','mid','low')),
+  priority              TEXT CHECK (priority IS NULL OR priority IN ('high')),
+  tags                  TEXT NOT NULL DEFAULT '[]',  -- JSON 数组
+  next_steps            TEXT NOT NULL DEFAULT '[]',  -- JSON [{id,text,done}]
+  note                  TEXT,                        -- 备注
+  my_day_date           TEXT,                        -- 加进「我的一天」的那天，次日自动失效
+  repeat_rule           TEXT                         -- JSON，如 {"kind":"weekly"}；不同步
+);
+
+CREATE INDEX idx_items_type_status ON items (canonical_type, canonical_status);
+CREATE INDEX idx_items_due         ON items (due_at) WHERE due_at IS NOT NULL;
+CREATE INDEX idx_items_business    ON items (business_date);
+CREATE INDEX idx_items_myday       ON items (my_day_date) WHERE my_day_date IS NOT NULL;
+CREATE INDEX idx_items_updated     ON items (updated_at_ms);
+
+-- ── 时间线（事项流水，取证用） ──────────────────────────────
+CREATE TABLE timeline (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_id   TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  at_ms     INTEGER NOT NULL,
+  action    TEXT NOT NULL,      -- create | status | note | append_photo | due | remind
+  content   TEXT NOT NULL DEFAULT '',
+  event_id  TEXT                -- 同步事件去重用
+);
+CREATE INDEX idx_timeline_item ON timeline (item_id, at_ms);
+
+-- ── 同步发件箱 ──────────────────────────────────────────────
+CREATE TABLE sync_outbox (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  at_ms      INTEGER NOT NULL,
+  event      TEXT NOT NULL,      -- create|due|close|status|promote|remind|delete
+  item_id    TEXT NOT NULL,
+  payload    TEXT NOT NULL,      -- JSON
+  delivered  INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_outbox_pending ON sync_outbox (delivered, at_ms);
+
+-- ── 对端关系与墓碑（协议要求，撑过 outbox 修剪） ────────────
+CREATE TABLE mobile_counterparts (
+  local_item_id   TEXT PRIMARY KEY,
+  mobile_item_id  TEXT NOT NULL,
+  observed_at_ms  INTEGER NOT NULL,
+  source          TEXT
+);
+
+CREATE TABLE mobile_tombstones (
+  item_id          TEXT PRIMARY KEY,
+  local_item_id    TEXT,
+  deleted_at_ms    INTEGER NOT NULL,
+  origin           TEXT,
+  last_known_type  TEXT
+);
+
+-- ── 提醒触发账本（不同步，各端各记） ────────────────────────
+CREATE TABLE reminder_fired (
+  item_id    TEXT NOT NULL,
+  remind_at  TEXT NOT NULL,
+  fired_ms   INTEGER NOT NULL,
+  PRIMARY KEY (item_id, remind_at)
+);
+
+-- ── 保存的筛选（本地，不同步） ──────────────────────────────
+CREATE TABLE saved_filters (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  filter      TEXT NOT NULL,      -- JSON
+  sort_order  INTEGER NOT NULL DEFAULT 0
+);
+
+-- ── 审计：每一次字段级改动 ──────────────────────────────────
+CREATE TABLE edit_log (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  at_ms      INTEGER NOT NULL,
+  source     TEXT NOT NULL,       -- ui | sync | import | maintenance
+  item_id    TEXT,
+  field      TEXT,
+  op         TEXT,
+  old_value  TEXT,
+  new_value  TEXT,
+  result     TEXT,
+  batch_id   TEXT
+);
+CREATE INDEX idx_editlog_item ON edit_log (item_id, at_ms);
+CREATE INDEX idx_editlog_at   ON edit_log (at_ms);
+
+-- ── 元数据 ──────────────────────────────────────────────────
+CREATE TABLE meta (
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL
+);
+
+INSERT INTO meta (k, v) VALUES
+  ('schema_version',   '1'),
+  ('protocol_version', '1.1'),
+  ('contract_version', '2');
+
+-- ── 全文搜索：没有 ────────────────────────────────────────────
+--
+-- 曾经这里有一张 FTS5 虚表（tokenize='trigram'）加 3 个触发器。**已删除。**
+--
+-- 原因（2026-08-22 实测，Node 24.15 / SQLite 3.51.3，96 条真实数据）：
+--   trigram 要求 ≥3 字符，2 字中文一律搜不到。
+--
+--     查询       FTS5    LIKE
+--     安全隐患     2       2
+--     安全         0       3
+--     质量         0       6      ← 「安全/质量/进度/协调」正是四个 category 值
+--     整改         0       5
+--     未           0      14
+--
+--   而 2 字是中文查询里最常见的长度。这不是调参能解决的，是 tokenizer 的硬下限。
+--
+-- 代价对比：
+--   LIKE '%x%' 全表扫 96 条 → 1000 次查询共 20 ms（0.02 ms/次）。
+--   十年后几千条仍是微秒级。
+--   而 FTS5 的影子表 + 3 个触发器是整份 schema 里最容易变脏的部分——
+--   触发器与主表失同步是 SQLite FTS5 的经典故障，不好肉眼定位、不好手改。
+--
+-- 退路：将来数据量真涨到 LIKE 慢了，FTS5 可以从现有 items 表重建，不丢数据。
+--       现在删是最便宜的时点——schema 还没上过生产。
+--
+-- 搜索实现：core/service 里一句
+--   SELECT … FROM items WHERE text LIKE '%'||?||'%' OR COALESCE(note,'') LIKE '%'||?||'%'
+-- 注意：LIKE '%x%' 用不上任何索引，这是有意接受的，不要为它加索引（加了也不生效）。

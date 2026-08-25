@@ -1,0 +1,342 @@
+/* 事项服务 —— 用例编排：事务 ＋ 数据库
+ *
+ * 这一层**不知道 IPC，也不知道 HTTP**（`设计\01-架构` §3.1）。
+ * 两个传输壳调的是同一个它，所以业务逻辑只有一份。
+ *
+ * 每个写方法的事务边界固定：
+ *     校验 → 开事务 → items / timeline / edit_log / sync_outbox → commit → （由上层广播）
+ * **事务里不等任何网络 I/O。** WebDAV 那一路靠 sync_outbox 解耦，在事务外跑。
+ */
+
+import type { Db } from '../db.ts'
+import type { Item, TimelineEntry, CanonicalStatus, BatchOp, Priority } from '../types.ts'
+import type { Env, ItemChange } from '../domain/item.ts'
+import {
+  DomainError, toggleDone, setStatus, toggleMyDay,
+  patchItem, newItem, deleteItem, type ItemPatch,
+} from '../domain/item.ts'
+import { rowToItem, FIELD_TO_COLUMN, toSqlValue, toLogValue, type ItemRow } from './mapper.ts'
+
+/** 时钟与 id 生成器由外部注入。
+ *  **domain 和 service 自己都不产生时间戳和 id**——那是单写者的铸造权，
+ *  统一从这里进来，测试可以给死值。 */
+export interface Clock {
+  nowMs(): number
+  today(): string
+}
+
+export interface Ids {
+  /** 事项 id */
+  item(): string
+  /** 时间线条目 id */
+  timeline(): string
+  /** 一次写操作的批次号，用来把 edit_log 里同一次操作的多行串起来 */
+  batch(): string
+}
+
+export interface ServiceDeps {
+  db: Db
+  clock: Clock
+  ids: Ids
+}
+
+/** 一次写操作的结果。**权威版本在这里**——renderer 的乐观值只用于显示。 */
+export interface WriteResult {
+  item: Item
+  /** 单调递增，广播时带上；订阅方发现跳号就全量重拉 */
+  revision: number
+}
+
+export class ItemService {
+  readonly #db: Db
+  readonly #clock: Clock
+  readonly #ids: Ids
+  #revision = 0
+
+  constructor(deps: ServiceDeps) {
+    this.#db = deps.db
+    this.#clock = deps.clock
+    this.#ids = deps.ids
+  }
+
+  get revision(): number { return this.#revision }
+
+  // ── 读 ────────────────────────────────────────────────────
+
+  list(filter: { type?: string; status?: string; search?: string } = {}): Item[] {
+    const where: string[] = []
+    const args: (string | number)[] = []
+    if (filter.type) { where.push('canonical_type = ?'); args.push(filter.type) }
+    if (filter.status) { where.push('canonical_status = ?'); args.push(filter.status) }
+    if (filter.search) {
+      /* 砍掉 FTS5 之后的搜索实现（`01-架构` §4.4）。
+       * LIKE '%x%' 用不上索引，这是有意接受的：96 条全表扫实测 0.02 ms。
+       *
+       * **三个字段都要搜，且必须与 renderer 端的过滤一致。**
+       * 界面用的是客户端过滤（全量已经在手上，零往返、不用 debounce），
+       * 服务端这条留给阶段 4 的远程和 RPC 面。
+       * 两边搜的字段不一样的话，本机和远程会给出不同结果——
+       * 那种不一致要等阶段 4 才暴露，很难联想到是搜索实现的差异。
+       * `core/test/search.test.ts` 守着这条一致性。 */
+      where.push(
+        "(text LIKE '%'||?||'%' OR COALESCE(note,'') LIKE '%'||?||'%' OR tags LIKE '%'||?||'%')")
+      args.push(filter.search, filter.search, filter.search)
+    }
+    const sql = `SELECT * FROM items${where.length ? ' WHERE ' + where.join(' AND ') : ''}`
+      + ' ORDER BY business_date DESC, created_at_ms DESC'
+    return this.#db.all<ItemRow>(sql, ...args).map(r => rowToItem(r))
+  }
+
+  get(id: string): Item {
+    const row = this.#db.get<ItemRow>('SELECT * FROM items WHERE id = ?', id)
+    if (!row) throw new DomainError('NOT_FOUND', '事项不存在')
+    const timeline = this.#db.all<{ id: number; at_ms: number; action: string; content: string }>(
+      'SELECT id, at_ms, action, content FROM timeline WHERE item_id = ? ORDER BY at_ms, id', id,
+    ).map((t): TimelineEntry => ({
+      id: String(t.id), atMs: t.at_ms, action: t.action as TimelineEntry['action'], content: t.content,
+    }))
+    return rowToItem(row, timeline)
+  }
+
+  counts(): Record<string, number> {
+    /* 左栏计数一律是**未闭环**口径（Todoist / MS To Do 的通行做法：计数就是「还欠多少」）。
+     * 记录不参与闭环，所以它算总数。
+     * 1e 验收对的就是这几个数，别改口径。 */
+    const rows = this.#db.all<{ t: string; open: number; total: number }>(
+      `SELECT canonical_type AS t,
+              SUM(CASE WHEN canonical_status <> 'DONE' THEN 1 ELSE 0 END) AS open,
+              COUNT(*) AS total
+       FROM items GROUP BY canonical_type`,
+    )
+    const out: Record<string, number> = { SITE_ISSUE: 0, WORK_TASK: 0, WORK_NOTE: 0, all: 0, done: 0 }
+    for (const r of rows) {
+      const alive = r.t === 'WORK_NOTE' ? r.total : r.open
+      out[r.t] = alive
+      out['all'] = (out['all'] ?? 0) + alive
+      if (r.t !== 'WORK_NOTE') out['done'] = (out['done'] ?? 0) + (r.total - r.open)
+    }
+    return out
+  }
+
+  // ── 写 ────────────────────────────────────────────────────
+
+  toggleDone(id: string): WriteResult {
+    return this.#apply(id, (item, env) => toggleDone(item, env))
+  }
+
+  setStatus(id: string, to: CanonicalStatus): WriteResult {
+    return this.#apply(id, (item, env) => setStatus(item, to, env))
+  }
+
+  toggleMyDay(id: string): WriteResult {
+    return this.#apply(id, (item, env) => toggleMyDay(item, env))
+  }
+
+  patch(id: string, p: ItemPatch): WriteResult {
+    return this.#apply(id, (item, env) => patchItem(item, p, env))
+  }
+
+  /**
+   * 新建。
+   *
+   * 走不了 #apply —— 那条路是「读旧行、算 patch、UPDATE」，
+   * 这里没有旧行。但**四表原子性和 revision 递增必须一样**，
+   * 所以事务边界照抄，只是把 UPDATE 换成 INSERT。
+   */
+  create(input: { type: Item['type']; text: string; category?: Item['category'];
+                  dueAt?: string; myDayDate?: string }): WriteResult {
+    const env: Env = { nowMs: this.#clock.nowMs(), today: this.#clock.today() }
+    const { item, change } = newItem({ id: this.#ids.item(), ...input }, env)
+
+    const saved = this.#db.tx(() => {
+      this.#insertRow(item)
+      this.#writeTimeline(item.id, change, env)
+      this.#writeOutbox(item.id, change, env)
+      this.#db.run(
+        `INSERT INTO edit_log (at_ms, source, item_id, field, op, old_value, new_value, batch_id)
+         VALUES (?, 'ui', ?, NULL, 'create', NULL, ?, ?)`,
+        env.nowMs, item.id, item.text, this.#ids.batch(),
+      )
+      return this.get(item.id)
+    })
+
+    this.#revision++
+    return { item: saved, revision: this.#revision }
+  }
+
+  /**
+   * 删除。
+   *
+   * 三件事必须在**同一个事务**里：删行、写墓碑、排 delete 事件。
+   * 少任何一件，同步接上之后手机端那条就删不掉了——
+   * 而且那种漏在本地完全看不出来（本地看着确实没了）。
+   *
+   * `timeline` 有 `ON DELETE CASCADE`，删行会连带清掉时间线，
+   * 所以**先写 outbox 再删行**，顺序不能反。
+   */
+  remove(id: string): { id: string; revision: number } {
+    const env: Env = { nowMs: this.#clock.nowMs(), today: this.#clock.today() }
+
+    this.#db.tx(() => {
+      const item = this.get(id)
+      const change = deleteItem(item, env)
+
+      this.#writeOutbox(id, change, env)      // 必须在删行之前
+      this.#db.run(
+        `INSERT INTO mobile_tombstones (item_id, local_item_id, deleted_at_ms, origin, last_known_type)
+         VALUES (?, ?, ?, 'pc', ?)
+         ON CONFLICT(item_id) DO UPDATE SET deleted_at_ms = excluded.deleted_at_ms`,
+        id, id, env.nowMs, item.type,
+      )
+      this.#db.run(
+        `INSERT INTO edit_log (at_ms, source, item_id, field, op, old_value, new_value, batch_id)
+         VALUES (?, 'ui', ?, NULL, 'delete', ?, NULL, ?)`,
+        env.nowMs, id, item.text, this.#ids.batch(),
+      )
+      this.#db.run('DELETE FROM items WHERE id = ?', id)
+    })
+
+    this.#revision++
+    return { id, revision: this.#revision }
+  }
+
+  /**
+   * 批量。**一次往返，每条各自原子，如实回报哪几条失败。**
+   *
+   * 三个都是刻意的：
+   *
+   * 1. **不做整批原子。** 选了 5 条、其中一条是记录（不能闭环），
+   *    整批回滚意味着用户得先取消勾选再来一次。
+   *    真正要保证的是**每条自己的四表原子性**，那个已经由 #apply 保住了。
+   * 2. **一次往返。** renderer 逐条发也能work，但 revision 会涨 N 次、广播 N 次，
+   *    而且一条失败之后剩下的就不发了（try/catch 包着整个循环）。
+   * 3. **失败要点名。** 只说「批量操作失败」等于让人自己去猜是哪条。
+   *
+   * 「我的一天」这一档是 **set 不是 toggle**：
+   * 界面上那个按钮叫「加到今天」，若用 toggle，
+   * **已经在「我的一天」里的那几条会被移出去**——正好和用户的意图相反。
+   */
+  batch(ids: string[], op: BatchOp, arg?: { status?: CanonicalStatus; priority?: Priority }):
+    { done: string[]; failed: { id: string; code: string }[]; revision: number } {
+    const done: string[] = []
+    const failed: { id: string; code: string }[] = []
+
+    for (const id of ids) {
+      try {
+        switch (op) {
+          case 'status':
+            if (!arg?.status) throw new DomainError('BAD_FIELD', '缺目标状态')
+            this.setStatus(id, arg.status); break
+          case 'priority':
+            this.patch(id, { priority: arg?.priority ?? 'normal' }); break
+          case 'myDay':
+            this.#setMyDay(id); break
+          case 'delete':
+            this.remove(id); break
+        }
+        done.push(id)
+      } catch (e) {
+        failed.push({ id, code: e instanceof DomainError ? e.code : 'INTERNAL' })
+      }
+    }
+    return { done, failed, revision: this.#revision }
+  }
+
+  /** 加进「我的一天」。**幂等的 set**，已经在里面的不会被移出去。 */
+  #setMyDay(id: string): WriteResult {
+    return this.#apply(id, (item, env) => {
+      if (item.myDayDate === env.today) throw new DomainError('NO_CHANGE', '已经在我的一天里')
+      return {
+        patch: { myDayDate: env.today, updatedAtMs: env.nowMs },
+        timeline: { action: 'note', content: '加入我的一天' },
+        outbox: [],
+      }
+    })
+  }
+
+  #insertRow(it: Item): void {
+    this.#db.run(
+      `INSERT INTO items (
+         id, canonical_type, canonical_status, text, business_date, created_by,
+         created_at_ms, updated_at_ms, status_updated_at_ms,
+         due_at, due_updated_at_ms, photos, category, severity, priority,
+         tags, next_steps, my_day_date
+       ) VALUES (?,?,?,?,?,?, ?,?,?, ?,?,?,?,?,?, ?,?,?)`,
+      it.id, it.type, it.status, it.text, it.businessDate, it.createdBy,
+      it.createdAtMs, it.updatedAtMs, it.statusUpdatedAtMs,
+      it.dueAt ?? null, it.dueUpdatedAtMs ?? null,
+      JSON.stringify(it.photos), it.category ?? null, it.severity ?? null,
+      it.priority === 'high' ? 'high' : null,
+      JSON.stringify(it.tags), JSON.stringify(it.steps ?? []), it.myDayDate ?? null,
+    )
+  }
+
+  /**
+   * 所有写操作的**唯一**落库路径。
+   *
+   * 之所以只留一条：四张表要么一起成、要么一起不成。
+   * 每个方法各写各的事务，迟早会有一个漏掉 edit_log 或 outbox，
+   * 而那种漏在本地测不出来——要等同步接上之后才发作。
+   */
+  #apply(id: string, compute: (item: Item, env: Env) => ItemChange): WriteResult {
+    const env: Env = { nowMs: this.#clock.nowMs(), today: this.#clock.today() }
+
+    const item = this.#db.tx(() => {
+      const before = this.get(id)          // 事务内读，避免读到一半被改
+      const change = compute(before, env)
+
+      this.#writePatch(id, before, change, env)
+      this.#writeTimeline(id, change, env)
+      this.#writeOutbox(id, change, env)
+
+      return this.get(id)                  // 返回**权威**版本，不是计算出来的猜测
+    })
+
+    this.#revision++
+    return { item, revision: this.#revision }
+  }
+
+  #writePatch(id: string, before: Item, change: ItemChange, env: Env): void {
+    const entries = Object.entries(change.patch)
+    if (entries.length === 0) return
+
+    const sets: string[] = []
+    const args: (string | number | null)[] = []
+    const batch = this.#ids.batch()
+
+    for (const [field, value] of entries) {
+      const col = FIELD_TO_COLUMN[field]
+      if (!col) throw new DomainError('INTERNAL', `字段 ${field} 没有列映射`)
+      sets.push(`${col} = ?`)
+      args.push(toSqlValue(field, value))
+
+      // 审计：每一次字段级改动都记一行（`00` §2.5）
+      this.#db.run(
+        `INSERT INTO edit_log (at_ms, source, item_id, field, op, old_value, new_value, batch_id)
+         VALUES (?, 'ui', ?, ?, 'set', ?, ?, ?)`,
+        env.nowMs, id, field,
+        toLogValue((before as unknown as Record<string, unknown>)[field]),
+        toLogValue(value), batch,
+      )
+    }
+    args.push(id)
+    this.#db.run(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`, ...args)
+  }
+
+  #writeTimeline(id: string, change: ItemChange, env: Env): void {
+    this.#db.run(
+      'INSERT INTO timeline (item_id, at_ms, action, content, event_id) VALUES (?, ?, ?, ?, ?)',
+      id, env.nowMs, change.timeline.action, change.timeline.content, this.#ids.timeline(),
+    )
+  }
+
+  #writeOutbox(id: string, change: ItemChange, env: Env): void {
+    // 空数组 = 纯本地字段（如「我的一天」），不上行
+    for (const ev of change.outbox) {
+      this.#db.run(
+        'INSERT INTO sync_outbox (at_ms, event, item_id, payload, delivered) VALUES (?, ?, ?, ?, 0)',
+        env.nowMs, ev.event, id, JSON.stringify(ev.payload),
+      )
+    }
+  }
+}

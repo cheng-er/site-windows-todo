@@ -1,0 +1,18 @@
+{
+  // app —— renderer（React）。
+  //
+  // 这里**没有** noUncheckedIndexedAccess，core / main 有。
+  // 不是双标：那条规则对数据层价值最大（一个 undefined 元素就是真 bug），
+  // 而在渲染层会把 items[0] 这类地方全逼成非空断言，噪声大于收益。
+  // 界面的正确性靠的是看得见——原型跑着就在那儿。
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "paths": { "@core/*": ["../core/src/*"] }
+  },
+  "include": ["src"]
+}

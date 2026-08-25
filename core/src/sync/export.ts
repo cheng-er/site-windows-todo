@@ -1,0 +1,325 @@
+/* 下行导出 —— `sync_outbox` 变成手机能吃的事件信封
+ *
+ * 「下行」是电脑 → 手机，内容是**事件**：
+ * `create` `due` `close` `status` `promote` `remind` `delete`。
+ *
+ * 线格式照抄金标 `core/test/fixtures/下行-全事件.json`，
+ * 三条最容易漏的（`设计\01-架构` §7.2 也记了）：
+ *   1. legacy 投影与 canonical 两套都要发；
+ *   2. 每个时间戳都是 ISO 串 ＋ ms 两份；
+ *   3. 空值是 `""` 和 `0`，不是 null。
+ */
+
+import type { Db } from '../db.ts'
+import type { CanonicalStatus, CanonicalType } from '../types.ts'
+import type { ItemRow } from '../service/mapper.ts'
+import {
+  CANONICAL_TO_LEGACY_STATUS, CANONICAL_TO_LEGACY_TYPE,
+  ENVELOPE_SCHEMA_VERSION, PROTOCOL_VERSION, isoOf,
+  type DownlinkEvent, type PeerCapabilities,
+} from './protocol.ts'
+
+interface OutboxRow {
+  id: number
+  at_ms: number
+  event: string
+  item_id: string
+  payload: string
+  delivered: number
+}
+
+export interface DownlinkEvent_ {
+  event: DownlinkEvent
+  item_id: string
+  payload: Record<string, unknown>
+}
+
+export interface DownlinkEnvelope {
+  schema_version: string
+  protocol_version: string
+  capabilities: Record<string, boolean>
+  generated_at: string
+  events: DownlinkEvent_[]
+}
+
+export interface ExportResult {
+  envelope: DownlinkEnvelope
+  /** 这次发出去的 outbox 行号，投递成功后拿它标 delivered */
+  rowIds: number[]
+  /** 被合并掉的行号（也要标 delivered，否则会永远堆着） */
+  mergedRowIds: number[]
+  /** 因为门控发不出去的（对端能力不够） */
+  gated: { rowId: number; event: string; why: string }[]
+}
+
+/* ── 事件合并 ────────────────────────────────────────────────────
+ * 阶段 2 留下的待解问题：同一条排了多个事件时发几条？
+ *
+ * 规则（下面每条都有理由，不是随手定的）：
+ *
+ * 1. **`delete` 一票通吃。** 一条已经删了，前面的 create/due/close 全无意义，
+ *    发过去只会让手机先建再删，中间还闪一下。
+ * 2. **同种事件只留最后一条。** 连着改三次截止，手机只需要知道最终值。
+ *    中间态发过去没有信息量，还多两次写。
+ * 3. **`close` 与 `status` 互斥，留最后发生的那个。**
+ *    契约禁止「用普通 status 绕过 close 去落终态」，
+ *    但反过来「先 close 再撤销成 OPEN」是合法的，那时该发 status。
+ * 4. **`create` 保留**，且**排在最前**。它是「完整状态」的 upsert，
+ *    手机那边可能还没有这条，其余事件都依赖它先落地。
+ *
+ * 合并掉的行**照样要标 delivered**，否则它们会永远堆在 outbox 里，
+ * 每轮都被重新捞出来又合并掉，看着像「发不出去」。 */
+function mergeEvents(rows: OutboxRow[]): { keep: OutboxRow[]; merged: number[] } {
+  const byItem = new Map<string, OutboxRow[]>()
+  for (const r of rows) {
+    const list = byItem.get(r.item_id) ?? []
+    list.push(r)
+    byItem.set(r.item_id, list)
+  }
+
+  const keep: OutboxRow[] = []
+  const merged: number[] = []
+
+  for (const list of byItem.values()) {
+    const sorted = [...list].sort((a, b) => a.at_ms - b.at_ms || a.id - b.id)
+
+    const del = sorted.filter(r => r.event === 'delete')
+    if (del.length) {
+      keep.push(del[del.length - 1]!)
+      for (const r of sorted) if (r !== del[del.length - 1]) merged.push(r.id)
+      continue
+    }
+
+    /** 同一「槽位」只留最后一条。close 与 status 共用一个槽位。 */
+    const slot = (e: string): string => (e === 'close' || e === 'status') ? 'lifecycle' : e
+    const last = new Map<string, OutboxRow>()
+    for (const r of sorted) last.set(slot(r.event), r)
+
+    for (const r of sorted) {
+      if (last.get(slot(r.event)) === r) keep.push(r)
+      else merged.push(r.id)
+    }
+  }
+
+  // create 排最前：其余事件都依赖它先落地
+  keep.sort((a, b) => {
+    const rank = (e: string): number => e === 'create' ? 0 : e === 'delete' ? 2 : 1
+    return rank(a.event) - rank(b.event) || a.at_ms - b.at_ms || a.id - b.id
+  })
+  return { keep, merged }
+}
+
+/* ── 能力门控 ────────────────────────────────────────────────────
+ * 契约 03「仍然门控的」那一段，逐条落地。
+ * CR-099 之后**终态 create / close 对任何对端都能发**，原先的闸门已取消。 */
+function gateOf(event: string, caps: PeerCapabilities): string | null {
+  if (event === 'status' && !caps.canonicalThreeStatuses) {
+    return '需要 canonical_three_statuses（status 事件带独立毫秒版本）'
+  }
+  if (event === 'promote' && !caps.canonicalThreeTypes) {
+    return '需要 canonical_three_types（新 ID 的关系语义）'
+  }
+  if (event === 'delete' && !caps.tombstones) {
+    return '需要 tombstones'
+  }
+  return null
+}
+
+export interface ExportDeps {
+  db: Db
+  nowMs: () => number
+  /** 上一次摄取时看到的对端能力。没摄取过就按 legacy 处理。 */
+  caps: PeerCapabilities
+  /** 一次最多发多少条，防止一次塞一个巨大的文件 */
+  limit?: number
+}
+
+/**
+ * 把待发的 outbox 组装成下行信封。
+ *
+ * **只读，不改库。** 标 delivered 是投递成功之后的事——
+ * 组装完就标的话，写云盘失败会让这批事件永远丢掉。
+ */
+export function buildDownlink(deps: ExportDeps): ExportResult {
+  const rows = deps.db.all<OutboxRow>(
+    'SELECT * FROM sync_outbox WHERE delivered = 0 ORDER BY at_ms, id LIMIT ?',
+    deps.limit ?? 500,
+  )
+
+  const { keep, merged } = mergeEvents(rows)
+  const events: DownlinkEvent_[] = []
+  const rowIds: number[] = []
+  const gated: ExportResult['gated'] = []
+
+  for (const r of keep) {
+    const why = gateOf(r.event, deps.caps)
+    if (why) { gated.push({ rowId: r.id, event: r.event, why }); continue }
+
+    const payload = buildPayload(deps.db, r)
+    if (!payload) {
+      /* 行已经不在了（被删了）而事件不是 delete —— 那条 create/due 没有意义。
+       * 当成已合并处理，别让它堆在 outbox 里。 */
+      merged.push(r.id)
+      continue
+    }
+    events.push({ event: r.event as DownlinkEvent, item_id: r.item_id, payload })
+    rowIds.push(r.id)
+  }
+
+  return {
+    envelope: {
+      schema_version: ENVELOPE_SCHEMA_VERSION,
+      protocol_version: PROTOCOL_VERSION,
+      capabilities: {
+        canonical_three_types: true,
+        canonical_three_statuses: true,
+        field_presence: true,
+        tombstones: true,
+      },
+      generated_at: isoOf(deps.nowMs()),
+      events,
+    },
+    rowIds, mergedRowIds: merged, gated,
+  }
+}
+
+/**
+ * 造一条事件的 payload。
+ *
+ * 大部分字段**从 items 行现取**，不从 outbox 的 payload 里读——
+ * 阶段 2 定的原则是「outbox payload 只装事后从行里恢复不出来的东西」。
+ * 唯一的例外是 `delete`：行已经没了，只能用存下来的。
+ */
+function buildPayload(db: Db, r: OutboxRow): Record<string, unknown> | null {
+  const stored = safeJson(r.payload)
+
+  if (r.event === 'delete') {
+    const ms = num(stored['deleted_at_ms'])
+    return {
+      deleted_at: isoOf(ms),
+      deleted_at_ms: ms,
+      origin: typeof stored['origin'] === 'string' ? stored['origin'] : 'pc',
+      last_known_type: stored['last_known_type'] ?? null,
+    }
+  }
+
+  const row = db.get<ItemRow>('SELECT * FROM items WHERE id = ?', r.item_id)
+  if (!row) return null
+
+  switch (r.event) {
+    case 'create':
+    case 'promote':
+      return fullItemPayload(row)
+
+    case 'due':
+      return {
+        due_at: isoOfDate(row.due_at),
+        due_at_ms: msOfDate(row.due_at),
+        due_updated_at: isoOf(row.due_updated_at_ms ?? 0),
+        due_updated_at_ms: row.due_updated_at_ms ?? 0,
+      }
+
+    case 'remind':
+      return {
+        remind_at: row.remind_at ?? '',
+        remind_at_ms: row.remind_at ? Date.parse(row.remind_at) || null : null,
+        remind_updated_at: isoOf(row.remind_updated_at_ms ?? 0),
+        remind_updated_at_ms: row.remind_updated_at_ms ?? 0,
+      }
+
+    case 'status':
+      return {
+        status: CANONICAL_TO_LEGACY_STATUS[row.canonical_status as CanonicalStatus],
+        canonical_status: row.canonical_status,
+        status_updated_at_ms: row.status_updated_at_ms,
+      }
+
+    case 'close':
+      return {
+        closed_at: isoOf(row.closed_at_ms ?? 0),
+        closed_at_ms: row.closed_at_ms ?? 0,
+        result: row.result ?? '',
+        canonical_status: row.canonical_status,
+        status_updated_at_ms: row.status_updated_at_ms,
+      }
+
+    default:
+      return null
+  }
+}
+
+/** `create` / `promote` 带整条完整状态。字段顺序照金标。 */
+function fullItemPayload(row: ItemRow): Record<string, unknown> {
+  return {
+    text: row.text,
+    item_type: CANONICAL_TO_LEGACY_TYPE[row.canonical_type as CanonicalType],
+    canonical_type: row.canonical_type,
+    status: CANONICAL_TO_LEGACY_STATUS[row.canonical_status as CanonicalStatus],
+    canonical_status: row.canonical_status,
+    category: row.category ?? '',
+    photos: safeArr(row.photos),
+    rectify_photos: [],
+    business_date: row.business_date,
+    created_at: isoOf(row.created_at_ms),
+    created_by: row.created_by,
+    created_at_ms: row.created_at_ms,
+    updated_at: isoOf(row.updated_at_ms),
+    updated_at_ms: row.updated_at_ms,
+    status_updated_at_ms: row.status_updated_at_ms,
+    // 空值是 "" 和 0/null，不是 undefined —— 照金标
+    due_at: isoOfDate(row.due_at),
+    due_at_ms: msOfDate(row.due_at),
+    remind_at: row.remind_at ?? '',
+    remind_at_ms: row.remind_at ? Date.parse(row.remind_at) || null : null,
+    due_updated_at: isoOf(row.due_updated_at_ms ?? 0),
+    due_updated_at_ms: row.due_updated_at_ms ?? 0,
+    remind_updated_at: isoOf(row.remind_updated_at_ms ?? 0),
+    remind_updated_at_ms: row.remind_updated_at_ms ?? 0,
+  }
+}
+
+/**
+ * 库里的 `due_at` 是 `YYYY-MM-DD`，线上是 ISO 日期时间。
+ *
+ * **几点钟是本阶段定的**：当日 00:00 本地时区。
+ * 理由：截止在这个产品里是「业务日」语义（`00` §2.2 按截止分节也是按天），
+ * 给它一个具体时刻纯属编造。选 00:00 而不是 23:59 是因为
+ * 手机端按 `due_at_ms <= now` 判逾期时，00:00 让「今天到期」当天就算逾期，
+ * 与界面上「今天」分组的口径一致。
+ *
+ * 这条**契约没规定**，是我们定的；两端换 APK 时要一起确认。
+ */
+function isoOfDate(d: string | null): string {
+  if (!d) return ''
+  /* **三位毫秒**，和 `isoOf` 以及老 C# 版一致。
+   * 证据不是猜的：老库里 `due_updated_at` 存的就是
+   * `2026-08-21T22:55:20.000+08:00`，毫秒为 0 也带 `.000`
+   * （`AppEnvironment.ToIso` 用的是 `yyyy-MM-ddTHH:mm:ss.fffzzz`）。
+   * 形态不统一的话，阶段 6 的逐日对拍会把每一条 due 事件都判成不一致。 */
+  return `${d}T00:00:00.000+08:00`
+}
+function msOfDate(d: string | null): number | null {
+  if (!d) return null
+  const t = Date.parse(`${d}T00:00:00+08:00`)
+  return Number.isFinite(t) ? t : null
+}
+
+const safeJson = (s: string): Record<string, unknown> => {
+  try {
+    const v: unknown = JSON.parse(s)
+    return v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {}
+  } catch { return {} }
+}
+const safeArr = (s: string | null): unknown[] => {
+  try { const v: unknown = JSON.parse(s ?? '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
+}
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+
+/** 投递成功后调。**只有这一步才标 delivered。** */
+export function markDelivered(db: Db, rowIds: number[], mergedRowIds: number[]): void {
+  const all = [...rowIds, ...mergedRowIds]
+  if (all.length === 0) return
+  db.tx(() => {
+    for (const id of all) db.run('UPDATE sync_outbox SET delivered = 1 WHERE id = ?', id)
+  })
+}

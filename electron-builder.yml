@@ -1,0 +1,45 @@
+appId: com.chenghuanyu.gongchengjilu
+productName: 工程记录
+copyright: © 程环宇
+
+directories:
+  output: release
+  buildResources: build/resources
+
+# 主进程与 renderer 都已被 esbuild / vite 打成自包含产物，
+# 根 package.json 的 dependencies 是空的 —— 包里不带 node_modules。
+files:
+  - dist/**/*
+  # sourcemap 不进包：1.2 MB，而且里面是完整源码。
+  # 需要时它还在 dist/ 里，只是不随安装包发出去。
+  - '!dist/**/*.map'
+  # 开发期诊断脚本不进包。它会起一个远程服务器、造临时库、开证书例外——
+  # 那些能力**不该出现在用户装的应用里**，哪怕没有入口调它。
+  # （`npm run remote:shot` 把产物落在 dist/，正好被 `dist/**/*` 捞进来。
+  #  这类「顺手落在产物目录里的开发件」已经漏过一次：DevPanel。）
+  - '!dist/remote-shot.cjs'
+  - package.json
+
+# 直接用 node_modules 里已经解压好的 Electron，不让 electron-builder 再下一遍。
+#
+# 起因：@electron/get 的缓存根目录在本机解析成了 undefined（debug 日志原话
+# 「Checking the cache (undefined)」），于是本地明明躺着 150MB 的 zip 也判 cache miss，
+# 每次打包都重新下，然后卡满 600 秒 request timeout 失败。
+#
+# 指到本地目录之后这一步整个不存在了 —— 比配镜像更对：
+# 应用要装的那份 Electron 本来就在 node_modules 里，没有理由再下一份。
+electronDist: node_modules/electron/dist
+
+asar: true
+
+win:
+  target:
+    - nsis
+  artifactName: gongcheng-jilu-${version}-setup.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: 工程记录

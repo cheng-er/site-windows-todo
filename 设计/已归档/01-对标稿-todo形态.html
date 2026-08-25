@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>对标稿 · to-do 形态（三类事项）</title>
+<style>
+:root{
+  --bg:#fff; --side:#fafbfc; --line:#eaecef; --line2:#f2f4f6;
+  --text:#1f2328; --muted:#79828d; --faint:#a4acb6;
+  --accent:#2f6feb; --accent-soft:#eaf0fe;
+  --sev-h:#e5484d; --sev-m:#f5a524; --sev-l:#9aa3ad;
+  --radius:8px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font:15px/1.5 -apple-system,"Segoe UI","Source Han Sans CN","Microsoft YaHei",sans-serif;
+  color:var(--text); background:var(--bg); -webkit-font-smoothing:antialiased;
+}
+.app{display:grid;grid-template-columns:248px 1fr 360px;height:100vh;overflow:hidden}
+
+/* ---------- 左栏 ---------- */
+.side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:14px 0}
+.brand{padding:0 16px 14px;font-size:13px;color:var(--faint);letter-spacing:.04em}
+.search{margin:0 12px 12px;position:relative}
+.search input{width:100%;border:1px solid var(--line);background:#fff;border-radius:var(--radius);
+  padding:7px 10px 7px 30px;font:inherit;font-size:14px;color:var(--text)}
+.search input::placeholder{color:var(--faint)}
+.search svg{position:absolute;left:9px;top:8px;width:14px;height:14px;stroke:var(--faint);fill:none;stroke-width:2}
+.navs{padding:0 8px;overflow:auto}
+.nav{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:6px;cursor:pointer;
+  color:var(--text);font-size:14.5px;user-select:none}
+.nav:hover{background:#f0f2f5}
+.nav.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.nav .ico{width:16px;text-align:center;font-size:14px;opacity:.85}
+.nav .n{margin-left:auto;font-size:12.5px;color:var(--faint);font-variant-numeric:tabular-nums}
+.nav.on .n{color:var(--accent)}
+.sep{height:1px;background:var(--line);margin:10px 14px}
+
+/* ---------- 中栏 ---------- */
+.main{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.head{padding:22px 28px 12px;border-bottom:1px solid var(--line2)}
+.head h1{font-size:22px;font-weight:650;letter-spacing:-.01em}
+.head .sub{margin-top:3px;font-size:13px;color:var(--muted)}
+.rows{flex:1;overflow:auto;padding:8px 16px 0}
+.group{margin:14px 0 4px;padding:0 12px;font-size:12.5px;font-weight:600;color:var(--muted);letter-spacing:.02em}
+.group.warn{color:var(--sev-h)}
+
+.row{display:flex;gap:12px;align-items:flex-start;padding:9px 12px;border-radius:var(--radius);cursor:pointer}
+.row:hover{background:#f6f7f9}
+.row.sel{background:var(--accent-soft)}
+.circle{width:19px;height:19px;border:1.6px solid #c3cad2;border-radius:50%;flex:none;margin-top:2px;
+  display:grid;place-items:center;transition:.12s}
+.circle:hover{border-color:var(--accent)}
+.circle svg{width:11px;height:11px;stroke:#fff;fill:none;stroke-width:2.6;opacity:0}
+.row.done .circle{background:#b6bdc6;border-color:#b6bdc6}
+.row.done .circle svg{opacity:1}
+.datechip{width:19px;flex:none;margin-top:1px;text-align:center;line-height:1.1}
+.datechip b{display:block;font-size:13px;font-weight:650}
+.datechip i{display:block;font-size:10px;font-style:normal;color:var(--faint)}
+.body{min-width:0;flex:1}
+.title{font-size:15px;line-height:1.45;word-break:break-word}
+.row.done .title{color:var(--faint);text-decoration:line-through}
+.meta{margin-top:2px;font-size:12.5px;color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.meta .dot{width:3px;height:3px;border-radius:50%;background:var(--faint);flex:none}
+.meta .over{color:var(--sev-h)}
+.tag{font-size:11.5px;padding:1px 6px;border-radius:4px;background:#eef0f3;color:var(--muted)}
+.sev{width:7px;height:7px;border-radius:50%;flex:none}
+.sev.h{background:var(--sev-h)}.sev.m{background:var(--sev-m)}.sev.l{background:var(--sev-l)}
+.thumbs{display:flex;gap:5px;margin-top:6px}
+.th{width:52px;height:40px;border-radius:5px;background:linear-gradient(135deg,#cfd8e3,#e8edf3)}
+.th.b{background:linear-gradient(135deg,#d9cfc2,#efe8df)}
+.th.c{background:linear-gradient(135deg,#c9d8cd,#e6efe8)}
+.pri{margin-left:auto;flex:none;font-size:12px;color:var(--faint);padding-top:2px}
+.pri.high{color:var(--sev-h)}
+
+.fold{margin:18px 12px 4px;font-size:12.5px;font-weight:600;color:var(--muted);cursor:pointer;user-select:none}
+.fold span{display:inline-block;transition:.15s;margin-right:5px}
+.fold.open span{transform:rotate(90deg)}
+
+.add{border-top:1px solid var(--line2);padding:12px 28px 16px}
+.addbox{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:var(--radius);
+  padding:9px 12px;background:#fff}
+.addbox:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.addbox .plus{color:var(--accent);font-size:17px;line-height:1}
+.addbox input{flex:1;border:0;outline:0;font:inherit;font-size:14.5px;background:transparent;color:var(--text)}
+.addbox input::placeholder{color:var(--faint)}
+
+/* ---------- 右栏 ---------- */
+.detail{border-left:1px solid var(--line);background:var(--side);display:flex;flex-direction:column;overflow:hidden}
+.dwrap{flex:1;overflow:auto;padding:20px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;margin-bottom:12px}
+.card .r{display:flex;align-items:center;gap:11px;padding:12px 14px;border-bottom:1px solid var(--line2);font-size:14.5px}
+.card .r:last-child{border-bottom:0}
+.card .r .k{color:var(--muted);font-size:13.5px;width:66px;flex:none}
+.card .r .v{color:var(--text)}
+.card .r .v.ph{color:var(--faint)}
+.dtitle{padding:14px;display:flex;gap:11px;align-items:flex-start}
+.dtitle .t{font-size:16.5px;line-height:1.45;font-weight:550}
+.step{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line2);font-size:14px}
+.sq{width:17px;height:17px;border:1.6px solid #c3cad2;border-radius:50%;flex:none}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:12px 14px}
+.grid .th{width:100%;height:64px}
+.dfoot{padding:10px 20px 16px;font-size:12px;color:var(--faint);display:flex;justify-content:space-between;align-items:center}
+.dfoot button{border:0;background:transparent;color:var(--faint);cursor:pointer;font:inherit;font-size:15px}
+.dfoot button:hover{color:var(--sev-h)}
+.empty{flex:1;display:grid;place-items:center;color:var(--faint);font-size:13.5px;padding:20px;text-align:center}
+.pill{font-size:11.5px;padding:2px 7px;border-radius:20px;background:#eef0f3;color:var(--muted)}
+
+.note-banner{margin:0 16px 4px;padding:9px 12px;border-radius:6px;background:#fffaf0;
+  border:1px solid #f5e2bd;color:#8a6d2f;font-size:12.5px;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <aside class="side">
+    <div class="brand">工程记录</div>
+    <div class="search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input placeholder="搜索">
+    </div>
+    <div class="navs" id="navs"></div>
+  </aside>
+
+  <main class="main">
+    <div class="head">
+      <h1 id="h-title">待办</h1>
+      <div class="sub" id="h-sub"></div>
+    </div>
+    <div class="rows" id="rows"></div>
+    <div class="add">
+      <div class="addbox">
+        <span class="plus">＋</span><input id="addinput" placeholder="添加事项">
+      </div>
+    </div>
+  </main>
+
+  <section class="detail" id="detail"></section>
+</div>
+
+<script>
+const LISTS = [
+  {k:'today', ico:'☀', name:'今天'},
+  {k:'plan',  ico:'▤', name:'计划内'},
+  {k:'all',   ico:'≡', name:'全部'},
+  {k:'done',  ico:'✓', name:'已闭环'},
+  {sep:true},
+  {k:'issue', ico:'⚑', name:'问题'},
+  {k:'task',  ico:'○', name:'待办'},
+  {k:'note',  ico:'▦', name:'记录'}
+];
+
+const D = [
+  {id:1, t:'issue', title:'三层脚手架连墙件缺失，东侧 2 处', cat:'安全', sev:'h', st:'OPEN', due:'2026-08-19', pri:'高', ph:3, note:'已口头通知架子班，明日复查。'},
+  {id:2, t:'issue', title:'B 区柱混凝土蜂窝，需凿除重浇', cat:'质量', sev:'m', st:'OPEN', due:'2026-08-22', pri:'', ph:2, note:''},
+  {id:3, t:'issue', title:'塔吊司机证件复印件未上墙', cat:'安全', sev:'l', st:'OPEN', due:'', pri:'', ph:0, note:''},
+  {id:4, t:'issue', title:'钢筋进场未见质保书', cat:'质量', sev:'m', st:'DONE', due:'', pri:'', ph:1, note:''},
+  {id:5, t:'issue', title:'临边防护栏杆高度不足', cat:'安全', sev:'h', st:'DONE', due:'', pri:'', ph:2, note:''},
+
+  {id:11, t:'task', title:'补测 B 区 3 层混凝土回弹', st:'OPEN', due:'2026-08-21', pri:'高', ph:0, steps:['联系检测单位','准备回弹仪'], note:''},
+  {id:12, t:'task', title:'整理本周监理例会纪要', st:'OPEN', due:'2026-08-21', pri:'', ph:0, steps:[], note:''},
+  {id:13, t:'task', title:'提交 8 月进度款报审表', st:'OPEN', due:'2026-08-22', pri:'', ph:0, steps:[], note:''},
+  {id:14, t:'task', title:'核对钢筋下料单与图纸', st:'OPEN', due:'2026-08-26', pri:'', ph:0, steps:[], note:''},
+  {id:15, t:'task', title:'催甲方确认外墙涂料样板', st:'OPEN', due:'', pri:'', ph:0, steps:[], note:''},
+  {id:16, t:'task', title:'安全教育台账补签', st:'DONE', due:'', pri:'', ph:0, steps:[], note:''},
+  {id:17, t:'task', title:'联系水电班组进场时间', st:'DONE', due:'', pri:'', ph:0, steps:[], note:''},
+
+  {id:21, t:'note', title:'B 区 3 层顶板浇筑完成，实测标高正常', date:'08-20', ph:3, note:''},
+  {id:22, t:'note', title:'今日进场螺纹钢 12 吨，卸货于北侧堆场', date:'08-20', ph:2, note:''},
+  {id:23, t:'note', title:'监理巡场记录：模板支撑间距抽查合格', date:'08-19', ph:1, note:''},
+  {id:24, t:'note', title:'雨后现场排水情况', date:'08-18', ph:2, note:''}
+];
+
+const TODAY = '2026-08-21';
+const LABEL = {issue:'问题', task:'待办', note:'记录'};
+const SEVTXT = {h:'高', m:'中', l:'低'};
+const THCLS = ['', 'b', 'c', ''];
+let cur = 'task', sel = null, showDone = false;
+
+function dayDiff(a,b){ return Math.round((new Date(b) - new Date(a)) / 864e5); }
+function due2txt(d){
+  if(!d) return null;
+  if(d === TODAY) return {s:'今天'};
+  if(d < TODAY) return {s:'逾期 ' + dayDiff(d,TODAY) + ' 天', over:true};
+  const dd = dayDiff(TODAY,d);
+  if(dd === 1) return {s:'明天'};
+  if(dd <= 6) return {s:'周' + '日一二三四五六'[new Date(d).getDay()]};
+  return {s: d.slice(5).replace('-','月') + '日'};
+}
+function bucket(d){
+  if(!d) return '无日期';
+  if(d < TODAY) return '已逾期';
+  if(d === TODAY) return '今天';
+  if(dayDiff(TODAY,d) === 1) return '明天';
+  if(dayDiff(TODAY,d) <= 6) return '本周';
+  return '以后';
+}
+function poolOf(k){
+  if(k === 'all')   return D.filter(x => x.st !== 'DONE' || x.t === 'note');
+  if(k === 'done')  return D.filter(x => x.st === 'DONE');
+  if(k === 'today') return D.filter(x => x.st === 'OPEN' && x.due === TODAY);
+  if(k === 'plan')  return D.filter(x => x.st === 'OPEN' && x.due);
+  return D.filter(x => x.t === k);
+}
+function count(k){
+  return poolOf(k).filter(x => x.t === 'note' || x.st !== 'DONE').length;
+}
+
+function renderNav(){
+  document.getElementById('navs').innerHTML = LISTS.map(l => {
+    if(l.sep) return '<div class="sep"></div>';
+    const n = count(l.k);
+    return '<div class="nav ' + (l.k === cur ? 'on' : '') + '" data-k="' + l.k + '">' +
+           '<span class="ico">' + l.ico + '</span>' + l.name +
+           (n ? '<span class="n">' + n + '</span>' : '') + '</div>';
+  }).join('');
+  document.querySelectorAll('.nav').forEach(e => {
+    e.onclick = () => { cur = e.dataset.k; sel = null; showDone = false; render(); };
+  });
+}
+
+function thumbs(n, cls){
+  let s = '';
+  for(let i = 0; i < n; i++) s += '<div class="th ' + THCLS[i % 4] + '"></div>';
+  return s;
+}
+
+function rowHTML(x, grp){
+  const on = sel === x.id ? ' sel' : '';
+  if(x.t === 'note'){
+    const mm = x.date.split('-')[0], dd = x.date.split('-')[1];
+    return '<div class="row' + on + '" data-id="' + x.id + '">' +
+      '<div class="datechip"><b>' + dd + '</b><i>' + mm + '月</i></div>' +
+      '<div class="body"><div class="title">' + x.title + '</div>' +
+      (x.ph ? '<div class="thumbs">' + thumbs(Math.min(x.ph,3)) + '</div>' : '') +
+      '</div></div>';
+  }
+  const dt = due2txt(x.due), done = x.st === 'DONE';
+  const meta = [];
+  if(cur === 'today' || cur === 'plan' || cur === 'all' || cur === 'done') meta.push('<span class="tag">' + LABEL[x.t] + '</span>');
+  if(x.t === 'issue') meta.push('<span class="sev ' + x.sev + '"></span>' + x.cat);
+  // 分组标题已经说了「今天／明天」，行内不再重复；逾期天数、周几、具体日期仍然有信息量
+  if(dt && !done && dt.s !== grp) meta.push('<span class="' + (dt.over ? 'over' : '') + '">' + dt.s + '</span>');
+  if(x.steps && x.steps.length) meta.push('0/' + x.steps.length + ' 步骤');
+  if(x.ph) meta.push('📎 ' + x.ph);
+  return '<div class="row' + on + (done ? ' done' : '') + '" data-id="' + x.id + '">' +
+    '<div class="circle" data-tog="' + x.id + '"><svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg></div>' +
+    '<div class="body"><div class="title">' + x.title + '</div>' +
+    (meta.length ? '<div class="meta">' + meta.join('<span class="dot"></span>') + '</div>' : '') +
+    '</div>' +
+    (x.pri === '高' && !done ? '<div class="pri high">⚑</div>' : '') +
+    '</div>';
+}
+
+function render(){
+  renderNav();
+  const L = LISTS.find(l => l.k === cur);
+  document.getElementById('h-title').textContent = L.name;
+  const p = poolOf(cur);
+  const open = p.filter(x => x.st !== 'DONE');
+  const done = p.filter(x => x.st === 'DONE');
+
+  let sub;
+  if(cur === 'note') sub = p.length + ' 条 · 按日期倒序 · 记录不参与闭环';
+  else if(cur === 'done') sub = p.length + ' 条已闭环 · 点圆圈可撤销';
+  else sub = open.length + ' 条未闭环 · 按截止分节';
+  document.getElementById('h-sub').textContent = sub;
+
+  let html = '';
+  if(cur === 'note'){
+    html += '<div class="note-banner">记录是流水，没有圆圈、不参与闭环。历史 6 条已在迁移时统一归档。</div>';
+    let last = '';
+    p.forEach(x => {
+      if(x.date !== last){ last = x.date; html += '<div class="group">' + x.date.replace('-','月') + '日</div>'; }
+      html += rowHTML(x);
+    });
+  } else if(cur === 'done'){
+    p.forEach(x => html += rowHTML(x));
+  } else {
+    const order = ['已逾期','今天','明天','本周','以后','无日期'];
+    const g = {};
+    open.forEach(x => { const b = bucket(x.due); (g[b] = g[b] || []).push(x); });
+    order.forEach(b => {
+      if(!g[b]) return;
+      html += '<div class="group ' + (b === '已逾期' ? 'warn' : '') + '">' + b + '</div>';
+      g[b].forEach(x => html += rowHTML(x, b));
+    });
+    if(done.length){
+      html += '<div class="fold' + (showDone ? ' open' : '') + '" id="fold"><span>▸</span>已闭环 ' + done.length + '</div>';
+      if(showDone) done.forEach(x => html += rowHTML(x));
+    }
+  }
+  document.getElementById('rows').innerHTML = html;
+  document.getElementById('addinput').placeholder =
+    cur === 'issue' ? '添加问题' : cur === 'note' ? '添加记录' : '添加事项';
+
+  document.querySelectorAll('.row').forEach(e => {
+    e.onclick = () => { sel = +e.dataset.id; render(); };
+  });
+  document.querySelectorAll('.circle[data-tog]').forEach(e => {
+    e.onclick = ev => {
+      ev.stopPropagation();
+      const x = D.find(v => v.id === +e.dataset.tog);
+      x.st = x.st === 'DONE' ? 'OPEN' : 'DONE';
+      render();
+    };
+  });
+  const f = document.getElementById('fold');
+  if(f) f.onclick = () => { showDone = !showDone; render(); };
+  renderDetail();
+}
+
+function renderDetail(){
+  const el = document.getElementById('detail');
+  const x = D.find(v => v.id === sel);
+  if(!x){
+    el.innerHTML = '<div class="empty">选中一条事项查看详情<br>' +
+      '<span style="font-size:12px">三类共用同一套详情组件，只是槽位不同</span></div>';
+    return;
+  }
+  const done = x.st === 'DONE';
+  let h = '<div class="dwrap">';
+
+  h += '<div class="card"><div class="dtitle">';
+  if(x.t !== 'note'){
+    h += '<div class="circle" style="' + (done ? 'background:#b6bdc6;border-color:#b6bdc6' : '') + '">' +
+         '<svg viewBox="0 0 24 24" style="opacity:' + (done ? 1 : 0) + '"><path d="M5 13l4 4L19 7"/></svg></div>';
+  }
+  h += '<div class="t" style="' + (done ? 'color:var(--faint);text-decoration:line-through' : '') + '">' + x.title + '</div></div>';
+
+  if(x.t === 'task'){
+    (x.steps || []).forEach(s => h += '<div class="step"><div class="sq"></div>' + s + '</div>');
+    h += '<div class="step" style="color:var(--muted)"><div class="sq" style="border-style:dashed"></div>添加步骤</div>';
+  }
+  h += '</div>';
+
+  h += '<div class="card">';
+  if(x.t === 'issue'){
+    h += '<div class="r"><span class="k">分类</span><span class="v">' + x.cat + '</span></div>';
+    h += '<div class="r"><span class="k">严重度</span><span class="v">' +
+         '<span class="sev ' + x.sev + '" style="display:inline-block;margin-right:6px"></span>' + SEVTXT[x.sev] + '</span></div>';
+  }
+  if(x.t !== 'note'){
+    h += '<div class="r"><span class="k">截止</span><span class="v ' + (x.due ? '' : 'ph') + '">' +
+         (x.due ? x.due.replace(/-/g,'/') : '添加截止日期') + '</span></div>';
+    h += '<div class="r"><span class="k">优先级</span><span class="v ' + (x.pri ? '' : 'ph') + '">' + (x.pri || '普通') + '</span></div>';
+  } else {
+    h += '<div class="r"><span class="k">日期</span><span class="v">2026/' + x.date.replace('-','/') + '</span></div>';
+  }
+  h += '<div class="r" style="align-items:flex-start"><span class="k">备注</span><span class="v ' + (x.note ? '' : 'ph') + '">' +
+       (x.note || '添加备注') + '</span></div>';
+  h += '</div>';
+
+  if(x.ph){
+    h += '<div class="card"><div class="r" style="border-bottom:0;padding-bottom:0">' +
+         '<span class="k">照片</span><span class="pill">' + x.ph + ' 张</span></div>' +
+         '<div class="grid">' + thumbs(x.ph) + '</div></div>';
+  }
+
+  h += '<div class="card"><div class="r" style="color:var(--muted);font-size:13px">时间线 · 3 条</div></div>';
+  h += '</div>';
+  h += '<div class="dfoot"><span>创建于 2026/08/18</span><button title="删除">🗑</button></div>';
+  el.innerHTML = h;
+}
+
+render();
+</script>
+</body>
+</html>

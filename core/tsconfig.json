@@ -1,0 +1,19 @@
+{
+  // core —— 业务与数据。**不依赖 Electron。**
+  //
+  // 注意：下面那行 "types": ["node"] **管不住这件事**。types 只限制自动引入的 @types，
+  // 显式 `import { app } from 'electron'` 照样能解析成功（实测过，tsc 一声不吭）。
+  // 真正拦住它的是 build/check-boundaries.mjs，串在 npm run typecheck 里。
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    // 数据层，数组下标返回 undefined 是真会发生的事，让它显式
+    "noUncheckedIndexedAccess": true,
+    // TS 6.0 起 paths 不再需要 baseUrl，直接相对本文件所在目录解析
+    "paths": { "@core/*": ["./src/*"] }
+  },
+  "include": ["src"]
+}

@@ -1,0 +1,196 @@
+/* Transport 适配器：内存假数据（**仅开发模式**）
+ *
+ * `设计\01-架构` §5.4：DevPanel 的「数据场景」开关在接真 API 之后必须保住——
+ * 极端数据（空 / 500 条 / 超长标题 / 20 张照片）的目验以后还要用。
+ * 但**禁止为了 500 条场景往真库灌测试数据**。
+ *
+ * 所以做成第二个 Transport 实现：同一个 `AppClient` 接口，另一套后端。
+ * DevPanel 切场景 = 换 transport，组件一行不动——
+ * 这正是 §2.1 那个「renderer 只依赖一个接口」的设计顺手换来的第三个用途
+ * （前两个是本机 IPC 和阶段 4 的远程 HTTP）。
+ *
+ * **领域计算复用真的那一份**（`@core/domain/item.ts`）：
+ * 假的只有存储和传输，闭环/撤销/重复推进的规则不能有第二套，
+ * 否则「原型上是对的、真库上是错的」这种问题会重新出现。
+ */
+
+import type { Transport } from '@core/client.ts'
+import { ClientError } from '@core/client.ts'
+import type { Item } from '@core/types.ts'
+import { closable } from '@core/types.ts'
+import { setStatus, toggleDone, toggleMyDay, DomainError } from '@core/domain/item.ts'
+import { seed, type Scenario } from '../mock/data'
+
+export type NetMode = 'instant' | 'slow' | 'fail'
+
+export const NET_LABEL: Record<NetMode, string> = {
+  instant: '即时',
+  slow: '慢 300ms',
+  fail: '必失败',
+}
+
+export interface MockOptions {
+  scenario: Scenario
+  net: NetMode
+  /** DevPanel 可以改「今天」，用来验日切与逾期边界 */
+  today: () => string
+}
+
+/** 假 API 的存在意义：**逼界面面对「慢」和「失败」**。
+ *  静态原型只演快乐路径，而 bug 有一半藏在
+ *  「慢的时候界面什么样、失败了怎么回滚、中栏和右栏谁先变」这三件事里。 */
+const delay = (net: NetMode): Promise<void> =>
+  net === 'instant' ? Promise.resolve() : new Promise(r => setTimeout(r, 300))
+
+export function createMockTransport(opts: MockOptions): Transport {
+  let items: Item[] = seed(opts.scenario)
+  let mockFilters: { id: string; name: string; filter: unknown; sortOrder: number }[] = []
+  let mockSeq = 0
+  let revision = 0
+  const listeners = new Set<(rev: number) => void>()
+  let nowMs = Date.now()
+
+  const find = (id: string): Item => {
+    const it = items.find(x => x.id === id)
+    if (!it) throw new ClientError('NOT_FOUND', '事项不存在')
+    return it
+  }
+
+  /** 把 domain 算出的 patch 落到内存数组上。真实现落的是 SQLite，规则是同一份。 */
+  const apply = (id: string, compute: (it: Item, env: { nowMs: number; today: string }) => { patch: Partial<Item> }) => {
+    const before = find(id)
+    // 时钟往前走一点，好让版本戳像真的一样单调
+    nowMs += 1
+    const env = { nowMs, today: opts.today() }
+    let change
+    try {
+      change = compute(before, env)
+    } catch (e) {
+      if (e instanceof DomainError) throw new ClientError(e.code as never, e.message)
+      throw e
+    }
+    const after = { ...before, ...change.patch } as Item
+    items = items.map(x => (x.id === id ? after : x))
+    return { item: after, revision: ++revision }
+  }
+
+  return {
+    async send(method, params) {
+      await delay(opts.net)
+      if (opts.net === 'fail') throw new ClientError('INTERNAL', '写入被拒绝（DevPanel 设了必失败）')
+
+      const p = (params ?? {}) as Record<string, string>
+      switch (method) {
+        case 'items.list': {
+          let out = items
+          if (p['type']) out = out.filter(it => it.type === p['type'])
+          if (p['status']) out = out.filter(it => it.status === p['status'])
+          if (p['search']) {
+            const q = p['search'].toLowerCase()
+            out = out.filter(it =>
+              it.text.toLowerCase().includes(q) || (it.note ?? '').toLowerCase().includes(q))
+          }
+          return out
+        }
+        case 'items.get':
+          return find(p['id']!)
+        case 'items.counts': {
+          const alive = (it: Item): boolean => it.status !== 'DONE' || !closable(it.type)
+          return {
+            SITE_ISSUE: items.filter(it => it.type === 'SITE_ISSUE' && it.status !== 'DONE').length,
+            WORK_TASK: items.filter(it => it.type === 'WORK_TASK' && it.status !== 'DONE').length,
+            WORK_NOTE: items.filter(it => it.type === 'WORK_NOTE').length,
+            all: items.filter(alive).length,
+            done: items.filter(it => it.status === 'DONE' && closable(it.type)).length,
+          }
+        }
+        case 'items.toggleDone':
+          return notify(apply(p['id']!, toggleDone))
+        case 'items.setStatus':
+          return notify(apply(p['id']!, (it, env) => setStatus(it, p['status'] as never, env)))
+        case 'items.toggleMyDay':
+          return notify(apply(p['id']!, toggleMyDay))
+        /* 阶段 2 新增的几个。假后端只做到「不炸、语义对」，
+         * 不复刻墓碑与发件箱——那些是真库的事，DevPanel 场景验的是界面。 */
+        case 'items.create': {
+          const id = `mock-${++mockSeq}`
+          nowMs += 1
+          const it = {
+            id, type: p['type'], status: 'OPEN', text: String(p['text']).trim(),
+            businessDate: opts.today(), createdBy: 'pc',
+            createdAtMs: nowMs, updatedAtMs: nowMs, statusUpdatedAtMs: nowMs,
+            dueAt: p['dueAt'], myDayDate: p['myDayDate'],
+            photos: [], tags: [], priority: 'normal',
+            category: p['type'] === 'SITE_ISSUE' ? '安全' : undefined,
+            steps: p['type'] === 'WORK_TASK' ? [] : undefined,
+            timeline: [],
+          } as unknown as Item
+          items = [it, ...items]
+          return notify({ item: it, revision: ++revision })
+        }
+        case 'items.patch': {
+          const { id, ...rest } = params as Record<string, unknown> & { id: string }
+          const before = find(id)
+          nowMs += 1
+          const after = { ...before, ...rest, updatedAtMs: nowMs } as Item
+          items = items.map(x => (x.id === id ? after : x))
+          return notify({ item: after, revision: ++revision })
+        }
+        case 'items.delete': {
+          find(p['id']!)
+          items = items.filter(x => x.id !== p['id'])
+          return notify({ id: p['id'], revision: ++revision })
+        }
+        case 'items.batch': {
+          const { ids, op, status, priority } = params as
+            { ids: string[]; op: string; status?: string; priority?: string }
+          const done: string[] = []
+          const failed: { id: string; code: string }[] = []
+          for (const id of ids) {
+            try {
+              if (op === 'delete') { find(id); items = items.filter(x => x.id !== id) }
+              else if (op === 'status') apply(id, (it, env) => setStatus(it, status as never, env))
+              else if (op === 'priority') {
+                find(id)
+                items = items.map(x => (x.id === id ? { ...x, priority } as Item : x))
+              } else if (op === 'myDay') {
+                const b = find(id)
+                if (b.myDayDate === opts.today()) throw new ClientError('NO_CHANGE', '已在')
+                items = items.map(x => (x.id === id ? { ...x, myDayDate: opts.today() } as Item : x))
+              }
+              done.push(id)
+            } catch (e) {
+              failed.push({ id, code: e instanceof ClientError ? e.code : 'INTERNAL' })
+            }
+          }
+          return notify({ done, failed, revision: ++revision })
+        }
+        /* 保存的筛选在假后端里只存内存 —— DevPanel 场景本来就是一次性的 */
+        case 'filters.list': return mockFilters
+        case 'filters.save': {
+          const id = (p['id'] as string | undefined) ?? `mf-${++mockSeq}`
+          const raw = (params ?? {}) as Record<string, unknown>
+          const f = { id, name: p['name'], filter: raw['filter'], sortOrder: mockFilters.length }
+          mockFilters = [...mockFilters.filter(x => x.id !== id), f as never]
+          return f
+        }
+        case 'filters.delete':
+          mockFilters = mockFilters.filter(x => x.id !== p['id'])
+          return { id: p['id'] }
+
+        default:
+          throw new ClientError('UNKNOWN_METHOD', '未知方法')
+      }
+    },
+
+    onChange(cb) {
+      listeners.add(cb)
+      return () => { listeners.delete(cb) }
+    },
+  }
+
+  function notify<T extends { revision: number }>(r: T): T {
+    for (const cb of listeners) cb(r.revision)
+    return r
+  }
+}

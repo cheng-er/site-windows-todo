@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0",
+  "protocol_version": "1.1",
+  "capabilities": {
+    "canonical_three_types": true,
+    "canonical_three_statuses": true,
+    "field_presence": true,
+    "tombstones": true
+  },
+  "generated_at": "2026-08-22T20:51:55+08:00",
+  "events": [
+    {
+      "event": "status",
+      "item_id": "pc-t0-undo-20260822",
+      "payload": {
+        "status": "未处理",
+        "canonical_status": "OPEN",
+        "status_updated_at_ms": 1787403115103
+      }
+    }
+  ]
+}

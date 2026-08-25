@@ -1,0 +1,214 @@
+import { useMemo, useState } from 'react'
+import type { Item, Severity } from '../types'
+import { ISSUE_CATEGORIES, SEVERITY_LABEL, closable } from '../types'
+import { parse, today } from '../lib/date'
+
+/* 图表决策记录（改之前先读）：
+ *
+ * 形式：闭环率、逾期数这类是「一个数」，用统计瓦片，不画图——给一个数配饼图是浪费。
+ *       分类分布 / 严重度分布是「量值比较」，横向条形；顺序型不需要色相，
+ *       所以一律 --chart-1 单色，身份靠左侧文字和严重度圆点带。
+ *       近 8 周新增/闭环是「随时间变化的两个序列」，分组柱状。
+ *
+ * 颜色：只有趋势图是分类色（两序列），用 --chart-1 / --chart-2，
+ *       已过 dataviz 校验器全项 PASS。tritan ΔE 6.6 落在下限带，
+ *       所以图例常驻 + 每组固定左右顺序 + hover 直接读数（次要编码），
+ *       不允许只靠颜色分辨。
+ *
+ * 无障碍：两序列有图例；提供表格视图；网格线退到 --chart-grid。
+ */
+
+const MS_DAY = 864e5
+
+type Bar = { key: string; label: string; value: number; sub?: string; dot?: Severity }
+
+function HBars({ title, bars, note }: { title: string; bars: Bar[]; note?: string }) {
+  const max = Math.max(1, ...bars.map(b => b.value))
+  const empty = bars.every(b => b.value === 0)
+  return (
+    <section className="chart-card">
+      <h2 className="chart-title">{title}</h2>
+      {empty ? (
+        <div className="chart-empty">还没有数据</div>
+      ) : (
+        <div className="hbars">
+          {bars.map(b => (
+            <div className="hbar-row" key={b.key} title={`${b.label}：${b.value} 条`}>
+              <div className="hbar-label">
+                {b.dot && <span className={`sev-dot ${b.dot}`} />}
+                {b.label}
+              </div>
+              <div className="hbar-track">
+                <div className="hbar-fill" style={{ width: `${(b.value / max) * 100}%` }} />
+              </div>
+              <div className="hbar-value num">{b.value}{b.sub && <span className="hbar-sub">{b.sub}</span>}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {note && <div className="chart-note">{note}</div>}
+    </section>
+  )
+}
+
+export function StatsView({ items }: { items: Item[] }) {
+  const [tableView, setTableView] = useState(false)
+  const t = today()
+
+  const s = useMemo(() => {
+    const closables = items.filter(it => closable(it.type))
+    const openItems = closables.filter(it => it.status !== 'DONE')
+    const doneItems = closables.filter(it => it.status === 'DONE')
+    const overdue = openItems.filter(it => it.dueAt && it.dueAt < t)
+    const issues = items.filter(it => it.type === 'SITE_ISSUE')
+
+    // 近 8 周，周一为界
+    const monday = parse(t)
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7))
+    const weeks = Array.from({ length: 8 }, (_, i) => {
+      const start = new Date(monday.getTime() - (7 - i) * 7 * MS_DAY)
+      const end = start.getTime() + 7 * MS_DAY
+      return {
+        label: `${start.getMonth() + 1}/${start.getDate()}`,
+        start: start.getTime(),
+        end,
+        created: items.filter(it => it.createdAtMs >= start.getTime() && it.createdAtMs < end).length,
+        closed: closables.filter(it => it.status === 'DONE'
+          && it.statusUpdatedAtMs >= start.getTime() && it.statusUpdatedAtMs < end).length,
+      }
+    })
+
+    // 从业务日算，不用 Date.now()：
+    //   ① render 期间读墙钟是不纯的，重渲染时"近 7 天"的边界会跳
+    //   ② 这样才跟 DevPanel 里改「今天」一致，否则改了日期统计不动
+    const weekAgo = parse(t).getTime() - 7 * MS_DAY
+    return {
+      open: openItems.length,
+      done: doneItems.length,
+      overdue: overdue.length,
+      rate: closables.length ? Math.round(doneItems.length / closables.length * 100) : 0,
+      newThisWeek: items.filter(it => it.createdAtMs >= weekAgo).length,
+      closedThisWeek: closables.filter(it => it.status === 'DONE' && it.statusUpdatedAtMs >= weekAgo).length,
+      byCategory: ISSUE_CATEGORIES.map(c => ({
+        key: c, label: c,
+        value: issues.filter(it => it.category === c).length,
+        sub: ` / 未闭环 ${issues.filter(it => it.category === c && it.status !== 'DONE').length}`,
+      })) as Bar[],
+      bySeverity: (['high', 'mid', 'low'] as Severity[]).map(v => ({
+        key: v, label: SEVERITY_LABEL[v], dot: v,
+        value: issues.filter(it => it.severity === v).length,
+      })) as Bar[],
+      weeks,
+      issuesTotal: issues.length,
+    }
+  }, [items, t])
+
+  const wMax = Math.max(1, ...s.weeks.flatMap(w => [w.created, w.closed]))
+  const lastIdx = s.weeks.length - 1
+
+  return (
+    <main className="listpane statsview">
+      <div className="listpane-head">
+        <div className="listpane-head-top">
+          <div>
+            <h1>统计</h1>
+            <div className="sub">全部取自当前载入的数据，实时算，不落库</div>
+          </div>
+          <div className="head-tools">
+            <button className="tool" aria-pressed={tableView} onClick={() => setTableView(v => !v)}>
+              {tableView ? '看图' : '看表'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="stats-scroll">
+        {/* ── 统计瓦片：一个数就是一个数，不画图 ── */}
+        <div className="tiles">
+          <div className="tile">
+            <div className="tile-value num">{s.rate}<span className="tile-unit">%</span></div>
+            <div className="tile-label">闭环率</div>
+            <div className="tile-sub num">{s.done} / {s.done + s.open}</div>
+          </div>
+          <div className="tile">
+            <div className="tile-value num">{s.open}</div>
+            <div className="tile-label">未闭环</div>
+          </div>
+          <div className={`tile${s.overdue ? ' alert' : ''}`}>
+            <div className="tile-value num">{s.overdue}</div>
+            <div className="tile-label">已逾期</div>
+            {s.overdue > 0 && <div className="tile-sub">需要处理</div>}
+          </div>
+          <div className="tile">
+            <div className="tile-value num">{s.newThisWeek}</div>
+            <div className="tile-label">近 7 天新增</div>
+          </div>
+          <div className="tile">
+            <div className="tile-value num">{s.closedThisWeek}</div>
+            <div className="tile-label">近 7 天闭环</div>
+          </div>
+        </div>
+
+        {tableView ? (
+          <section className="chart-card">
+            <h2 className="chart-title">数据表</h2>
+            <table className="stats-table">
+              <caption>与上方图表同源，供读屏与复制粘贴用</caption>
+              <thead><tr><th>维度</th><th>项</th><th className="num">数量</th></tr></thead>
+              <tbody>
+                {s.byCategory.map(b => (
+                  <tr key={`c${b.key}`}><td>问题分类</td><td>{b.label}</td><td className="num">{b.value}</td></tr>
+                ))}
+                {s.bySeverity.map(b => (
+                  <tr key={`s${b.key}`}><td>严重度</td><td>{b.label}</td><td className="num">{b.value}</td></tr>
+                ))}
+                {s.weeks.map(w => (
+                  <tr key={`w${w.label}`}><td>周（{w.label} 起）</td><td>新增 / 闭环</td>
+                    <td className="num">{w.created} / {w.closed}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        ) : (
+          <>
+            <HBars title="问题按分类" bars={s.byCategory}
+              note={`共 ${s.issuesTotal} 条问题。分类是协议必填字段，走同步。`} />
+            <HBars title="问题按严重度" bars={s.bySeverity}
+              note="严重度是电脑本地字段，不同步。" />
+
+            {/* ── 两序列：图例常驻 + 固定左右顺序 + hover 读数，不靠颜色单打 ── */}
+            <section className="chart-card">
+              <div className="chart-head">
+                <h2 className="chart-title">近 8 周 · 新增与闭环</h2>
+                <div className="legend">
+                  <span className="legend-item"><i className="swatch s1" />新增</span>
+                  <span className="legend-item"><i className="swatch s2" />闭环</span>
+                </div>
+              </div>
+              <div className="wbars" role="img" aria-label="近 8 周每周新增与闭环数量">
+                {s.weeks.map((w, i) => (
+                  <div className="wcol" key={w.label}>
+                    <div className="wbar-pair">
+                      <div className="wbar s1" style={{ height: `${(w.created / wMax) * 100}%` }}
+                        title={`${w.label} 起这一周 · 新增 ${w.created} 条`}>
+                        {i === lastIdx && w.created > 0 && <span className="wbar-tag num">{w.created}</span>}
+                      </div>
+                      <div className="wbar s2" style={{ height: `${(w.closed / wMax) * 100}%` }}
+                        title={`${w.label} 起这一周 · 闭环 ${w.closed} 条`}>
+                        {i === lastIdx && w.closed > 0 && <span className="wbar-tag num">{w.closed}</span>}
+                      </div>
+                    </div>
+                    <div className="wcol-label num">{w.label}</div>
+                  </div>
+                ))}
+              </div>
+              <div className="chart-note">
+                只给最后一周标数，其余悬停可读——每根都标会把图糊死。
+              </div>
+            </section>
+          </>
+        )}
+      </div>
+    </main>
+  )
+}

@@ -1,0 +1,12 @@
+{
+  // 根 tsconfig 只管构建脚本本身。
+  // 三个真正的项目在 core/ main/ app/ 各自的 tsconfig.json 里。
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "module": "esnext",
+    "moduleResolution": "bundler"
+  },
+  "include": ["vite.config.ts"]
+}

@@ -1,0 +1,413 @@
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
+import './styles/tokens.css'
+import './styles/app.css'
+import './styles/views.css'
+import './styles/shapes.css'
+
+import type { CanonicalStatus, Item, ViewKey } from './types'
+import { closable } from './types'
+import { setToday, today as todayKey } from './lib/date'
+import { isInMyDay } from './lib/item'
+import { matches, type Filter } from './lib/filter'
+import { type Scenario } from './mock/data'
+import { type NetMode } from './lib/mock-transport'
+import { createBackend } from './lib/backend'
+import { hasBridge, onFocusItem, onQuickAdd } from './lib/ipc-transport'
+
+import { useActions, useChangeSubscription, useItems, useSavedFilters, useTemplates } from './lib/queries'
+import { useSyncUi } from './lib/sync-ui'
+import { useRemoteUi } from './lib/remote-ui'
+import { checkSession, isRemotePage } from './lib/http-transport'
+import { RemoteLogin } from './components/RemoteLogin'
+
+import { Sidebar, type Page } from './components/Sidebar'
+import { CalendarView } from './components/CalendarView'
+import { StatsView } from './components/StatsView'
+import { SettingsView } from './components/SettingsView'
+import { ListPane, VIEW_TITLE, composeType } from './components/ListPane'
+import { DetailPane } from './components/DetailPane'
+import { ConfirmDialog } from './components/Popover'
+import { PhotoViewer } from './components/PhotoViewer'
+import { SystemShapes } from './components/SystemShapes'
+
+/* DevPanel 与系统形态稿**只在开发模式加载**（`01-架构` §5.4）。
+ *
+ * 用 lazy + 条件渲染而不是简单的 `{DEV && <DevPanel/>}`：
+ * 后者留着顶层 import，模块照样进 bundle，正式版里仍然带着一份
+ * 只有开发时才用的代码（实测打包产物里能搜到「状态开关」四个字）。
+ * lazy 让它成为独立 chunk，`import.meta.env.DEV` 为 false 时根本不去取。 */
+const DevPanel = lazy(() => import('./components/DevPanel').then(m => ({ default: m.DevPanel })))
+
+/* QueryClient 建在模块级：它是缓存本身，跟着组件重建会把缓存一起丢掉。
+ * retry 关掉——写方法已经带幂等键，但**读方法自动重试会掩盖真实的故障**，
+ * 而我们恰恰要在 DevPanel 切「必失败」时看到失败。 */
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+})
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <RemoteGate>
+        <AppInner />
+      </RemoteGate>
+    </QueryClientProvider>
+  )
+}
+
+/**
+ * 远程浏览器的登录闸。**本机窗口原样穿过**——
+ * `isRemotePage()` 判的是「没有 contextBridge ＋ 页面是 https」，
+ * Electron 窗口两条都不满足。
+ *
+ * 放在 `AppInner` 外面而不是里面：里面有几十个 hook，
+ * 而登录与否会切换整棵树，夹在 hooks 中间早退会破坏 hooks 顺序。
+ */
+function RemoteGate({ children }: { children: React.ReactNode }) {
+  const remote = isRemotePage()
+  const [authed, setAuthed] = useState<boolean | null>(remote ? null : true)
+
+  useEffect(() => {
+    if (!remote) return
+    void checkSession().then(setAuthed)
+  }, [remote])
+
+  if (!remote) return <>{children}</>
+  /* 还在问服务器。**这一帧不能渲染登录页**——
+   * 已登录的人每次刷新都闪一下登录框，看着像被登出了。 */
+  if (authed === null) return <div className="app" />
+  if (!authed) return <RemoteLogin onDone={() => setAuthed(true)} />
+  return <>{children}</>
+}
+
+function AppInner() {
+  /* **必须在任何 hook 之前** —— 早退夹在 hooks 中间会破坏 hooks 顺序。
+   * 这个条件在应用生命周期内不变（取决于 preload 有没有加载），所以早退是安全的。
+   *
+   * 后端不可用时**如实报错，不给假数据**。这一屏很丑但必须有：
+   * 静默退到假数据会让人往里记东西，然后发现全没了——那比白屏严重得多。
+   * （开发模式不走这条：浏览器里直接打开原型是合法用法，那时用假数据。） */
+  /* 远程浏览器没有 contextBridge，但它有 HTTP 后端 —— **不能落进这个分支**，
+   * 否则远程页面永远显示「无法连接到数据」。 */
+  if (!import.meta.env.DEV && !hasBridge() && !isRemotePage()) {
+    return (
+      <div className="app" style={{ display: 'grid', placeItems: 'center' }}>
+        <div style={{ maxWidth: 420, textAlign: 'center', color: 'var(--text-2)' }}>
+          <div style={{ fontSize: 'var(--fs-lg)', color: 'var(--text-1)', marginBottom: 8 }}>
+            无法连接到数据
+          </div>
+          <div style={{ fontSize: 'var(--fs-sm)', lineHeight: 1.7 }}>
+            主进程没有把接口注入进来（preload 未加载）。
+            <br />
+            请重启应用。若反复出现，把 startup-check.json 发出来。
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  const [view, setView] = useState<ViewKey>('WORK_TASK')
+  const [page, setPage] = useState<Page>('list')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [toasts, setToasts] = useState<{ id: number; text: string }[]>([])
+
+  const [filter, setFilter] = useState<Filter>({})
+  const [savedId, setSavedId] = useState<string | null>(null)
+
+  const [selecting, setSelecting] = useState(false)
+  const [checkedIds, setChecked] = useState<Set<string>>(new Set())
+  /**
+   * 全局快捷键按下的次数。计数器不是布尔——布尔要「用完置回」，
+   * 而且连按两次时第二次会因为值没变被丢掉。
+   */
+  const [quickAddNonce, setQuickAdd] = useState(0)
+  const [confirmingBatch, setConfirmingBatch] = useState(false)
+  const [viewer, setViewer] = useState<{ itemId: string; index: number } | null>(null)
+  const [shapes, setShapes] = useState(false)
+
+  // ── DevPanel ──
+  const [scenario, setScenario] = useState<Scenario>('normal')
+  const [net, setNet] = useState<NetMode>('instant')
+  const [theme, setTheme] = useState<'light' | 'dark'>('light')
+  const [todayOverride, setTodayOverride] = useState(todayKey())
+
+  useEffect(() => { document.documentElement.setAttribute('data-theme', theme) }, [theme])
+
+  /* 后端在这里选。scenario / net 一变就换一个 —— 换的是 transport，
+   * 组件一行不动，这是 §2.1 那个「renderer 只依赖一个接口」的直接好处。 */
+  const backend = useMemo(
+    () => createBackend({ scenario, net, today: () => todayOverride }),
+    [scenario, net, todayOverride])
+
+  const qc = useQueryClient()
+
+  useChangeSubscription(backend.client!, qc)
+  const itemsQuery = useItems(backend.client!)
+  const items = useMemo(() => itemsQuery.data ?? [], [itemsQuery.data])
+  const loading = itemsQuery.isPending
+
+  // 必须在 render 期间同步设置，不能放 effect 里：
+  // effect 在 render 之后才跑，下面的 useMemo 会先拿旧的"今天"算一遍，
+  // 界面就要闪一帧旧分组。
+  setToday(todayOverride)
+
+  /* 点了提醒通知 → main 让界面定位到那一条（阶段 2e）。
+   * 先切回列表页再选中：用户可能正停在统计或设置页，
+   * 只 setSelectedId 的话什么都不会发生，那比不响应更让人困惑。 */
+  useEffect(() => onFocusItem(id => {
+    setPage('list')
+    setView('all')
+    setSavedId(null)
+    setQuery('')
+    setSelectedId(id)
+  }), [])
+
+  /* 全局快捷键 `Ctrl+Alt+N` → 光标进「添加」框。
+   *
+   * **先把视图切到能添加的状态再计数**：搜索中、多选中、已闭环视图里
+   * 根本没有添加框，只 bump 计数的话快捷键看着毫无反应——
+   * 那比不做还糟，用户不会知道是视图的问题。 */
+  useEffect(() => onQuickAdd(() => {
+    setPage('list')
+    setSelecting(false)
+    setChecked(new Set())
+    setQuery('')
+    if (view === 'done') setView('all')
+    setQuickAdd(n => n + 1)
+  }), [view])
+
+  // Esc 退出多选
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && selecting) { setSelecting(false); setChecked(new Set()) }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [selecting])
+
+  const toast = (text: string) => {
+    const id = Date.now() + Math.round(performance.now())
+    setToasts(t => [...t, { id, text }])
+    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 3200)
+  }
+
+  /* 乐观更新 ＋ **只回滚受影响的那几条** ＋ 用 main 返回的权威 Item 对账。
+   * 为什么不能用整份快照回滚，见 lib/queries.ts 里 useItemMutation 的注释。 */
+  const act = useActions(backend.client!, toast)
+  const pendingIds = act.pendingIds
+
+  /* 保存的筛选现在落库了（阶段 2c）——重开还在。
+   * 之前是 useState，关掉应用就没了。 */
+  const syncUi = useSyncUi(backend.client!, toast)
+  const remoteUi = useRemoteUi(backend.client!, toast)
+  const savedQuery = useSavedFilters(backend.client!)
+  const templates = useTemplates(backend.client!)
+  const saved = useMemo(() => savedQuery.data ?? [], [savedQuery.data])
+
+  // 查询本身失败（比如 DevPanel 切了「必失败」）也要说话，不能只显示一个空列表
+  useEffect(() => {
+    if (itemsQuery.isError) {
+      const e = itemsQuery.error
+      toast(e instanceof Error ? `载入失败：${e.message}` : '载入失败')
+    }
+    // toast 每次 render 都是新函数，不进依赖表，否则每帧都弹
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemsQuery.isError, itemsQuery.error])
+
+  // ── 视图筛选 ──
+  // 不 memo 的话每次 render 都是新对象，下面 visible 的 useMemo 等于失效
+  const activeFilter = useMemo(
+    () => (savedId ? saved.find(f => f.id === savedId)?.filter ?? {} : filter),
+    [savedId, saved, filter])
+
+  const visible = useMemo(() => {
+    const t = todayOverride
+    const q = query.trim().toLowerCase()
+    let pool: Item[]
+
+    if (q) {
+      pool = items.filter(it =>
+        it.text.toLowerCase().includes(q) ||
+        (it.note ?? '').toLowerCase().includes(q) ||
+        it.tags.some(x => x.toLowerCase().includes(q)))
+    } else if (savedId) {
+      pool = items
+    } else {
+      switch (view) {
+        case 'myday': pool = items.filter(isInMyDay); break
+        case 'today': pool = items.filter(it => it.status !== 'DONE' && it.dueAt && it.dueAt <= t); break
+        case 'plan':  pool = items.filter(it => it.status !== 'DONE' && !!it.dueAt); break
+        case 'all':   pool = items.filter(it => it.status !== 'DONE' || !closable(it.type)); break
+        case 'done':  pool = items.filter(it => it.status === 'DONE' && closable(it.type)); break
+        default:      pool = items.filter(it => it.type === view)
+      }
+    }
+    return pool.filter(it => matches(it, activeFilter, t))
+  }, [items, view, query, activeFilter, savedId, todayOverride])
+
+  const counts = useMemo(() => {
+    const t = todayOverride
+    const alive = (it: Item) => it.status !== 'DONE' || !closable(it.type)
+    return {
+      myday: items.filter(it => isInMyDay(it) && alive(it)).length,
+      today: items.filter(it => it.status !== 'DONE' && it.dueAt && it.dueAt <= t).length,
+      plan:  items.filter(it => it.status !== 'DONE' && !!it.dueAt).length,
+      all:   items.filter(alive).length,
+      done:  items.filter(it => it.status === 'DONE' && closable(it.type)).length,
+      SITE_ISSUE: items.filter(it => it.type === 'SITE_ISSUE' && it.status !== 'DONE').length,
+      WORK_TASK:  items.filter(it => it.type === 'WORK_TASK' && it.status !== 'DONE').length,
+      WORK_NOTE:  items.filter(it => it.type === 'WORK_NOTE').length,
+    } as Record<string, number>
+  }, [items, todayOverride])
+
+  const tags = useMemo(
+    () => [...new Set(items.flatMap(it => it.tags))].sort(),
+    [items])
+
+  const selected = items.find(it => it.id === selectedId) ?? null
+  const viewerItem = viewer ? items.find(it => it.id === viewer.itemId) ?? null : null
+  const checkedList = [...checkedIds]
+
+  const title = savedId ? (saved.find(f => f.id === savedId)?.name ?? '清单') : VIEW_TITLE[view]
+
+  const showsDetail = page === 'list' || page === 'calendar'
+
+  return (
+    <div className={`app${showsDetail ? '' : ' no-detail'}`}>
+      <Sidebar
+        view={view}
+        savedId={savedId}
+        page={page}
+        onPage={p => { setPage(p); setQuery(''); setSelecting(false); setChecked(new Set()) }}
+        onView={v => { setPage('list'); setView(v); setSavedId(null); setQuery(''); setChecked(new Set()) }}
+        onSaved={id => { setPage('list'); setSavedId(id); setQuery(''); setChecked(new Set()) }}
+        counts={counts}
+        query={query}
+        onQuery={setQuery}
+        saved={saved}
+        onDeleteSaved={id => {
+          act.deleteFilter(id)
+          if (savedId === id) setSavedId(null)
+        }}
+      />
+
+      {page === 'calendar' && (
+        <CalendarView items={items} selectedId={selectedId} onSelect={setSelectedId} />
+      )}
+
+      {page === 'stats' && <StatsView items={items} />}
+
+      {page === 'settings' && <SettingsView
+        templates={templates.data ?? []}
+        onTemplateApply={act.applyTemplate}
+        onTemplateDelete={act.deleteTemplate}
+        remote={remoteUi.status}
+        onRemoteConfigure={remoteUi.configure}
+        theme={theme} onTheme={setTheme}
+        sync={syncUi.settings} syncStatus={syncUi.status}
+        onSyncConfigure={syncUi.configure} onSyncNow={syncUi.runNow}
+        onExport={act.exportFile}
+      />}
+
+      {page === 'list' && <ListPane
+        view={view}
+        title={title}
+        items={visible}
+        query={query}
+        filter={savedId ? {} : filter}
+        tags={tags}
+        selectedId={selectedId}
+        pendingIds={pendingIds}
+        loading={loading}
+        selecting={selecting}
+        checkedIds={checkedIds}
+        onSelect={setSelectedId}
+        onToggle={id => act.toggleDone([id])}
+        onCreate={text => act.create({
+          type: composeType(view),
+          text,
+          // 在「我的一天」「今天」里新建，就该直接落进那个视图，不用再手动挪一次
+          ...(view === 'myday' ? { myDayDate: todayOverride } : {}),
+          ...(view === 'today' ? { dueAt: todayOverride } : {}),
+        })}
+        onFilter={f => { setFilter(f); setSavedId(null) }}
+        onSaveFilter={name => {
+          act.saveFilter({ name, filter })
+          setFilter({})
+          // 落库是异步的，拿不到 id；下一帧列表刷新后用户自己点即可
+        }}
+        onToggleSelecting={() => { setSelecting(v => !v); setChecked(new Set()) }}
+        onCheck={id => setChecked(c => {
+          const n = new Set(c)
+          if (n.has(id)) n.delete(id); else n.add(id)
+          return n
+        })}
+        onCheckAll={ids => setChecked(new Set(ids))}
+        onOpenPhoto={(it, i) => setViewer({ itemId: it.id, index: i })}
+        onBatchStatus={(s: CanonicalStatus) => act.batch(checkedList, 'status', { status: s })}
+        onBatchPriority={p => act.batch(checkedList, 'priority', { priority: p ?? 'normal' })}
+        // **set 不是 toggle**：按钮叫「加到今天」，用 toggle 会把已经在里面的踢出去
+        onBatchMyDay={() => act.batch(checkedList, 'myDay')}
+        onBatchDelete={() => setConfirmingBatch(true)}
+        onBatchSaveTemplate={name => {
+          /* 只带模板需要的三个字段过去。**不把整条 Item 塞进模板**——
+           * 那会把 id、时间戳、时间线一起存进去，下次应用时全是陈的。 */
+          act.saveTemplate(name, items.filter(i => checkedIds.has(i.id))
+            .map(i => ({ type: i.type, text: i.text, ...(i.category ? { category: i.category } : {}) })))
+          setChecked(new Set())
+        }}
+        quickAddNonce={quickAddNonce}
+      />}
+
+      {showsDetail && <DetailPane
+        item={selected}
+        onPatch={(patch, label) => selected && act.patch(selected.id, patch, label)}
+        onToggle={() => selected && act.toggleDone([selected.id])}
+        onStatus={s => selected && act.setStatus([selected.id], s)}
+        onToggleMyDay={() => selected && act.toggleMyDay([selected.id], todayOverride)}
+        onDelete={() => selected && act.remove([selected.id])}
+        onOpenPhoto={i => selected && setViewer({ itemId: selected.id, index: i })}
+      />}
+
+      {viewerItem && (
+        <PhotoViewer
+          item={viewerItem}
+          index={Math.min(viewer!.index, viewerItem.photos.length - 1)}
+          onIndex={i => setViewer(v => (v ? { ...v, index: i } : v))}
+          onClose={() => setViewer(null)}
+          onExport={list => act.notYet(`导出 ${list.length} 张照片`)}
+        />
+      )}
+
+      {confirmingBatch && (
+        <ConfirmDialog
+          title={`删除选中的 ${checkedIds.size} 条？`}
+          body="删除不可撤销，会同时从手机端移除。只是做完了的话用批量闭环，那个随时能撤销。"
+          confirmText={`删除 ${checkedIds.size} 条`}
+          onConfirm={() => { setConfirmingBatch(false); act.batch(checkedList, 'delete'); setChecked(new Set()) }}
+          onCancel={() => setConfirmingBatch(false)}
+        />
+      )}
+
+      <div className="toast-stack" role="status" aria-live="polite">
+        {toasts.map(t => <div key={t.id} className="toast">{t.text}</div>)}
+      </div>
+
+      {import.meta.env.DEV && (
+        <Suspense fallback={null}>
+          <DevPanel
+            scenario={scenario} onScenario={setScenario}
+            net={net} onNet={setNet}
+            theme={theme} onTheme={setTheme}
+            today={todayOverride} onToday={setTodayOverride}
+            onShapes={() => setShapes(true)}
+          />
+        </Suspense>
+      )}
+
+      {import.meta.env.DEV && shapes && <SystemShapes onClose={() => setShapes(false)} />}
+    </div>
+  )
+}

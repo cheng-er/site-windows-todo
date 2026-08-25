@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>对标稿 · to-do 形态（三类事项）· p2 风格</title>
+<style>
+/* ============================================================
+   基于 01-对标稿-todo形态.html 的副本，按《风格稿-p2-v1》重制视觉层。
+   交互逻辑与数据结构与原版保持一致；本轮仅浅色主题。
+   ============================================================ */
+
+/* ---------- 设计令牌（摘自 风格稿-p2-v1 · 浅色） ---------- */
+:root{
+  --bg-window:#F8F5F2;--bg-base:#FCFAF8;--bg-card:#FFFFFF;--sunken:#F4F1ED;
+  --bg-hover:rgba(32,32,32,.04);--bg-active:rgba(32,32,32,.07);
+  --ink1:#202020;--ink2:#666666;--ink3:#999999;
+  --line:#ECEAE5;--line2:#DEDAD2;--ringc:#B9B2AA;
+  --acc:#2F5D8A;--acc-h:#265077;--acc-bg:#EBF1F6;
+  --crit:#DC4C3E;--crit-h:#B03D32;--crit-bg:#FBEEEC;
+  --ok:#058527;--warn:#9A6700;--warn-b:#EB8909;--warn-bg:#FAF2DF;--info:#246FE0;
+  --r-s:5px;--r-l:10px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;
+  font-size:14px;line-height:1.6;color:var(--ink1);background:var(--bg-window);
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit}
+.ic{width:18px;height:18px;display:block;flex:none}
+
+.app{display:grid;grid-template-columns:230px 1fr 360px;height:100vh;overflow:hidden}
+
+/* ---------- 左栏 · 基面 ---------- */
+.side{background:var(--bg-base);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:12px 0 8px}
+.brand{display:flex;align-items:center;gap:8px;padding:4px 14px 12px;font-weight:700;font-size:14px;letter-spacing:-.01em}
+.brand i{width:22px;height:22px;border-radius:6px;background:var(--acc);color:#fff;display:inline-flex;
+  align-items:center;justify-content:center;font-size:12px;font-style:normal;flex:none}
+.search{margin:0 12px 10px;position:relative}
+.search input{width:100%;height:34px;border:1px solid var(--line2);border-radius:var(--r-s);background:var(--bg-card);
+  padding:0 10px 0 30px;font:inherit;font-size:13px;color:var(--ink1);outline:none;
+  transition:border-color .15s,box-shadow .15s}
+.search input::placeholder{color:var(--ink3)}
+.search input:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(47,93,138,.14)}
+.search .sicon{position:absolute;left:9px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--ink3)}
+.navs{flex:1;overflow:auto;padding:0 8px 4px}
+.glabel{font-size:11px;letter-spacing:.05em;color:var(--ink3);padding:10px 10px 4px;font-weight:600}
+.navi{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:var(--r-s);
+  color:var(--ink1);font-size:13px;cursor:pointer;user-select:none;transition:background .12s,color .12s}
+.navi:hover{background:var(--bg-hover)}
+.navi.on{background:var(--acc-bg);color:var(--acc);font-weight:600}
+.navi svg{width:17px;height:17px;color:var(--ink3)}
+.navi.on svg{color:inherit}
+.navi .n{margin-left:auto;font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums}
+.navi.on .n{color:var(--acc)}
+.navi .n.crit{background:var(--crit);color:#fff;padding:0 6px;border-radius:999px;font-size:11px;line-height:16px;font-weight:700}
+
+/* ---------- 中栏 · 窗口底 ---------- */
+.main{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.head{padding:18px 24px 12px;border-bottom:1px solid var(--line)}
+.head h1{font-size:20px;font-weight:600;letter-spacing:-.01em;line-height:1.35}
+.head .sub{margin-top:2px;font-size:13px;color:var(--ink2)}
+.rows{flex:1;overflow:auto;padding:6px 24px 24px}
+
+/* 列表卡片：组头 + 行 */
+.list{background:var(--bg-card);border:1px solid var(--line);border-radius:var(--r-l);overflow:hidden;margin-top:14px}
+.ghead{display:flex;align-items:center;height:30px;padding:0 12px;font-size:12px;font-weight:700;letter-spacing:.02em;
+  color:var(--ink3);background:var(--bg-base);border-bottom:1px solid var(--line)}
+.ghead.crit{color:var(--crit)}
+.row{display:flex;align-items:flex-start;gap:10px;min-height:42px;padding:9px 12px;background:var(--bg-card);
+  border-bottom:1px solid var(--line);position:relative;cursor:pointer;transition:background .12s}
+.row:last-child{border-bottom:0}
+.row:hover{background:var(--bg-hover)}
+.row.sel{background:var(--acc-bg)}
+.row.sel::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--acc)}
+.row.done .title{color:var(--ink3);text-decoration:line-through}
+.row.overdue .due{color:var(--crit);font-weight:600}
+
+/* 复选圈 · 19px · 描边 --ringc，完成绿，逾期红圈 */
+.ring{width:19px;height:19px;border:1.6px solid var(--ringc);border-radius:50%;flex:none;margin-top:2px;
+  display:inline-flex;align-items:center;justify-content:center;cursor:pointer;background:transparent;padding:0;
+  transition:border-color .12s,background .12s}
+.ring:hover{border-color:var(--acc)}
+.ring.late{border-color:var(--crit)}
+.ring svg{display:none;width:11px;height:11px}
+.ring.done,.row.done .ring{background:var(--ok);border-color:var(--ok)}
+.ring.done svg,.row.done .ring svg{display:block}
+
+.body{min-width:0;flex:1}
+.title{font-size:14px;line-height:1.45;word-break:break-word}
+.meta{margin-top:1px;font-size:12px;color:var(--ink3);display:flex;flex-wrap:wrap;align-items:center;gap:6px;line-height:1.5}
+.meta .dot{width:3px;height:3px;border-radius:50%;background:var(--ringc);flex:none}
+.tag{font-size:11px;padding:0 6px;border-radius:4px;background:var(--sunken);color:var(--ink2);line-height:18px;font-weight:500}
+.sev{width:7px;height:7px;border-radius:50%;flex:none;display:inline-block}
+.sev.h{background:var(--crit)}
+.sev.m{background:var(--warn-b)}
+.sev.l{background:var(--ringc)}
+.att{display:inline-flex;align-items:center;gap:3px}
+.att svg{width:12px;height:12px}
+
+/* 右侧日期槽：时钟 + 日期 + 旗标 */
+.due{margin-left:auto;flex:none;display:flex;align-items:center;gap:4px;font-size:12px;color:var(--ink3);
+  white-space:nowrap;padding-top:2px}
+.due>svg{width:13px;height:13px}
+.due .over{color:var(--crit);font-weight:600}
+.flag{width:14px;height:14px;color:var(--warn-b)}
+
+/* 记录行 · 日期牌 */
+.datechip{width:19px;flex:none;margin-top:2px;text-align:center;line-height:1.15}
+.datechip b{display:block;font-size:13px;font-weight:600}
+.datechip i{display:block;font-size:10px;font-style:normal;color:var(--ink3)}
+.thumbs{display:flex;gap:5px;margin-top:6px}
+.th{width:52px;height:40px;border-radius:var(--r-s);background:linear-gradient(135deg,#E6DFD3,#F2EDE4)}
+.th.b{background:linear-gradient(135deg,#EADDC7,#F5EFE2)}
+.th.c{background:linear-gradient(135deg,#DCE0D3,#ECEFE5)}
+
+/* 已闭环折叠 */
+.fold{margin:16px 2px 0;display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;
+  color:var(--ink3);cursor:pointer;user-select:none;transition:color .12s}
+.fold:hover{color:var(--ink1)}
+.fold svg{width:13px;height:13px;transform:rotate(-90deg);transition:transform .15s}
+.fold.open svg{transform:none}
+
+/* 记录说明条 */
+.note-banner{margin:10px 0 0;padding:9px 12px;border-left:3px solid var(--line2);border-radius:var(--r-s);
+  background:var(--sunken);color:var(--ink2);font-size:13px;line-height:1.55}
+
+/* 底部快速添加 */
+.add{border-top:1px solid var(--line);padding:12px 24px 16px}
+.addbox{display:flex;align-items:center;gap:10px;height:38px;padding:0 12px;border:1px solid var(--line2);
+  border-radius:var(--r-s);background:var(--bg-card);transition:border-color .15s,box-shadow .15s}
+.addbox:focus-within{border-color:var(--acc);box-shadow:0 0 0 3px rgba(47,93,138,.14)}
+.addbox .plus{display:flex;color:var(--ink3);transition:color .15s}
+.addbox .plus svg{width:16px;height:16px}
+.addbox:focus-within .plus{color:var(--acc)}
+.addbox input{flex:1;height:100%;border:0;outline:0;background:transparent;font:inherit;font-size:13px;color:var(--ink1)}
+.addbox input::placeholder{color:var(--ink3)}
+
+/* ---------- 右栏 · 详情 ---------- */
+.detail{border-left:1px solid var(--line);background:var(--bg-base);display:flex;flex-direction:column;overflow:hidden}
+.dwrap{flex:1;overflow:auto;padding:16px}
+.card{background:var(--bg-card);border:1px solid var(--line);border-radius:var(--r-l);margin-bottom:12px;overflow:hidden}
+.card .r{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px}
+.card .r:last-child{border-bottom:0}
+.card .r .k{width:66px;flex:none;font-size:12px;color:var(--ink3)}
+.card .r .v{color:var(--ink1)}
+.card .r .v.ph{color:var(--ink3)}
+.dtitle{padding:12px 14px;display:flex;align-items:flex-start;gap:10px}
+.dtitle .t{font-size:16px;line-height:1.45;font-weight:600;word-break:break-word}
+.dtitle .t.done{color:var(--ink3);text-decoration:line-through}
+.dtitle .ring{cursor:default;margin-top:2px}
+.step{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line);font-size:13px}
+.step:last-child{border-bottom:0}
+.sq{width:17px;height:17px;border:1.6px solid var(--ringc);border-radius:50%;flex:none}
+.sq.dash{border-style:dashed;border-color:var(--line2)}
+.step.addstep{color:var(--ink3)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px 14px}
+.grid .th{width:100%;height:64px}
+.pill{display:inline-block;font-size:11px;line-height:16px;padding:0 8px;border-radius:999px;background:var(--sunken);color:var(--ink2);font-weight:600}
+.dfoot{padding:10px 20px 16px;display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink3)}
+.dfoot button{display:flex;border:0;background:transparent;padding:5px;border-radius:var(--r-s);color:var(--ink3);
+  cursor:pointer;transition:color .12s,background .12s}
+.dfoot button:hover{color:var(--crit);background:var(--crit-bg)}
+.dfoot button svg{width:15px;height:15px}
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;text-align:center;color:var(--ink3);font-size:13px;line-height:1.9}
+
+/* Windows 细滚动条 */
+.navs,.rows,.dwrap{scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+.navs::-webkit-scrollbar,.rows::-webkit-scrollbar,.dwrap::-webkit-scrollbar{width:10px}
+.navs::-webkit-scrollbar-thumb,.rows::-webkit-scrollbar-thumb,.dwrap::-webkit-scrollbar-thumb{
+  background:var(--line2);border-radius:5px;border:3px solid transparent;background-clip:padding-box}
+.navs::-webkit-scrollbar-track,.rows::-webkit-scrollbar-track,.dwrap::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+<symbol id="i-today" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/><circle cx="12" cy="14.5" r="1.7" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-todo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.3 12.4l2.6 2.6 5-5.3"/></symbol>
+<symbol id="i-issue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.2L21 19.4H3z"/><path d="M12 10.2v3.8"/><path d="M12 16.8v.4"/></symbol>
+<symbol id="i-rec" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 3.5H7A1.5 1.5 0 005.5 5v14A1.5 1.5 0 007 20.5h10a1.5 1.5 0 001.5-1.5V8.5h-5v-5z"/><path d="M13.5 3.5V8.5h5"/><path d="M9 12.5h6M9 15.5h6"/></symbol>
+<symbol id="i-prog" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M4 12h13M4 17h6"/></symbol>
+<symbol id="i-set" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h8"/><circle cx="14" cy="6.5" r="2"/><path d="M16 6.5h4"/><path d="M4 12h3"/><circle cx="9" cy="12" r="2"/><path d="M11 12h9"/><path d="M4 17.5h8"/><circle cx="14" cy="17.5" r="2"/><path d="M16 17.5h4"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M15.8 15.8l4.7 4.7"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-dots" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.4" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9l5.5 5.5L17.5 9"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.8l4.3 4.3L19 7.5"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 1.9"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15.5v-5a6 6 0 00-12 0v5L4.5 18h15z"/><path d="M10.3 20a1.9 1.9 0 003.4 0"/></symbol>
+<symbol id="i-repeat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l3.5 3.5L17 10"/><path d="M20.5 6.5H8a4 4 0 00-4 4v1"/><path d="M7 21l-3.5-3.5L7 14"/><path d="M3.5 17.5H16a4 4 0 004-4v-1"/></symbol>
+<symbol id="i-node" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="17.5" cy="5.5" r="2.5"/><circle cx="6.5" cy="12" r="2.5"/><circle cx="17.5" cy="18.5" r="2.5"/><path d="M8.7 13.2l6.6 3.9M15.3 6.9L8.7 10.8"/></symbol>
+<symbol id="i-img" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.7" cy="9.3" r="1.5"/><path d="M6.5 18.5l4.5-4.5 3 3 2.5-2.5 4 4"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5h15M9.5 6V4.75A1.25 1.25 0 0110.75 3.5h2.5A1.25 1.25 0 0114.5 4.75V6"/><path d="M6.5 6.5l.8 12A1.75 1.75 0 009.05 20.2h5.9A1.75 1.75 0 0015.7 18.5l.8-12"/><path d="M10 10.5v6M14 10.5v6"/></symbol>
+<symbol id="i-sync" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4.5v5h-5"/><path d="M3 19.5v-5h5"/><path d="M4.6 9.5A8 8 0 0117.9 6.4L21 9.5"/><path d="M19.4 14.5A8 8 0 016.1 17.6L3 14.5"/></symbol>
+<symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z"/><path d="M18.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
+<symbol id="i-flag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 21V3.5"/><path d="M5.5 4.5h12.5l-2.6 3.75 2.6 3.75H5.5"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/><path d="M12 14.5v2"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13.2A8.3 8.3 0 1110.8 4 6.5 6.5 0 0020 13.2z"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.6"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 13.5H8l1.5 2.5h5L16 13.5h4.5"/><path d="M5.2 5.5h13.6a1.6 1.6 0 011.55 1.2L22 13.5V18a1.5 1.5 0 01-1.5 1.5h-17A1.5 1.5 0 012 18v-4.5l1.65-6.8A1.6 1.6 0 015.2 5.5z"/></symbol>
+<symbol id="i-pen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.5l.8-3.2L16.6 5a2 2 0 012.83 2.83L8.2 18.7l-3.7.8z"/><path d="M14.5 7.1l2.4 2.4"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5L12 4l7.5 6.5"/><path d="M6.5 9.5V19a1 1 0 001 1h9a1 1 0 001-1V9.5"/><path d="M10.5 19v-4.5h3V19"/></symbol>
+</svg>
+
+<div class="app">
+
+  <aside class="side">
+    <div class="brand"><i>工</i>工程记录</div>
+    <div class="search">
+      <svg class="ic sicon"><use href="#i-search"/></svg>
+      <input placeholder="搜索">
+    </div>
+    <div class="navs" id="navs"></div>
+  </aside>
+
+  <main class="main">
+    <div class="head">
+      <h1 id="h-title">待办</h1>
+      <div class="sub" id="h-sub"></div>
+    </div>
+    <div class="rows" id="rows"></div>
+    <div class="add">
+      <div class="addbox">
+        <span class="plus"><svg class="ic"><use href="#i-plus"/></svg></span>
+        <input id="addinput" placeholder="添加事项">
+      </div>
+    </div>
+  </main>
+
+  <section class="detail" id="detail"></section>
+</div>
+
+<script>
+const LISTS = [
+  {k:'today', ico:'i-today', name:'今天'},
+  {k:'plan',  ico:'i-repeat', name:'计划内'},
+  {k:'all',   ico:'i-inbox',  name:'全部'},
+  {k:'done',  ico:'i-check',  name:'已闭环'},
+  {gl:'三类事项'},
+  {k:'issue', ico:'i-issue', name:'问题'},
+  {k:'task',  ico:'i-todo',  name:'待办'},
+  {k:'note',  ico:'i-rec',   name:'记录'}
+];
+
+const D = [
+  {id:1, t:'issue', title:'三层脚手架连墙件缺失，东侧 2 处', cat:'安全', sev:'h', st:'OPEN', due:'2026-08-19', pri:'高', ph:3, note:'已口头通知架子班，明日复查。'},
+  {id:2, t:'issue', title:'B 区柱混凝土蜂窝，需凿除重浇', cat:'质量', sev:'m', st:'OPEN', due:'2026-08-22', pri:'', ph:2, note:''},
+  {id:3, t:'issue', title:'塔吊司机证件复印件未上墙', cat:'安全', sev:'l', st:'OPEN', due:'', pri:'', ph:0, note:''},
+  {id:4, t:'issue', title:'钢筋进场未见质保书', cat:'质量', sev:'m', st:'DONE', due:'', pri:'', ph:1, note:''},
+  {id:5, t:'issue', title:'临边防护栏杆高度不足', cat:'安全', sev:'h', st:'DONE', due:'', pri:'', ph:2, note:''},
+
+  {id:11, t:'task', title:'补测 B 区 3 层混凝土回弹', st:'OPEN', due:'2026-08-21', pri:'高', ph:0, steps:['联系检测单位','准备回弹仪'], note:''},
+  {id:12, t:'task', title:'整理本周监理例会纪要', st:'OPEN', due:'2026-08-21', pri:'', ph:0, steps:[], note:''},
+  {id:13, t:'task', title:'提交 8 月进度款报审表', st:'OPEN', due:'2026-08-22', pri:'', ph:0, steps:[], note:''},
+  {id:14, t:'task', title:'核对钢筋下料单与图纸', st:'OPEN', due:'2026-08-26', pri:'', ph:0, steps:[], note:''},
+  {id:15, t:'task', title:'催甲方确认外墙涂料样板', st:'OPEN', due:'', pri:'', ph:0, steps:[], note:''},
+  {id:16, t:'task', title:'安全教育台账补签', st:'DONE', due:'', pri:'', ph:0, steps:[], note:''},
+  {id:17, t:'task', title:'联系水电班组进场时间', st:'DONE', due:'', pri:'', ph:0, steps:[], note:''},
+
+  {id:21, t:'note', title:'B 区 3 层顶板浇筑完成，实测标高正常', date:'08-20', ph:3, note:''},
+  {id:22, t:'note', title:'今日进场螺纹钢 12 吨，卸货于北侧堆场', date:'08-20', ph:2, note:''},
+  {id:23, t:'note', title:'监理巡场记录：模板支撑间距抽查合格', date:'08-19', ph:1, note:''},
+  {id:24, t:'note', title:'雨后现场排水情况', date:'08-18', ph:2, note:''}
+];
+
+const TODAY = '2026-08-21';
+const LABEL = {issue:'问题', task:'待办', note:'记录'};
+const SEVTXT = {h:'高', m:'中', l:'低'};
+const THCLS = ['', 'b', 'c', ''];
+let cur = 'task', sel = null, showDone = false;
+
+function dayDiff(a,b){ return Math.round((new Date(b) - new Date(a)) / 864e5); }
+function due2txt(d){
+  if(!d) return null;
+  if(d === TODAY) return {s:'今天'};
+  if(d < TODAY) return {s:'逾期 ' + dayDiff(d,TODAY) + ' 天', over:true};
+  const dd = dayDiff(TODAY,d);
+  if(dd === 1) return {s:'明天'};
+  if(dd <= 6) return {s:'周' + '日一二三四五六'[new Date(d).getDay()]};
+  return {s: d.slice(5).replace('-','月') + '日'};
+}
+function bucket(d){
+  if(!d) return '无日期';
+  if(d < TODAY) return '已逾期';
+  if(d === TODAY) return '今天';
+  if(dayDiff(TODAY,d) === 1) return '明天';
+  if(dayDiff(TODAY,d) <= 6) return '本周';
+  return '以后';
+}
+function poolOf(k){
+  if(k === 'all')   return D.filter(x => x.st !== 'DONE' || x.t === 'note');
+  if(k === 'done')  return D.filter(x => x.st === 'DONE');
+  if(k === 'today') return D.filter(x => x.st === 'OPEN' && x.due === TODAY);
+  if(k === 'plan')  return D.filter(x => x.st === 'OPEN' && x.due);
+  return D.filter(x => x.t === k);
+}
+function count(k){
+  return poolOf(k).filter(x => x.t === 'note' || x.st !== 'DONE').length;
+}
+
+function renderNav(){
+  document.getElementById('navs').innerHTML = LISTS.map(l => {
+    if(l.gl) return '<div class="glabel">' + l.gl + '</div>';
+    const n = count(l.k);
+    return '<div class="navi' + (l.k === cur ? ' on' : '') + '" data-k="' + l.k + '">' +
+           '<svg class="ic"><use href="#' + l.ico + '"/></svg>' + l.name +
+           (n ? '<span class="n' + (l.k === 'issue' ? ' crit' : '') + '">' + n + '</span>' : '') +
+           '</div>';
+  }).join('');
+  document.querySelectorAll('.navi').forEach(e => {
+    e.onclick = () => { cur = e.dataset.k; sel = null; showDone = false; render(); };
+  });
+}
+
+function thumbs(n, cls){
+  let s = '';
+  for(let i = 0; i < n; i++) s += '<div class="th ' + THCLS[i % 4] + '"></div>';
+  return s;
+}
+
+function rowHTML(x, grp){
+  const on = sel === x.id ? ' sel' : '';
+  if(x.t === 'note'){
+    const mm = x.date.split('-')[0], dd = x.date.split('-')[1];
+    return '<div class="row' + on + '" data-id="' + x.id + '">' +
+      '<div class="datechip"><b>' + dd + '</b><i>' + mm + '月</i></div>' +
+      '<div class="body"><div class="title">' + x.title + '</div>' +
+      (x.ph ? '<div class="thumbs">' + thumbs(Math.min(x.ph,3)) + '</div>' : '') +
+      '</div></div>';
+  }
+  const dt = due2txt(x.due), done = x.st === 'DONE';
+  const over = !done && dt && dt.over;
+  const meta = [];
+  if(cur === 'today' || cur === 'plan' || cur === 'all' || cur === 'done') meta.push('<span class="tag">' + LABEL[x.t] + '</span>');
+  if(x.t === 'issue') meta.push('<span class="sev ' + x.sev + '"></span>' + x.cat);
+  // 分组标题已经说了「今天／明天」，行内日期槽不再重复；逾期天数、周几、具体日期仍然有信息量
+  if(x.steps && x.steps.length) meta.push('0/' + x.steps.length + ' 步骤');
+  if(x.ph) meta.push('<span class="att"><svg class="ic"><use href="#i-img"/></svg>' + x.ph + '</span>');
+
+  let dueHtml = '';
+  if(done){
+    if(cur !== 'done') dueHtml = '<svg class="ic"><use href="#i-check"/></svg>已完成';
+  } else if(dt && dt.s !== grp){
+    dueHtml = '<svg class="ic"><use href="#i-clock"/></svg><span class="' + (over ? 'over' : '') + '">' + dt.s + '</span>';
+  }
+  if(x.pri === '高' && !done) dueHtml += '<svg class="flag ic"><use href="#i-flag"/></svg>';
+
+  return '<div class="row' + on + (done ? ' done' : '') + (over ? ' overdue' : '') + '" data-id="' + x.id + '">' +
+    '<div class="ring' + (over ? ' late' : '') + '" data-tog="' + x.id + '">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.8l4.3 4.3L19 7.5"/></svg></div>' +
+    '<div class="body"><div class="title">' + x.title + '</div>' +
+    (meta.length ? '<div class="meta">' + meta.join('<span class="dot"></span>') + '</div>' : '') +
+    '</div>' +
+    (dueHtml ? '<div class="due">' + dueHtml + '</div>' : '') +
+    '</div>';
+}
+
+function render(){
+  renderNav();
+  const L = LISTS.find(l => l.k === cur);
+  document.getElementById('h-title').textContent = L.name;
+  const p = poolOf(cur);
+  const open = p.filter(x => x.st !== 'DONE');
+  const done = p.filter(x => x.st === 'DONE');
+
+  let sub;
+  if(cur === 'note') sub = p.length + ' 条 · 按日期倒序 · 记录不参与闭环';
+  else if(cur === 'done') sub = p.length + ' 条已闭环 · 点圆圈可撤销';
+  else sub = open.length + ' 条未闭环 · 按截止分节';
+  document.getElementById('h-sub').textContent = sub;
+
+  let html = '';
+  if(cur === 'note'){
+    html += '<div class="note-banner">记录是流水，没有圆圈、不参与闭环。历史 6 条已在迁移时统一归档。</div>';
+    let last = '', openList = false;
+    p.forEach(x => {
+      if(x.date !== last){
+        if(openList) html += '</div>';
+        last = x.date; openList = true;
+        html += '<div class="list"><div class="ghead">' + x.date.replace('-','月') + '日 · ' +
+                p.filter(v => v.date === x.date).length + ' 条</div>';
+      }
+      html += rowHTML(x);
+    });
+    if(openList) html += '</div>';
+  } else if(cur === 'done'){
+    html += '<div class="list">' + p.map(x => rowHTML(x)).join('') + '</div>';
+  } else {
+    const order = ['已逾期','今天','明天','本周','以后','无日期'];
+    const g = {};
+    open.forEach(x => { const b = bucket(x.due); (g[b] = g[b] || []).push(x); });
+    order.forEach(b => {
+      if(!g[b]) return;
+      html += '<div class="list"><div class="ghead' + (b === '已逾期' ? ' crit' : '') + '">' + b + ' · ' + g[b].length + '</div>';
+      g[b].forEach(x => html += rowHTML(x, b));
+      html += '</div>';
+    });
+    if(done.length){
+      html += '<div class="fold' + (showDone ? ' open' : '') + '" id="fold"><svg class="ic"><use href="#i-chev"/></svg>已闭环 ' + done.length + '</div>';
+      if(showDone) html += '<div class="list">' + done.map(x => rowHTML(x)).join('') + '</div>';
+    }
+  }
+  document.getElementById('rows').innerHTML = html;
+  document.getElementById('addinput').placeholder =
+    cur === 'issue' ? '添加问题' : cur === 'note' ? '添加记录' : '添加事项';
+
+  document.querySelectorAll('.row').forEach(e => {
+    e.onclick = () => { sel = +e.dataset.id; render(); };
+  });
+  document.querySelectorAll('.ring[data-tog]').forEach(e => {
+    e.onclick = ev => {
+      ev.stopPropagation();
+      const x = D.find(v => v.id === +e.dataset.tog);
+      x.st = x.st === 'DONE' ? 'OPEN' : 'DONE';
+      render();
+    };
+  });
+  const f = document.getElementById('fold');
+  if(f) f.onclick = () => { showDone = !showDone; render(); };
+  renderDetail();
+}
+
+function renderDetail(){
+  const el = document.getElementById('detail');
+  const x = D.find(v => v.id === sel);
+  if(!x){
+    el.innerHTML = '<div class="empty">选中一条事项查看详情<br>' +
+      '<span style="font-size:12px">三类共用同一套详情组件，只是槽位不同</span></div>';
+    return;
+  }
+  const done = x.st === 'DONE';
+  let h = '<div class="dwrap">';
+
+  h += '<div class="card"><div class="dtitle">';
+  if(x.t !== 'note'){
+    h += '<div class="ring' + (done ? ' done' : '') + '">' +
+         '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.8l4.3 4.3L19 7.5"/></svg></div>';
+  }
+  h += '<div class="t' + (done ? ' done' : '') + '">' + x.title + '</div></div>';
+
+  if(x.t === 'task'){
+    (x.steps || []).forEach(s => h += '<div class="step"><div class="sq"></div>' + s + '</div>');
+    h += '<div class="step addstep"><div class="sq dash"></div>添加步骤</div>';
+  }
+  h += '</div>';
+
+  h += '<div class="card">';
+  if(x.t === 'issue'){
+    h += '<div class="r"><span class="k">分类</span><span class="v">' + x.cat + '</span></div>';
+    h += '<div class="r"><span class="k">严重度</span><span class="v">' +
+         '<span class="sev ' + x.sev + '" style="margin-right:6px"></span>' + SEVTXT[x.sev] + '</span></div>';
+  }
+  if(x.t !== 'note'){
+    h += '<div class="r"><span class="k">截止</span><span class="v' + (x.due ? '' : ' ph') + '">' +
+         (x.due ? x.due.replace(/-/g,'/') : '添加截止日期') + '</span></div>';
+    h += '<div class="r"><span class="k">优先级</span><span class="v' + (x.pri ? '' : ' ph') + '">' + (x.pri || '普通') + '</span></div>';
+  } else {
+    h += '<div class="r"><span class="k">日期</span><span class="v">2026/' + x.date.replace('-','/') + '</span></div>';
+  }
+  h += '<div class="r" style="align-items:flex-start"><span class="k">备注</span><span class="v' + (x.note ? '' : ' ph') + '">' +
+       (x.note || '添加备注') + '</span></div>';
+  h += '</div>';
+
+  if(x.ph){
+    h += '<div class="card"><div class="r" style="border-bottom:0;padding-bottom:2px">' +
+         '<span class="k">照片</span><span class="pill">' + x.ph + ' 张</span></div>' +
+         '<div class="grid">' + thumbs(x.ph) + '</div></div>';
+  }
+
+  h += '<div class="card"><div class="r" style="color:var(--ink2)">时间线 · 3 条</div></div>';
+  h += '</div>';
+  h += '<div class="dfoot"><span>创建于 2026/08/18</span><button title="删除"><svg class="ic"><use href="#i-trash"/></svg></button></div>';
+  el.innerHTML = h;
+}
+
+render();
+</script>
+</body>
+</html>

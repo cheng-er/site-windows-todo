@@ -1,0 +1,467 @@
+/* 远程访问服务器 —— HTTPS ＋ SSE，同一个 bundle、同一份方法契约
+ *
+ * 裁定全文见 `设计\01-架构` §10.5。这里是它的实现。
+ *
+ * ## 三条贯穿全文的原则
+ *
+ * 1. **默认关闭，没口令不许开。** 一个没有口令的开放端口不能存在。
+ * 2. **每一层守卫在 core 里都有纯函数版本并被测过**
+ *    （`core/src/remote/guards.ts`）。写在 HTTP 处理函数里的判断基本没人测——
+ *    要起服务器、要造请求，麻烦，于是就不测了。拆出去之后没有借口。
+ * 3. **状态必须看得见**（§10.5.7）。一个你看不到状态的开着的端口，
+ *    就是一个你会忘记它开着的端口。
+ *
+ * ## 为什么住在 core 而不是 main
+ *
+ * 它一行 Electron 都不用（`node:https` ＋ `node:fs` ＋ core 自己的东西）。
+ * 放这儿是为了**能被 `node --test` 直接测**——
+ * 这是整个项目里唯一一个对外开端口的面，不测等于没做。
+ * 同样的理由 `sync/webdav.ts` 已经用过一次：那份也是网络 I/O 住在 core。
+ *
+ * main 负责的是「什么时候起它、起在哪个目录、状态推给谁」，那些还在 main。
+ */
+
+import { createServer, type Server } from 'node:https'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { readFileSync, existsSync, writeFileSync, mkdirSync } from 'node:fs'
+import { join, extname, normalize, sep, resolve } from 'node:path'
+import { networkInterfaces } from 'node:os'
+import type { Db } from '../db.ts'
+import type { Rpc } from '../rpc.ts'
+import { RpcError } from '../errors.ts'
+import { hostAllowed, isPrivatePeer, normalizeIp, originAllowed } from './guards.ts'
+import { LoginBackoff } from './backoff.ts'
+import { SessionStore, verifyPassword, safeEqual, type Session } from './session.ts'
+import { certUsable, keyLoadable, makeSelfSigned, type SelfSigned } from './cert.ts'
+import { loadRemote, canEnable } from './settings.ts'
+
+/** 请求体上限。RPC 参数再大也到不了 1MB；**不设上限等于给内存耗尽开门**。 */
+const MAX_BODY = 1024 * 1024
+/** 同时处理多少个请求。裁定（§10.5.4）：**已鉴权 RPC 不按次数限，限并发。** */
+const MAX_INFLIGHT = 16
+/** 同时几条 SSE。每条占一个 socket，反复重连的页面能把它耗光。 */
+const MAX_STREAMS = 8
+const HEARTBEAT_MS = 25_000
+const COOKIE = 'gj_session'
+const BACKSLASH = String.fromCharCode(92)
+
+export interface RemoteStatus {
+  running: boolean
+  port: number
+  /** 能连的地址，给设置页显示 */
+  urls: string[]
+  fingerprint: string
+  sessions: { peer: string; sinceMs: number; lastSeenMs: number }[]
+  lastAccessMs: number
+  failedLogins: number
+  lastError: string
+}
+
+export interface RemoteDeps {
+  db: Db
+  /**
+   * **惰性取 rpc**。`Rpc` 的 Services 里有远程门面、门面又指回这个服务器——
+   * 循环依赖。传一个取值函数比引一个注入容器便宜得多，
+   * 而且它只在处理请求时被调，那时两边都建好了。
+   */
+  rpc: () => Rpc
+  /** 渲染层静态文件目录（打包态在 asar 里） */
+  webRoot: string
+  /** 证书存哪儿 */
+  stateDir: string
+  onStatus?: (s: RemoteStatus) => void
+}
+
+export class RemoteServer {
+  readonly #deps: RemoteDeps
+  readonly #sessions = new SessionStore()
+  readonly #backoff = new LoginBackoff()
+  readonly #streams = new Set<ServerResponse>()
+  #server: Server | null = null
+  #cert: SelfSigned | null = null
+  #timer: NodeJS.Timeout | null = null
+  #inflight = 0
+  #lastAccessMs = 0
+  #lastError = ''
+
+  constructor(deps: RemoteDeps) { this.#deps = deps }
+
+  get status(): RemoteStatus {
+    const now = Date.now()
+    const s = loadRemote(this.#deps.db)
+    return {
+      running: !!this.#server,
+      port: s.port,
+      urls: this.#server ? localIps().map(ip => `https://${ip}:${s.port}/`) : [],
+      fingerprint: this.#cert?.fingerprint ?? '',
+      sessions: this.#sessions.list(now)
+        .map(x => ({ peer: x.peer, sinceMs: x.createdMs, lastSeenMs: x.lastSeenMs })),
+      lastAccessMs: this.#lastAccessMs,
+      failedLogins: this.#backoff.totalFails(now),
+      lastError: this.#lastError,
+    }
+  }
+
+  /** 按配置启停。配置变了调它就行，幂等。 */
+  async sync(): Promise<void> {
+    const s = loadRemote(this.#deps.db)
+    const want = s.enabled && canEnable(s)
+    if (want && !this.#server) await this.start(s.port)
+    else if (!want && this.#server) await this.stop()
+  }
+
+  /**
+   * 停掉。**等 socket 真的关完再返回**——
+   * 不等的话「关了再开」（换端口、改配置）会撞上 EADDRINUSE，
+   * 而那个错误会以「远程打不开了」的形式出现在用户面前，跟原因毫无关系。
+   */
+  async stop(): Promise<void> {
+    for (const r of this.#streams) { try { r.end() } catch { /* 已经断了 */ } }
+    this.#streams.clear()
+    if (this.#timer) { clearInterval(this.#timer); this.#timer = null }
+    /* **关掉远程 = 所有会话立刻作废。** 不清的话重新打开时旧 cookie 还能用，
+     * 而用户以为「我关过一次」等于「谁都得重新登」。 */
+    this.#sessions.revokeAll()
+    const server = this.#server
+    this.#server = null
+    if (server) await new Promise<void>(done => server.close(() => done()))
+    this.#emit()
+  }
+
+  /**
+   * 清掉登录退避。
+   *
+   * **改口令之后要调**：退避记的是「有人拿错口令试了 N 次」，
+   * 而口令刚换过，那 N 次针对的是一个已经不存在的口令——
+   * 继续罚下去只会把刚设好口令的用户自己挡在门外 30 秒。
+   */
+  resetLoginBackoff(): void {
+    this.#backoff.clear()
+    this.#emit()
+  }
+
+  /** 变更广播：推给所有 SSE 订阅者。 */
+  broadcast(revision: number): void {
+    for (const r of this.#streams) {
+      try { r.write(`data: ${JSON.stringify({ revision })}\n\n`) } catch { /* 断了下轮清 */ }
+    }
+  }
+
+  /** 起服务。**测试直接调它**，所以不是私有的。 */
+  async start(port: number): Promise<void> {
+    const ips = localIps()
+    this.#cert = this.#loadOrMakeCert(ips)
+    this.#lastError = ''
+
+    const server = createServer({ key: this.#cert.key, cert: this.#cert.cert },
+      (req, res) => { void this.#handle(req, res) })
+
+    server.on('error', (e: Error) => {
+      /* 端口被占是最常见的一种。**要说出来**——
+       * 静默失败的话设置页显示「已开启」而实际没在听。 */
+      this.#lastError = e.message
+      this.#server = null
+      this.#emit()
+    })
+
+    await new Promise<void>((done) => {
+      let settled = false
+      const once = (): void => { if (!settled) { settled = true; done() } }
+      /* **显式 IPv4。** 省掉 host 参数时 Node 监听 `::` 双栈：
+       * ① 有全局 IPv6 地址的机器上端口会直通公网（IPv6 无 NAT）；
+       * ② IPv4 客户端的 remoteAddress 变成 `::ffff:…`，白名单不归一就把所有人拒掉。
+       * 写死 IPv4 一并解决两件事。 */
+      server.listen(port, '0.0.0.0', once)
+      server.once('error', once)
+    })
+    if (server.listening) {
+      this.#server = server
+      this.#timer = setInterval(() => this.#heartbeat(), HEARTBEAT_MS)
+      this.#timer.unref?.()
+    }
+    this.#emit()
+  }
+
+  /** 实际监听的端口。测试用 0 让系统分配，要问回来。 */
+  get actualPort(): number {
+    const a = this.#server?.address()
+    return a && typeof a === 'object' ? a.port : 0
+  }
+
+  get fingerprint(): string { return this.#cert?.fingerprint ?? '' }
+  /** 证书 PEM。目验脚本要拿它精确比对——**指纹的字符串格式各家不一**
+   *  （Electron 给的是 `sha256/BASE64`，我们算的是冒号分隔十六进制），
+   *  比 PEM 不吃这个亏。 */
+  get certPem(): string { return this.#cert?.cert ?? '' }
+
+  #heartbeat(): void {
+    for (const r of [...this.#streams]) {
+      try { r.write(': ping\n\n') } catch { this.#streams.delete(r) }
+    }
+  }
+
+  #loadOrMakeCert(ips: string[]): SelfSigned {
+    const f = join(this.#deps.stateDir, 'remote-cert.json')
+    let cur: SelfSigned | null = null
+    try {
+      const parsed = JSON.parse(readFileSync(f, 'utf8')) as SelfSigned
+      if (keyLoadable(parsed.key)) cur = parsed
+    } catch { /* 没有或坏了都当没有 */ }
+
+    if (certUsable(cur, ips, Date.now())) return cur as SelfSigned
+
+    /* 重新生成意味着**浏览器会重新报一次警**。这是预期行为：
+     * 证书变了本来就该报警，那是唯一起作用的 MITM 信号。
+     * 触发它的只有换网段（IP 变了）和到期，两者都不常见。 */
+    const made = makeSelfSigned(ips, Date.now())
+    try {
+      mkdirSync(this.#deps.stateDir, { recursive: true })
+      writeFileSync(f, JSON.stringify(made), 'utf8')
+    } catch { /* 存不下就每次重新生成：功能仍可用，只是每次都报警 */ }
+    return made
+  }
+
+  async #handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    try {
+      /* ── 第一道：来源必须是私网 ────────────────────────────
+       * 挡的是公网直连（本来 NAT 也挡着）。**挡不住共享 Wi-Fi 上的人**——
+       * 那一层靠口令 ＋ HTTPS ＋ 状态可见，见 §10.5.1。 */
+      const peer = normalizeIp(req.socket.remoteAddress ?? undefined)
+      if (!isPrivatePeer(peer)) { deny(res, 403, 'not a private peer'); return }
+
+      /* ── 第二道：Host 必须是 IP 字面量 ──────────────────────
+       * 防 DNS rebinding。强制 HTTPS 之后这一条已是冗余
+       * （rebinding 死在 TLS 握手上），留着是万一将来开 HTTP 模式。 */
+      if (!hostAllowed(req.headers.host)) { deny(res, 421, 'bad host'); return }
+      if (!originAllowed(req.headers.origin, req.headers.host)) { deny(res, 403, 'bad origin'); return }
+
+      if (this.#inflight >= MAX_INFLIGHT) { deny(res, 503, 'busy'); return }
+      this.#inflight++
+      try {
+        this.#lastAccessMs = Date.now()
+        await this.#route(req, res, peer)
+      } finally { this.#inflight-- }
+    } catch (e) {
+      /* **内部细节绝不出门**：栈、路径、SQL 一律不回。 */
+      void e
+      if (!res.headersSent) deny(res, 500, 'internal')
+    }
+  }
+
+  async #route(req: IncomingMessage, res: ServerResponse, peer: string): Promise<void> {
+    const url = new URL(req.url ?? '/', 'https://x')
+    const path = url.pathname
+    const session = this.#sessions.touch(cookieOf(req, COOKIE), Date.now())
+
+    if (path === '/api/login' && req.method === 'POST') { await this.#login(req, res, peer); return }
+    if (path === '/api/logout' && req.method === 'POST') {
+      if (session) this.#sessions.revoke(session.id)
+      res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`)
+      json(res, 200, { ok: true })
+      return
+    }
+    if (path === '/api/me') {
+      json(res, 200, session ? { ok: true, csrf: session.csrf } : { ok: false })
+      return
+    }
+    if (path === '/api/rpc' && req.method === 'POST') { await this.#rpc(req, res, session); return }
+    if (path === '/api/events') { this.#sse(req, res, session); return }
+
+    this.#static(res, path)
+  }
+
+  async #login(req: IncomingMessage, res: ServerResponse, peer: string): Promise<void> {
+    const now = Date.now()
+    const wait = this.#backoff.waitMs(peer, now)
+    if (wait > 0) {
+      /* **指数延迟而不是硬锁定**（§10.5.4）：硬锁会被坏掉的重试循环卡死，
+       * 而那通常发生在你正好在工地要用的时候。 */
+      res.setHeader('Retry-After', String(Math.ceil(wait / 1000)))
+      json(res, 429, { error: `请等 ${Math.ceil(wait / 1000)} 秒再试` })
+      return
+    }
+
+    const body = await readBody(req)
+    if (body === null) { deny(res, 413, 'body too large'); return }
+    let pw = ''
+    try { pw = String((JSON.parse(body) as { password?: unknown }).password ?? '') } catch { /* 空口令必失败 */ }
+
+    const s = loadRemote(this.#deps.db)
+    const ok = !!s.passwordHash && await verifyPassword(pw, s.passwordHash)
+    if (!ok) {
+      this.#backoff.fail(peer, now)
+      this.#emit()
+      // 不区分「没设口令」和「口令错」——那是白送给攻击者的信息
+      json(res, 401, { error: '口令不对' })
+      return
+    }
+
+    this.#backoff.succeed(peer)
+    const sess = this.#sessions.create(peer, now)
+    res.setHeader('Set-Cookie',
+      `${COOKIE}=${sess.id}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=43200`)
+    this.#emit()
+    json(res, 200, { ok: true, csrf: sess.csrf })
+  }
+
+  async #rpc(req: IncomingMessage, res: ServerResponse, session: Session | null): Promise<void> {
+    if (!session) { json(res, 401, { error: '未登录' }); return }
+
+    const body = await readBody(req)
+    if (body === null) { deny(res, 413, 'body too large'); return }
+    let msg: { method?: unknown; params?: unknown; requestId?: unknown }
+    try { msg = JSON.parse(body) as typeof msg } catch { json(res, 400, { error: '不是合法 JSON' }); return }
+
+    /* CSRF 票。`SameSite=Strict` 已经挡掉绝大部分，这一条是叠加的——
+     * 裁定说「全要」，成本也就一个请求头。 */
+    const token = req.headers['x-csrf']
+    if (typeof token !== 'string' || !safeEqual(token, session.csrf)) {
+      json(res, 403, { error: 'CSRF 校验失败' })
+      return
+    }
+
+    try {
+      /* **caller = 'remote'**：registry 里标 `local-only` 的方法在这里被拒。
+       * 那份权限元数据 1b 就加了，这是它第一次真正起作用。 */
+      const value = await this.#deps.rpc().dispatch(msg.method, msg.params, 'remote', msg.requestId)
+      json(res, 200, { ok: true, value })
+    } catch (e) {
+      const code = e instanceof RpcError ? e.code : 'INTERNAL'
+      const message = e instanceof RpcError ? e.message : '调用失败'
+      json(res, 200, { ok: false, code, message })
+    }
+  }
+
+  #sse(req: IncomingMessage, res: ServerResponse, session: Session | null): void {
+    /* SSE 复用同一个 session cookie。理由是事实不是偏好：
+     * **`EventSource` 根本不能设请求头**，cookie 是唯一选项。 */
+    if (!session) { deny(res, 401, 'unauthorized'); return }
+    if (this.#streams.size >= MAX_STREAMS) { deny(res, 503, 'too many streams'); return }
+
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    })
+    res.write(': open\n\n')
+    this.#streams.add(res)
+    const drop = (): void => { this.#streams.delete(res) }
+    req.on('close', drop)
+    res.on('close', drop)
+    res.on('error', drop)
+  }
+
+  /**
+   * 静态文件。**两道防穿越，复用照片协议那一套**（§10.3）：
+   * 先拒可疑字符，再 resolve 之后比前缀（且前缀带分隔符）。
+   */
+  #static(res: ServerResponse, path: string): void {
+    const rootAbs = resolve(this.#deps.webRoot)
+    let rel: string
+    try { rel = decodeURIComponent(path).replace(/^\/+/, '') || 'index.html' }
+    catch { deny(res, 400, 'bad path'); return }
+
+    /* 反斜杠一律拒 —— 和照片守卫同一个理由：
+     * 按正斜杠切段的检查看不见它，而 Windows 的 path 把它当分隔符。
+     * 那个洞在照片那边是实测踩出来的，不是理论担心。 */
+    if (rel.includes(BACKSLASH) || rel.includes('\0')) { deny(res, 400, 'bad path'); return }
+
+    const abs = resolve(join(rootAbs, normalize(rel)))
+    if (abs !== rootAbs && !abs.startsWith(rootAbs + sep)) { deny(res, 403, 'outside root'); return }
+
+    if (!existsSync(abs)) {
+      /* **未知路径重定向到根，而不是直接回 index.html。**
+       *
+       * 打包产物里的资源引用是相对路径（`./assets/…`）——那是 Electron 用
+       * `file://` 加载所必需的。于是在 `/foo/bar` 上回 index.html 的话，
+       * 浏览器会去要 `/foo/assets/…`，全 404，页面白屏。
+       *
+       * 重定向让浏览器从根重新加载，相对路径就对了。
+       * 这个应用的界面状态不走 URL，所以丢掉路径没有任何损失。 */
+      if (path !== '/') { res.writeHead(302, { Location: '/' }); res.end(); return }
+      deny(res, 404, 'not found')
+      return
+    }
+    sendFile(res, abs)
+  }
+
+  #emit(): void { this.#deps.onStatus?.(this.status) }
+}
+
+/* ── 小工具 ───────────────────────────────────────────────── */
+
+/** 本机的私网 IPv4。**只要 IPv4**——理由见 `start` 里的注释。 */
+export function localIps(): string[] {
+  const out: string[] = []
+  for (const list of Object.values(networkInterfaces())) {
+    for (const n of list ?? []) {
+      if (n.family === 'IPv4' && !n.internal && isPrivatePeer(n.address)) out.push(n.address)
+    }
+  }
+  return out
+}
+
+function cookieOf(req: IncomingMessage, name: string): string | undefined {
+  for (const part of (req.headers.cookie ?? '').split(';')) {
+    const [k, ...v] = part.trim().split('=')
+    if (k === name) return v.join('=')
+  }
+  return undefined
+}
+
+/** 读请求体，超过上限直接断——**边读边数，不是读完再判**。 */
+function readBody(req: IncomingMessage): Promise<string | null> {
+  return new Promise((done) => {
+    let n = 0
+    const chunks: Buffer[] = []
+    req.on('data', (c: Buffer) => {
+      n += c.length
+      if (n > MAX_BODY) { req.destroy(); done(null); return }
+      chunks.push(c)
+    })
+    req.on('end', () => done(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', () => done(null))
+  })
+}
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.woff2': 'font/woff2',
+}
+
+function sendFile(res: ServerResponse, abs: string): void {
+  try {
+    const body = readFileSync(abs)
+    res.writeHead(200, {
+      'Content-Type': MIME[extname(abs).toLowerCase()] ?? 'application/octet-stream',
+      /* 远程页面不许被别人嵌进 iframe，也不许猜类型。 */
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'no-referrer',
+    })
+    res.end(body)
+  } catch {
+    deny(res, 404, 'not found')
+  }
+}
+
+function json(res: ServerResponse, code: number, body: unknown): void {
+  res.writeHead(code, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+  })
+  res.end(JSON.stringify(body))
+}
+
+/** 拒绝。**只回一个短句**，不带任何内部细节。 */
+function deny(res: ServerResponse, code: number, why: string): void {
+  res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8' })
+  res.end(why)
+}

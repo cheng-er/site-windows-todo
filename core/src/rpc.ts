@@ -1,0 +1,555 @@
+/* 方法注册表 —— IPC 壳与 HTTP 壳的**共同**入口
+ *
+ * `设计\01-架构` §3.1：两个壳不各自调零散 service 函数，
+ * 而是共同进入这一个带运行时校验的 registry。
+ * 壳只负责搬运字节，不做任何判断。
+ *
+ * 这里管四件事，缺一不可：
+ *   1. 拒绝未知 method（**白名单**，不是黑名单）
+ *   2. 运行时校验 params（TS 类型在运行时已经没了）
+ *   3. 权限元数据 local-only / remote-allowed（阶段 4 开远程时不用回头改每个方法）
+ *   4. 异常转成**稳定错误码**——stack、数据库路径、SQL 文本一律不出 main
+ */
+
+import type { ItemService } from './service/items.ts'
+import type { FilterService } from './service/filters.ts'
+import { DomainError } from './domain/item.ts'
+import {
+  ValidationError, object, str, oneOf, optional, arrayOf, bool, int, union,
+  type Validator,
+} from './validate.ts'
+import { RpcError, type RpcErrorCode } from './errors.ts'
+import { buildExport, type ExportFormat } from './service/export-file.ts'
+import { todayKey } from './domain/date.ts'
+import { TemplateService, type TemplateRow } from './service/templates.ts'
+import { CANONICAL_STATUSES, CANONICAL_TYPES, ISSUE_CATEGORIES } from './types.ts'
+import type { BatchOp, CanonicalStatus, Priority } from './types.ts'
+import type { RepeatRule, Filter } from './types.ts'
+
+/* 错误码定义在 errors.ts —— 那是个零依赖模块，
+ * renderer 要按码分支但不该顺着这里的 import 链把数据库层拖进去。详见那个文件。 */
+export { RpcError, type RpcErrorCode } from './errors.ts'
+
+/** 调用来源。阶段 4 的远程走 'remote'。 */
+export type Caller = 'local' | 'remote'
+export type Permission = 'local-only' | 'remote-allowed'
+
+export interface Services {
+  items: ItemService
+  filters: FilterService
+  templates: TemplateService
+  /**
+   * 同步的门面。**由 main 注入**——它依赖 Electron 的 safeStorage 与调度器，
+   * core 碰不到那些。没接同步时传 null，相关方法会报 INTERNAL。
+   */
+  sync: SyncFacade | null
+  /**
+   * 存盘的门面。**由 main 注入**——弹保存对话框、写文件都是 Electron 的事。
+   * `export.build` 不需要它（那条只产字符串），只有 `export.save` 要。
+   */
+  saveFile: SaveFileFacade | null
+  /**
+   * 远程访问的门面。**由 main 注入**——它要起 HTTPS 服务、读网卡。
+   * 没接就传 null，相关方法报 INTERNAL。
+   */
+  remote: RemoteFacade | null
+}
+
+/** main 侧实现。core 只认这个形状。 */
+export interface RemoteFacade {
+  status(): unknown
+  configure(patch: Record<string, unknown>): Promise<unknown>
+}
+
+/** main 侧实现：弹对话框 → 写文件 → 回一个结果给界面。 */
+export interface SaveFileFacade {
+  save(input: { filename: string; ext: string; content: string }):
+    Promise<{ saved: boolean; path?: string }>
+}
+
+/** main 侧实现，core 只认这个形状。 */
+export interface SyncFacade {
+  status(): unknown
+  settings(): unknown
+  configure(patch: Record<string, unknown>): unknown
+  runNow(dryRun: boolean): Promise<unknown>
+}
+
+interface ExportParams {
+  format: ExportFormat
+  type?: string
+  status?: string
+  search?: string
+  today?: string
+}
+
+/** 今天的 `YYYY-MM-DD`，只用来起导出文件名。**同样按业务日（+08:00）**——
+ *  导出文件名上的日期与库里的 `business_date` 不该差一天。 */
+const todayLocal = (): string => todayKey(Date.now())
+
+export interface MethodDef {
+  permission: Permission
+  kind: 'read' | 'write'
+  parse: (raw: unknown) => unknown
+  run: (svc: Services, params: never) => unknown
+}
+
+/**
+ * 筛选条件的校验。
+ *
+ * 存进库的 JSON 若是畸形的，**下次载入时会在 renderer 里炸**，
+ * 而且现场离出错点很远（写的时候没事，几天后打开应用才崩）。
+ * 所以写入前就把形状卡死。
+ */
+const filterShape: Validator<Filter> = object({
+  types: optional(arrayOf(oneOf(CANONICAL_TYPES), { max: 3 })),
+  statuses: optional(arrayOf(oneOf(CANONICAL_STATUSES), { max: 3 })),
+  categories: optional(arrayOf(oneOf(ISSUE_CATEGORIES), { max: 4 })),
+  severities: optional(arrayOf(oneOf(['high', 'mid', 'low'] as const), { max: 3 })),
+  priority: optional(oneOf(['high', 'normal'] as const)),
+  due: optional(oneOf(['has', 'none', 'overdue'] as const)),
+  tag: optional(str({ max: 40 })),
+}) as Validator<Filter>
+
+const idParam = object({ id: str({ min: 1, max: 128 }) })
+
+/** YYYY-MM-DD。只认格式，真实性（2026-02-30）由 domain 兜。 */
+const dateKey = str({ min: 10, max: 10, pattern: /^\d{4}-\d{2}-\d{2}$/ })
+
+/* union 的各分支返回类型不同，TS 会拿第一个分支去套其余分支。
+ * 这里的判别联合本来就是「几种不同形状」，显式标成 RepeatRule 让它别推。 */
+const repeatRule: Validator<RepeatRule> = union<RepeatRule>('kind', {
+  daily: object({ kind: oneOf(['daily'] as const) }) as Validator<RepeatRule>,
+  weekly: object({ kind: oneOf(['weekly'] as const) }) as Validator<RepeatRule>,
+  monthly: object({ kind: oneOf(['monthly'] as const) }) as Validator<RepeatRule>,
+  yearly: object({ kind: oneOf(['yearly'] as const) }) as Validator<RepeatRule>,
+  custom: object({ kind: oneOf(['custom'] as const), everyDays: int({ min: 1, max: 3650 }) }) as Validator<RepeatRule>,
+})
+
+const step = object({
+  id: str({ min: 1, max: 64 }),
+  text: str({ max: 500 }),
+  done: bool(),
+})
+
+/**
+ * patch 的字段白名单。
+ *
+ * **这里就是安全边界。** 没列进来的字段一律拒——
+ * 尤其是 `statusUpdatedAtMs` / `canonical_status` 这类协议版本戳：
+ * 它们只能由 main 铸造（`01-架构` §3.1 的硬约束），
+ * 让 renderer 传进来等于把铸造权还回去了。
+ *
+ * 上限值不是随手填的：正文 5000、备注 20000 是「够长到不碍事、
+ * 短到不会有人拿它当文件存储」；步骤 200 条同理。
+ */
+const patchFields = object({
+  id: str({ min: 1, max: 128 }),
+  text: optional(str({ max: 5000 })),
+  note: optional(str({ max: 20000 })),
+  category: optional(oneOf(ISSUE_CATEGORIES)),
+  severity: optional(oneOf(['high', 'mid', 'low'] as const)),
+  priority: optional(oneOf(['high', 'normal'] as const)),
+  dueAt: optional(dateKey),
+  remindAt: optional(str({ max: 40 })),
+  repeat: optional(repeatRule),
+  steps: optional(arrayOf(step, { max: 200 })),
+  tags: optional(arrayOf(str({ min: 1, max: 40 }), { max: 50 })),
+  businessDate: optional(dateKey),
+})
+
+/**
+ * 白名单。**加方法就在这里加一行**，三处 channel 名不用同时改。
+ *
+ * 权限现在就标，不等阶段 4：
+ * 到那时再补，就要回头审每一个方法，而这种回头审最容易漏。
+ */
+export const METHODS: Record<string, MethodDef> = {
+  'items.list': {
+    permission: 'remote-allowed',
+    kind: 'read',
+    parse: object({
+      type: optional(oneOf(CANONICAL_TYPES)),
+      status: optional(oneOf(CANONICAL_STATUSES)),
+      search: optional(str({ max: 200 })),
+    }),
+    run: (svc, p: { type?: string; status?: string; search?: string }) => svc.items.list(p),
+  },
+
+  'items.get': {
+    permission: 'remote-allowed',
+    kind: 'read',
+    parse: idParam,
+    run: (svc, p: { id: string }) => svc.items.get(p.id),
+  },
+
+  'items.counts': {
+    permission: 'remote-allowed',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => svc.items.counts(),
+  },
+
+  'items.toggleDone': {
+    permission: 'remote-allowed',
+    kind: 'write',
+    parse: idParam,
+    run: (svc, p: { id: string }) => svc.items.toggleDone(p.id),
+  },
+
+  'items.setStatus': {
+    permission: 'remote-allowed',
+    kind: 'write',
+    parse: object({
+      id: str({ min: 1, max: 128 }),
+      status: oneOf(CANONICAL_STATUSES),
+    }),
+    run: (svc, p: { id: string; status: 'OPEN' | 'FOLLOW_UP' | 'DONE' }) => svc.items.setStatus(p.id, p.status),
+  },
+
+  'items.toggleMyDay': {
+    permission: 'remote-allowed',
+    kind: 'write',
+    parse: idParam,
+    run: (svc, p: { id: string }) => svc.items.toggleMyDay(p.id),
+  },
+
+  'items.create': {
+    permission: 'remote-allowed',
+    kind: 'write',
+    parse: object({
+      type: oneOf(CANONICAL_TYPES),
+      text: str({ min: 1, max: 5000 }),
+      category: optional(oneOf(ISSUE_CATEGORIES)),
+      dueAt: optional(dateKey),
+      myDayDate: optional(dateKey),
+    }),
+    run: (svc, p: Parameters<ItemService['create']>[0]) => svc.items.create(p),
+  },
+
+  'items.patch': {
+    permission: 'remote-allowed',
+    kind: 'write',
+    parse: patchFields,
+    run: (svc, p: { id: string } & Record<string, never>) => {
+      const { id, ...rest } = p
+      return svc.items.patch(id, rest)
+    },
+  },
+
+  'items.delete': {
+    permission: 'remote-allowed',
+    kind: 'write',
+    parse: idParam,
+    run: (svc, p: { id: string }) => svc.items.remove(p.id),
+  },
+
+  'items.batch': {
+    permission: 'remote-allowed',
+    kind: 'write',
+    parse: object({
+      ids: arrayOf(str({ min: 1, max: 128 }), { max: 500 }),
+      op: oneOf(['status', 'priority', 'myDay', 'delete'] as const),
+      status: optional(oneOf(CANONICAL_STATUSES)),
+      priority: optional(oneOf(['high', 'normal'] as const)),
+    }),
+    run: (svc, p: { ids: string[]; op: BatchOp; status?: CanonicalStatus; priority?: Priority }) =>
+      svc.items.batch(p.ids, p.op, { status: p.status, priority: p.priority }),
+  },
+
+  'filters.list': {
+    permission: 'remote-allowed',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => svc.filters.list(),
+  },
+
+  'filters.save': {
+    permission: 'remote-allowed',
+    kind: 'write',
+    parse: object({
+      id: optional(str({ min: 1, max: 64 })),
+      name: str({ min: 1, max: 60 }),
+      filter: filterShape,
+    }),
+    run: (svc, p: { id?: string; name: string; filter: Filter }) => svc.filters.save(p),
+  },
+
+  'filters.delete': {
+    permission: 'remote-allowed',
+    kind: 'write',
+    parse: object({ id: str({ min: 1, max: 64 }) }),
+    run: (svc, p: { id: string }) => { svc.filters.remove(p.id); return { id: p.id } },
+  },
+
+  /* ── 同步 ──────────────────────────────────────────────────
+   * 权限那一列在这里第一次真正用上（1b 加元数据时就是为了这一刻）。
+   *
+   * `sync.status` 远程可读——知道同步好没好是正当需求。
+   * **`sync.settings` / `sync.configure` 是 local-only**：
+   * 那里面是云盘凭据。远程访问将来要开给「另一台电脑的浏览器」，
+   * 让它能读写云盘密码等于把整个云盘账号交出去。
+   * `sync.runNow` 也是 local-only —— 它会真的写云盘，
+   * 那是单写者红线覆盖的动作，不该由远程发起。 */
+  /* ── 远程访问（阶段 4）──────────────────────────────────────
+   * **两条都是 local-only**，理由和 sync 三件套一样、甚至更硬：
+   * 它们能改口令、能开关这台机器的网络监听面。
+   * 让远程能调 `remote.configure`，等于让拿到一个会话的人
+   * 把端口永久打开、或者把口令换成他自己的。 */
+  'remote.status': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => {
+      if (!svc.remote) throw new RpcError('INTERNAL', '远程未接入')
+      return svc.remote.status()
+    },
+  },
+
+  'remote.configure': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({
+      enabled: optional(bool()),
+      port: optional(int({ min: 1024, max: 65535 })),
+      /** 空串 = 清掉口令（并强制关闭远程）；不传 = 不改 */
+      password: optional(str({ max: 500 })),
+    }),
+    run: (svc, p: Record<string, unknown>) => {
+      if (!svc.remote) throw new RpcError('INTERNAL', '远程未接入')
+      return svc.remote.configure(p)
+    },
+  },
+
+  /* ── 模板（阶段 5）──────────────────────────────────────────
+   * 全是 `remote-allowed`：模板是应用数据，不是凭据也不碰磁盘路径。
+   * `apply` 会真的建条目，所以是 write —— 界面要跟着刷。 */
+  'templates.list': {
+    permission: 'remote-allowed',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => svc.templates.list(),
+  },
+
+  'templates.save': {
+    permission: 'remote-allowed',
+    kind: 'write',
+    parse: object({
+      id: optional(str({ min: 1, max: 64 })),
+      name: str({ min: 1, max: 60 }),
+      rows: arrayOf(object({
+        type: oneOf(CANONICAL_TYPES),
+        text: str({ min: 1, max: 500 }),
+        category: optional(oneOf(ISSUE_CATEGORIES)),
+      }), { max: 50 }),
+    }),
+    run: (svc, p: { id?: string; name: string; rows: TemplateRow[] }) => svc.templates.save(p),
+  },
+
+  'templates.delete': {
+    permission: 'remote-allowed',
+    kind: 'write',
+    parse: object({ id: str({ min: 1, max: 64 }) }),
+    run: (svc, p: { id: string }) => { svc.templates.remove(p.id); return { id: p.id } },
+  },
+
+  'templates.apply': {
+    permission: 'remote-allowed',
+    kind: 'write',
+    parse: object({ id: str({ min: 1, max: 64 }) }),
+    run: (svc, p: { id: string }) => svc.templates.apply(p.id, svc.items),
+  },
+
+  /* ── 导出（阶段 5）──────────────────────────────────────────
+   * 拆成两条是 §10.5.6 定的：
+   *   `build` 只产字符串，**远程可用**（浏览器拿到自己下载）；
+   *   `save` 要弹对话框写磁盘，**一律 local-only**——
+   *   「写到指定路径」那一类方法不该由远程发起。 */
+  'export.build': {
+    permission: 'remote-allowed',
+    kind: 'read',
+    parse: object({
+      format: oneOf(['csv', 'markdown', 'json']),
+      type: optional(oneOf(CANONICAL_TYPES)),
+      status: optional(oneOf(CANONICAL_STATUSES)),
+      search: optional(str({ max: 200 })),
+      today: optional(str({ max: 10 })),
+    }),
+    run: (svc, p: ExportParams) => {
+      const { format, today, ...filter } = p
+      return buildExport(svc.items.list(filter), format, today || todayLocal())
+    },
+  },
+
+  'export.save': {
+    permission: 'local-only',
+    /* **`read` 不是笔误。** 这里的 `kind` 管的是「改不改事项库」，
+     * 不是「有没有副作用」：标 `write` 会触发一次变更广播，
+     * 于是每个窗口白白全量重拉一遍列表，而导出一条数据都没动。
+     * 重复执行也安全——无非再弹一次保存对话框。 */
+    kind: 'read',
+    parse: object({
+      format: oneOf(['csv', 'markdown', 'json']),
+      type: optional(oneOf(CANONICAL_TYPES)),
+      status: optional(oneOf(CANONICAL_STATUSES)),
+      search: optional(str({ max: 200 })),
+      today: optional(str({ max: 10 })),
+    }),
+    run: (svc, p: ExportParams) => {
+      if (!svc.saveFile) throw new RpcError('INTERNAL', '存盘未接入')
+      const { format, today, ...filter } = p
+      return svc.saveFile.save(buildExport(svc.items.list(filter), format, today || todayLocal()))
+    },
+  },
+
+  'sync.status': {
+    permission: 'remote-allowed',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => svc.sync?.status() ?? { lastOutcome: 'NEVER', lastSummary: '同步未接入' },
+  },
+
+  'sync.settings': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => {
+      if (!svc.sync) throw new RpcError('INTERNAL', '同步未接入')
+      return svc.sync.settings()
+    },
+  },
+
+  'sync.configure': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({
+      enabled: optional(bool()),
+      baseUrl: optional(str({ max: 500 })),
+      dir: optional(str({ max: 300 })),
+      user: optional(str({ max: 200 })),
+      /** 空串 = 清掉已存的密码；不传 = 不改 */
+      password: optional(str({ max: 500 })),
+      intervalMinutes: optional(int({ min: 0, max: 1440 })),
+      /** 写闸。关掉它是切换日的显式动作，理由见 `main/src/sync-settings.ts`。 */
+      dryRunOnly: optional(bool()),
+    }),
+    run: (svc, p: Record<string, unknown>) => {
+      if (!svc.sync) throw new RpcError('INTERNAL', '同步未接入')
+      return svc.sync.configure(p)
+    },
+  },
+
+  'sync.runNow': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({ dryRun: optional(bool()) }),
+    run: (svc, p: { dryRun?: boolean }) => {
+      if (!svc.sync) throw new RpcError('INTERNAL', '同步未接入')
+      return svc.sync.runNow(p.dryRun ?? false)
+    },
+  },
+}
+
+/* ── requestId 防重 ────────────────────────────────────────────
+ * 单写者解决的是「同时持有写句柄」，**不解决重复请求**（`01-架构` §3.5）。
+ * 网络抖动、renderer 重试、用户连点，都会让同一笔写发两次。
+ *
+ * 有界，不是无限缓存——这是防重，不是结果缓存。 */
+const DEDUP_MAX = 256
+
+interface DedupEntry { result: unknown }
+
+export class Rpc {
+  readonly #svc: Services
+  readonly #seen = new Map<string, DedupEntry>()
+  readonly #onChange: ((revision: number) => void) | undefined
+
+  constructor(svc: Services, onChange?: (revision: number) => void) {
+    this.#svc = svc
+    this.#onChange = onChange
+  }
+
+  /**
+   * 唯一的分派入口。
+   * @param caller 'local' = 本机窗口；'remote' = 阶段 4 的浏览器
+   */
+  dispatch(method: unknown, rawParams: unknown, caller: Caller = 'local', requestId?: unknown): unknown {
+    if (typeof method !== 'string' || !Object.hasOwn(METHODS, method)) {
+      // 不回显收到的 method 内容，避免把注入内容原样反射回去
+      throw new RpcError('UNKNOWN_METHOD', '未知方法')
+    }
+    const def = METHODS[method]!
+
+    if (caller === 'remote' && def.permission === 'local-only') {
+      throw new RpcError('FORBIDDEN', '该方法不对远程开放')
+    }
+
+    let params: unknown
+    try {
+      params = def.parse(rawParams ?? {})
+    } catch (e) {
+      throw new RpcError('BAD_PARAMS', e instanceof ValidationError ? e.message : '参数不合法')
+    }
+
+    // 只对写方法防重。读方法重复执行无副作用，缓存反而会读到旧值。
+    const key = def.kind === 'write' && typeof requestId === 'string' && requestId
+      ? `${method}:${requestId}` : null
+    if (key) {
+      const hit = this.#seen.get(key)
+      if (hit) return hit.result
+    }
+
+    let result: unknown
+    try {
+      result = def.run(this.#svc, params as never)
+    } catch (e) {
+      throw toRpcError(e)
+    }
+
+    /* **异步方法的拒绝也要收成稳定错误码。**
+     *
+     * dispatch 本身保持同步返回（207 项测试都靠这个直接拿值），
+     * 但允许 run 返回 Promise —— 传输壳会 await。
+     * 不接这个 catch 的话，异步方法抛出的原始异常会绕过 toRpcError，
+     * 把 SQLite 报错、栈、数据库路径原样漏到 renderer。
+     *
+     * 这个洞是接同步时才暴露的：**在此之前所有方法都是同步的**，
+     * 冒烟里报的是「An object could not be cloned」——
+     * Electron 结构化克隆一个 Promise 直接炸，那才是第一现场。 */
+    if (isThenable(result)) {
+      result = result.then(v => v, (e: unknown) => { throw toRpcError(e) })
+    }
+
+    if (key) {
+      this.#seen.set(key, { result })
+      // 超界就丢最老的（Map 保持插入序）
+      while (this.#seen.size > DEDUP_MAX) {
+        const oldest = this.#seen.keys().next().value
+        if (oldest === undefined) break
+        this.#seen.delete(oldest)
+      }
+    }
+
+    /* 广播在 commit **之后**（`01-架构` §3.3）。
+     * service 的 #apply 已经 commit 完才返回，所以这里发是安全的。
+     * 它只是「缓存已失效」的提示，不是事实源——订阅方拿到就全量重拉。 */
+    if (def.kind === 'write') this.#onChange?.(this.#svc.items.revision)
+
+    return result
+  }
+}
+
+const isThenable = (v: unknown): v is PromiseLike<unknown> =>
+  v !== null && typeof v === 'object' && typeof (v as PromiseLike<unknown>).then === 'function'
+
+/** 领域异常 → 稳定错误码。**未知异常一律 INTERNAL，原文只进日志。** */
+function toRpcError(e: unknown): RpcError {
+  if (e instanceof RpcError) return e
+  if (e instanceof DomainError) {
+    const known: RpcErrorCode[] = ['NOT_FOUND', 'NOT_CLOSABLE', 'NO_CHANGE', 'BAD_FIELD', 'INTERNAL']
+    const code = known.includes(e.code as RpcErrorCode) ? (e.code as RpcErrorCode) : 'INTERNAL'
+    return new RpcError(code, e.message)
+  }
+  // 这里刻意不带 e.message：SQLite 的报错会把表名、列名甚至 SQL 原文带出去
+  return new RpcError('INTERNAL', '内部错误')
+}

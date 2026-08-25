@@ -1,0 +1,27 @@
+{
+  // 三个 tsconfig（core / main / app）共用的编译选项。
+  //
+  // 刻意不用 project references：那要求 composite + 声明产物，
+  // 而真正的编译是 esbuild / vite 做的，tsc 在这里只负责类型检查（--noEmit）。
+  // 少一层构建产物，少一类不同步。
+  //
+  // 分成三份的意义是**边界**：core/tsconfig.json 的 types 里没有 electron，
+  // 谁在 core/ 里 import 'electron'，tsc 当场报错。这比写在文档里管用。
+  "compilerOptions": {
+    "target": "es2023",
+    "moduleDetection": "force",
+    "skipLibCheck": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+
+    // 只有 esbuild / vite 能原样擦除的语法才准用（禁掉构造函数参数属性、enum 等）。
+    // 编译器是两个不同的东西，语法面必须取交集。
+    "erasableSyntaxOnly": true
+  }
+}

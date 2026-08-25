@@ -1,0 +1,116 @@
+/* 传输壳 A：Electron IPC
+ *
+ * `设计\01-架构` §3.1：壳只搬运字节，**不做任何业务判断**。
+ * 业务在 core/service，校验与权限在 core/rpc 的 registry。
+ * 阶段 4 的 HTTP 壳会是另一个文件，调同一个 registry。
+ *
+ * 这个文件里唯一属于「壳」的判断只有一条：**这个 sender 是不是我们自己的窗口。**
+ * 那是 IPC 特有的问题，HTTP 壳会有它自己的等价物（Origin / session）。
+ */
+
+import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent, type WebFrameMain } from 'electron'
+import { Rpc } from '@core/rpc.ts'
+import { RpcError } from '@core/errors.ts'
+
+export const RPC_CHANNEL = 'app:rpc'
+export const CHANGE_CHANNEL = 'app:changed'
+
+/** 谁算「我们自己的窗口」。main 建窗口时登记，关掉时注销。 */
+const trusted = new Set<number>()
+
+export function trustWindow(win: BrowserWindow): void {
+  trusted.add(win.webContents.id)
+  win.on('closed', () => trusted.delete(win.webContents.id))
+}
+
+/**
+ * sender 校验。三条都要过：
+ *
+ * 1. **必须是主 frame。** 子 frame（iframe）不许调——
+ *    页面里若被塞进一个第三方 iframe，它拿不到 preload 的桥，
+ *    但 `ipcRenderer` 的消息路由是按 WebContents 走的，主 frame 之外一律拒。
+ * 2. **必须是我们建的窗口。** DevTools、扩展、以及将来任何别处创建的 WebContents 都不算。
+ * 3. **URL 必须对得上。** 开发态是 vite dev server，打包态是 file://。
+ *    页面若被导航到外部地址（`will-navigate` 已经拦了一层，这里是第二层），
+ *    它就不再是可信来源。
+ */
+function isTrustedSender(event: IpcMainInvokeEvent, devUrl: string | undefined): boolean {
+  const frame: WebFrameMain | null = event.senderFrame
+  if (!frame) return false
+  if (frame !== event.sender.mainFrame) return false
+  if (!trusted.has(event.sender.id)) return false
+
+  const url = frame.url
+  if (devUrl) return url.startsWith(devUrl)
+  return url.startsWith('file://')
+}
+
+export interface IpcOptions {
+  rpc: Rpc
+  /** 开发态的 vite 地址；打包态为 undefined */
+  devUrl: string | undefined
+  /** 拿到当前所有可信窗口，用于广播 */
+  windows: () => BrowserWindow[]
+}
+
+/**
+ * 桥上传的形状。
+ *
+ * **返回信封，不 throw。** 两个理由，第二个是踩出来的：
+ *
+ *   1. contextBridge 跨边界时 Error **只保留 message，自定义属性全丢**——
+ *      实测 `Object.assign(new Error(m), {code})` 到 renderer 后 code 没了。
+ *      稳定错误码只能装在普通可序列化对象里。
+ *   2. `ipcMain.handle` 的 handler 一 throw，**Electron 就往 stderr 打一整段栈**。
+ *      正常的「未知方法被拒」也会打，开发时那些噪声会淹掉真正的错误。
+ *
+ * 早先的写法是 main 抛 Error、把 JSON 编进 message、preload 再用正则抠出来——
+ * 能跑通，但那是三层绕路。直接返回信封之后整套都不需要了。
+ */
+export type Envelope =
+  | { ok: true; value: unknown }
+  | { ok: false; code: string; message: string }
+
+export function installIpc(opts: IpcOptions): void {
+  ipcMain.handle(RPC_CHANNEL, async (event, raw: unknown): Promise<Envelope> => {
+    if (!isTrustedSender(event, opts.devUrl)) {
+      // 不解释为什么被拒——那等于告诉攻击方还差哪一条
+      return { ok: false, code: 'FORBIDDEN', message: '拒绝' }
+    }
+
+    const payload = (raw ?? {}) as { method?: unknown; params?: unknown; requestId?: unknown }
+    try {
+      /* caller 写死 'local'：IPC 壳只服务本机窗口。
+       * 阶段 4 的 HTTP 壳传 'remote'，那时 registry 的 local-only 元数据才起作用。 */
+      /* **必须 await。** dispatch 允许返回 Promise（异步方法，如同步引擎），
+       * 不 await 的话结构化克隆一个 Promise 会直接炸：
+       * 「An object could not be cloned」。实测踩过。 */
+      const value: unknown = await opts.rpc.dispatch(
+        payload.method, payload.params, 'local', payload.requestId)
+      return { ok: true, value }
+    } catch (e) {
+      const err = e instanceof RpcError ? e : new RpcError('INTERNAL', '内部错误')
+      /* **内部细节一律不出 main**：stack、数据库路径、SQL 原文，
+       * 任何一样漏到 renderer 都可能再漏到远程。RpcError 的 message 是我们自己写死的，
+       * 不是 RpcError 的一律换成「内部错误」。 */
+      return { ok: false, code: err.code, message: err.message }
+    }
+  })
+}
+
+/**
+ * 广播「缓存已失效」。
+ *
+ * **必须在事务 commit 之后调**（§3.3）。这里没法强制，但调用点只有一个：
+ * `Rpc` 的 onChange，而它是在 service 的 #apply 返回之后才触发的——
+ * #apply 返回时事务已经 commit。
+ *
+ * 广播只是提示，不带数据。订阅方拿到就全量重拉，所以丢一条、乱序、
+ * 或者被合并都不会导致状态错，最多是多拉一次。
+ */
+export function broadcastChange(windows: BrowserWindow[], revision: number): void {
+  for (const win of windows) {
+    if (win.isDestroyed()) continue
+    win.webContents.send(CHANGE_CHANNEL, revision)
+  }
+}
