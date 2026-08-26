@@ -172,6 +172,7 @@ export class SyncScheduler {
           proposed: report.downlink.envelope,
           actual: await peekActual(base),
           ingest: report.ingest,
+          uplink: report.uplink,
         })
       }
 

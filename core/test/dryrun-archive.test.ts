@@ -61,6 +61,45 @@ describe('落盘', () => {
   })
 })
 
+describe('上行原文也要留（否则出问题只能靠猜）', () => {
+  test('手机传上来的那份原样存下来', async () => {
+    /* 2026-08-26 查「照片同步不过来」时，存档能回答「怎么被应用的」，
+     * 却回答不了「上行里到底有没有 photos 键」——而那是唯一要紧的一句。 */
+    await archiveDryRun({
+      dir: root, nowMs: NOW, proposed: { events: [] }, actual: null,
+      uplink: { generated_at: '2026-08-26T10:20:30+08:00', items: [{ id: 'sj-1', photos: ['a.jpg'] }] },
+    })
+    const rec = records(root)[0]!
+    assert.deepEqual(
+      (rec.uplink as { items: unknown[] }).items,
+      [{ id: 'sj-1', photos: ['a.jpg'] }],
+    )
+  })
+
+  test('**上行的 `generated_at` 不许把去重搞失效**', async () => {
+    /* 它每轮必变。不 stripVolatile 的话，去重立刻回到「3 小时写 112 份」。 */
+    const one = (stamp: string) => archiveDryRun({
+      dir: root, nowMs: NOW, proposed: { events: [] }, actual: null,
+      uplink: { generated_at: stamp, items: [{ id: 'sj-1' }] },
+    })
+    assert.ok(await one('2026-08-26T10:20:30+08:00'), '第一轮要写')
+    assert.equal(await one('2026-08-26T10:22:30+08:00'), null, '只有时间戳变了，不该再写一份')
+    assert.equal(records(root).length, 1)
+  })
+
+  test('上行内容真的变了就必须写', async () => {
+    /* `nowMs` 要往前走：文件名就是本地时分秒，同一秒会写成同一个文件。 */
+    const one = (ms: number, photos: string[]) => archiveDryRun({
+      dir: root, nowMs: ms, proposed: { events: [] }, actual: null,
+      uplink: { generated_at: '2026-08-26T10:20:30+08:00', items: [{ id: 'sj-1', photos }] },
+    })
+    await one(NOW, [])
+    assert.ok(await one(NOW + 120_000, ['2026-08-26/原图/sj-1/a.jpg']),
+      '照片从无到有是关键信号，必须留')
+    assert.equal(records(root).length, 2)
+  })
+})
+
 describe('去重：默认 2 分钟一轮，不去重 30 天就是两万个文件', () => {
   test('内容没变的第二轮不写', async () => {
     const one = { dir: root, nowMs: NOW, proposed: { events: [] }, actual: null }

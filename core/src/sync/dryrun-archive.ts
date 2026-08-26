@@ -46,6 +46,14 @@ export interface ArchiveInput {
    * 而那半边原先一行都没留，出问题只能回头翻库。
    */
   ingest?: unknown
+  /**
+   * 手机传上来的那份**原文**。
+   *
+   * `ingest` 记的是「怎么被应用的」，这一项记的是「收到的是什么」。
+   * 2026-08-26 查照片同步时吃过亏：跳过原因拿得到，
+   * 却回答不了「上行里到底有没有 photos 键」——而那是唯一要紧的一句。
+   */
+  uplink?: unknown
 }
 
 export interface ArchiveRecord {
@@ -55,6 +63,7 @@ export interface ArchiveRecord {
   /** null = 这一轮没取到对照，不是「空的下行」 */
   actual: unknown
   ingest?: unknown
+  uplink?: unknown
 }
 
 /**
@@ -70,6 +79,7 @@ export async function archiveDryRun(input: ArchiveInput): Promise<string | null>
       proposed: input.proposed,
       actual: input.actual,
       ingest: input.ingest,
+      uplink: input.uplink,
     }
     const body = JSON.stringify(rec, null, 1)
 
@@ -87,6 +97,9 @@ export async function archiveDryRun(input: ArchiveInput): Promise<string | null>
         p: stripVolatile(input.proposed),
         a: stripVolatile(input.actual),
         i: input.ingest,
+        /* **上行也必须 stripVolatile。** 它同样带每轮必变的 `generated_at`，
+         * 直接进指纹的话去重立刻失效——就是上面注释里那个「3 小时 112 份」。 */
+        u: stripVolatile(input.uplink),
       }))
       .digest('hex')
 

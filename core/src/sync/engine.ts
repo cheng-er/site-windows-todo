@@ -35,6 +35,18 @@ export interface SyncReport {
   /** 手机端能力位（从上行信封读的）。没读到就是 legacy。 */
   peer: PeerCapabilities
   ingest: IngestStats | null
+  /**
+   * 这一轮拉到的**上行原文**。只给 dry-run 存档用，**不进界面**。
+   *
+   * 补这个是有具体教训的：存档里一直只有「本该发什么」和「云上是什么」，
+   * 唯独没有「手机传上来的是什么」。2026-08-26 查「照片同步不过来」时，
+   * 摘要说成功、跳过原因也拿得到，**唯独回答不了「上行里到底有没有 photos 键」**——
+   * 而那正是唯一要紧的一句。只能靠人去云盘上翻文件。
+   *
+   * `IngestStats` 记的是「怎么被应用的」，这里记的是「收到的是什么」。
+   * 两者缺一，出问题时就得靠猜。
+   */
+  uplink: unknown
   /** 组装出来的下行。dry-run 下这个仍然有值——**那正是 dry-run 要比对的东西**。 */
   downlink: ExportResult | null
   /** 真的推上去了吗。dry-run 下永远 false。 */
@@ -95,7 +107,7 @@ export async function runSync(deps: SyncDeps): Promise<SyncReport> {
   const dryRun = !deps.dav.writable
   const report: SyncReport = {
     outcome: 'SUCCESS', dryRun, peer: parseCapabilities(null),
-    ingest: null, downlink: null, pushed: false,
+    ingest: null, uplink: null, downlink: null, pushed: false,
     acknowledgedDeliveryId: null, pendingDeliveryId: null,
     pendingAgeMs: 0, pendingPuts: 0, backlogCount: 0, backlogTrusted: true,
     errors: [], startedMs, endedMs: startedMs,
@@ -200,6 +212,7 @@ export async function runSync(deps: SyncDeps): Promise<SyncReport> {
 
   /* ── 2. 摄取（自己开事务）─────────────────────────────────── */
   try {
+    report.uplink = parsed        // 存档用；摄取之前先记下来，摄取抛了也留得住
     report.ingest = ingestUplink({ db: deps.db, nowMs: deps.nowMs, today: deps.today }, parsed)
   } catch (e) {
     return fail(`摄取失败：${msg(e)}`)
