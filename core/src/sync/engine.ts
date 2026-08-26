@@ -14,7 +14,9 @@ import { ingestUplink, type IngestStats } from './ingest.ts'
 import { buildDownlink, type ExportResult } from './export.ts'
 import {
   clearPendingDownlink,
+  readLastAckedDeliveryId,
   readPendingDownlink,
+  writeLastAckedDeliveryId,
   writePendingDownlink,
   type PendingDownlink,
 } from './pending.ts'
@@ -194,7 +196,26 @@ export async function runSync(deps: SyncDeps): Promise<SyncReport> {
   refreshPendingStats(pending)
 
   const ackedDeliveryId = parsedUplink.ackedDeliveryId
-  if (ackedDeliveryId !== null) {
+  /* **重复的 ACK 是协议规定的常态，不是异常。**
+   *
+   * 手机在收到新 delivery 之前，每一份上行都会重复携带最近一次 ACK
+   * （`03-同步协议` §3.2）。所以结算之后的每一轮、以及桌面刚建了新批次
+   * 而手机还没拉到的那几轮，上行里带的都是那个已经结算过的 id。
+   *
+   * 不认得它的话，稳态下**每一轮都会被判成 PARTIAL**，
+   * 而摘要里还看不到原因——用户几天就学会无视「部分成功」了。
+   * 所以先跟「最近一次已结算」比一次，对得上就静默放过。 */
+  let lastAcked: string | null = null
+  try {
+    lastAcked = readLastAckedDeliveryId(deps.db)
+  } catch {
+    lastAcked = null      // 读不到就退回原来的判法，不该因此让整轮失败
+  }
+
+  if (ackedDeliveryId !== null && ackedDeliveryId === lastAcked
+      && ackedDeliveryId !== pending?.deliveryId) {
+    /* 已经结算过的那一个，手机只是还在重复携带。什么都不用做。 */
+  } else if (ackedDeliveryId !== null) {
     if (pending === null) {
       report.errors.push(`收到未匹配的手机 ACK（${ackedDeliveryId}），未修改 outbox`)
       report.outcome = report.outcome === 'SUCCESS' ? 'PARTIAL' : report.outcome
@@ -215,6 +236,10 @@ export async function runSync(deps: SyncDeps): Promise<SyncReport> {
             deps.db.run('UPDATE sync_outbox SET delivered = 1 WHERE id = ?', id)
           }
           clearPendingDownlink(deps.db)
+          /* **和清 pending 在同一个事务里。** 分开写的话，中间崩一次就会
+           * 留下「pending 没了、也不记得结算过谁」的状态，
+           * 而那正好是重复 ACK 会被误判成异常的那种状态。 */
+          writeLastAckedDeliveryId(deps.db, ackedDeliveryId)
         })
         report.acknowledgedDeliveryId = ackedDeliveryId
         pending = null

@@ -202,3 +202,71 @@ describe('R0-b · T4 回归', () => {
     assert.equal(stuckFrom(r), null)
   })
 })
+
+/* 稳态下的重复 ACK —— 2026-08-25 在写复核简报时实测发现的 R0 缺陷。
+ *
+ * 协议规定手机在收到新 delivery 之前，**每一份上行都重复携带最近一次 ACK**
+ * （`03-同步协议` §3.2）。桌面结算后清了 pending，那个重复的 ACK 就无处可认，
+ * 原先会被判成「未匹配的 ACK」→ 整轮 PARTIAL。
+ *
+ * 后果不是多一行日志：**真正开始同步之后每一轮都报「部分成功」**，
+ * 而摘要里看不到任何原因。几天之后没人会再看那个状态。
+ */
+describe('R0 · 重复的 ACK 是常态，不许判成异常', () => {
+  const uplinkAcked = (acked: string) => JSON.stringify({
+    schema_version: '1.0',
+    protocol_version: '1.1',
+    capabilities: {
+      canonical_three_types: true, canonical_three_statuses: true,
+      field_presence: true, tombstones: true, downlink_ack_v1: true,
+    },
+    generated_at: '2026-08-25T09:00:00.000+08:00',
+    items: [], recent_closed: [],
+    acked_delivery_id: acked,
+  })
+
+  test('结算之后手机继续带同一个 ACK，每一轮都必须是 SUCCESS', async () => {
+    const { h } = await seedStuck()
+    const deliveryId = readPendingDownlink(h.db)!.deliveryId
+
+    dav.files.set(path(UPLINK_FILE), uplinkAcked(deliveryId))
+    const settle = await round(h, T0 + 60_000)
+    assert.equal(settle.acknowledgedDeliveryId, deliveryId, '这一轮该结算')
+
+    /* 手机不会停止携带它 —— 直到收到新的 delivery 为止。 */
+    for (let i = 2; i <= 5; i++) {
+      const r = await round(h, T0 + i * 60_000)
+      assert.equal(r.outcome, 'SUCCESS', `第 ${i} 轮重复 ACK 不该判成 ${r.outcome}`)
+      assert.deepEqual(r.errors, [], `第 ${i} 轮不该留下诊断：${r.errors.join('｜')}`)
+    }
+  })
+
+  test('桌面已建新批次、手机还带着旧 ACK 时同样不算异常', async () => {
+    const { h } = await seedStuck()
+    const first = readPendingDownlink(h.db)!.deliveryId
+
+    dav.files.set(path(UPLINK_FILE), uplinkAcked(first))
+    await round(h, T0 + 60_000)                       // 结算掉第一批
+
+    /* 新事件 → 桌面会建第二批并 PUT；但手机这一刻还没拉到，
+       上行里带的仍是第一批的 id。 */
+    pileUp(h, 1)
+    const second = await round(h, T0 + 120_000)
+    assert.ok(second.pendingDeliveryId && second.pendingDeliveryId !== first, '该建出第二批')
+    assert.equal(second.outcome, 'PARTIAL', '刚 PUT 完等 ACK，本来就是 PARTIAL')
+    assert.ok(
+      !second.errors.some(e => e.includes('旧或错误的手机 ACK')),
+      `旧 ACK 不该被当成错误：${second.errors.join('｜')}`,
+    )
+  })
+
+  test('真正认不出来的 ACK 仍然要报', async () => {
+    const { h } = await seedStuck()
+    dav.files.set(path(UPLINK_FILE), uplinkAcked('pcd-从来没发过这个'))
+    const r = await round(h, T0 + 60_000)
+    assert.ok(
+      r.errors.some(e => e.includes('手机 ACK')),
+      '陌生 ACK 必须留下诊断，不能跟着一起静默',
+    )
+  })
+})

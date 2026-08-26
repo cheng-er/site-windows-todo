@@ -76,3 +76,30 @@ export function writePendingDownlink(db: Db, pending: PendingDownlink): void {
 export function clearPendingDownlink(db: Db): void {
   db.run('DELETE FROM meta WHERE k = ?', SYNC_PENDING_DOWNLINK_V1)
 }
+
+/* ── 最近一次已结算的 delivery ─────────────────────────────────
+ *
+ * 为什么要记这个：**协议要求手机在收到新 delivery 之前，
+ * 每一份上行都重复携带最近一次 ACK**（`03-同步协议` §3.2）。
+ * 桌面结算完就把 pending 清了，于是下一轮那个重复的 ACK 就"无处可认"，
+ * 会被当成「未匹配的 ACK」而把整轮判成 PARTIAL。
+ *
+ * 实测：ACK 成功那一轮 SUCCESS，**之后每一轮都是 PARTIAL**，
+ * 而摘要里看不到任何原因。稳态永远报「部分成功」，
+ * 用户几天就会学会无视它 —— 那比不报还糟。
+ *
+ * 记下最近结算的 id 之后，重复的 ACK 就是可识别的正常现象，静默放过。
+ */
+export const SYNC_LAST_ACKED_DELIVERY_V1 = 'sync_last_acked_delivery_v1'
+
+export function readLastAckedDeliveryId(db: Db): string | null {
+  return db.get<{ v: string }>(
+    'SELECT v FROM meta WHERE k = ?', SYNC_LAST_ACKED_DELIVERY_V1)?.v ?? null
+}
+
+export function writeLastAckedDeliveryId(db: Db, deliveryId: string): void {
+  db.run(
+    'INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v',
+    SYNC_LAST_ACKED_DELIVERY_V1, deliveryId,
+  )
+}
