@@ -220,15 +220,39 @@ function applyItem(
   const args: (string | number | null)[] = []
   const set = (col: string, v: string | number | null): void => { sets.push(`${col} = ?`); args.push(v) }
 
-  /* text / photos：判据是 updated_at_ms */
+  /* text：判据是 updated_at_ms，**严格大于**。 */
   if (updatedAtMs > local.updatedAtMs) {
     if (text !== local.text) set('text', text)
-    /* photos 是 presence ＋ LWW：**数组在场是断言，缺键不是清空**（契约原文）。
-     * 所以只有 raw 里真有 photos 键时才动它。 */
-    if ('photos' in raw && Array.isArray(raw['photos'])) {
-      set('photos', JSON.stringify(photos.ok))
-    }
     set('updated_at_ms', updatedAtMs)
+  }
+
+  /* photos 是 presence ＋ LWW：**数组在场是断言，缺键不是清空**（契约原文）。
+   * 所以只有 raw 里真有 photos 键时才动它。
+   *
+   * **判据是 `>=` 而不是 `>`，和 text 不一样。** 这不是放水，是因为写者只有一个。
+   *
+   * 手机保存记录的那一刻照片还在上传队列里，那一轮上行的
+   * `remotePhotoPaths()` 只挑 `uploadState == DONE` 且有 `remotePath` 的，
+   * 返回空 → **payload 里连 `photos` 键都没有**。照片传完之后手机
+   * `onAttachmentCompleted → markDirty()` 重发，这次带上了 `photos`，
+   * 但 `updated_at_ms` **还是原来那个**——`markDirty` 只碰脏标记，
+   * 不动 `updatedAtMillis`。严格大于的话 `T > T` 为假，整块跳过，
+   * **这条记录的照片就永远进不来了**，而且没有任何报错。
+   *
+   * 电脑默认每 2 分钟拉一轮，一张工地照片传到 123 云盘要更久，
+   * 所以电脑几乎总是先赢。实际表现就是「今天更新的记录没有图片」。
+   *
+   * 放宽到 `>=` 是安全的：**`photos` 全仓只有这一个写者**——电脑端只能看和导出，
+   * 新建事项恒为 `[]`（`domain/item.ts`），没有任何 patch 路径能改它。
+   * 同一时间戳下手机送来的照片断言不是冲突，是补发。更早的戳照样拒。
+   *
+   * 上行是全量快照（开放的 ＋ 90 天内闭环的），所以**已经卡住的记录
+   * 不需要人工干预，下一轮就会补上**。 */
+  if (updatedAtMs >= local.updatedAtMs
+      && 'photos' in raw && Array.isArray(raw['photos'])) {
+    const next = JSON.stringify(photos.ok)
+    /* 值没变就别写——否则每一轮都会白白 UPDATE 一次。 */
+    if (next !== JSON.stringify(local.photos)) set('photos', next)
   }
 
   /* canonical_status：判据是 status_updated_at_ms，**独立于 updated_at_ms**。

@@ -134,6 +134,48 @@ describe('LWW：text / photos 用 updated_at_ms', () => {
     assert.equal(JSON.parse(row(h, 'sj-1')!.photos).length, 1, '没带 photos 键，照片不该被抹掉')
   })
 
+  test('照片补发：同一个 updated_at_ms 再来一次，照片要进得来', () => {
+    /* 这是「今天更新的记录没有图片」那条实际故障。
+     *
+     * 手机保存记录时照片还在上传队列里，那一轮上行**没有 photos 键**；
+     * 照片传完之后 `markDirty()` 重发，这次带了 photos，
+     * 但 `updated_at_ms` 没变（markDirty 不动 updatedAtMillis）。
+     * 判据若是严格大于，第二轮整块跳过 —— 照片永远进不来，且不报错。 */
+    const h = makeHarness()
+    const noPhotos = mkItem({ text: '上游侧焊渣未清理干净', updated_at_ms: 1_800_000_000_000 })
+    delete (noPhotos as Record<string, unknown>)['photos']
+    ingestUplink(deps(h), uplink([noPhotos]))
+    assert.equal(JSON.parse(row(h, 'sj-1')!.photos).length, 0, '第一轮照片还没传完')
+
+    ingestUplink(deps(h), uplink([mkItem({
+      text: '上游侧焊渣未清理干净',
+      photos: ['2026-08-13/原图/sj-1/a.jpg'],
+      updated_at_ms: 1_800_000_000_000,        // **一模一样，没有变大**
+    })]))
+    assert.equal(JSON.parse(row(h, 'sj-1')!.photos).length, 1, '同戳补发的照片必须进得来')
+  })
+
+  test('照片补发只放宽到同戳，更旧的照样拒', () => {
+    const h = makeHarness()
+    ingestUplink(deps(h), uplink([mkItem({
+      photos: ['2026-08-13/原图/sj-1/a.jpg'], updated_at_ms: 1_900_000_000_000,
+    })]))
+    ingestUplink(deps(h), uplink([mkItem({
+      photos: [], updated_at_ms: 1_800_000_000_000,     // 更旧
+    })]))
+    assert.equal(JSON.parse(row(h, 'sj-1')!.photos).length, 1, '更旧的断言不该赢')
+  })
+
+  test('照片没变就不该产生一次白写', () => {
+    /* 上行是全量快照，每轮都带同一份 photos。
+     * 值没变还写的话，每 2 分钟一次无谓 UPDATE。 */
+    const h = makeHarness()
+    const item = () => mkItem({ photos: ['2026-08-13/原图/sj-1/a.jpg'], updated_at_ms: 1_800_000_000_000 })
+    ingestUplink(deps(h), uplink([item()]))
+    const s = ingestUplink(deps(h), uplink([item()]))
+    assert.equal(s.updated, 0, '同一份快照重放不该算作更新')
+  })
+
   test('非法照片被剔除且记 malformed', () => {
     const h = makeHarness()
     const s = ingestUplink(deps(h), uplink([mkItem({
