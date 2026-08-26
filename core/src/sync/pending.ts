@@ -103,3 +103,28 @@ export function writeLastAckedDeliveryId(db: Db, deliveryId: string): void {
     SYNC_LAST_ACKED_DELIVERY_V1, deliveryId,
   )
 }
+
+/* ── 「现在能不能放弃这个批次」 ─────────────────────────────────
+ *
+ * 判断抽到 core，不是为了复用 —— 只有一个调用方。是为了**测得到**：
+ * 调度器在 main 里，那一层依赖 electron 的 `safeStorage`，`node --test` 加载不了。
+ * 一个只有两种拒绝理由的判断，不该因为住错了地方而只能靠读代码来确认。
+ */
+export type AbandonDecision =
+  | { ok: true; pending: PendingDownlink }
+  | { ok: false; reason: 'running' | 'none' }
+
+/**
+ * @param syncRunning 这一刻有没有同步正在跑。**必须是主进程手上的真值**，
+ *   不能用界面拉回去的状态快照 —— 那个快照在二次确认弹窗打开的几十秒里会过期。
+ */
+export function decideAbandon(
+  pending: PendingDownlink | null, syncRunning: boolean,
+): AbandonDecision {
+  /* 正在跑的时候放弃会被在途的那一轮悄悄撤销：这里删掉 pending，
+   * 那一轮 PUT 完照样 `writePendingDownlink`，**把它又写回去**。
+   * 表现是「按了放弃，什么也没发生」，而且没有任何提示。 */
+  if (syncRunning) return { ok: false, reason: 'running' }
+  if (!pending) return { ok: false, reason: 'none' }
+  return { ok: true, pending }
+}

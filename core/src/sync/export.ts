@@ -103,9 +103,29 @@ function mergeEvents(rows: OutboxRow[]): { keep: OutboxRow[]; merged: number[] }
     }
   }
 
-  // create 排最前：其余事件都依赖它先落地
+  /* 批内顺序。手机按数组顺序逐条应用，所以这个顺序是有语义的。
+   *
+   * `create` 最前：其余事件都依赖它先落地。`delete` 最后，同理。
+   *
+   * **`due` / `remind` 必须排在 `close` / `status` 之前** —— 手机端的
+   * `acceptsRemoteTimeChange()` 判据是「状态不是 DONE 才接受时间改动」。
+   * 一旦 `close` 先应用把事项变成 DONE，同批后面的 `due` 就会被拒；
+   * 而被拒会让 `skipped > 0`，**整批永远不 ACK**，同步从此卡死。
+   *
+   * 这不是边角情形：`close`/`status` 共用一个槽位，而 `due` 是独立槽位，
+   * 所以两者同批出现是必然；排序原先只按 `at_ms`，于是「先闭环、
+   * 再改截止日期」这个界面上做得出来的操作顺序，直接就能把同步卡死。
+   *
+   * **注意这只挡住了首次投递。** T3 逃生通道换新 `delivery_id` 重放时，
+   * 事项在手机上已经是 DONE，`due` 照样会被拒 —— 那一半要手机端配合
+   * （「按契约拒绝 ≠ 整批失败」），已排入换 APK 那一批。 */
   keep.sort((a, b) => {
-    const rank = (e: string): number => e === 'create' ? 0 : e === 'delete' ? 2 : 1
+    const rank = (e: string): number =>
+      e === 'create' ? 0
+        : e === 'promote' ? 1
+          : (e === 'due' || e === 'remind') ? 2
+            : e === 'delete' ? 4
+              : 3      // close / status
     return rank(a.event) - rank(b.event) || a.at_ms - b.at_ms || a.id - b.id
   })
   return { keep, merged }

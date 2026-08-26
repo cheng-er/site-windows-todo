@@ -10,7 +10,7 @@ import {
   DOWNLINK_FILE, runSync, stuckFrom, summarize,
   type StuckDelivery, type SyncReport,
 } from '@core/sync/engine.ts'
-import { clearPendingDownlink, readPendingDownlink } from '@core/sync/pending.ts'
+import { clearPendingDownlink, decideAbandon, readPendingDownlink } from '@core/sync/pending.ts'
 import { createWebdavClient, davFor, type WebdavClient } from '@core/sync/webdav.ts'
 import { isConfigured, loadSettings } from './sync-settings.ts'
 import { archiveDryRun } from '@core/sync/dryrun-archive.ts'
@@ -217,9 +217,28 @@ export class SyncScheduler {
    * 代价是手机可能重复收到这一批——手机端 `applyEvent` 是事件级幂等的
    * （`RecordChangeCoordinator.kt` 有显式 IDEMPOTENT_NOOP 分支），所以安全。
    */
-  abandonPendingDelivery(): { abandoned: boolean; deliveryId: string | null; events: number } {
-    const pending = readPendingDownlink(this.#deps.db)
-    if (!pending) return { abandoned: false, deliveryId: null, events: 0 }
+  abandonPendingDelivery(): {
+    abandoned: boolean
+    deliveryId: string | null
+    events: number
+    reason?: 'running' | 'none'
+  } {
+    /* **同步正在跑的时候不许放弃。**
+     *
+     * 界面上那个按钮有 `disabled`，但它是拉回来的状态快照，
+     * 而且 `window.confirm` 弹出来之后**不会重判** —— 弹窗一开可能停几十秒，
+     * 这期间定时轮完全可能起一轮。
+     *
+     * 撞上了会怎样：这里把 pending 删掉，在途的那一轮 PUT 完之后
+     * 照样执行 `writePendingDownlink(nextPending)`，**把刚删掉的 pending 又写回去**。
+     * 表现是「按了放弃，什么也没发生」，而且没有任何提示。
+     *
+     * 守卫放在这里而不是界面上：界面的判断永远是快照，**主进程手上才有真值**。 */
+    const decision = decideAbandon(readPendingDownlink(this.#deps.db), this.#status.running)
+    if (!decision.ok) {
+      return { abandoned: false, deliveryId: null, events: 0, reason: decision.reason }
+    }
+    const pending = decision.pending
 
     clearPendingDownlink(this.#deps.db)
 

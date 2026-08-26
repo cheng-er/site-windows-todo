@@ -61,12 +61,18 @@ export function useSyncUi(client: AppClient, toast: (m: string) => void): SyncUi
   /* 放弃待确认批次。**只有设置页那个按钮会调到这里**，
    * 且按钮自己已经弹过二次确认——这一层不再重复确认，只负责发请求与回报结果。 */
   const abandonPendingDelivery = useCallback(() => {
-    void client.mutate<{ abandoned: boolean; deliveryId: string | null; events: number }>(
-      'sync.abandonPendingDelivery', {})
+    void client.mutate<{
+      abandoned: boolean; deliveryId: string | null; events: number
+      reason?: 'running' | 'none'
+    }>('sync.abandonPendingDelivery', {})
       .then(r => {
+        /* 三种结果要分开说。**「同步正在跑」被主进程挡下时不能报成
+         * 「没有待确认批次」**——那句话是假的，而且会让人以为问题已经没了。 */
         toast(r.abandoned
           ? `已放弃 ${r.deliveryId}，${r.events} 条事件将以新编号重发`
-          : '当前没有待确认批次')
+          : r.reason === 'running'
+            ? '这一轮同步还没跑完，等它结束再试'
+            : '当前没有待确认批次')
         void client.request<SyncStatusView>('sync.status', {}).then(setStatus).catch(() => {})
       })
       .catch((e: unknown) => toast(e instanceof ClientError ? e.message : '放弃待确认批次失败'))

@@ -15,7 +15,9 @@ import {
   runSync, stuckFrom, summarize, DOWNLINK_FILE, UPLINK_FILE,
   STUCK_AGE_MS, STUCK_PUTS,
 } from '../src/sync/engine.ts'
-import { readPendingDownlink, clearPendingDownlink } from '../src/sync/pending.ts'
+import { readPendingDownlink, clearPendingDownlink, decideAbandon } from '../src/sync/pending.ts'
+import { buildDownlink } from '../src/sync/export.ts'
+import { parseCapabilities } from '../src/sync/protocol.ts'
 
 let dav: FakeDav
 before(async () => { dav = await startFakeDav() })
@@ -268,5 +270,96 @@ describe('R0 · 重复的 ACK 是常态，不许判成异常', () => {
       r.errors.some(e => e.includes('手机 ACK')),
       '陌生 ACK 必须留下诊断，不能跟着一起静默',
     )
+  })
+})
+
+/* 批内顺序 —— 2026-08-25 独立复核（5.2）查出的死锁前提。
+ *
+ * 手机端 `acceptsRemoteTimeChange()` 的判据是「状态不是 DONE 才接受时间改动」，
+ * 而被拒会让 `skipped > 0` → **整批永远不 ACK**。
+ * 所以只要同一批里 `close` 排在 `due` 前面，同步就会从此卡死。
+ *
+ * `close`/`status` 共用槽位而 `due` 是独立槽位，两者同批出现是必然；
+ * 原先排序只按 `at_ms`，于是「先闭环、再改截止日期」这个界面上做得出来的
+ * 操作顺序直接就能触发。
+ */
+describe('R0 · 批内顺序：时间类事件必须排在闭环之前', () => {
+  const orderOf = (h: ReturnType<typeof makeHarness>): string[] => {
+    const r = buildDownlink({
+      db: h.db, nowMs: () => T0, caps: parseCapabilities({
+        canonical_three_types: true, canonical_three_statuses: true,
+        field_presence: true, tombstones: true, downlink_ack_v1: true,
+      }), deliveryId: 'pcd-order',
+    })
+    return r.envelope.events.map(e => (e as { event: string }).event)
+  }
+  const push = (h: ReturnType<typeof makeHarness>, id: string, at: number, event: string): void => {
+    h.db.run(
+      "INSERT INTO sync_outbox (at_ms, event, item_id, payload) VALUES (?, ?, ?, '{}')",
+      at, event, id)
+  }
+
+  test('先闭环、后改截止 —— due 仍须排在 close 之前', () => {
+    const h = makeHarness()
+    const id = h.seed()
+    push(h, id, 100, 'close')
+    push(h, id, 200, 'due')
+    assert.deepEqual(orderOf(h), ['due', 'close'],
+      'close 先应用会把事项变 DONE，紧接着的 due 会被手机拒掉、整批永不 ACK')
+  })
+
+  test('先闭环、后改提醒 —— remind 同理', () => {
+    const h = makeHarness()
+    const id = h.seed()
+    push(h, id, 100, 'close')
+    push(h, id, 200, 'remind')
+    assert.deepEqual(orderOf(h), ['remind', 'close'])
+  })
+
+  test('create 仍排最前、delete 仍排最后', () => {
+    const h = makeHarness()
+    const id = h.seed()
+    push(h, id, 400, 'create')
+    push(h, id, 300, 'due')
+    push(h, id, 200, 'status')
+    const order = orderOf(h)
+    assert.equal(order[0], 'create', 'create 必须最前 —— 其余事件都依赖它先落地')
+    assert.ok(order.indexOf('due') < order.indexOf('status'), '时间类仍要在生命周期之前')
+  })
+})
+
+/* 「现在能不能放弃」 —— 2026-08-25 独立复核（5.3）查出的竞态。
+ *
+ * 界面上那个按钮有 disabled，但它是状态快照，而且 `window.confirm` 弹出来之后
+ * 不会重判。弹窗停几十秒期间定时轮完全可能起一轮，撞上了就是：
+ * 这边删掉 pending，在途那一轮 PUT 完照样把它写回去 ——
+ * **表现是「按了放弃，什么也没发生」，而且没有任何提示。**
+ */
+describe('R0-b · 放弃并重发的并发守卫', () => {
+  test('同步正在跑时必须拒绝，理由要能和「没有批次」分开', async () => {
+    const { h } = await seedStuck()
+    const pending = readPendingDownlink(h.db)!
+    const d = decideAbandon(pending, true)
+    assert.equal(d.ok, false)
+    assert.equal(d.ok === false && d.reason, 'running',
+      '「正在跑」不能报成「没有待确认批次」—— 那句话是假的，会让人以为问题没了')
+  })
+
+  test('没有待确认批次时理由是 none', () => {
+    const d = decideAbandon(null, false)
+    assert.equal(d.ok, false)
+    assert.equal(d.ok === false && d.reason, 'none')
+  })
+
+  test('两个条件都满足才放行，并把 pending 带出来', async () => {
+    const { h } = await seedStuck()
+    const pending = readPendingDownlink(h.db)!
+    const d = decideAbandon(pending, false)
+    assert.equal(d.ok, true)
+    assert.equal(d.ok === true && d.pending.deliveryId, pending.deliveryId)
+  })
+
+  test('没在跑但也没批次 —— 仍然拒绝，不许因为闲着就放行', () => {
+    assert.equal(decideAbandon(null, false).ok, false)
   })
 })
