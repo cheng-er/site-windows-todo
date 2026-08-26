@@ -36,6 +36,12 @@ win:
   target:
     - nsis
   artifactName: gongcheng-jilu-${version}-setup.${ext}
+  # 显式指到那张 png，不靠自动发现。
+  # 不设的话打包日志只会轻描淡写一句 `default Electron icon is used`，
+  # 结果是安装包、桌面快捷方式、任务栏全都顶着 Electron 的原子图标——
+  # 看着像半成品，装的时候也更容易被杀毒软件当成可疑程序。
+  # png 由 `node build/make-icons.mjs` 生成，electron-builder 自己转 ico。
+  icon: build/resources/icon.png
 
 nsis:
   oneClick: false

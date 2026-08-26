@@ -160,12 +160,15 @@ describe('P0/P1 renderer 回归基线（任务 A）', () => {
   describe('R0-b：设置页的「放弃并重发」', () => {
     afterEach(() => { vi.unstubAllGlobals() })
 
-    test('没有卡住的批次时按钮禁用，并说明当前没有卡住', () => {
+    /* 2026-08-25 改判：没卡住时**整行不出现**，不再常驻一个禁用按钮。
+       原先的理由是「隐藏会让人真卡住时找不到」，但那一行在 99% 的日子里
+       都是噪声；真卡住时托盘和同步状态会同时报，找不到的风险由那两处兜住。
+       「当前没有卡住的批次」这句话移进「运行状态」，需要时查得到。 */
+    test('没有卡住的批次时不出现按钮，状态区仍查得到结论', () => {
       render(<SettingsView {...settingsProps()} syncStatus={{
         running: false, lastSummary: '', lastOutcome: 'SUCCESS', lastAtMs: 0, stuck: null,
       }} />)
-      const btn = screen.getByRole('button', { name: '放弃并重发' })
-      expect(btn).toBeDisabled()
+      expect(screen.queryByRole('button', { name: '放弃并重发' })).not.toBeInTheDocument()
       expect(screen.getByText('当前没有卡住的批次')).toBeInTheDocument()
     })
 
@@ -175,7 +178,8 @@ describe('P0/P1 renderer 回归基线（任务 A）', () => {
         stuck: { sinceMs: 73 * 3_600_000, puts: 41, backlog: 37 },
       }} />)
       expect(screen.getByRole('button', { name: '放弃并重发' })).toBeEnabled()
-      expect(screen.getByText(/手机端已 73 小时未确认，37 条改动发不出去/)).toBeInTheDocument()
+      expect(screen.getByText(/手机已经 73 小时没有确认收到，37 条改动堆着发不出去/))
+        .toBeInTheDocument()
     })
 
     test('二次确认取消则什么都不做', () => {

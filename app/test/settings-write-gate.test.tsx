@@ -28,7 +28,7 @@ const props = () => ({
   onRemoteConfigure: vi.fn(),
 })
 
-const gate = () => screen.getByRole('switch', { name: '只试跑，不写云盘' })
+const gate = () => screen.getByRole('switch', { name: '暂不向手机发送改动' })
 
 describe('设置页写闸：为什么关不掉', () => {
   test('浸泡标记锁：说出原因和解法，开关不可用', () => {
@@ -37,7 +37,7 @@ describe('设置页写闸：为什么关不掉', () => {
     }} />)
     expect(screen.getByText('这是 --soak 导入的浸泡库，写云盘会与老版双发，写闸已锁死'))
       .toBeInTheDocument()
-    expect(screen.queryByText(/此库尚未导入老库/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/还没把旧版的数据导进来/)).not.toBeInTheDocument()
     expect(gate()).toBeDisabled()
   })
 
@@ -45,7 +45,7 @@ describe('设置页写闸：为什么关不掉', () => {
     render(<SettingsView {...props()} sync={{
       ...baseSync, dryRunOnly: true, dryRunLocked: true, dryRunLockReason: 'no-cutover',
     }} />)
-    expect(screen.getByText('此库尚未导入老库，仍处于浸泡态；按《切换手册》B.2 导入后即可关闭写闸'))
+    expect(screen.getByText(/还没把旧版的数据导进来.*《切换手册》B\.2 导入之后这个开关才能关/))
       .toBeInTheDocument()
     expect(screen.queryByText(/--soak 导入的浸泡库/)).not.toBeInTheDocument()
     expect(gate()).toBeDisabled()
@@ -56,7 +56,7 @@ describe('设置页写闸：为什么关不掉', () => {
       ...baseSync, dryRunOnly: true, dryRunLocked: false, dryRunLockReason: 'none',
     }} />)
     expect(screen.queryByText(/写闸已锁死/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/尚未导入老库/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/还没把旧版的数据导进来/)).not.toBeInTheDocument()
     expect(gate()).toBeEnabled()
   })
 })

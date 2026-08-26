@@ -11,6 +11,7 @@
  */
 
 import { app, Menu, nativeImage, Tray, type BrowserWindow, type NativeImage } from 'electron'
+import { TRAY_ICON_PNG_BASE64 } from './tray-icons.ts'
 import type { Db } from '@core/db.ts'
 import type { SyncStatus } from './sync-scheduler.ts'
 import type { RemoteStatus } from '@core/remote/server.ts'
@@ -185,20 +186,22 @@ function todayKey(): string {
 /**
  * 图标。
  *
- * **画出来而不是打包 png**：三态只是颜色与角标的差别，
- * 为它们各准备一个 png 要多三个资源文件和一套「哪个文件对应哪个态」的约定，
- * 而 16×16 的纯色块用 SVG 现画就够，改颜色改一行。
+ * 三态的 PNG 由 `node build/make-icons.mjs` 生成、内联在 `tray-icons.ts` 里。
+ * 改颜色改那个脚本里的 `STATES`，重跑一次即可。
+ *
+ * **这里原先用 SVG 现画，而那是无效的**——Electron 的 `nativeImage`
+ * 只解 PNG 与 JPEG。SVG 的 data URL 进去，出来是 `isEmpty=true`、尺寸 `0×0`，
+ * 托盘于是一片空白。**空白图标在任何机器上都一样**，不是某台电脑的问题；
+ * 它安静地坏了整整一个阶段，因为没人会为「图标没显示」去查 API 支持哪些格式。
+ *
+ * 所以这里加了一条断言：解不出来就当场炸，不要再让它静默变空。
  */
 function icon(state: IconState): NativeImage {
-  const base = state === 'failed' ? '#d64545' : state === 'syncing' ? '#246fe0' : '#4a4a4a'
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">
-    <rect x="2" y="2" width="12" height="12" rx="3" fill="${base}"/>
-    <path d="M5 8.2l2 2 4-4" stroke="#fff" stroke-width="1.6" fill="none"
-      stroke-linecap="round" stroke-linejoin="round"/>
-    ${state === 'failed' ? '<circle cx="13" cy="3" r="3" fill="#d64545" stroke="#fff" stroke-width="1"/>' : ''}
-  </svg>`
   const img = nativeImage.createFromDataURL(
-    'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64'))
+    'data:image/png;base64,' + TRAY_ICON_PNG_BASE64[state])
+  if (img.isEmpty()) {
+    throw new Error(`托盘图标 ${state} 解不出来 —— tray-icons.ts 坏了或格式不被支持`)
+  }
   img.setTemplateImage(false)
   return img
 }

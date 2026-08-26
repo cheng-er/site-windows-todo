@@ -212,3 +212,32 @@
   transition: transform var(--t-base);
 }
 .toggle.on .knob { transform: translateX(16px); }
+
+/* 折叠段（设置页）—— 用原生 <details>，只补外观。
+   summary 那一行是「结论行」：折起来时它就是这一段的全部信息，
+   所以它必须能独立读懂，不能只写「详情」。 */
+.set-fold { border-top: 1px solid var(--line-2); }
+.set-fold-summary {
+  list-style: none;
+  cursor: pointer;
+  padding: var(--sp-3) 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  user-select: none;
+}
+.set-fold-summary::-webkit-details-marker { display: none; }
+/* 自己画箭头：原生 marker 在不同平台长得不一样，而这里要和列表的展开图标一致。 */
+.set-fold-summary::before {
+  content: '';
+  width: 0; height: 0;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform 120ms ease;
+  flex: none;
+}
+.set-fold[open] > .set-fold-summary::before { transform: rotate(90deg); }
+.set-fold-summary:hover { color: var(--text-1); }
