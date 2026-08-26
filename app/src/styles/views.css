@@ -162,8 +162,28 @@
   background: var(--bg-base);
   border: 1px solid var(--line); border-bottom: 0;
 }
-.set-row:first-of-type { border-radius: var(--r-lg) var(--r-lg) 0 0; }
-.set-row:last-child { border-bottom: 1px solid var(--line); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+/* 卡片的首尾。**用单个角属性而不是 border-radius 简写**——
+   只有一节的卡片（比如「运行状态」）会同时命中首和尾两条规则，
+   用简写的话后一条会把前一条整个盖掉，上面两个角就没了。
+
+   首节判定不用 :first-of-type：那个按标签名算，而 .set-callout 也是 div，
+   「危险操作」那一组的说明块排在前面，会把第一行挤掉首角。
+   改成「紧跟在 h2 或说明块后面的那一节」，两种排法都覆盖得到。 */
+.set-group > h2 + .set-row,
+.set-group > h2 + .set-fold,
+.set-group > .set-callout + .set-row,
+.set-group > .set-callout + .set-fold {
+  border-top-left-radius: var(--r-lg);
+  border-top-right-radius: var(--r-lg);
+}
+/* 末节要补底边 —— 卡片的下边框只有这一处来源。
+   **必须同时列出 .set-fold**，否则折叠段收尾时整张卡片没有底。 */
+.set-group > .set-row:last-child,
+.set-group > .set-fold:last-child {
+  border-bottom: 1px solid var(--line);
+  border-bottom-left-radius: var(--r-lg);
+  border-bottom-right-radius: var(--r-lg);
+}
 .set-text { flex: 1; min-width: 0; }
 .set-label { font-size: var(--fs-base); }
 .set-hint { font-size: var(--fs-xs); color: var(--text-3); margin-top: 2px; line-height: 1.5; }
@@ -214,30 +234,49 @@
 .toggle.on .knob { transform: translateX(16px); }
 
 /* 折叠段（设置页）—— 用原生 <details>，只补外观。
+
+   **它必须长得像卡片的一节**，而不是浮在卡片外面的一行字：
+   卡片是靠 .set-row 逐行拼出来的（各画上边和左右边，最后一行补底边），
+   中间插进一个没有背景和侧边的块，视觉上就把卡片截成了两段。
+
    summary 那一行是「结论行」：折起来时它就是这一段的全部信息，
    所以它必须能独立读懂，不能只写「详情」。 */
-.set-fold { border-top: 1px solid var(--line-2); }
+.set-fold {
+  background: var(--bg-base);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+}
 .set-fold-summary {
   list-style: none;
   cursor: pointer;
-  padding: var(--sp-3) 0;
-  font-size: var(--fs-sm);
-  color: var(--text-2);
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs-base);
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   user-select: none;
 }
 .set-fold-summary::-webkit-details-marker { display: none; }
-/* 自己画箭头：原生 marker 在不同平台长得不一样，而这里要和列表的展开图标一致。 */
+/* 自己画箭头：原生 marker 在不同平台长得不一样。 */
 .set-fold-summary::before {
   content: '';
   width: 0; height: 0;
-  border-left: 5px solid currentColor;
+  border-left: 5px solid var(--text-3);
   border-top: 4px solid transparent;
   border-bottom: 4px solid transparent;
   transition: transform 120ms ease;
   flex: none;
 }
 .set-fold[open] > .set-fold-summary::before { transform: rotate(90deg); }
-.set-fold-summary:hover { color: var(--text-1); }
+.set-fold-summary:hover { background: var(--bg-inset); }
+
+/* 折叠里面的行已经在卡片里了，不再画自己的边框，只留一条分隔线。 */
+.set-fold .set-row {
+  border-left: 0;
+  border-right: 0;
+  border-top: 1px solid var(--line-2);
+  border-bottom: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.set-fold .set-callout { margin: var(--sp-3) var(--sp-4); }

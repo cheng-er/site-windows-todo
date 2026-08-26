@@ -34,8 +34,17 @@ export interface StartupIpc {
 const trusted = new Set<number>()
 
 export function trustWindow(win: BrowserWindow): void {
-  trusted.add(win.webContents.id)
-  win.on('closed', () => trusted.delete(win.webContents.id))
+  /* **id 在登记时就取下来，不要在 `closed` 回调里再读 `win.webContents`。**
+   *
+   * `closed` 是窗口**已经销毁之后**才触发的，那时候碰它身上任何东西都会抛
+   * `TypeError: Object has been destroyed` —— 表现是退出应用时弹一个
+   * 「A JavaScript error occurred in the main process」的红叉框，
+   * 而那一刻用户以为自己只是点了「退出」。
+   *
+   * 顺带：抛异常还会让这一行注销失败，id 永远留在 trusted 里。 */
+  const id = win.webContents.id
+  trusted.add(id)
+  win.on('closed', () => trusted.delete(id))
 }
 
 /**
