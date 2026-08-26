@@ -86,6 +86,7 @@ export interface SyncSettingsView {
 
 import type { Template } from '../types'
 import type { RemoteStatusView } from '../lib/remote-ui'
+import { formatBacklog } from '../lib/sync-ui'
 
 /** 构建期由 vite 注入（见 vite.config.ts 的 define）。 */
 declare const __APP_VERSION__: string
@@ -98,7 +99,7 @@ export interface SyncStatusView {
   lastAtMs: number
   dryRunOnly?: boolean
   /** 待确认批次卡住了（R0-b）。`null` / 缺失 = 没卡。 */
-  stuck?: { sinceMs: number; puts: number; backlog: number } | null
+  stuck?: { sinceMs: number; puts: number; backlog: number; backlogTrusted?: boolean } | null
 }
 
 export interface BackupStatusView {
@@ -250,17 +251,20 @@ export function SettingsView({
           {stuck && (
             <Row label="⚠ 有改动卡在半路" danger
               hint={`手机已经 ${Math.floor(stuck.sinceMs / 3_600_000)} 小时没有确认收到，`
-                + `${stuck.backlog} 条改动堆着发不出去（同一批重发了 ${stuck.puts} 次）`}>
+                + `${formatBacklog(stuck)}（同一批重发了 ${stuck.puts} 次）`}>
               <button
                 className="btn danger"
                 disabled={syncStatus?.running === true}
                 onClick={() => {
                   /* 二次确认必须把后果说出来。**不写「安全」「一键修复」**——
                      它确实有代价：手机可能重复收到这一批。 */
+                  const backlogLine = stuck.backlogTrusted === false
+                    ? '积压条数暂时算不准。'
+                    : `后面积压了 ${stuck.backlog} 条改动。`
                   const ok = window.confirm(
                     `将放弃当前待确认批次，并用新编号重新发送。\n\n`
                     + `手机端已 ${Math.floor(stuck.sinceMs / 3_600_000)} 小时没有确认，`
-                    + `后面积压了 ${stuck.backlog} 条改动。\n\n`
+                    + `${backlogLine}\n\n`
                     + `如果手机其实已经收到过这一批，它会再收一次。\n`
                     + `事件不会丢失。要继续吗？`,
                   )

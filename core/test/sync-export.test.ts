@@ -257,3 +257,23 @@ describe('截止的时刻由我们定，不是契约规定的', () => {
     assert.equal(p['due_at_ms'], Date.parse('2026-09-01T00:00:00+08:00'))
   })
 })
+
+describe('F5 · deleted_at_ms 不许把 0 发出去', () => {
+  test('payload 缺 deleted_at_ms 时回退到 outbox.at_ms，并进 errors', () => {
+    const h = makeHarness()
+    const id = h.seed()
+    const atMs = 1_777_000_000_000
+    h.db.run(
+      "INSERT INTO sync_outbox (at_ms, event, item_id, payload) VALUES (?, 'delete', ?, '{}')",
+      atMs, id,
+    )
+    const r = buildDownlink(deps(h))
+    const p = r.envelope.events[0]!.payload
+    assert.equal(p['deleted_at_ms'], atMs)
+    assert.ok((p['deleted_at_ms'] as number) > 0)
+    assert.ok(
+      r.errors.some(e => e.includes('deleted_at_ms') && e.includes(String(id))),
+      r.errors.join('｜'),
+    )
+  })
+})

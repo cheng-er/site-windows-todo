@@ -77,31 +77,73 @@ export function clearPendingDownlink(db: Db): void {
   db.run('DELETE FROM meta WHERE k = ?', SYNC_PENDING_DOWNLINK_V1)
 }
 
-/* ── 最近一次已结算的 delivery ─────────────────────────────────
+/* ── 已了结的 delivery_id 小环 ─────────────────────────────────
  *
- * 为什么要记这个：**协议要求手机在收到新 delivery 之前，
+ * 为什么要记：**协议要求手机在收到新 delivery 之前，
  * 每一份上行都重复携带最近一次 ACK**（`03-同步协议` §3.2）。
  * 桌面结算完就把 pending 清了，于是下一轮那个重复的 ACK 就"无处可认"，
  * 会被当成「未匹配的 ACK」而把整轮判成 PARTIAL。
  *
- * 实测：ACK 成功那一轮 SUCCESS，**之后每一轮都是 PARTIAL**，
- * 而摘要里看不到任何原因。稳态永远报「部分成功」，
- * 用户几天就会学会无视它 —— 那比不报还糟。
+ * 单槽位不够。两种残余会把同一类噪声换个触发条件再报一遍：
+ *   1. T3 放弃 D1 之后手机补上对 D1 的 ACK（它其实应用过）；
+ *   2. 连续结算 D1、D2 之后云盘返回一份还带着 acked=D1 的陈旧上行。
+ * 所以记最近 N=8 个「已了结」的 id：结算成功的，和被 T3 放弃的。
+ * 命中环 → 静默放过：不报 PARTIAL、不改任何库、不推诊断。
  *
- * 记下最近结算的 id 之后，重复的 ACK 就是可识别的正常现象，静默放过。
+ * **读失败的处置和 pending 相反。** pending 损坏必须抛——那是正确性数据，
+ * 猜一个会把不该标 delivered 的行标掉。这个环是**降噪**数据：丢了最多
+ * 多报几轮 PARTIAL，不该有权让同步停下来。所以读不出来当空环，不许抛。
+ * 后来人不要照着 pending 的样子改成抛错。
  */
 export const SYNC_LAST_ACKED_DELIVERY_V1 = 'sync_last_acked_delivery_v1'
+export const CLOSED_DELIVERY_RING_SIZE = 8
 
-export function readLastAckedDeliveryId(db: Db): string | null {
-  return db.get<{ v: string }>(
-    'SELECT v FROM meta WHERE k = ?', SYNC_LAST_ACKED_DELIVERY_V1)?.v ?? null
+export function readClosedDeliveryIds(db: Db): string[] {
+  let raw: string | undefined
+  try {
+    raw = db.get<{ v: string }>('SELECT v FROM meta WHERE k = ?', SYNC_LAST_ACKED_DELIVERY_V1)?.v
+  } catch {
+    return []
+  }
+  if (raw === undefined) return []
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed === 'string' && isValidDeliveryId(parsed)) return [parsed]
+    if (Array.isArray(parsed)) {
+      return parsed
+        .filter((x): x is string => typeof x === 'string' && isValidDeliveryId(x))
+        .slice(-CLOSED_DELIVERY_RING_SIZE)
+    }
+    return []
+  } catch {
+    /* 老的单槽位：v 就是 delivery_id 本身，不是 JSON。 */
+    return isValidDeliveryId(raw) ? [raw] : []
+  }
 }
 
-export function writeLastAckedDeliveryId(db: Db, deliveryId: string): void {
+export function rememberClosedDeliveryId(db: Db, deliveryId: string): void {
+  if (!isValidDeliveryId(deliveryId)) return
+  const ids = readClosedDeliveryIds(db).filter(id => id !== deliveryId)
+  ids.push(deliveryId)
+  const kept = ids.slice(-CLOSED_DELIVERY_RING_SIZE)
   db.run(
     'INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v',
-    SYNC_LAST_ACKED_DELIVERY_V1, deliveryId,
+    SYNC_LAST_ACKED_DELIVERY_V1,
+    JSON.stringify(kept),
   )
+}
+
+/**
+ * T3 逃生通道的库侧动作：清 pending ＋ 把被放弃的 id 记进已了结环。
+ * **必须同一事务**——理由和结算路径 `engine.ts` 里那条一样：
+ * 分开写的话，中间崩一次会留下「pending 没了、也不记得了结过谁」，
+ * 而那正好是重复 ACK 会被误判成异常的状态。
+ */
+export function abandonPendingInTx(db: Db, deliveryId: string): void {
+  db.tx(() => {
+    clearPendingDownlink(db)
+    rememberClosedDeliveryId(db, deliveryId)
+  })
 }
 
 /* ── 「现在能不能放弃这个批次」 ─────────────────────────────────

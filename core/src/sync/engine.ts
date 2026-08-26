@@ -14,9 +14,9 @@ import { ingestUplink, type IngestStats } from './ingest.ts'
 import { buildDownlink, type ExportResult } from './export.ts'
 import {
   clearPendingDownlink,
-  readLastAckedDeliveryId,
+  readClosedDeliveryIds,
   readPendingDownlink,
-  writeLastAckedDeliveryId,
+  rememberClosedDeliveryId,
   writePendingDownlink,
   type PendingDownlink,
 } from './pending.ts'
@@ -53,6 +53,17 @@ export interface SyncReport {
   pendingPuts: number
   /** 被这个 pending 堵在 outbox 里、一条都发不出去的事件数。 */
   backlogCount: number
+  /**
+   * `backlogCount` 是否可信。统计查询抛了、或 pending 指向的行已经不在
+   * （相减为负）时为 false——那时不许把「我不知道」显示成 0。
+   *
+   * **画这个数字的地方有三处，改一处就要改三处**：
+   * `summarize()`（同文件）· `main/src/tray.ts` 的卡住那一行 ·
+   * `app/src/components/SettingsView.tsx` 经 `app/src/lib/sync-ui.ts` 的 `formatBacklog`。
+   * 这条注释是因为本批**真的漏掉了托盘那处**才写的：设置页改了口、
+   * 托盘照旧画那个 0，比两边都不说更糟——托盘恰恰是看得最多的一面。
+   */
+  backlogTrusted: boolean
   /** 出错时的人话说明 */
   errors: string[]
   startedMs: number
@@ -65,8 +76,8 @@ export interface SyncDeps {
   nowMs: () => number
   /** 业务日。ingest 的 repeat B 分支要用。 */
   today: () => string
-  /** 真实写模式由 main 注入的唯一 delivery ID 生成器；dry-run 使用稳定 hash。 */
-  makeDeliveryId?: () => string
+  /** 真实写模式由 main 注入的唯一 delivery ID 生成器。必填；dry-run 不调用，仍走稳定 hash。 */
+  makeDeliveryId: () => string
 }
 
 /**
@@ -86,7 +97,7 @@ export async function runSync(deps: SyncDeps): Promise<SyncReport> {
     outcome: 'SUCCESS', dryRun, peer: parseCapabilities(null),
     ingest: null, downlink: null, pushed: false,
     acknowledgedDeliveryId: null, pendingDeliveryId: null,
-    pendingAgeMs: 0, pendingPuts: 0, backlogCount: 0,
+    pendingAgeMs: 0, pendingPuts: 0, backlogCount: 0, backlogTrusted: true,
     errors: [], startedMs, endedMs: startedMs,
   }
   const fail = (m: string): SyncReport => {
@@ -109,8 +120,14 @@ export async function runSync(deps: SyncDeps): Promise<SyncReport> {
     try {
       unsent = deps.db.get<{ n: number }>(
         'SELECT COUNT(*) AS n FROM sync_outbox WHERE delivered = 0')?.n ?? 0
-    } catch {
-      unsent = 0        // 统计口径失败不该让同步失败；下面的判据自然退成 0
+    } catch (e) {
+      /* 统计口径失败不该让同步失败，也**不许**把「我不知道」显示成 0。
+       * 不往 `report.errors` 里推——`errors[0]` 是 `summarize()` 的头条，
+       * 统计口径没有权改写失败原因。 */
+      console.warn(`积压条数暂时算不准：统计查询失败：${msg(e)}`)
+      report.backlogCount = 0
+      report.backlogTrusted = false
+      return
     }
     const held = p ? p.rowIds.length : 0
     /* 相减为负说明 pending 与 outbox 已经不一致（pending 指向的行没了）。
@@ -119,8 +136,15 @@ export async function runSync(deps: SyncDeps): Promise<SyncReport> {
      * 一是那个不一致已经有更好的报法——ACK 结算事务会以
      * 「pending rowId N 不存在」硬失败，比一行统计诊断准确得多；
      * 二是 `errors[0]` 是 `summarize()` 的头条，**统计口径不该有权改写失败原因**。
-     * 让统计保持纯统计，是这个函数能被到处调用而不出事的前提。 */
-    report.backlogCount = Math.max(0, unsent - held)
+     * 让统计保持纯统计，是这个函数能被到处调用而不出事的前提。
+     * `backlogTrusted = false` 让设置页别把这个 0 当成「真的没有积压」。 */
+    if (unsent - held < 0) {
+      report.backlogCount = 0
+      report.backlogTrusted = false
+      return
+    }
+    report.backlogCount = unsent - held
+    report.backlogTrusted = true
   }
 
   /* 先按当前库里的 pending 填一次，**这样后面任何一条提前 return 都带着这三个数**。
@@ -205,16 +229,11 @@ export async function runSync(deps: SyncDeps): Promise<SyncReport> {
    * 不认得它的话，稳态下**每一轮都会被判成 PARTIAL**，
    * 而摘要里还看不到原因——用户几天就学会无视「部分成功」了。
    * 所以先跟「最近一次已结算」比一次，对得上就静默放过。 */
-  let lastAcked: string | null = null
-  try {
-    lastAcked = readLastAckedDeliveryId(deps.db)
-  } catch {
-    lastAcked = null      // 读不到就退回原来的判法，不该因此让整轮失败
-  }
+  const closedIds = readClosedDeliveryIds(deps.db)
 
-  if (ackedDeliveryId !== null && ackedDeliveryId === lastAcked
+  if (ackedDeliveryId !== null && closedIds.includes(ackedDeliveryId)
       && ackedDeliveryId !== pending?.deliveryId) {
-    /* 已经结算过的那一个，手机只是还在重复携带。什么都不用做。 */
+    /* 已经了结过的那一个（结算成功或 T3 放弃），手机只是还在重复携带。什么都不用做。 */
   } else if (ackedDeliveryId !== null) {
     if (pending === null) {
       report.errors.push(`收到未匹配的手机 ACK（${ackedDeliveryId}），未修改 outbox`)
@@ -230,8 +249,14 @@ export async function runSync(deps: SyncDeps): Promise<SyncReport> {
       try {
         deps.db.tx(() => {
           for (const id of pending!.rowIds) {
-            if (!deps.db.get<{ id: number }>('SELECT id FROM sync_outbox WHERE id = ?', id)) {
-              throw new Error(`pending rowId ${id} 不存在`)
+            /* 必须「存在且未送达」。已经被标 delivered 的行再标一次
+             * 过不了这条检查，会抛、整段回滚。整段在一个 `db.tx` 里，
+             * 事务失败全部回滚，下一轮重试时所有行仍是 delivered = 0，
+             * **不会出现「改了一半再也过不去」**。 */
+            if (!deps.db.get<{ id: number }>(
+              'SELECT id FROM sync_outbox WHERE id = ? AND delivered = 0', id,
+            )) {
+              throw new Error(`pending rowId ${id} 不存在或已送达`)
             }
             deps.db.run('UPDATE sync_outbox SET delivered = 1 WHERE id = ?', id)
           }
@@ -239,7 +264,7 @@ export async function runSync(deps: SyncDeps): Promise<SyncReport> {
           /* **和清 pending 在同一个事务里。** 分开写的话，中间崩一次就会
            * 留下「pending 没了、也不记得结算过谁」的状态，
            * 而那正好是重复 ACK 会被误判成异常的那种状态。 */
-          writeLastAckedDeliveryId(deps.db, ackedDeliveryId)
+          rememberClosedDeliveryId(deps.db, ackedDeliveryId)
         })
         report.acknowledgedDeliveryId = ackedDeliveryId
         pending = null
@@ -260,10 +285,16 @@ export async function runSync(deps: SyncDeps): Promise<SyncReport> {
         db: deps.db,
         nowMs: deps.nowMs,
         caps: report.peer,
-        deliveryId: dryRun ? undefined : deps.makeDeliveryId?.(),
+        deliveryId: dryRun ? undefined : deps.makeDeliveryId(),
       })
     } catch (e) {
       return fail(`组装下行失败：${msg(e)}`)
+    }
+    /* delete 时间戳畸形这类**数据**问题要进 errors（有权当失败原因报）。
+     * 与 backlogTrusted 相反：那是统计口径，没有权改写失败原因。 */
+    for (const e of report.downlink.errors) report.errors.push(e)
+    if (report.downlink.errors.length > 0 && report.outcome === 'SUCCESS') {
+      report.outcome = 'PARTIAL'
     }
   }
 
@@ -369,6 +400,7 @@ function pendingExport(pending: PendingDownlink): ExportResult {
     rowIds: pending.rowIds,
     mergedRowIds: [],
     gated: [],
+    errors: [],
   }
 }
 
@@ -379,7 +411,12 @@ function pendingExport(pending: PendingDownlink): ExportResult {
  * 所以它不进 `consecutiveFailures`，也不该影响退避——重投同一个信封
  * 本来就该按正常间隔继续跑。它需要的是**被看见**，不是被重试。
  */
-export type StuckDelivery = { sinceMs: number; puts: number; backlog: number } | null
+export type StuckDelivery = {
+  sinceMs: number
+  puts: number
+  backlog: number
+  backlogTrusted: boolean
+} | null
 
 /* 判定卡住的两条阈值。**写死，不做成配置项**——
  * 可配置会让「多久算卡住」变成一个需要长期维护的问题，而它只需要一个够用的答案。
@@ -395,7 +432,10 @@ export const STUCK_PUTS = 24
 export function stuckFrom(r: SyncReport): StuckDelivery {
   if (r.pendingDeliveryId === null) return null
   if (r.pendingAgeMs <= STUCK_AGE_MS && r.pendingPuts <= STUCK_PUTS) return null
-  return { sinceMs: r.pendingAgeMs, puts: r.pendingPuts, backlog: r.backlogCount }
+  return {
+    sinceMs: r.pendingAgeMs, puts: r.pendingPuts,
+    backlog: r.backlogCount, backlogTrusted: r.backlogTrusted,
+  }
 }
 
 /** 给人看的一行摘要。日志与设置页都用它。 */
@@ -409,7 +449,9 @@ export function summarize(r: SyncReport): string {
   const tail = r.pendingDeliveryId === null ? '' :
     ` ｜ 等待手机确认 ${r.pendingDeliveryId}`
     + `（重投 ${r.pendingPuts} 次 · 已卡 ${Math.floor(r.pendingAgeMs / 3_600_000)} 小时`
-    + ` · 后面积压 ${r.backlogCount} 条）`
+    + (r.backlogTrusted
+      ? ` · 后面积压 ${r.backlogCount} 条）`
+      : ' · 积压条数暂时算不准）')
   if (r.outcome === 'SKIPPED') return `${head}跳过：${r.errors[0] ?? '无事可做'}${tail}`
   if (r.outcome === 'FAILURE') return `${head}失败：${r.errors[0] ?? '未知'}${tail}`
 

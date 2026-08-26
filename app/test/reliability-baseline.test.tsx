@@ -182,6 +182,15 @@ describe('P0/P1 renderer 回归基线（任务 A）', () => {
         .toBeInTheDocument()
     })
 
+    test('积压不可信时不出现数字，显示算不准', () => {
+      render(<SettingsView {...settingsProps()} syncStatus={{
+        running: false, lastSummary: '部分成功', lastOutcome: 'PARTIAL', lastAtMs: 0,
+        stuck: { sinceMs: 73 * 3_600_000, puts: 41, backlog: 37, backlogTrusted: false },
+      }} />)
+      expect(screen.getByText(/积压条数暂时算不准/)).toBeInTheDocument()
+      expect(screen.queryByText(/37 条/)).not.toBeInTheDocument()
+    })
+
     test('二次确认取消则什么都不做', () => {
       vi.stubGlobal('confirm', vi.fn().mockReturnValue(false))
       const props = settingsProps()

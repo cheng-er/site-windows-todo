@@ -2,7 +2,7 @@ import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { makeHarness } from './helpers.ts'
+import { makeHarness, seqDeliveryId } from './helpers.ts'
 import { startFakeDav, type FakeDav } from './fake-webdav.ts'
 import { runSync, DOWNLINK_FILE, UPLINK_FILE } from '../src/sync/engine.ts'
 import { findDueReminders } from '../src/reminders.ts'
@@ -30,11 +30,13 @@ const fullUplink = (extra: Record<string, unknown> = {}) => JSON.stringify({
   recent_closed: [],
   ...extra,
 })
+const makeDeliveryId = seqDeliveryId('p0')
 const sync = (h: ReturnType<typeof makeHarness>) => ({
   db: h.db,
   dav: client(),
   nowMs: () => NOW,
   today: () => '2026-08-25',
+  makeDeliveryId,
 })
 const client = () => ({
   writable: true,

@@ -11,6 +11,13 @@ import type { AppClient } from '@core/client.ts'
 import { ClientError } from '@core/client.ts'
 import type { SyncSettingsView, SyncStatusView } from '../components/SettingsView'
 
+/** 卡住面板上的积压文案。不可信时不许把「我不知道」显示成 0。 */
+export function formatBacklog(stuck: { backlog: number; backlogTrusted?: boolean }): string {
+  return stuck.backlogTrusted === false
+    ? '积压条数暂时算不准'
+    : `${stuck.backlog} 条改动堆着发不出去`
+}
+
 /** main 主动推的同步状态。与「缓存失效」广播分开——那是两件事。 */
 function onSyncStatus(cb: (s: SyncStatusView) => void): () => void {
   const api = (window as { api?: { onSyncStatus?: (c: (s: SyncStatusView) => void) => () => void } }).api

@@ -97,3 +97,9 @@ export function makeHarness(): Harness {
 
 export const countRows = (db: Db, table: string): number =>
   db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)!.n
+
+/** 测试用的确定性 delivery_id。走真实注入形态，不是稳定 hash。 */
+export function seqDeliveryId(prefix = 'd'): () => string {
+  let n = 0
+  return () => `${prefix}-${++n}`
+}

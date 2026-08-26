@@ -52,6 +52,8 @@ export interface ExportResult {
   mergedRowIds: number[]
   /** 因为门控发不出去的（对端能力不够） */
   gated: { rowId: number; event: string; why: string }[]
+  /** 数据畸形但仍发出去了（如 delete 的 deleted_at_ms 非法，已回退）。 */
+  errors: string[]
 }
 
 /* ── 事件合并 ────────────────────────────────────────────────────
@@ -177,12 +179,13 @@ export function buildDownlink(deps: ExportDeps): ExportResult {
   const events: DownlinkEvent_[] = []
   const rowIds: number[] = []
   const gated: ExportResult['gated'] = []
+  const errors: string[] = []
 
   for (const r of keep) {
     const why = gateOf(r.event, deps.caps)
     if (why) { gated.push({ rowId: r.id, event: r.event, why }); continue }
 
-    const payload = buildPayload(deps.db, r)
+    const payload = buildPayload(deps.db, r, errors)
     if (!payload) {
       /* 行已经不在了（被删了）而事件不是 delete —— 那条 create/due 没有意义。
        * 当成已合并处理，别让它堆在 outbox 里。 */
@@ -212,7 +215,7 @@ export function buildDownlink(deps: ExportDeps): ExportResult {
     : undefined
   return {
     envelope: deliveryId ? { ...envelopeBase, delivery_id: deliveryId } : envelopeBase,
-    rowIds, mergedRowIds: merged, gated,
+    rowIds, mergedRowIds: merged, gated, errors,
   }
 }
 
@@ -233,11 +236,26 @@ function stableDeliveryId(
  * 阶段 2 定的原则是「outbox payload 只装事后从行里恢复不出来的东西」。
  * 唯一的例外是 `delete`：行已经没了，只能用存下来的。
  */
-function buildPayload(db: Db, r: OutboxRow): Record<string, unknown> | null {
+function buildPayload(db: Db, r: OutboxRow, errors: string[]): Record<string, unknown> | null {
   const stored = safeJson(r.payload)
 
   if (r.event === 'delete') {
-    const ms = num(stored['deleted_at_ms'])
+    let ms = num(stored['deleted_at_ms'])
+    /* `num()` 把缺失/非有限数静默变成 0。手机 `optionalEpochMillis` 对 ≤0
+     * 回退到 `deleted_at` ISO 串，而 `isoOf(0)` 是 1970 那个合法串，
+     * 第三级 `generatedAtMillis` 够不着。手机落库 `require(deletedAtMillis > 0)`
+     * 抛 → 整批不 ACK → 桌面永久卡死。
+     *
+     * 回退到 outbox 行自己的 `at_ms`（恒 > 0），不丢事件。
+     * 墓碑 LWW 用 MAX(deleted_at_ms, ...)，偏早的时间戳不会覆盖更晚的正确值。
+     * 这条要进 errors：数据畸形，本来就该当失败原因报
+     * （与 backlogCount 统计口径无权改写失败原因相反）。 */
+    if (ms <= 0) {
+      ms = r.at_ms
+      errors.push(
+        `delete 事件 ${r.item_id} 的 deleted_at_ms 非法或缺失，已回退到 outbox.at_ms=${r.at_ms}`,
+      )
+    }
     return {
       deleted_at: isoOf(ms),
       deleted_at_ms: ms,

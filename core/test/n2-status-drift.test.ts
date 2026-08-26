@@ -11,7 +11,7 @@
 
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { makeHarness } from './helpers.ts'
+import { makeHarness, seqDeliveryId } from './helpers.ts'
 import { startFakeDav, type FakeDav } from './fake-webdav.ts'
 import { createWebdavClient, readOnlyClient } from '../src/sync/webdav.ts'
 import { ingestUplink } from '../src/sync/ingest.ts'
@@ -173,6 +173,7 @@ describe('N2 · 手机来源 SITE_ISSUE 的 status 不是摄取回声', () => {
       dav: readOnlyClient(client()),
       nowMs: () => h.clock.nowMs(),
       today: () => '2026-08-23',
+      makeDeliveryId: seqDeliveryId(),
     }
 
     const first = await runSync(deps)

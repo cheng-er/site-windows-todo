@@ -9,6 +9,10 @@
  *   有 cutover_import_at_ms → 按配置走（B.2 导入之后唯一能关闸的状态）
  *
  * 两个标记同时在时浸泡优先：带着重复 outbox 的库写出去就是双发。
+ *
+ * dry-run 的准确范围是：**零写云盘、零写 pending、不改 `delivered`**。
+ * 不是「零写库」——ingestUplink 无条件落库，repeat-B 还会往 sync_outbox 插行。
+ * 浸泡期的库就是这么从手机灌起来的。
  */
 
 import type { Db } from '../db.ts'

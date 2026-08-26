@@ -10,7 +10,7 @@
 
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { makeHarness, countRows } from './helpers.ts'
+import { makeHarness, countRows, seqDeliveryId } from './helpers.ts'
 import { startFakeDav, type FakeDav } from './fake-webdav.ts'
 import { createWebdavClient, readOnlyClient, WebdavError } from '../src/sync/webdav.ts'
 import { runSync, summarize, DOWNLINK_FILE, UPLINK_FILE } from '../src/sync/engine.ts'
@@ -108,7 +108,7 @@ describe('一轮同步', () => {
     const local = h.seed()
     h.db.run("INSERT INTO sync_outbox (at_ms, event, item_id, payload) VALUES (1,'create',?,'{}')", local)
 
-    const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW })
+    const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW, makeDeliveryId: seqDeliveryId() })
 
     assert.equal(r.outcome, 'PARTIAL', summarize(r))
     assert.equal(r.ingest?.inserted, 1, '手机那条要进库')
@@ -124,7 +124,7 @@ describe('一轮同步', () => {
     /* 第一次用、或手机端刚装好都会这样。报失败会让人以为配置错了。 */
     reset()
     const h = makeHarness()
-    const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW })
+    const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW, makeDeliveryId: seqDeliveryId() })
     assert.equal(r.outcome, 'SKIPPED')
     assert.equal(r.pushed, false)
 
@@ -144,7 +144,7 @@ describe('一轮同步', () => {
     reset()
     const h = makeHarness()
     dav.files.set(path(UPLINK_FILE), '{"schema_version":"1.0","items":[')
-    const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW })
+    const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW, makeDeliveryId: seqDeliveryId() })
     assert.equal(r.outcome, 'FAILURE')
     assert.ok(r.errors[0]?.includes('合法 JSON'))
     assert.equal(countRows(h.db, 'items'), 0, '一个字都不该进库')
@@ -154,7 +154,7 @@ describe('一轮同步', () => {
     reset()
     const h = makeHarness()
     dav.files.set(path(UPLINK_FILE), JSON.stringify({ schema_version: '9.9', items: [], recent_closed: [] }))
-    const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW })
+    const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW, makeDeliveryId: seqDeliveryId() })
     assert.equal(r.outcome, 'FAILURE')
   })
 
@@ -167,7 +167,7 @@ describe('一轮同步', () => {
       anItem({ id: 'ok' }),
       { id: 'bad', canonical_type: '不存在', canonical_status: 'OPEN', business_date: '2026-08-13' },
     ]))
-    const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW })
+    const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW, makeDeliveryId: seqDeliveryId() })
     assert.equal(r.outcome, 'PARTIAL')
     assert.equal(r.ingest?.inserted, 1, '好的照常进')
     assert.equal(r.ingest?.malformed.length, 1)
@@ -181,7 +181,7 @@ describe('一轮同步', () => {
     h.db.run("INSERT INTO sync_outbox (at_ms, event, item_id, payload) VALUES (1,'create',?,'{}')", id)
 
     dav.failNext(403, 5)   // GET 也会被挡，所以先放上行再让它失败
-    const r = await runSync({ db: h.db, dav: client({ retries: 0 }), nowMs: () => NOW })
+    const r = await runSync({ db: h.db, dav: client({ retries: 0 }), nowMs: () => NOW, makeDeliveryId: seqDeliveryId() })
     assert.equal(r.outcome, 'FAILURE')
     assert.equal(
       h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM sync_outbox WHERE delivered=0')!.n, 1,
@@ -193,7 +193,7 @@ describe('一轮同步', () => {
     reset()
     const h = makeHarness()
     dav.files.set(path(UPLINK_FILE), uplinkJson([]))
-    const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW })
+    const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW, makeDeliveryId: seqDeliveryId() })
     assert.equal(r.downlink?.envelope.events.length, 0)
     assert.equal(r.pushed, false)
     assert.equal(dav.log.filter(l => l.method === 'PUT').length, 0)
@@ -209,7 +209,7 @@ describe('一轮同步', () => {
     const id = h.seed()
     h.db.run("INSERT INTO sync_outbox (at_ms, event, item_id, payload) VALUES (1,'status',?,'{}')", id)
 
-    const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW })
+    const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW, makeDeliveryId: seqDeliveryId() })
     assert.equal(r.outcome, 'PARTIAL')
     assert.ok(r.errors.some(e => e.includes('能力不足')),
       '「你在电脑上做的改动手机收不到」必须说出来')
@@ -219,7 +219,7 @@ describe('一轮同步', () => {
     reset()
     const h = makeHarness()
     dav.files.set(path(UPLINK_FILE), uplinkJson([anItem()]))
-    const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW })
+    const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW, makeDeliveryId: seqDeliveryId() })
     const s = summarize(r)
     assert.ok(s.includes('成功') && s.includes('摄取'), s)
   })
@@ -235,7 +235,7 @@ describe('dry-run：**绝不写云盘**', () => {
     const id = h.seed()
     h.db.run("INSERT INTO sync_outbox (at_ms, event, item_id, payload) VALUES (1,'create',?,'{}')", id)
 
-    const r = await runSync({ db: h.db, dav: readOnlyClient(client()), nowMs: () => NOW })
+    const r = await runSync({ db: h.db, dav: readOnlyClient(client()), nowMs: () => NOW, makeDeliveryId: seqDeliveryId() })
 
     assert.equal(r.dryRun, true)
     assert.equal(r.pushed, false)
@@ -251,7 +251,7 @@ describe('dry-run：**绝不写云盘**', () => {
     const id = h.seed()
     h.db.run("INSERT INTO sync_outbox (at_ms, event, item_id, payload) VALUES (1,'create',?,'{}')", id)
 
-    await runSync({ db: h.db, dav: readOnlyClient(client()), nowMs: () => NOW })
+    await runSync({ db: h.db, dav: readOnlyClient(client()), nowMs: () => NOW, makeDeliveryId: seqDeliveryId() })
     assert.equal(
       h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM sync_outbox WHERE delivered=0')!.n, 1)
   })
@@ -273,7 +273,7 @@ describe('dry-run：**绝不写云盘**', () => {
     reset()
     const h = makeHarness()
     dav.files.set(path(UPLINK_FILE), uplinkJson([anItem()]))
-    const r = await runSync({ db: h.db, dav: readOnlyClient(client()), nowMs: () => NOW })
+    const r = await runSync({ db: h.db, dav: readOnlyClient(client()), nowMs: () => NOW, makeDeliveryId: seqDeliveryId() })
     assert.equal(r.ingest?.inserted, 1)
     assert.equal(countRows(h.db, 'items'), 1)
   })

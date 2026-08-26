@@ -15,7 +15,7 @@
 
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { makeHarness } from './helpers.ts'
+import { makeHarness, seqDeliveryId } from './helpers.ts'
 import { startFakeDav, type FakeDav } from './fake-webdav.ts'
 import { createWebdavClient, davFor } from '../src/sync/webdav.ts'
 import { runSync, DOWNLINK_FILE, UPLINK_FILE } from '../src/sync/engine.ts'
@@ -86,6 +86,7 @@ describe('端到端：闸开着时，一个 PUT 都不许到达服务器', () =>
       db: h.db,
       dav: davFor(raw(), { dryRunOnly: true, requestedDryRun: false }),
       nowMs: () => NOW,
+      makeDeliveryId: seqDeliveryId(),
     })
 
     assert.equal(report.dryRun, true, '必须被识别为 dry-run')
@@ -111,6 +112,7 @@ describe('端到端：闸开着时，一个 PUT 都不许到达服务器', () =>
       db: h.db,
       dav: davFor(raw(), { dryRunOnly: false, requestedDryRun: false }),
       nowMs: () => NOW,
+      makeDeliveryId: seqDeliveryId(),
     })
 
     assert.equal(report.dryRun, false)

@@ -24,6 +24,7 @@ import { focusItem, startReminderScheduler } from './reminder-scheduler.ts'
 import { SyncScheduler } from './sync-scheduler.ts'
 import { createWebdavClient, davFor } from '@core/sync/webdav.ts'
 import { summarize } from '@core/sync/engine.ts'
+import { cleanProbeTraces } from '@core/sync/probe-cleanup.ts'
 import { AppTray, startedHidden } from './tray.ts'
 import { RemoteServer } from '@core/remote/server.ts'
 import { canEnable, loadRemote, saveRemote, setRemotePassword } from '@core/remote/settings.ts'
@@ -818,7 +819,7 @@ async function checkRenderer(win: BrowserWindow, dbReady: boolean): Promise<Self
         off()
 
         // 还原状态（用不同的幂等键，否则会被当成重放）。
-        // **光还原状态不够**——痕迹由 main 侧清，见下面 cleanProbeTraces。
+        // **光还原状态不够**——痕迹由 core 的探针清理清。
         const back = await window.api.request('items.toggleDone', { id }, 'selfcheck-2')
         const restored = back.ok && back.value.item.status === 'OPEN'
 
@@ -838,11 +839,15 @@ async function checkRenderer(win: BrowserWindow, dbReady: boolean): Promise<Self
        * 原来的注释写着「别把开发库改脏」——**那是句假话**，
        * 它只还原了看得见的那一半。 */
       const probedId = r.includes('|') ? r.slice(r.lastIndexOf('|') + 1) : ''
-      if (probedId && boot) cleanProbeTraces(boot.db, probedId, mark)
+      let traceNote = '（痕迹已清）'
+      if (probedId && boot) {
+        const cleaned = cleanProbeTraces(boot.db, probedId, mark)
+        if (cleaned.skippedPending) traceNote = '（有待确认批次，痕迹未清）'
+      }
 
       const shown = r.includes('|') ? r.slice(0, r.lastIndexOf('|')) : r
       out.push(shown.startsWith('ok') || shown.startsWith('skip')
-        ? { name: '写→广播闭环', ok: true, detail: shown + '（痕迹已清）' }
+        ? { name: '写→广播闭环', ok: true, detail: shown + traceNote }
         : { name: '写→广播闭环', ok: false, detail: shown })
     } catch (e) {
       out.push({ name: '写→广播闭环', ok: false, detail: msg(e) })
@@ -877,30 +882,6 @@ function waterMark(db: Db): WaterMark {
   const max = (t: string): number =>
     db.get<{ n: number | null }>(`SELECT MAX(id) AS n FROM ${t}`)?.n ?? 0
   return { outbox: max('sync_outbox'), timeline: max('timeline'), edit: max('edit_log') }
-}
-
-/**
- * 清掉自检探针留下的痕迹。
- *
- * **只删「水位之上、且属于这一条」的行**——两个条件缺一不可：
- * 光按 item 会误删用户在这几百毫秒里的真实操作，
- * 光按水位会误删同期别的条目的写入。
- *
- * 状态那一半探针自己还原了；这里补的是它看不见的三张表。
- */
-function cleanProbeTraces(db: Db, itemId: string, mark: WaterMark | null): void {
-  if (!mark) return
-  try {
-    db.tx(() => {
-      db.run('DELETE FROM sync_outbox WHERE id > ? AND item_id = ?', mark.outbox, itemId)
-      db.run('DELETE FROM timeline   WHERE id > ? AND item_id = ?', mark.timeline, itemId)
-      db.run('DELETE FROM edit_log   WHERE id > ? AND item_id = ?', mark.edit, itemId)
-    })
-  } catch (e) {
-    /* 清不掉不该让启动失败，但**必须出声**——
-     * 悄悄留下痕迹正是这个 bug 当初能藏三个月的原因。 */
-    console.warn(`  自检痕迹没清干净（${itemId}）：${msg(e)}`)
-  }
 }
 
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e))

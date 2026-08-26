@@ -125,7 +125,11 @@ export class AppTray {
       ...(s?.stuck
         ? [{
             label: `⚠ 手机端已 ${Math.floor(s.stuck.sinceMs / 3_600_000)} 小时未确认`
-              + ` · ${s.stuck.backlog} 条发不出去`,
+              /* 积压数不可信时**不许在这里画出那个 0**。托盘是看得最多的那一面，
+               * 设置页改了口而托盘照旧撒谎，比两边都不说更糟。 */
+              + (s.stuck.backlogTrusted === false
+                ? ' · 积压条数暂时算不准'
+                : ` · ${s.stuck.backlog} 条发不出去`),
             enabled: false,
           } as const]
         : []),

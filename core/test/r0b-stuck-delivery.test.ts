@@ -15,7 +15,7 @@ import {
   runSync, stuckFrom, summarize, DOWNLINK_FILE, UPLINK_FILE,
   STUCK_AGE_MS, STUCK_PUTS,
 } from '../src/sync/engine.ts'
-import { readPendingDownlink, clearPendingDownlink, decideAbandon } from '../src/sync/pending.ts'
+import { readPendingDownlink, decideAbandon, abandonPendingInTx, readClosedDeliveryIds, rememberClosedDeliveryId, SYNC_LAST_ACKED_DELIVERY_V1, CLOSED_DELIVERY_RING_SIZE } from '../src/sync/pending.ts'
 import { buildDownlink } from '../src/sync/export.ts'
 import { parseCapabilities } from '../src/sync/protocol.ts'
 
@@ -42,6 +42,8 @@ const fullUplink = (extra: Record<string, unknown> = {}) => JSON.stringify({
   recent_closed: [],
   ...extra,
 })
+
+const uplinkAcked = (acked: string) => fullUplink({ acked_delivery_id: acked })
 
 const client = () => ({
   writable: true,
@@ -119,6 +121,7 @@ describe('R0-b · T4 回归', () => {
     const r = await round(h, T0 + HOUR)
 
     assert.equal(r.backlogCount, 37, '37 条新事件必须计入积压')
+    assert.equal(r.backlogTrusted, true)
     assert.equal(r.downlink?.envelope.events.length, 1, '冻结的信封里只能有原来那 1 条')
     assert.equal(dav.files.get(path(DOWNLINK_FILE)), frozen, '积压不得改动已冻结的信封')
     assert.equal(
@@ -171,7 +174,7 @@ describe('R0-b · T4 回归', () => {
 
     /* 逃生通道的库侧动作。调度器里的 `abandonPendingDelivery()`
      * 除了审计日志与状态广播之外，做的就是这一步。 */
-    clearPendingDownlink(h.db)
+    abandonPendingInTx(h.db, abandoned.deliveryId)
 
     assert.equal(readPendingDownlink(h.db), null, 'pending 必须已清空')
     for (const id of abandoned.rowIds) {
@@ -201,6 +204,7 @@ describe('R0-b · T4 回归', () => {
     assert.equal(r.pendingAgeMs, 0)
     assert.equal(r.pendingPuts, 0)
     assert.equal(r.backlogCount, 0)
+    assert.equal(r.backlogTrusted, true)
     assert.equal(stuckFrom(r), null)
   })
 })
@@ -215,18 +219,6 @@ describe('R0-b · T4 回归', () => {
  * 而摘要里看不到任何原因。几天之后没人会再看那个状态。
  */
 describe('R0 · 重复的 ACK 是常态，不许判成异常', () => {
-  const uplinkAcked = (acked: string) => JSON.stringify({
-    schema_version: '1.0',
-    protocol_version: '1.1',
-    capabilities: {
-      canonical_three_types: true, canonical_three_statuses: true,
-      field_presence: true, tombstones: true, downlink_ack_v1: true,
-    },
-    generated_at: '2026-08-25T09:00:00.000+08:00',
-    items: [], recent_closed: [],
-    acked_delivery_id: acked,
-  })
-
   test('结算之后手机继续带同一个 ACK，每一轮都必须是 SUCCESS', async () => {
     const { h } = await seedStuck()
     const deliveryId = readPendingDownlink(h.db)!.deliveryId
@@ -361,5 +353,147 @@ describe('R0-b · 放弃并重发的并发守卫', () => {
 
   test('没在跑但也没批次 —— 仍然拒绝，不许因为闲着就放行', () => {
     assert.equal(decideAbandon(null, false).ok, false)
+  })
+})
+
+describe('F2 · 已了结 delivery_id 小环', () => {
+  test('结算 D1、D2 之后收到 acked=D1 → 静默放过，summarize 不出现 PARTIAL', async () => {
+    const { h } = await seedStuck()
+    const d1 = readPendingDownlink(h.db)!.deliveryId
+    dav.files.set(path(UPLINK_FILE), uplinkAcked(d1))
+    await round(h, T0 + 60_000)
+
+    pileUp(h, 1)
+    const second = await round(h, T0 + 120_000)
+    const d2 = second.pendingDeliveryId
+    assert.ok(d2 && d2 !== d1)
+    dav.files.set(path(UPLINK_FILE), uplinkAcked(d2))
+    await round(h, T0 + 180_000)
+
+    dav.files.set(path(UPLINK_FILE), uplinkAcked(d1))
+    const stale = await round(h, T0 + 240_000)
+    assert.equal(stale.outcome, 'SUCCESS')
+    assert.ok(!summarize(stale).includes('部分成功'), summarize(stale))
+    assert.ok(!stale.errors.some(e => e.includes('手机 ACK')), stale.errors.join('｜'))
+  })
+
+  test('T3 放弃 D1 之后收到 acked=D1 → 静默放过', async () => {
+    const { h } = await seedStuck()
+    const d1 = readPendingDownlink(h.db)!.deliveryId
+    abandonPendingInTx(h.db, d1)
+    dav.files.set(path(UPLINK_FILE), uplinkAcked(d1))
+    const r = await round(h, T0 + 60_000)
+    assert.ok(
+      !r.errors.some(e => e.includes('旧或错误的手机 ACK') || e.includes('未匹配的手机 ACK')),
+      r.errors.join('｜'),
+    )
+  })
+
+  test('环满 8 个之后第 9 个挤掉最老的，被挤掉的再来按老逻辑报', async () => {
+    dav.reset()
+    const h = makeHarness()
+    dav.files.set(path(UPLINK_FILE), fullUplink())
+    for (let i = 1; i <= CLOSED_DELIVERY_RING_SIZE + 1; i++) {
+      rememberClosedDeliveryId(h.db, `pcd-${i}`)
+    }
+    const ring = readClosedDeliveryIds(h.db)
+    assert.deepEqual(ring, ['pcd-2', 'pcd-3', 'pcd-4', 'pcd-5', 'pcd-6', 'pcd-7', 'pcd-8', 'pcd-9'])
+
+    const itemId = h.seed()
+    h.db.run(
+      "INSERT INTO sync_outbox (at_ms, event, item_id, payload) VALUES (1, 'create', ?, '{}')",
+      itemId,
+    )
+    await round(h, T0)
+    dav.files.set(path(UPLINK_FILE), uplinkAcked('pcd-1'))
+    const r = await round(h, T0 + 60_000)
+    assert.ok(r.errors.some(e => e.includes('手机 ACK')), '被挤掉的 id 必须按老逻辑报')
+  })
+
+  test('老的单槽位 meta 值能被读成长度 1 的环', () => {
+    const h = makeHarness()
+    h.db.run(
+      'INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v',
+      SYNC_LAST_ACKED_DELIVERY_V1, 'pcd-old-slot',
+    )
+    assert.deepEqual(readClosedDeliveryIds(h.db), ['pcd-old-slot'])
+  })
+
+  test('读不出来当空环，不许抛错让同步停摆', () => {
+    const h = makeHarness()
+    h.db.run(
+      'INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v',
+      SYNC_LAST_ACKED_DELIVERY_V1, 'x'.repeat(200),
+    )
+    assert.deepEqual(readClosedDeliveryIds(h.db), [])
+  })
+})
+
+describe('F3 · 结算必须存在且未送达', () => {
+  test('pending 指向的行已 delivered=1 时结算硬失败、pending 保留、其余行未标', async () => {
+    dav.reset()
+    const h = makeHarness()
+    dav.files.set(path(UPLINK_FILE), fullUplink())
+    const a = h.seed()
+    const b = h.seed()
+    h.db.run("INSERT INTO sync_outbox (at_ms, event, item_id, payload) VALUES (1, 'create', ?, '{}')", a)
+    h.db.run("INSERT INTO sync_outbox (at_ms, event, item_id, payload) VALUES (2, 'create', ?, '{}')", b)
+    await round(h, T0)
+    const pending = readPendingDownlink(h.db)!
+    assert.equal(pending.rowIds.length, 2)
+    const [first, second] = pending.rowIds
+    h.db.run('UPDATE sync_outbox SET delivered = 1 WHERE id = ?', first)
+    dav.files.set(path(UPLINK_FILE), uplinkAcked(pending.deliveryId))
+    const r = await round(h, T0 + 60_000)
+    assert.equal(r.outcome, 'FAILURE')
+    assert.match(r.errors[0] ?? '', /结算手机 ACK 失败/)
+    assert.ok(readPendingDownlink(h.db), 'pending 必须保留')
+    assert.equal(
+      h.db.get<{ delivered: number }>('SELECT delivered FROM sync_outbox WHERE id = ?', second)!.delivered,
+      0,
+      '事务回滚后其余行不得被标',
+    )
+  })
+})
+
+describe('F4 · 积压数字在算不准时不许撒谎', () => {
+  test('统计查询抛异常时 backlogTrusted === false，且出声、不进 errors', async () => {
+    const { h } = await seedStuck()
+    const origGet = h.db.get.bind(h.db)
+    h.db.get = ((sql: string, ...params: unknown[]) => {
+      if (sql.includes('COUNT(*)') && sql.includes('sync_outbox')) throw new Error('count failed')
+      return origGet(sql, ...params as never[])
+    }) as typeof h.db.get
+    const warnings: string[] = []
+    const origWarn = console.warn
+    console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')) }
+    try {
+      const r = await round(h, T0 + 60_000)
+      assert.equal(r.backlogTrusted, false)
+      assert.equal(r.backlogCount, 0)
+      assert.ok(!r.errors.some(e => e.includes('积压') || e.includes('统计')), r.errors.join('｜'))
+      assert.ok(warnings.some(w => w.includes('积压条数暂时算不准')), warnings.join('｜'))
+      assert.match(summarize(r), /积压条数暂时算不准/)
+      assert.doesNotMatch(summarize(r), /后面积压 \d+ 条/)
+    } finally {
+      console.warn = origWarn
+    }
+  })
+
+  test('相减为负时 backlogTrusted === false 且 backlogCount === 0', async () => {
+    const { h } = await seedStuck()
+    const pending = readPendingDownlink(h.db)!
+    h.db.run('DELETE FROM sync_outbox WHERE id = ?', pending.rowIds[0]!)
+    const r = await round(h, T0 + 60_000)
+    assert.equal(r.backlogTrusted, false)
+    assert.equal(r.backlogCount, 0)
+  })
+
+  test('正常时 backlogTrusted === true 且数字正确', async () => {
+    const { h } = await seedStuck()
+    pileUp(h, 4)
+    const r = await round(h, T0 + 60_000)
+    assert.equal(r.backlogTrusted, true)
+    assert.equal(r.backlogCount, 4)
   })
 })

@@ -10,7 +10,7 @@ import {
   DOWNLINK_FILE, runSync, stuckFrom, summarize,
   type StuckDelivery, type SyncReport,
 } from '@core/sync/engine.ts'
-import { clearPendingDownlink, decideAbandon, readPendingDownlink } from '@core/sync/pending.ts'
+import { decideAbandon, readPendingDownlink, abandonPendingInTx } from '@core/sync/pending.ts'
 import { createWebdavClient, davFor, type WebdavClient } from '@core/sync/webdav.ts'
 import { isConfigured, loadSettings } from './sync-settings.ts'
 import { archiveDryRun } from '@core/sync/dryrun-archive.ts'
@@ -240,7 +240,10 @@ export class SyncScheduler {
     }
     const pending = decision.pending
 
-    clearPendingDownlink(this.#deps.db)
+    /* 清 pending 与记进已了结环必须同一事务。单语句在 SQLite 里是原子的，
+     * 但 F2 加了第二次写之后就真的需要事务；也和 engine 结算路径写法一致，
+     * 免得读代码时误判成有竞态。 */
+    abandonPendingInTx(this.#deps.db, pending.deliveryId)
 
     /* 审计日志。放弃一个批次是**人做的、有后果的**动作，
      * 出了问题要能回答「谁在什么时候放弃了哪一批、当时卡了多久」。 */
