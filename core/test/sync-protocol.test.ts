@@ -25,10 +25,11 @@ describe('能力位', () => {
   test('全能力对端', () => {
     const c = parseCapabilities({
       canonical_three_types: true, canonical_three_statuses: true,
-      field_presence: true, tombstones: true,
+      field_presence: true, tombstones: true, downlink_ack_v1: true,
     })
     assert.equal(c.legacy, false)
     assert.ok(c.canonicalThreeTypes && c.fieldPresence && c.tombstones)
+    assert.equal(c.downlinkAckV1, true)
   })
 
   test('缺 capabilities 键 = legacy 对端', () => {
@@ -147,6 +148,31 @@ describe('信封解析（金标）', () => {
     assert.equal(e.items.length, 8)
     assert.equal(e.recentClosed.length, 2)
     assert.equal(e.tombstones.length, 1)
+    assert.equal(e.ackedDeliveryId, 'pcd-golden-all-events')
+  })
+
+  test('全事件下行 fixture 带 delivery_id 且仍可完整解析', () => {
+    const e = fixture('下行-全事件.json') as { delivery_id?: string; events?: unknown[] }
+    assert.equal(e.delivery_id, 'pcd-golden-all-events')
+    assert.equal(e.events?.length, 7)
+  })
+
+  test('上行 ACK 只读合法 delivery_id，非法值硬失败', () => {
+    const e = parseUplink({
+      schema_version: '1.0',
+      capabilities: { downlink_ack_v1: true },
+      acked_delivery_id: 'pcd-123',
+      generated_at: '2026-08-25T12:00:00.000+08:00',
+      items: [],
+      recent_closed: [],
+    })
+    assert.equal(e.ackedDeliveryId, 'pcd-123')
+    assert.throws(
+      () => parseUplink({
+        schema_version: '1.0', acked_delivery_id: '', items: [], recent_closed: [],
+      }),
+      (error: unknown) => error instanceof EnvelopeError && error.code === 'BAD_DELIVERY_ID',
+    )
   })
 
   test('legacy 对端上行：无 capabilities、无 tombstones', () => {

@@ -1,17 +1,23 @@
 /* 同步引擎 —— 一轮同步的编排
  *
- *   拉上行 → 摄取 → 组下行 → 推上去 → 标 delivered
+ *   拉上行 → 摄取 → 组下行 → pending → PUT → 手机 ACK → 标 delivered
  *
  * **所有网络 I/O 都在事务之外**（`设计\01-架构` §3.1 的硬约束）。
  * 摄取那一步自己开事务；组装是只读；推送在事务外；
- * 标 delivered 是推送成功之后另开一个事务。
+ * merged settlement 与 pending 在 PUT 前一个事务；真正 rowIds 在手机 ACK 后另一个事务。
  *
  * 这个顺序不是随手排的，见 `runSync` 里逐步的注释。
  */
 
 import type { Db } from '../db.ts'
 import { ingestUplink, type IngestStats } from './ingest.ts'
-import { buildDownlink, markDelivered, type ExportResult } from './export.ts'
+import { buildDownlink, type ExportResult } from './export.ts'
+import {
+  clearPendingDownlink,
+  readPendingDownlink,
+  writePendingDownlink,
+  type PendingDownlink,
+} from './pending.ts'
 import { parseCapabilities, parseUplink, EnvelopeError, type PeerCapabilities } from './protocol.ts'
 import type { WebdavClient } from './webdav.ts'
 
@@ -31,6 +37,20 @@ export interface SyncReport {
   downlink: ExportResult | null
   /** 真的推上去了吗。dry-run 下永远 false。 */
   pushed: boolean
+  /** 本轮收到并结算的手机 durable ACK；dry-run 永远为 null。 */
+  acknowledgedDeliveryId: string | null
+  /** 本轮保留或新建的 pending delivery。 */
+  pendingDeliveryId: string | null
+  /* ── 待确认批次的可见性（R0-b）────────────────────────────────
+   * 手机不 ACK 时信封会被**冻结并原样重投**，后续事件全堵在 outbox 里。
+   * 原先「卡 1 轮」和「卡 3 周」的输出完全一样，没人看得出来卡住了。
+   * 这三个字段就是用来把两者区分开的；没有 pending 时一律 0。 */
+  /** 当前 pending 建立至今多久。 */
+  pendingAgeMs: number
+  /** 同一个信封已经成功 PUT 过多少次。 */
+  pendingPuts: number
+  /** 被这个 pending 堵在 outbox 里、一条都发不出去的事件数。 */
+  backlogCount: number
   /** 出错时的人话说明 */
   errors: string[]
   startedMs: number
@@ -43,6 +63,8 @@ export interface SyncDeps {
   nowMs: () => number
   /** 业务日。ingest 的 repeat B 分支要用。 */
   today: () => string
+  /** 真实写模式由 main 注入的唯一 delivery ID 生成器；dry-run 使用稳定 hash。 */
+  makeDeliveryId?: () => string
 }
 
 /**
@@ -61,6 +83,8 @@ export async function runSync(deps: SyncDeps): Promise<SyncReport> {
   const report: SyncReport = {
     outcome: 'SUCCESS', dryRun, peer: parseCapabilities(null),
     ingest: null, downlink: null, pushed: false,
+    acknowledgedDeliveryId: null, pendingDeliveryId: null,
+    pendingAgeMs: 0, pendingPuts: 0, backlogCount: 0,
     errors: [], startedMs, endedMs: startedMs,
   }
   const fail = (m: string): SyncReport => {
@@ -68,6 +92,41 @@ export async function runSync(deps: SyncDeps): Promise<SyncReport> {
     report.outcome = 'FAILURE'
     report.endedMs = deps.nowMs()
     return report
+  }
+
+  /**
+   * 用当前 pending 刷新三个可见性字段。**pending 每次变化都要调一次。**
+   *
+   * `backlogCount` 的口径：outbox 里所有未送达的行，减去这个 pending 自己占住的行。
+   * 故意**不用 `NOT IN (...)`**——`rowIds` 长度没有上限，拼进 SQL 会在大批次时炸。
+   */
+  const refreshPendingStats = (p: PendingDownlink | null): void => {
+    report.pendingAgeMs = p ? Math.max(0, deps.nowMs() - p.createdAtMs) : 0
+    report.pendingPuts = p ? p.successfulPuts : 0
+    let unsent = 0
+    try {
+      unsent = deps.db.get<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM sync_outbox WHERE delivered = 0')?.n ?? 0
+    } catch {
+      unsent = 0        // 统计口径失败不该让同步失败；下面的判据自然退成 0
+    }
+    const held = p ? p.rowIds.length : 0
+    /* 相减为负说明 pending 与 outbox 已经不一致（pending 指向的行没了）。
+     *
+     * **这里只钳到 0，不往 `report.errors` 里推诊断。** 两个理由：
+     * 一是那个不一致已经有更好的报法——ACK 结算事务会以
+     * 「pending rowId N 不存在」硬失败，比一行统计诊断准确得多；
+     * 二是 `errors[0]` 是 `summarize()` 的头条，**统计口径不该有权改写失败原因**。
+     * 让统计保持纯统计，是这个函数能被到处调用而不出事的前提。 */
+    report.backlogCount = Math.max(0, unsent - held)
+  }
+
+  /* 先按当前库里的 pending 填一次，**这样后面任何一条提前 return 都带着这三个数**。
+   * 这里的读取失败不作数——损坏的标记由第 3 步硬失败处理，本处只是先给保守值。 */
+  try {
+    refreshPendingStats(readPendingDownlink(deps.db))
+  } catch {
+    refreshPendingStats(null)
   }
 
   /* ── 1. 拉上行 ─────────────────────────────────────────────── */
@@ -103,10 +162,12 @@ export async function runSync(deps: SyncDeps): Promise<SyncReport> {
     return fail(`${UPLINK_FILE}不是合法 JSON（可能是写入中断的半截文件）：${msg(e)}`)
   }
 
-  /* 先单独读一次能力位：下面组下行要用它做门控。
-   * 即使摄取整个失败，能力位也是可信的（信封坏了会在 parseUplink 抛）。 */
+  /* 先单独读一次能力位与 ACK：下面组下行要用它做门控，ACK 只能在
+   * pending delivery 精确匹配时结算。 */
+  let parsedUplink: ReturnType<typeof parseUplink>
   try {
-    report.peer = parseUplink(parsed).caps
+    parsedUplink = parseUplink(parsed)
+    report.peer = parsedUplink.caps
   } catch (e) {
     return fail(e instanceof EnvelopeError ? `上行信封非法：${e.message}` : `上行信封非法：${msg(e)}`)
   }
@@ -123,13 +184,62 @@ export async function runSync(deps: SyncDeps): Promise<SyncReport> {
    * 关键是**不能报 SUCCESS**，否则用户以为都同步好了。 */
   if (report.ingest.malformed.length > 0) report.outcome = 'PARTIAL'
 
-  /* ── 3. 组下行（只读，不改库）───────────────────────────────── */
+  /* ── 3. 读取 durable pending，并只接受精确匹配的 ACK ─────────── */
+  let pending: PendingDownlink | null
   try {
-    report.downlink = buildDownlink({
-      db: deps.db, nowMs: deps.nowMs, caps: report.peer,
-    })
+    pending = readPendingDownlink(deps.db)
   } catch (e) {
-    return fail(`组装下行失败：${msg(e)}`)
+    return fail(`读取待确认下行失败：${msg(e)}`)
+  }
+  refreshPendingStats(pending)
+
+  const ackedDeliveryId = parsedUplink.ackedDeliveryId
+  if (ackedDeliveryId !== null) {
+    if (pending === null) {
+      report.errors.push(`收到未匹配的手机 ACK（${ackedDeliveryId}），未修改 outbox`)
+      report.outcome = report.outcome === 'SUCCESS' ? 'PARTIAL' : report.outcome
+    } else if (ackedDeliveryId !== pending.deliveryId) {
+      report.errors.push(
+        `收到旧或错误的手机 ACK（${ackedDeliveryId}），当前待确认下行是 ${pending.deliveryId}，未修改 outbox`,
+      )
+      report.outcome = report.outcome === 'SUCCESS' ? 'PARTIAL' : report.outcome
+    } else if (dryRun) {
+      report.errors.push(`dry-run 仅报告匹配 ACK（${ackedDeliveryId}），不修改 pending 或 outbox`)
+    } else {
+      try {
+        deps.db.tx(() => {
+          for (const id of pending!.rowIds) {
+            if (!deps.db.get<{ id: number }>('SELECT id FROM sync_outbox WHERE id = ?', id)) {
+              throw new Error(`pending rowId ${id} 不存在`)
+            }
+            deps.db.run('UPDATE sync_outbox SET delivered = 1 WHERE id = ?', id)
+          }
+          clearPendingDownlink(deps.db)
+        })
+        report.acknowledgedDeliveryId = ackedDeliveryId
+        pending = null
+        refreshPendingStats(null)
+      } catch (e) {
+        return fail(`结算手机 ACK 失败（pending 保留，下一轮重试）：${msg(e)}`)
+      }
+    }
+  }
+
+  /* ── 4. 组下行或复用完全相同的 pending 信封 ─────────────────── */
+  if (pending !== null) {
+    report.downlink = pendingExport(pending)
+    report.pendingDeliveryId = pending.deliveryId
+  } else {
+    try {
+      report.downlink = buildDownlink({
+        db: deps.db,
+        nowMs: deps.nowMs,
+        caps: report.peer,
+        deliveryId: dryRun ? undefined : deps.makeDeliveryId?.(),
+      })
+    } catch (e) {
+      return fail(`组装下行失败：${msg(e)}`)
+    }
   }
 
   if (report.downlink.gated.length > 0) {
@@ -141,48 +251,142 @@ export async function runSync(deps: SyncDeps): Promise<SyncReport> {
       + report.downlink.gated.map(g => `${g.event}(${g.why})`).join('、'))
   }
 
-  /* ── 4. 推下行 ─────────────────────────────────────────────── */
-  if (dryRun) {
-    /* dry-run 到此为止。**组装结果仍然完整保留**——
-     * 阶段 6 并行期要比对的正是它：新版「本该写什么」与老版实际写的。 */
+  /* 没有事件时绝不 PUT；旧下行文件由手机侧按 delivery_id 处理，不能靠空信封清理。 */
+  if (report.downlink.envelope.events.length === 0) {
+    if (report.downlink.mergedRowIds.length > 0) {
+      report.errors.push('下行没有可发送事件，合并行未获手机 ACK，继续保留')
+      report.outcome = report.outcome === 'SUCCESS' ? 'PARTIAL' : report.outcome
+    }
     report.endedMs = deps.nowMs()
     return report
   }
 
+  if (!report.peer.downlinkAckV1) {
+    report.errors.push('对端未声明 downlink_ack_v1，本轮不 PUT 下行；outbox 等待可 durable ACK 的手机端')
+    if (!dryRun) report.outcome = 'FAILURE'
+    report.endedMs = deps.nowMs()
+    return report
+  }
+
+  /* dry-run 只组装并报告 proposed delivery，绝不写 pending、outbox 或云盘。 */
+  if (dryRun) {
+    report.errors.push(`dry-run proposed downlink delivery ${report.downlink.envelope.delivery_id ?? 'none'}`)
+    report.endedMs = deps.nowMs()
+    return report
+  }
+
+  /* 新批次在 PUT 前把 merged settlement 与 pending 写进同一个 SQLite 事务。
+   * 真正进入 events 的 rowIds 仍保持 0，只有下面收到手机 ACK 才能结算。 */
+  if (pending === null) {
+    const deliveryId = report.downlink.envelope.delivery_id
+    if (deliveryId === undefined) return fail('有下行事件但缺少 delivery_id')
+    pending = {
+      version: 1,
+      deliveryId,
+      rowIds: report.downlink.rowIds,
+      envelope: report.downlink.envelope as PendingDownlink['envelope'],
+      createdAtMs: deps.nowMs(),
+      successfulPuts: 0,
+      lastPutAtMs: 0,
+    }
+    try {
+      deps.db.tx(() => {
+        for (const id of report.downlink!.mergedRowIds) {
+          deps.db.run('UPDATE sync_outbox SET delivered = 1 WHERE id = ?', id)
+        }
+        writePendingDownlink(deps.db, pending!)
+      })
+      report.pendingDeliveryId = pending.deliveryId
+      refreshPendingStats(pending)
+    } catch (e) {
+      return fail(`保存待确认下行失败：${msg(e)}`)
+    }
+  }
+
+  /* ── 5. PUT；成功只更新 pending 计数，不直接标 delivered ─────── */
   try {
-    /* **即使 events 为空也写。**
-     * 不写的话，云盘上会留着上一轮的 `下行.json`，手机再读一次就会重放那批事件。
-     * 事件本身是幂等的（LWW 让重放安全），但会让手机侧的日志充满
-     * 「应用了 N 条」而实际什么都没变，排查时极具误导性。 */
-    await deps.dav.put(DOWNLINK_FILE, JSON.stringify(report.downlink.envelope, null, 1))
+    await deps.dav.put(DOWNLINK_FILE, JSON.stringify(pending.envelope, null, 1))
     report.pushed = true
   } catch (e) {
-    report.errors.push(`推送${DOWNLINK_FILE}失败：${msg(e)}`)
+    report.errors.push(`推送${DOWNLINK_FILE}失败（pending 保留，下一轮复用原信封）：${msg(e)}`)
     report.outcome = 'FAILURE'
     report.endedMs = deps.nowMs()
     return report
   }
 
-  /* ── 5. 标 delivered（推送成功之后，另开事务）───────────────── */
   try {
-    markDelivered(deps.db, report.downlink.rowIds, report.downlink.mergedRowIds)
+    const putAtMs = deps.nowMs()
+    const nextPending: PendingDownlink = {
+      ...pending,
+      successfulPuts: pending.successfulPuts + 1,
+      lastPutAtMs: putAtMs,
+    }
+    deps.db.tx(() => writePendingDownlink(deps.db, nextPending))
+    pending = nextPending
+    report.pendingDeliveryId = nextPending.deliveryId
+    refreshPendingStats(nextPending)
   } catch (e) {
-    /* 推上去了但没标成 —— 下一轮会重发同一批。
-     * 事件幂等，重发不会弄坏数据，所以这里只降级不算彻底失败。 */
-    report.errors.push(`标记已投递失败（下一轮会重发，事件幂等不会弄坏数据）：${msg(e)}`)
+    report.errors.push(`记录下行 PUT 次数失败（pending 原信封保留，下一轮复用）：${msg(e)}`)
     report.outcome = 'PARTIAL'
+    report.endedMs = deps.nowMs()
+    return report
   }
+  report.errors.push(`下行已 PUT，等待手机 durable ACK（${pending.deliveryId}）`)
+  report.outcome = report.outcome === 'SUCCESS' ? 'PARTIAL' : report.outcome
 
   report.endedMs = deps.nowMs()
   return report
+}
+
+function pendingExport(pending: PendingDownlink): ExportResult {
+  return {
+    envelope: pending.envelope,
+    rowIds: pending.rowIds,
+    mergedRowIds: [],
+    gated: [],
+  }
+}
+
+/**
+ * 待确认批次卡住了（R0-b）。`null` = 没卡。
+ *
+ * **卡住不是失败**：信封每轮都 PUT 成功，只是手机一直不确认。
+ * 所以它不进 `consecutiveFailures`，也不该影响退避——重投同一个信封
+ * 本来就该按正常间隔继续跑。它需要的是**被看见**，不是被重试。
+ */
+export type StuckDelivery = { sinceMs: number; puts: number; backlog: number } | null
+
+/* 判定卡住的两条阈值。**写死，不做成配置项**——
+ * 可配置会让「多久算卡住」变成一个需要长期维护的问题，而它只需要一个够用的答案。
+ * 24 小时：手机一天没同步就该知道了。
+ * 24 次：兜住「同步间隔被调得很短」的情形，那时按时长判会太慢。 */
+export const STUCK_AGE_MS = 24 * 60 * 60 * 1000
+export const STUCK_PUTS = 24
+
+/**
+ * 判定放在 core 而不是调度器里，是因为它是**对 report 的纯判断**，
+ * 不碰 Electron、不碰计时器——放在 core 才测得到，也才只有一份。
+ */
+export function stuckFrom(r: SyncReport): StuckDelivery {
+  if (r.pendingDeliveryId === null) return null
+  if (r.pendingAgeMs <= STUCK_AGE_MS && r.pendingPuts <= STUCK_PUTS) return null
+  return { sinceMs: r.pendingAgeMs, puts: r.pendingPuts, backlog: r.backlogCount }
 }
 
 /** 给人看的一行摘要。日志与设置页都用它。 */
 export function summarize(r: SyncReport): string {
   const dur = r.endedMs - r.startedMs
   const head = r.dryRun ? '[dry-run] ' : ''
-  if (r.outcome === 'SKIPPED') return `${head}跳过：${r.errors[0] ?? '无事可做'}`
-  if (r.outcome === 'FAILURE') return `${head}失败：${r.errors[0] ?? '未知'}`
+  /* 有待确认批次时**必须能读出卡了多久**。
+   * 原先「等一轮」和「卡三周」这两行字一模一样，谁也看不出后者出了事。
+   * 三个数缺一不可：重投次数说明重试了多少轮，小时数说明拖了多久，
+   * 积压条数说明代价有多大——只给其中一个都判断不了要不要动手。 */
+  const tail = r.pendingDeliveryId === null ? '' :
+    ` ｜ 等待手机确认 ${r.pendingDeliveryId}`
+    + `（重投 ${r.pendingPuts} 次 · 已卡 ${Math.floor(r.pendingAgeMs / 3_600_000)} 小时`
+    + ` · 后面积压 ${r.backlogCount} 条）`
+  if (r.outcome === 'SKIPPED') return `${head}跳过：${r.errors[0] ?? '无事可做'}${tail}`
+  if (r.outcome === 'FAILURE') return `${head}失败：${r.errors[0] ?? '未知'}${tail}`
 
   const i = r.ingest
   const d = r.downlink
@@ -193,7 +397,7 @@ export function summarize(r: SyncReport): string {
     d ? `下行${d.envelope.events.length}条${r.pushed ? '已发' : '未发'}` : '',
     d && d.mergedRowIds.length ? `合并${d.mergedRowIds.length}` : '',
   ].filter(Boolean)
-  return `${head}${r.outcome === 'PARTIAL' ? '部分成功' : '成功'}（${dur}ms）：${parts.join(' · ')}`
+  return `${head}${r.outcome === 'PARTIAL' ? '部分成功' : '成功'}（${dur}ms）：${parts.join(' · ')}${tail}`
 }
 
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e))

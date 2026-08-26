@@ -21,43 +21,24 @@
  *   不指定目录时，**正式版与 dev 两个位置都找**，并打出用的是哪一个。
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { FELL_BACK_TO_DEV_WARN, findArchiveDir, printArchiveMissing } from './archive-dir.mjs'
 
 const args = process.argv.slice(2)
 const verbose = args.includes('--verbose')
 
-/**
- * 找存档目录。**正式版和 dev 各存各的**，而浸泡可能跑在任一边。
- *
- * 写死一个的后果实测过：默认指向正式版，而浸泡其实跑在 dev，
- * 于是每天那条检查命令报「读不到存档目录」——
- * 看着像浸泡没跑，实际是找错了地方。
- *
- * **两边都找，并且把用的是哪一个打出来**——静默回退比报错更糟：
- * 那会让人拿着 dev 的报告以为验的是正式版。
- */
-function findArchive(explicit) {
-  if (explicit) return { dir: explicit, note: '（命令行指定）' }
-  const roots = [
-    { dir: join(process.env['APPDATA'] ?? '', '工程记录', 'dry-run存档'), note: '正式版' },
-    { dir: join(process.env['APPDATA'] ?? '', '工程记录-dev', 'dry-run存档'), note: 'dev 版' },
-  ]
-  const found = roots.filter(r => existsSync(r.dir))
-  if (found.length === 0) {
-    console.error('两个位置都没有存档：')
-    for (const r of roots) console.error(`  ${r.note}  ${r.dir}`)
-    console.error('  —— 浸泡还没开始。开着应用、配好同步，它每隔几分钟自己攒一轮。')
-    process.exit(1)
-  }
-  if (found.length > 1) {
-    console.log(`⚠ 两边都有存档，用的是${found[0].note}。另一份在 ${found[1].dir}`)
-  }
-  return { dir: found[0].dir, note: found[0].note }
+const found = findArchiveDir({ explicit: args.find(a => !a.startsWith('--')) })
+if (!found.dir) {
+  printArchiveMissing()
+  process.exit(1)
 }
-
-const { dir, note } = findArchive(args.find(a => !a.startsWith('--')))
+const { dir, note } = found
 console.log(`存档来源：${note}`)
+if (found.fellBackToDev) console.log(FELL_BACK_TO_DEV_WARN)
+else if (found.otherDir) {
+  console.log(`⚠ 两边都有存档，用的是${note}。另一份在 ${found.otherDir}`)
+}
 
 /** 信封里跟内容无关、每轮必变的字段。比这些等于比时钟。 */
 const VOLATILE = new Set(['generated_at'])

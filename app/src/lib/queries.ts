@@ -19,6 +19,7 @@ import type { BatchOp, CanonicalStatus, Filter, Item, Priority, SavedFilter, Tem
 import type { ItemPatch } from '@core/domain/item.ts'
 import { applyOptimistic, reconcile, rollback } from '@core/optimistic.ts'
 import { isRemotePage } from './http-transport'
+import { downloadRemotePhotos } from './photo-download'
 
 export const ITEMS_KEY = ['items'] as const
 export const FILTERS_KEY = ['filters'] as const
@@ -217,6 +218,8 @@ export interface Actions {
   remove(ids: string[]): void
   /** 导出。三种格式都走同一条：main 弹保存对话框、写文件。 */
   exportFile(format: 'csv' | 'markdown' | 'json'): void
+  /** 照片导出只接受事项 id 和索引，main/remote 各自走受控下载面。 */
+  exportPhotos(itemId: string, indices: number[]): void
   /** 把选中的几条存成模板 */
   saveTemplate(name: string, rows: TemplateRow[]): void
   /** 一键按模板建多条 */
@@ -300,7 +303,13 @@ export function useActions(
     m.mutate({
       method: 'items.patch', ids: [id], label,
       params: () => p as Record<string, unknown>,
-      optimistic: it => ({ ...it, ...p }),
+      optimistic: it => {
+        const next = { ...it, ...p } as Item
+        for (const key of ['dueAt', 'remindAt', 'repeat'] as const) {
+          if (Object.hasOwn(p, key) && p[key] === null) next[key] = undefined
+        }
+        return next
+      },
     })
   }, [m])
 
@@ -371,6 +380,31 @@ export function useActions(
     })()
   }, [client, toast])
 
+  const exportPhotos = useCallback((itemId: string, indices: number[]) => {
+    void (async () => {
+      try {
+        if (isRemotePage()) {
+          const results = await downloadRemotePhotos(itemId, indices)
+          const ok = results.filter(x => x.ok).length
+          const failed = results.length - ok
+          toast(failed ? `已下载 ${ok} 张，${failed} 张失败` : `已下载 ${ok} 张照片`)
+          return
+        }
+        const result = await client.request<{
+          saved: boolean
+          results: { index: number; ok: boolean; message?: string }[]
+        }>('photos.export', { itemId, indices })
+        const ok = result.results.filter(x => x.ok).length
+        const failed = result.results.length - ok
+        toast(result.saved
+          ? (failed ? `已导出 ${ok} 张，${failed} 张失败` : `已导出 ${ok} 张照片`)
+          : (failed ? `照片导出失败：${result.results.find(x => !x.ok)?.message ?? '未生成文件'}` : '已取消导出'))
+      } catch (e) {
+        toast(e instanceof ClientError ? e.message : '照片导出失败')
+      }
+    })()
+  }, [client, toast])
+
   const saveTemplate = useCallback((name: string, rows: TemplateRow[]) => {
     void (async () => {
       try {
@@ -411,6 +445,6 @@ export function useActions(
   }, [toast])
 
   return { toggleDone, setStatus, toggleMyDay, create, patch, remove,
-           batch, saveFilter, deleteFilter, exportFile,
+           batch, saveFilter, deleteFilter, exportFile, exportPhotos,
            saveTemplate, applyTemplate, deleteTemplate, notYet, pendingIds }
 }

@@ -109,7 +109,7 @@ export function toMarkdown(items: readonly Item[], today: string): string {
 }
 
 /** 只挡会破坏列表结构的那几个，不做全量转义——留档要的是可读，不是严格。 */
-const escapeMd = (s: string): string => s.replace(/\r?\n/g, ' ').replace(/^([-*#>])/, '\$1')
+const escapeMd = (s: string): string => s.replace(/\r?\n/g, ' ').replace(/^([-*#>])/, '\\$1')
 
 /* ── JSON ─────────────────────────────────────────────────────── */
 

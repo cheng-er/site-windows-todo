@@ -27,7 +27,7 @@ const clientSide = (items: Item[], q: string): Item[] => {
 describe('服务端与客户端搜同样的字段', () => {
   const setup = () => {
     const h = makeHarness()
-    const a = h.rpc.dispatch('items.create', { type: 'WORK_TASK', text: '塔吊基础质量问题' }) as { item: { id: string } }
+    h.rpc.dispatch('items.create', { type: 'WORK_TASK', text: '塔吊基础质量问题' })   // 只为铺数据，返回值用不上
     const b = h.rpc.dispatch('items.create', { type: 'WORK_TASK', text: '无关事项' }) as { item: { id: string } }
     const c = h.rpc.dispatch('items.create', { type: 'WORK_TASK', text: '第三条' }) as { item: { id: string } }
     h.rpc.dispatch('items.patch', { id: b.item.id, note: '备注里提到质量' })

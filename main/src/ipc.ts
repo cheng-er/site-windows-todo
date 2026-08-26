@@ -15,6 +15,21 @@ import { RpcError } from '@core/errors.ts'
 export const RPC_CHANNEL = 'app:rpc'
 export const CHANGE_CHANNEL = 'app:changed'
 
+export interface StartupStatusView {
+  ok: boolean
+  code: string
+  summary: string
+  dbPath: string
+  reportPath: string
+}
+
+export interface StartupIpc {
+  status: () => StartupStatusView
+  openDataDirectory: () => Promise<unknown> | unknown
+  openStartupReport: () => Promise<unknown> | unknown
+  quit: () => void
+}
+
 /** 谁算「我们自己的窗口」。main 建窗口时登记，关掉时注销。 */
 const trusted = new Set<number>()
 
@@ -46,7 +61,8 @@ function isTrustedSender(event: IpcMainInvokeEvent, devUrl: string | undefined):
 }
 
 export interface IpcOptions {
-  rpc: Rpc
+  rpc: Rpc | null
+  startup: StartupIpc
   /** 开发态的 vite 地址；打包态为 undefined */
   devUrl: string | undefined
   /** 拿到当前所有可信窗口，用于广播 */
@@ -80,6 +96,22 @@ export function installIpc(opts: IpcOptions): void {
 
     const payload = (raw ?? {}) as { method?: unknown; params?: unknown; requestId?: unknown }
     try {
+      if (payload.method === 'app.startupStatus') {
+        return { ok: true, value: opts.startup.status() }
+      }
+      if (payload.method === 'app.openDataDirectory') {
+        return { ok: true, value: await opts.startup.openDataDirectory() }
+      }
+      if (payload.method === 'app.openStartupReport') {
+        return { ok: true, value: await opts.startup.openStartupReport() }
+      }
+      if (payload.method === 'app.quit') {
+        opts.startup.quit()
+        return { ok: true, value: null }
+      }
+      if (!opts.rpc) {
+        return { ok: false, code: 'STARTUP_FAILURE', message: '数据库未打开，业务功能已停用' }
+      }
       /* caller 写死 'local'：IPC 壳只服务本机窗口。
        * 阶段 4 的 HTTP 壳传 'remote'，那时 registry 的 local-only 元数据才起作用。 */
       /* **必须 await。** dispatch 允许返回 Promise（异步方法，如同步引擎），

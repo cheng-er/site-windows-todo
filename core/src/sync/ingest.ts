@@ -21,6 +21,7 @@ import type { Db } from '../db.ts'
 import type { CanonicalStatus, CanonicalType, Item, RepeatRule } from '../types.ts'
 import { rowToItem, type ItemRow } from '../service/mapper.ts'
 import { advanceDue } from '../domain/item.ts'
+import { normalizeReminderInstant } from '../domain/date.ts'
 import { checkPhotos } from './photos.ts'
 import {
   parseUplink, readCategory, readMs, readPresence, readStatus, readType,
@@ -132,6 +133,24 @@ const readId = (o: Record<string, unknown>): string | null => {
   return typeof v === 'string' && v ? v : null
 }
 
+function normalizeIncomingReminder(
+  raw: Record<string, unknown>, id: string, stats: IngestStats,
+): Record<string, unknown> | null {
+  if (!Object.hasOwn(raw, 'remind_at')) return raw
+  const value = raw['remind_at']
+  if (value === null || value === '') return raw
+  if (typeof value !== 'string') {
+    stats.malformed.push({ id, reason: 'remind_at 不是字符串或 null' })
+    return null
+  }
+  try {
+    return { ...raw, remind_at: normalizeReminderInstant(value) }
+  } catch {
+    stats.malformed.push({ id, reason: 'remind_at 不是合法的业务时刻' })
+    return null
+  }
+}
+
 /* ── 单条 item 的应用 ────────────────────────────────────────── */
 
 function applyItem(
@@ -147,6 +166,8 @@ function applyItem(
 
   const businessDate = typeof raw['business_date'] === 'string' ? raw['business_date'] : ''
   if (!businessDate) { stats.malformed.push({ id, reason: '缺 business_date' }); return }
+  const normalizedRaw = normalizeIncomingReminder(raw, id, stats)
+  if (normalizedRaw === null) return
 
   const text = typeof raw['text'] === 'string' ? raw['text'] : ''
   const updatedAtMs = readMs(raw, 'updated_at_ms')
@@ -183,7 +204,7 @@ function applyItem(
       updatedAtMs || deps.nowMs(),
       statusMs || deps.nowMs(),
       dueOrNull(raw['due_at']), readMs(raw, 'due_updated_at_ms') || null,
-      strOrNull(raw['remind_at']), readMs(raw, 'remind_updated_at_ms') || null,
+      strOrNull(normalizedRaw['remind_at']), readMs(normalizedRaw, 'remind_updated_at_ms') || null,
       JSON.stringify(photos.ok),
       type === 'SITE_ISSUE' ? (readCategory(raw) ?? '安全') : null,
       strOrNull(raw['result']), readMs(raw, 'closed_at_ms') || null,
@@ -212,15 +233,20 @@ function applyItem(
 
   /* canonical_status：判据是 status_updated_at_ms，**独立于 updated_at_ms**。
    * skipStatus = 这条同时出现在 recent_closed 里，状态交给闭环那步处理。 */
-  if (!opts.skipStatus && statusMs > local.statusUpdatedAtMs && status !== local.status) {
-    set('canonical_status', status)
+  if (!opts.skipStatus && statusMs > local.statusUpdatedAtMs) {
+    if (status !== local.status) set('canonical_status', status)
     set('status_updated_at_ms', statusMs)
+    if (status !== 'DONE') {
+      set('result', null)
+      set('closed_at_ms', null)
+      set('closed_by', null)
+    }
   }
 
   /* due / remind：各自的版本戳 ＋ presence */
   applyPresenceField(raw, caps, 'due_at', 'due_updated_at_ms',
     local.dueAt, local.dueUpdatedAtMs ?? 0, set)
-  applyPresenceField(raw, caps, 'remind_at', 'remind_updated_at_ms',
+  applyPresenceField(normalizedRaw, caps, 'remind_at', 'remind_updated_at_ms',
     local.remindAt, local.remindUpdatedAtMs ?? 0, set)
 
   /* canonical_type：**无版本戳 —— 类型不可普通改写**（数据字典原话）。
@@ -258,12 +284,14 @@ function applyPresenceField(
   const stamp = readMs(raw, stampKey)
   if (stamp <= localStamp) return          // 输了，不动
   if (p.kind === 'clear') {
-    if (localValue !== undefined) { set(key, null); set(stampKey, stamp) }
+    if (localValue !== undefined) set(key, null)
+    set(stampKey, stamp)
     return
   }
-  // due_at 要归一成 YYYY-MM-DD；remind_at 保持 ISO（schema 两列口径不同）
+  // due_at 要归一成 YYYY-MM-DD；remind_at 在进入本函数前已统一为 UTC ISO。
   const value = key === 'due_at' ? toDateKey(p.value) : p.value
-  if (value !== localValue) { set(key, value); set(stampKey, stamp) }
+  if (value !== localValue) set(key, value)
+  set(stampKey, stamp)
 }
 
 /* ── 闭环 ────────────────────────────────────────────────────── */

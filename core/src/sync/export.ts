@@ -10,13 +10,14 @@
  *   3. 空值是 `""` 和 `0`，不是 null。
  */
 
+import { createHash } from 'node:crypto'
 import type { Db } from '../db.ts'
 import type { CanonicalStatus, CanonicalType } from '../types.ts'
 import type { ItemRow } from '../service/mapper.ts'
 import {
   CANONICAL_TO_LEGACY_STATUS, CANONICAL_TO_LEGACY_TYPE,
   ENVELOPE_SCHEMA_VERSION, PROTOCOL_VERSION, isoOf,
-  type DownlinkEvent, type PeerCapabilities,
+  isValidDeliveryId, type DownlinkEvent, type PeerCapabilities,
 } from './protocol.ts'
 
 interface OutboxRow {
@@ -38,15 +39,16 @@ export interface DownlinkEnvelope {
   schema_version: string
   protocol_version: string
   capabilities: Record<string, boolean>
+  delivery_id?: string
   generated_at: string
   events: DownlinkEvent_[]
 }
 
 export interface ExportResult {
   envelope: DownlinkEnvelope
-  /** 这次发出去的 outbox 行号，投递成功后拿它标 delivered */
+  /** 这次真正进入 events 的 outbox 行号，手机 ACK 后才标 delivered。 */
   rowIds: number[]
-  /** 被合并掉的行号（也要标 delivered，否则会永远堆着） */
+  /** 被合并掉的行号，由 engine 在 pending 事务中先结算。 */
   mergedRowIds: number[]
   /** 因为门控发不出去的（对端能力不够） */
   gated: { rowId: number; event: string; why: string }[]
@@ -67,7 +69,7 @@ export interface ExportResult {
  * 4. **`create` 保留**，且**排在最前**。它是「完整状态」的 upsert，
  *    手机那边可能还没有这条，其余事件都依赖它先落地。
  *
- * 合并掉的行**照样要标 delivered**，否则它们会永远堆在 outbox 里，
+ * 合并掉的行由 engine 在创建 delivery 的事务中结算，否则它们会永远堆在 outbox 里，
  * 每轮都被重新捞出来又合并掉，看着像「发不出去」。 */
 function mergeEvents(rows: OutboxRow[]): { keep: OutboxRow[]; merged: number[] } {
   const byItem = new Map<string, OutboxRow[]>()
@@ -132,15 +134,20 @@ export interface ExportDeps {
   caps: PeerCapabilities
   /** 一次最多发多少条，防止一次塞一个巨大的文件 */
   limit?: number
+  /** 真实模式由 main 注入；未提供时仅用于 core/dry-run 的稳定 hash。 */
+  deliveryId?: string
 }
 
 /**
  * 把待发的 outbox 组装成下行信封。
  *
- * **只读，不改库。** 标 delivered 是投递成功之后的事——
- * 组装完就标的话，写云盘失败会让这批事件永远丢掉。
+ * **只读，不改库。** pending 与 merged settlement 由 engine 在 PUT 前的事务中写入——
+ * 组装阶段改库会让云盘写失败时无法安全重试。
  */
 export function buildDownlink(deps: ExportDeps): ExportResult {
+  if (deps.deliveryId !== undefined && !isValidDeliveryId(deps.deliveryId)) {
+    throw new Error('delivery_id 必须是 1..128 个字符')
+  }
   const rows = deps.db.all<OutboxRow>(
     'SELECT * FROM sync_outbox WHERE delivered = 0 ORDER BY at_ms, id LIMIT ?',
     deps.limit ?? 500,
@@ -166,8 +173,7 @@ export function buildDownlink(deps: ExportDeps): ExportResult {
     rowIds.push(r.id)
   }
 
-  return {
-    envelope: {
+  const envelopeBase: Omit<DownlinkEnvelope, 'delivery_id'> = {
       schema_version: ENVELOPE_SCHEMA_VERSION,
       protocol_version: PROTOCOL_VERSION,
       capabilities: {
@@ -175,12 +181,29 @@ export function buildDownlink(deps: ExportDeps): ExportResult {
         canonical_three_statuses: true,
         field_presence: true,
         tombstones: true,
+        downlink_ack_v1: true,
       },
       generated_at: isoOf(deps.nowMs()),
       events,
-    },
+  }
+  const settlementRowIds = [...rowIds, ...merged]
+  const deliveryId = events.length > 0
+    ? deps.deliveryId ?? stableDeliveryId(settlementRowIds, events)
+    : undefined
+  return {
+    envelope: deliveryId ? { ...envelopeBase, delivery_id: deliveryId } : envelopeBase,
     rowIds, mergedRowIds: merged, gated,
   }
+}
+
+/** Dry-run-stable ID: generated_at and delivery_id are deliberately excluded from the hash. */
+function stableDeliveryId(
+  settlementRowIds: number[],
+  events: DownlinkEvent_[],
+): string {
+  return createHash('sha256')
+    .update(JSON.stringify({ settlementRowIds, events }))
+    .digest('hex')
 }
 
 /**
@@ -314,12 +337,3 @@ const safeArr = (s: string | null): unknown[] => {
   try { const v: unknown = JSON.parse(s ?? '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
 }
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
-
-/** 投递成功后调。**只有这一步才标 delivered。** */
-export function markDelivered(db: Db, rowIds: number[], mergedRowIds: number[]): void {
-  const all = [...rowIds, ...mergedRowIds]
-  if (all.length === 0) return
-  db.tx(() => {
-    for (const id of all) db.run('UPDATE sync_outbox SET delivered = 1 WHERE id = ?', id)
-  })
-}

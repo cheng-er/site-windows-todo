@@ -6,7 +6,11 @@
 
 import type { BrowserWindow } from 'electron'
 import type { Db } from '@core/db.ts'
-import { DOWNLINK_FILE, runSync, summarize, type SyncReport } from '@core/sync/engine.ts'
+import {
+  DOWNLINK_FILE, runSync, stuckFrom, summarize,
+  type StuckDelivery, type SyncReport,
+} from '@core/sync/engine.ts'
+import { clearPendingDownlink, readPendingDownlink } from '@core/sync/pending.ts'
 import { createWebdavClient, davFor, type WebdavClient } from '@core/sync/webdav.ts'
 import { isConfigured, loadSettings } from './sync-settings.ts'
 import { archiveDryRun } from '@core/sync/dryrun-archive.ts'
@@ -25,6 +29,14 @@ export interface SyncStatus {
   nextAtMs: number
   /** 写闸是不是关着（只试跑）。托盘和设置页都要显示——见 `sync-settings.ts` 的理由。 */
   dryRunOnly: boolean
+  /**
+   * 待确认批次卡住了（R0-b）。`null` = 没卡。
+   *
+   * **卡住不是失败**：信封每轮都 PUT 成功，只是手机一直不确认。
+   * 所以它不走 `consecutiveFailures`，也不该影响退避——重投同一个信封
+   * 本来就该按正常间隔继续跑。它需要的是**被看见**，不是被重试。
+   */
+  stuck: StuckDelivery
 }
 
 export interface SchedulerDeps {
@@ -36,6 +48,8 @@ export interface SchedulerDeps {
   archiveDir: string
   /** 业务日。ingest 的 repeat B 分支要用；由 main 从 clock 传入，与 service 同源。 */
   today: () => string
+  /** 由 main 注入的唯一 delivery ID 生成器；core 不自行读随机数。 */
+  deliveryId: () => string
 }
 
 /**
@@ -59,6 +73,7 @@ export class SyncScheduler {
   #status: SyncStatus = {
     running: false, lastSummary: '', lastOutcome: 'NEVER',
     lastAtMs: 0, consecutiveFailures: 0, nextAtMs: 0, dryRunOnly: true,
+    stuck: null,
   }
 
   constructor(deps: SchedulerDeps) { this.#deps = deps }
@@ -140,6 +155,7 @@ export class SyncScheduler {
         dav,
         nowMs: () => Date.now(),
         today: this.#deps.today,
+        makeDeliveryId: this.#deps.deliveryId,
       })
 
       /* 试跑存档：把「本该写什么」连同「云上现在是什么」一起落盘。
@@ -164,6 +180,8 @@ export class SyncScheduler {
       this.#status.lastAtMs = Date.now()
       this.#status.consecutiveFailures =
         report.outcome === 'FAILURE' ? this.#status.consecutiveFailures + 1 : 0
+      /* **只更新显示，不碰退避**——见 `SyncStatus.stuck` 的注释。 */
+      this.#status.stuck = stuckFrom(report)
 
       /* 摄取会改库，界面要重拉。**即使这一轮什么都没变也发**——
        * 判断「变没变」要比对，比对的成本比多拉一次高。 */
@@ -185,6 +203,40 @@ export class SyncScheduler {
       this.#status.running = false
       this.#emit()
     }
+  }
+
+  /**
+   * **人工逃生通道 —— 全仓唯一清 pending 的调用点。**
+   *
+   * 只由设置页那个按钮触发。**不要**在启动流程、定时轮、重试里调它：
+   * 自动放弃会把「手机确实没收到」和「ACK 丢了」混为一谈，
+   * 而 R0 的整个意义就是不让这两者混。
+   *
+   * 事件一条都不丢：只删 pending 标记，`rowIds` 保持 `delivered = 0`，
+   * 下一轮 `buildDownlink` 会把它们连同后面的积压一起重新组装成新 delivery。
+   * 代价是手机可能重复收到这一批——手机端 `applyEvent` 是事件级幂等的
+   * （`RecordChangeCoordinator.kt` 有显式 IDEMPOTENT_NOOP 分支），所以安全。
+   */
+  abandonPendingDelivery(): { abandoned: boolean; deliveryId: string | null; events: number } {
+    const pending = readPendingDownlink(this.#deps.db)
+    if (!pending) return { abandoned: false, deliveryId: null, events: 0 }
+
+    clearPendingDownlink(this.#deps.db)
+
+    /* 审计日志。放弃一个批次是**人做的、有后果的**动作，
+     * 出了问题要能回答「谁在什么时候放弃了哪一批、当时卡了多久」。 */
+    console.log(
+      `  同步：人工放弃待确认批次 ${pending.deliveryId}`
+      + `（${pending.rowIds.length} 条事件 · 已重投 ${pending.successfulPuts} 次`
+      + ` · 已卡 ${Math.floor((Date.now() - pending.createdAtMs) / 3_600_000)} 小时）`
+      + ' —— 事件保留，下一轮以新 delivery_id 重发',
+    )
+
+    this.#status.stuck = null
+    this.#status.lastSummary =
+      `已放弃待确认批次 ${pending.deliveryId}，${pending.rowIds.length} 条事件将以新编号重发`
+    this.#emit()
+    return { abandoned: true, deliveryId: pending.deliveryId, events: pending.rowIds.length }
   }
 
   #emit(): void {

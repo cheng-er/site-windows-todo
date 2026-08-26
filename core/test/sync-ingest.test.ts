@@ -219,7 +219,7 @@ describe('LWW：due / remind 各自的戳 ＋ presence', () => {
     })]))
     const r = row(h, 'sj-1')!
     assert.equal(r.due_at, '2026-10-01')
-    assert.equal(r.remind_at, '2026-09-01T08:00:00+08:00', 'remind 戳更旧，不该被清')
+    assert.equal(r.remind_at, '2026-09-01T00:00:00.000Z', 'remind 戳更旧，不该被清')
   })
 })
 
@@ -388,11 +388,11 @@ describe('往返：导出与摄取必须互逆', () => {
     assert.equal(row(h, 'sj-1')!.due_at, '2026-10-01')
   })
 
-  test('remind_at 保持 ISO —— schema 里那列本来就是 ISO8601', () => {
+  test('remind_at 入库统一为 UTC ISO —— 存量旧值仍可由调度器解析', () => {
     const h = makeHarness()
     ingestUplink(deps(h), uplink([mkItem({
       remind_at: '2026-09-15T08:30:00+08:00', remind_updated_at_ms: 1_900_000_000_000,
     })]))
-    assert.equal(row(h, 'sj-1')!.remind_at, '2026-09-15T08:30:00+08:00')
+    assert.equal(row(h, 'sj-1')!.remind_at, '2026-09-15T00:30:00.000Z')
   })
 })

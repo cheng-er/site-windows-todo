@@ -1,21 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CanonicalStatus, Item, IssueCategory, Severity } from '../types'
+import type { ItemPatch } from '@core/domain/item.ts'
+import { formatBusinessDateTime } from '@core/domain/date.ts'
 import { ISSUE_CATEGORIES, SEVERITY_LABEL, STATUS_LABEL, closable } from '../types'
 import { isInMyDay, repeatLabel } from '../lib/item'
 import { IconCheck } from './icons'
 import { Popover, ConfirmDialog } from './Popover'
 import { DatePicker, RepeatPicker, RemindPicker, dueLabel, remindLabel } from './pickers'
-import { PHOTO_TINTS } from '../mock/data'
-
-const TINT = (i: number) => PHOTO_TINTS[i % PHOTO_TINTS.length]
+import { PhotoThumb } from './PhotoImage'
 
 type PickerKind = 'due' | 'repeat' | 'remind'
 
-const stamp = (ms: number) => {
-  const d = new Date(ms)
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
-}
+const stamp = formatBusinessDateTime
 
 /**
  * 文本框的本地草稿 —— **不要逐键写库**。
@@ -61,7 +57,7 @@ export function DetailPane({
   item, onPatch, onToggle, onStatus, onToggleMyDay, onDelete, onOpenPhoto,
 }: {
   item: Item | null
-  onPatch: (patch: Partial<Item>, label: string) => void
+  onPatch: (patch: ItemPatch, label: string) => void
   onToggle: () => void
   onStatus: (s: CanonicalStatus) => void
   onToggleMyDay: () => void
@@ -224,7 +220,7 @@ export function DetailPane({
                 <span className="k">优先级</span>
                 <span className="v segment">
                   <button aria-pressed={item.priority !== 'high'}
-                    onClick={() => onPatch({ priority: undefined }, '修改优先级')}>普通</button>
+                    onClick={() => onPatch({ priority: 'normal' }, '修改优先级')}>普通</button>
                   <button aria-pressed={item.priority === 'high'}
                     onClick={() => onPatch({ priority: 'high' }, '修改优先级')}>⚑ 高</button>
                 </span>
@@ -268,9 +264,11 @@ export function DetailPane({
               </span>
             </div>
             <div className="photo-grid">
-              {item.photos.map((_, i) => (
-                <button key={i} className={`thumb ${TINT(i)}`} aria-label={`查看第 ${i + 1} 张照片`}
-                  onClick={() => onOpenPhoto(i)} />
+              {item.photos.map((refPath, i) => (
+                <button key={i} className="thumb photo-thumb-button" aria-label={`查看第 ${i + 1} 张照片`}
+                  onClick={() => onOpenPhoto(i)}>
+                  <PhotoThumb key={`${item.id}:${refPath}:${i}`} itemId={item.id} refPath={refPath} index={i} alt={`第 ${i + 1} 张照片`} />
+                </button>
               ))}
             </div>
           </div>
@@ -297,7 +295,7 @@ export function DetailPane({
           <DatePicker
             value={item.dueAt}
             onPick={d => { onPatch({ dueAt: d }, '修改截止'); close() }}
-            onClear={() => { onPatch({ dueAt: undefined }, '清除截止'); close() }}
+            onClear={() => { onPatch({ dueAt: null }, '清除截止'); close() }}
           />
         </Popover>
       )}
@@ -316,7 +314,7 @@ export function DetailPane({
           <RemindPicker
             value={item.remindAt}
             onPick={iso => { onPatch({ remindAt: iso }, '修改提醒'); close() }}
-            onClear={() => { onPatch({ remindAt: undefined }, '清除提醒'); close() }}
+            onClear={() => { onPatch({ remindAt: null }, '清除提醒'); close() }}
           />
         </Popover>
       )}

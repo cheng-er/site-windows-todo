@@ -44,6 +44,82 @@ export function todayKey(nowMs: number, tzOffsetMinutes = BUSINESS_TZ_OFFSET_MIN
 }
 
 /**
+ * Parse a reminder timestamp without consulting the machine timezone.
+ * Offset-bearing input is authoritative; offset-less input is business-local +08:00.
+ */
+export function parseReminderInstant(raw: string): number | null {
+  if (typeof raw !== 'string' || raw.length === 0) return null
+  const match = REMINDER_TIMESTAMP.exec(raw)
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = Number(match[6] ?? 0)
+  const millis = Number((match[7] ?? '').padEnd(3, '0') || 0)
+  if (!validDateTime(year, month, day, hour, minute, second, millis)) return null
+
+  const zone = match[8]
+  if (zone) {
+    if (zone !== 'Z' && (Number(zone.slice(1, 3)) > 23 || Number(zone.slice(4, 6)) > 59)) return null
+    const iso = `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}`
+      + `:${String(second).padStart(2, '0')}.${String(millis).padStart(3, '0')}${zone}`
+    const parsed = Date.parse(iso)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+
+  const local = new Date(0)
+  local.setUTCFullYear(year, month - 1, day)
+  local.setUTCHours(hour, minute, second, millis)
+  const utc = local.getTime()
+  return Number.isFinite(utc) ? utc - BUSINESS_TZ_OFFSET_MIN * 60_000 : null
+}
+
+/** Normalize a valid reminder to the one canonical wire/storage form. */
+export function normalizeReminderInstant(raw: string): string {
+  const instant = parseReminderInstant(raw)
+  if (instant === null) throw new Error('提醒时间不是合法的业务时刻')
+  return new Date(instant).toISOString()
+}
+
+/** Build a reminder from a business-local date and time (used by renderer pickers). */
+export function businessReminderInstant(dateKey: string, hour: number, minute: number): string {
+  const hh = String(hour).padStart(2, '0')
+  const mm = String(minute).padStart(2, '0')
+  return normalizeReminderInstant(`${dateKey} ${hh}:${mm}:00`)
+}
+
+export interface BusinessDateTimeParts {
+  date: string
+  hour: number
+  minute: number
+}
+
+/** Convert an instant to business-local parts for display and datetime-local inputs. */
+export function businessDateTimeParts(instantMs: number): BusinessDateTimeParts {
+  const d = new Date(instantMs + BUSINESS_TZ_OFFSET_MIN * 60_000)
+  return {
+    date: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`,
+    hour: d.getUTCHours(),
+    minute: d.getUTCMinutes(),
+  }
+}
+
+export function reminderInputValue(raw: string | undefined): string {
+  if (!raw) return ''
+  const instant = parseReminderInstant(raw)
+  if (instant === null) return ''
+  const p = businessDateTimeParts(instant)
+  return `${p.date}T${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`
+}
+
+export function formatBusinessDateTime(instantMs: number): string {
+  const p = businessDateTimeParts(instantMs)
+  return `${p.date.replace(/-/g, '/')} ${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`
+}
+
+/**
  * 日期键 ↔ Date 的互转用的是**本地**年月日构造。
  *
  * 这看着和上面矛盾,其实不是:`parse` 与 `toKey` 是**对称**的一对,
@@ -87,3 +163,17 @@ export function isDateKey(s: unknown): s is string {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
   return toKey(parse(s)) === s
 }
+
+function validDateTime(
+  year: number, month: number, day: number,
+  hour: number, minute: number, second: number, millis: number,
+): boolean {
+  if (year < 1 || month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59 || millis > 999) {
+    return false
+  }
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  return day >= 1 && day <= days[month - 1]!
+}
+
+const REMINDER_TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})?$/

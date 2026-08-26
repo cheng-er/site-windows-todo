@@ -6,25 +6,30 @@
  */
 
 import { app, Menu, safeStorage, BrowserWindow, dialog, globalShortcut, shell } from 'electron'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { dirname, extname, join } from 'node:path'
 import { openAppDb } from '@core/app-db.ts'
 import type { Db } from '@core/db.ts'
+import { BackupService } from '@core/backup.ts'
+import { PhotoCacheService } from '@core/photo-cache.ts'
 import { todayKey } from '@core/domain/date.ts'
 import { ItemService, type Clock, type Ids } from '@core/service/items.ts'
 import { FilterService } from '@core/service/filters.ts'
 import { TemplateService } from '@core/service/templates.ts'
 import { Rpc } from '@core/rpc.ts'
 import { runBackupCheck, runSelfCheck, type SelfCheckReport } from '@core/selfcheck.ts'
-import { broadcastChange, installIpc, trustWindow } from './ipc.ts'
+import { broadcastChange, installIpc, trustWindow, type StartupStatusView } from './ipc.ts'
 import { focusItem, startReminderScheduler } from './reminder-scheduler.ts'
 import { SyncScheduler } from './sync-scheduler.ts'
+import { createWebdavClient, davFor } from '@core/sync/webdav.ts'
 import { summarize } from '@core/sync/engine.ts'
 import { AppTray, startedHidden } from './tray.ts'
 import { RemoteServer } from '@core/remote/server.ts'
 import { canEnable, loadRemote, saveRemote, setRemotePassword } from '@core/remote/settings.ts'
 import { installPhotoProtocol, registerPhotoScheme } from './photo-protocol.ts'
-import { hasPasswordCipher, isConfigured, isSoakDb, loadSettings, saveSettings, toView, type SyncSettings } from './sync-settings.ts'
+import { writeGateLock, META_CUTOVER_IMPORT_AT_MS, META_SOAK_IMPORT_AT_MS } from '@core/sync/write-gate.ts'
+import { hasPasswordCipher, isConfigured, loadSettings, loadStoredSettings, saveSettings, toView, type SyncSettings } from './sync-settings.ts'
 
 const DEV_URL = process.env['VITE_DEV_SERVER_URL']
 const isDev = !!DEV_URL
@@ -41,11 +46,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    const win = BrowserWindow.getAllWindows()[0]
-    if (win) {
-      if (win.isMinimized()) win.restore()
-      win.focus()
-    }
+    showMainWindow()
   })
   main()
 }
@@ -57,9 +58,20 @@ function main(): void {
    * 默认两边都是 `%APPDATA%\工程记录`（Electron 取 package.json 的 productName），
    * 也就是说 `npm run dev` 会直接读写生产库。
    * 那踩的是 `00-总体规划.md` §八红线 3「不在生产库上试验」。
-   * 必须在 app.whenReady() 之前改，之后再改不生效。 */
+   * 必须在 app.whenReady() 之前改，之后再改不生效。
+   *
+   * `SHOT=1` 隔离冒烟必须把 `APPDATA` 指到临时目录。Electron 的
+   * `app.getPath('appData')` 走 Windows Known Folder，**不读环境变量**，
+   * 不在这里钉上去就会写进真实的 `工程记录-dev`。只在 SHOT 时改，平时不动。 */
+  if (process.env['SHOT'] === '1') {
+    const isolated = process.env['SHOT_APPDATA'] || process.env['APPDATA']
+    if (isolated) app.setPath('appData', isolated)
+  }
   if (!app.isPackaged) {
     app.setPath('userData', join(app.getPath('appData'), '工程记录-dev'))
+  }
+  if (process.env['SHOT'] === '1') {
+    console.log(`  SHOT 隔离 APPDATA=${process.env['APPDATA']} SHOT_APPDATA=${process.env['SHOT_APPDATA'] ?? ''} userData=${app.getPath('userData')}`)
   }
 
   /* **打包态去掉 Electron 的默认菜单栏。**
@@ -86,8 +98,8 @@ function main(): void {
      *
      * **它绝不写云盘**：闸关着时直接拒跑，见 `syncCheck()`。 */
     if (process.env['SYNCCHECK'] === '1') {
-      const b = openDatabase()
-      if (b) await syncCheck(b)
+      const result = openDatabase()
+      if (result.ok) await syncCheck(result.boot)
       /* **`app.quit()` 而不是 `app.exit()`**：后者立刻杀进程，
        * Chromium 可能正在写 `Local State`（safeStorage 的密钥就在里面）。
        * 把它写坏的后果是**所有已存的密码全部解不开**，
@@ -96,17 +108,38 @@ function main(): void {
       return
     }
 
-    const boot = openDatabase()
+    const bootResult = openDatabase()
+    boot = bootResult.ok ? bootResult.boot : null
     const win = createWindow()
     trustWindow(win)
 
-    if (boot) {
-      installIpc({
-        rpc: boot.rpc,
+    installIpc({
+        rpc: boot?.rpc ?? null,
+        startup: {
+          status: (): StartupStatusView => bootResult.ok
+            ? {
+                ok: true,
+                code: 'READY',
+                summary: '数据库已打开',
+                dbPath: bootResult.boot.dbPath,
+                reportPath: join(app.getPath('userData'), 'startup-check.json'),
+              }
+            : {
+                ok: false,
+                code: bootResult.failure.code,
+                summary: bootResult.failure.summary,
+                dbPath: bootResult.failure.dbPath,
+                reportPath: bootResult.failure.reportPath,
+              },
+          openDataDirectory: () => openPath(app.getPath('userData')),
+          openStartupReport: () => openPath(
+            bootResult.ok ? join(app.getPath('userData'), 'startup-check.json') : bootResult.failure.reportPath,
+          ),
+          quit: () => { quitting = true; app.quit() },
+        },
         devUrl: DEV_URL,
         windows: () => BrowserWindow.getAllWindows(),
       })
-    }
 
     if (boot) {
       /* 提醒调度（阶段 2e）。「该弹哪几条」的判断在 core 且有测试守着，
@@ -119,6 +152,7 @@ function main(): void {
       /* 同步调度（阶段 3d）。配置没齐就只是待命——
        * 不报错也不重试，省得每 2 分钟弹一次「连不上」。 */
       boot.sync.start()
+      startAutomaticBackupScheduler(boot.backup)
 
       /* 托盘（阶段 4）。同步状态一变就刷图标与菜单。 */
       tray = new AppTray({
@@ -141,7 +175,7 @@ function main(): void {
 
       /* 照片自定义协议。根目录在 userData 下——
        * 手机同步下来的照片落在那儿，路径形态由契约规定。 */
-      installPhotoProtocol(join(app.getPath('userData'), '照片'))
+      installPhotoProtocol(join(app.getPath('userData'), '照片'), boot.photoCache)
 
       /* 全局快捷键：快速添加。
        * 选 Ctrl+Alt+N 而不是 Ctrl+Shift+N —— 后者是浏览器的无痕窗口，冲突面大。
@@ -159,7 +193,7 @@ function main(): void {
     /* 自检里要在页面上下文里问一句「Node 能力有没有泄漏」，
      * 页面没加载完就问会落到空文档上，答案没意义。等它加载完。 */
     await once(win)
-    await runStartupCheck(win, boot)
+    await runStartupCheck(win, bootResult)
   })
 
   /* **关窗口不退出，收进托盘**（形态稿定的）。
@@ -176,6 +210,7 @@ function main(): void {
   app.on('will-quit', () => {
     globalShortcut.unregisterAll()
     tray?.destroy()
+    stopAutomaticBackupScheduler?.()
     /* **退出必须关掉监听端口。** 不关的话进程虽然退了，
      * socket 还可能在 TIME_WAIT 里挂着，下次启动撞 EADDRINUSE。 */
     void remote?.stop()
@@ -198,7 +233,21 @@ interface Boot {
   dbPath: string
   fresh: boolean
   sync: SyncScheduler
+  backup: BackupService
+  photoCache: PhotoCacheService
 }
+
+interface StartupFailure {
+  code: string
+  summary: string
+  dbPath: string
+  reportPath: string
+  rawError: string
+}
+
+type BootResult =
+  | { ok: true; boot: Boot }
+  | { ok: false; failure: StartupFailure }
 
 let boot: Boot | null = null
 let tray: AppTray | null = null
@@ -217,7 +266,7 @@ function showMainWindow(): void {
   trustWindow(createWindow())
 }
 
-function openDatabase(): Boot | null {
+function openDatabase(): BootResult {
   const dbPath = join(app.getPath('userData'), 'data.db')
   try {
     const { db, fresh } = openAppDb(dbPath)
@@ -259,6 +308,34 @@ function openDatabase(): Boot | null {
       /* 同一份 today —— 复用上面注入 service 的那个，
        * 免得两处各写各的 lambda 造成日切逻辑漂移。 */
       today: clock.today,
+      deliveryId: () => `pcd-${randomUUID()}`,
+    })
+    const backup = new BackupService({
+      db,
+      userDataDir: app.getPath('userData'),
+      nowMs: clock.nowMs,
+      today: clock.today,
+    })
+    const photoDir = join(app.getPath('userData'), '照片')
+    const photoCache = new PhotoCacheService({
+      cacheDir: photoDir,
+      state: () => {
+        const s = loadSettings(db)
+        return { enabled: s.enabled, configured: isConfigured(s) }
+      },
+      source: {
+        getBinary: async (path, signal) => {
+          const s = loadSettings(db)
+          const base = createWebdavClient({
+            baseUrl: s.baseUrl, user: s.user, password: s.password, dir: s.dir,
+          })
+          /* 照片只读 GET 不受 dryRunOnly 禁止；包装仍复用同一写闸，
+           * 防止未来在这个 client 上误接 PUT。 */
+          const dav = davFor(base, { dryRunOnly: s.dryRunOnly, requestedDryRun: false })
+          if (!dav.getBinary) throw new Error('照片二进制下载未接入')
+          return await dav.getBinary(path, signal)
+        },
+      },
     })
 
     /* 远程访问（阶段 4）。**默认关闭**，`sync()` 按配置决定起不起。
@@ -274,6 +351,7 @@ function openDatabase(): Boot | null {
        * 或者用 `build/preview-remote.ts`。 */
       webRoot: join(__dirname, '..', 'renderer'),
       stateDir: app.getPath('userData'),
+      photoCache,
       onStatus: (st) => tray?.updateRemote(st),
     })
 
@@ -306,6 +384,14 @@ function openDatabase(): Boot | null {
           return remote!.status
         },
       },
+      backup: {
+        status: () => backup.status(),
+        runManual: () => backup.run('manual'),
+        openDirectory: () => openPath(join(app.getPath('userData'), '备份')),
+      },
+      photos: {
+        exportPhotos: input => exportPhotos(db, photoCache, input),
+      },
       /* 存盘门面。**只有 `export.save` 用它**，`export.build` 不需要——
        * 那条只产字符串，远程也能用。 */
       saveFile: {
@@ -327,7 +413,7 @@ function openDatabase(): Boot | null {
        * core 只认 `SyncFacade` 那个形状。 */
       sync: {
         status: () => sync.status,
-        settings: () => toView(loadSettings(db), isSoakDb(db), hasPasswordCipher(db)),
+        settings: () => toView(loadSettings(db), writeGateLock(db), hasPasswordCipher(db)),
         configure: (patch) => {
           const cur = loadSettings(db)
           const next: SyncSettings = {
@@ -346,7 +432,7 @@ function openDatabase(): Boot | null {
           }
           saveSettings(db, next)
           sync.reschedule()
-          return toView(loadSettings(db), isSoakDb(db), hasPasswordCipher(db))
+          return toView(loadSettings(db), writeGateLock(db), hasPasswordCipher(db))
         },
         runNow: async (dryRun) => {
           const r = await sync.runNow({ dryRun })
@@ -354,6 +440,7 @@ function openDatabase(): Boot | null {
            * 组装出来的完整下行 payload。界面只需要一行摘要和状态。 */
           return { ...sync.status, ran: !!r }
         },
+        abandonPendingDelivery: () => sync.abandonPendingDelivery(),
       },
     }, revision => {
       broadcastChange(BrowserWindow.getAllWindows(), revision)
@@ -365,12 +452,119 @@ function openDatabase(): Boot | null {
 
     void remote.sync()      // 按配置决定起不起；默认关闭，什么都不会发生
 
-    boot = { rpc, db, dbPath, fresh, sync }
-    return boot
+      return { ok: true, boot: { rpc, db, dbPath, fresh, sync, backup, photoCache } }
   } catch (e) {
-    // 开不了库不能静默——但也不能把异常抛到 whenReady 外面让应用白屏
-    console.error('数据库打开失败：', e instanceof Error ? e.message : e)
-    return null
+    const rawError = e instanceof Error ? `${e.name}: ${e.message}` : String(e)
+    const failure: StartupFailure = {
+      code: 'DB_OPEN_FAILED',
+      summary: '无法打开本地数据库，业务功能已停用；请保留当前数据并查看诊断报告。',
+      dbPath,
+      reportPath: join(app.getPath('userData'), 'startup-check.json'),
+      rawError,
+    }
+    console.error('数据库打开失败：', rawError)
+    return { ok: false, failure }
+  }
+}
+
+async function openPath(path: string): Promise<{ opened: boolean }> {
+  const error = await shell.openPath(path)
+  return { opened: error === '' }
+}
+
+let stopAutomaticBackupScheduler: (() => void) | null = null
+
+interface PhotoExportResult {
+  index: number
+  ok: boolean
+  filename?: string
+  code?: string
+  message?: string
+}
+
+/** 本机照片导出：先确保缓存，再让 main 选目录，最后逐张复制并回报结果。 */
+async function exportPhotos(
+  db: Db,
+  cache: PhotoCacheService,
+  input: { itemId: string; indices: number[] },
+): Promise<{ saved: boolean; results: PhotoExportResult[] }> {
+  const row = db.get<{ photos: string }>('SELECT photos FROM items WHERE id = ?', input.itemId)
+  if (!row) {
+    return { saved: false, results: input.indices.map(index => ({
+      index, ok: false, code: 'NOT_FOUND', message: '事项不存在',
+    })) }
+  }
+  let refs: unknown
+  try { refs = JSON.parse(row.photos) } catch { refs = null }
+  const results: PhotoExportResult[] = []
+  const ready: { index: number; path: string; ext: string }[] = []
+  for (const index of input.indices) {
+    const ref = Array.isArray(refs) ? refs[index] : undefined
+    if (typeof ref !== 'string') {
+      results.push({ index, ok: false, code: 'NOT_FOUND', message: '照片不存在' })
+      continue
+    }
+    const result = await cache.ensure(ref)
+    if (result.status !== 'ready' || !result.path) {
+      results.push({ index, ok: false, code: result.code ?? result.status.toUpperCase(), message: result.message })
+      continue
+    }
+    ready.push({ index, path: result.path, ext: safePhotoExtension(ref) })
+  }
+
+  if (ready.length === 0) return { saved: false, results: sortPhotoResults(results) }
+  const picked = await dialog.showOpenDialog(BrowserWindow.getAllWindows()[0] ?? ({} as BrowserWindow), {
+    title: '选择照片导出目录', properties: ['openDirectory', 'createDirectory'],
+  })
+  if (picked.canceled || !picked.filePaths[0]) {
+    return { saved: false, results: sortPhotoResults([
+      ...results,
+      ...ready.map(x => ({ index: x.index, ok: false, code: 'CANCELED', message: '已取消选择导出目录' })),
+    ]) }
+  }
+
+  const dir = picked.filePaths[0]
+  for (const item of ready) {
+    const filename = `工程记录-${safeFilePart(input.itemId)}-${String(item.index + 1).padStart(2, '0')}${item.ext}`
+    try {
+      copyFileSync(item.path, join(dir, filename))
+      results.push({ index: item.index, ok: true, filename })
+    } catch {
+      results.push({ index: item.index, ok: false, code: 'COPY_FAILED', message: '复制照片失败' })
+    }
+  }
+  return { saved: results.some(x => x.ok), results: sortPhotoResults(results) }
+}
+
+function safePhotoExtension(ref: string): string {
+  const ext = extname(ref).toLowerCase()
+  return ['.jpg', '.jpeg', '.png', '.webp'].includes(ext) ? ext : '.jpg'
+}
+
+function safeFilePart(raw: string): string {
+  const safe = raw.replace(/[^A-Za-z0-9_-]/g, '_').replace(/^\.+$/, '_')
+  return safe || 'item'
+}
+
+function sortPhotoResults(results: PhotoExportResult[]): PhotoExportResult[] {
+  return [...results].sort((a, b) => a.index - b.index)
+}
+
+function startAutomaticBackupScheduler(service: BackupService): void {
+  stopAutomaticBackupScheduler?.()
+  let stopped = false
+  const check = (): void => {
+    if (!stopped) void service.runAutomatic()
+  }
+  const startup = setTimeout(check, 5_000)
+  const window = setInterval(check, 30 * 60_000)
+  startup.unref?.()
+  window.unref?.()
+  stopAutomaticBackupScheduler = () => {
+    stopped = true
+    clearTimeout(startup)
+    clearInterval(window)
+    stopAutomaticBackupScheduler = null
   }
 }
 
@@ -432,6 +626,7 @@ function createWindow(): BrowserWindow {
 
   win.on('close', (e) => {
     if (quitting) return
+    if (!tray || !boot) return
     e.preventDefault()
     win.hide()
   })
@@ -457,7 +652,8 @@ function createWindow(): BrowserWindow {
 /* ── 启动自检（`01-架构` §4.2）────────────────────────────────
  * 结果写 `<userData>/startup-check.json`。
  * 打包后是 Windows GUI 程序，stdout 看不见，那个文件是唯一的出口。 */
-async function runStartupCheck(win: BrowserWindow, bootInfo: Boot | null): Promise<void> {
+async function runStartupCheck(win: BrowserWindow, bootResult: BootResult): Promise<void> {
+  const bootInfo = bootResult.ok ? bootResult.boot : null
   const userData = app.getPath('userData')
 
   const report: SelfCheckReport = runSelfCheck(userData, {
@@ -476,7 +672,11 @@ async function runStartupCheck(win: BrowserWindow, bootInfo: Boot | null): Promi
   // 真库开没开起来
   report.checks.push(bootInfo
     ? { name: '应用库已打开', ok: true, detail: `${bootInfo.dbPath}${bootInfo.fresh ? '（新建）' : ''}` }
-    : { name: '应用库已打开', ok: false, detail: '见上方 stderr' })
+    : {
+        name: '应用库已打开',
+        ok: false,
+        detail: bootResult.ok ? '未知启动状态' : `${bootResult.failure.code}：${bootResult.failure.summary}`,
+      })
 
   report.checks.push(...await checkRenderer(win, !!bootInfo))
 
@@ -501,7 +701,18 @@ async function runStartupCheck(win: BrowserWindow, bootInfo: Boot | null): Promi
 
   try {
     mkdirSync(userData, { recursive: true })
-    writeFileSync(join(userData, 'startup-check.json'), JSON.stringify(report, null, 2), 'utf8')
+    const output = bootResult.ok
+      ? report
+      : {
+          ...report,
+          startupFailure: {
+            code: bootResult.failure.code,
+            summary: bootResult.failure.summary,
+            dbPath: bootResult.failure.dbPath,
+            rawError: bootResult.failure.rawError,
+          },
+        }
+    writeFileSync(join(userData, 'startup-check.json'), JSON.stringify(output, null, 2), 'utf8')
   } catch { /* 写不出来也不能拦着应用启动 */ }
 
   const line = (c: { ok: boolean; name: string; detail: string }): string =>
@@ -793,6 +1004,11 @@ async function uiSmoke(win: BrowserWindow, userData: string, mayWrite: boolean):
     await writePathSmoke(js, wait)
     await phase2Smoke(js, wait)
     await syncSmoke(js, wait)
+    if (boot) {
+      /* Z2 完成定义：存储值为 false 的无标记库。视图仍会被压成 true。 */
+      const stored = loadStoredSettings(boot.db)
+      saveSettings(boot.db, { ...stored, dryRunOnly: false })
+    }
     soakLockSmoke()
     await phase5Smoke(js, wait, userData)
     await remoteSmoke(js)
@@ -1164,7 +1380,10 @@ async function syncSmoke(
   // 放一份上行进去
   files.set('/smoke/上行.json', JSON.stringify({
     schema_version: '1.0', protocol_version: '1.1',
-    capabilities: { canonical_three_types: true, canonical_three_statuses: true, field_presence: true, tombstones: true },
+    capabilities: {
+      canonical_three_types: true, canonical_three_statuses: true,
+      field_presence: true, tombstones: true, downlink_ack_v1: true,
+    },
     generated_at: 'x',
     items: [{
       id: 'sj-smoke-可删', canonical_type: 'WORK_TASK', canonical_status: 'OPEN',
@@ -1221,12 +1440,31 @@ async function syncSmoke(
       console.log(`        不传就是不改：dryRunOnly 仍为 ${String(v['keptGate'])} —— ${v['keptGate'] === true ? '✓' : '✗ 被重置了'}`)
 
       /* 对照组：闸关掉，同一条路径必须真的写上去。
-       * **没有这一条，上面那个 0 可能只是「本来就没东西发」。** */
-      await js<unknown>(`window.api.request('sync.configure', { dryRunOnly: false }, 'smoke-gate-off')`)
-      await js<unknown>(`window.api.request('sync.runNow', { dryRun: false }, 'smoke-open')`)
-      await wait(600)
-      const opened = puts.length - putsWhileGated
-      console.log(`        对照组（闸关掉）：PUT ${opened} 次 —— ${opened > 0 ? '✓ 闸是唯一的差别' : '✗ 关了闸也没写，这个检查没意义'}`)
+       * **没有这一条，上面那个 0 可能只是「本来就没东西发」。**
+       * S2 之后没 `cutover_import_at_ms` 的库关不掉闸，所以这里临时打上标记，
+       * finally 里按进函数前的值还原——别当成闸自己开了。 */
+      const db = boot?.db
+      const hadCutover = db?.get<{ v: string }>(
+        'SELECT v FROM meta WHERE k = ?', META_CUTOVER_IMPORT_AT_MS)
+      try {
+        if (db) {
+          db.run('INSERT INTO meta (k,v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v',
+            META_CUTOVER_IMPORT_AT_MS, '1')
+        }
+        console.log('        对照组：临时写入 cutover_import_at_ms（否则未导入的库关不掉闸）')
+        await js<unknown>(`window.api.request('sync.configure', { dryRunOnly: false }, 'smoke-gate-off')`)
+        await js<unknown>(`window.api.request('sync.runNow', { dryRun: false }, 'smoke-open')`)
+        await wait(600)
+        const opened = puts.length - putsWhileGated
+        console.log(`        对照组（闸关掉）：PUT ${opened} 次 —— ${opened > 0 ? '✓ 闸是唯一的差别' : '✗ 关了闸也没写，这个检查没意义'}`)
+      } finally {
+        if (db) {
+          db.run('DELETE FROM meta WHERE k = ?', META_CUTOVER_IMPORT_AT_MS)
+          if (hadCutover) {
+            db.run('INSERT INTO meta (k,v) VALUES (?, ?)', META_CUTOVER_IMPORT_AT_MS, hadCutover.v)
+          }
+        }
+      }
     } catch {
       console.log(`  同步：${r}`)
     }
@@ -1447,47 +1685,55 @@ async function phase5Smoke(
 }
 
 /**
- * 浸泡库写闸钉死 —— **这一条只能在 main 里验**。
+ * 写闸钉死 —— **这一条只能在 main 里验**（renderer 没有裸 SQL，塞不进标记）。
  *
- * `--soak` 导进来的库带着一份从旧版搬来的待发队列，
- * 一旦写云盘就是**同一批事件双发**。所以 `loadSettings` 见到
- * `soak_import_at_ms` 标记就无视配置里存的值，强制只试跑。
+ * S2 之后的真实性质：soak 标记强制只试跑；拔掉 soak 但没有
+ * `cutover_import_at_ms` 仍然强制；补上切换标记之后才按配置走。
  *
- * 走 RPC 验不了这个：renderer 没有裸 SQL，塞不进那个标记。
- * 而 main 手上就有 db 句柄，所以这段直接在这儿跑。
- *
- * **验的是组合，不是断言里那一行**：
- * 「打上标记 → 存 false → 读回来仍是 true」才是真正要保证的性质。
+ * 验的是组合，不是断言里那一行：存 false 也照样被压成 true。
  */
 function soakLockSmoke(): void {
   if (!boot) return
   const db = boot.db
-  const had = !!db.get<{ v: string }>("SELECT v FROM meta WHERE k = 'soak_import_at_ms'")
-  const before = loadSettings(db)
+  const hadSoak = db.get<{ v: string }>('SELECT v FROM meta WHERE k = ?', META_SOAK_IMPORT_AT_MS)
+  const hadCutover = db.get<{ v: string }>('SELECT v FROM meta WHERE k = ?', META_CUTOVER_IMPORT_AT_MS)
+  const before = loadStoredSettings(db)
   try {
-    db.run("INSERT INTO meta (k,v) VALUES ('soak_import_at_ms','1') "
-      + 'ON CONFLICT(k) DO UPDATE SET v = excluded.v')
-
-    /* 存一个 false 进去。**这正是「有人把开关关掉」的情形。** */
+    db.run('INSERT INTO meta (k,v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v',
+      META_SOAK_IMPORT_AT_MS, '1')
     saveSettings(db, { ...before, dryRunOnly: false })
-    const forced = loadSettings(db).dryRunOnly
-    const locked = isSoakDb(db)
+    const withSoak = loadSettings(db).dryRunOnly
 
-    /* 拔掉标记之后必须放行 —— 否则这个锁就成了永远解不开的死结，
-     * 而切换日那天需要它能解开。 */
-    db.run("DELETE FROM meta WHERE k = 'soak_import_at_ms'")
-    const released = loadSettings(db).dryRunOnly
+    db.run('DELETE FROM meta WHERE k = ?', META_SOAK_IMPORT_AT_MS)
+    db.run('DELETE FROM meta WHERE k = ?', META_CUTOVER_IMPORT_AT_MS)
+    const soakGoneNoCutover = loadSettings(db).dryRunOnly
 
-    console.log(`  浸泡锁：标记在时 dryRunOnly=${forced}（存的是 false）—— ${forced ? '✓ 钉死了' : '✗ 没钉住'}`)
-    console.log(`          locked 标志=${locked} —— ${locked ? '✓ 界面能说明白' : '✗ 界面不知道'}`)
-    console.log(`          拔掉标记后=${released} —— ${released === false ? '✓ 解得开' : '✗ 解不开，切换日会卡住'}`)
+    db.run('INSERT INTO meta (k,v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v',
+      META_CUTOVER_IMPORT_AT_MS, '1')
+    const withCutover = loadSettings(db).dryRunOnly
+
+    console.log(`  写闸：soak 标记在、存 false → dryRunOnly=${withSoak} —— ${withSoak ? '✓ 钉死了' : '✗ 没钉住'}`)
+    console.log(`        拔掉 soak、无 cutover → ${soakGoneNoCutover} —— ${soakGoneNoCutover ? '✓ 仍钉死（浸泡态）' : '✗ 不该放行'}`)
+    console.log(`        补上 cutover → ${withCutover} —— ${withCutover === false ? '✓ 按配置解开' : '✗ 仍锁着'}`)
   } catch (e) {
-    console.log(`  浸泡锁冒烟失败：${msg(e)}`)
+    console.log(`  写闸冒烟失败：${msg(e)}`)
   } finally {
-    // 复原：标记与设置都还回去
-    db.run("DELETE FROM meta WHERE k = 'soak_import_at_ms'")
-    if (had) db.run("INSERT INTO meta (k,v) VALUES ('soak_import_at_ms','1')")
+    db.run('DELETE FROM meta WHERE k = ?', META_SOAK_IMPORT_AT_MS)
+    db.run('DELETE FROM meta WHERE k = ?', META_CUTOVER_IMPORT_AT_MS)
+    if (hadSoak) {
+      db.run('INSERT INTO meta (k,v) VALUES (?, ?)', META_SOAK_IMPORT_AT_MS, hadSoak.v)
+    }
+    if (hadCutover) {
+      db.run('INSERT INTO meta (k,v) VALUES (?, ?)', META_CUTOVER_IMPORT_AT_MS, hadCutover.v)
+    }
     saveSettings(db, before)
+    const soakNow = db.get<{ v: string }>('SELECT v FROM meta WHERE k = ?', META_SOAK_IMPORT_AT_MS)
+    const cutoverNow = db.get<{ v: string }>('SELECT v FROM meta WHERE k = ?', META_CUTOVER_IMPORT_AT_MS)
+    const restored = (soakNow?.v ?? null) === (hadSoak?.v ?? null)
+      && (cutoverNow?.v ?? null) === (hadCutover?.v ?? null)
+    const storedNow = loadStoredSettings(db).dryRunOnly
+    console.log(`        还原后两个标记复原 —— ${restored ? '✓' : '✗ 留了痕迹'}`)
+    console.log(`        存储 dryRunOnly=${storedNow} —— ${storedNow === before.dryRunOnly ? '✓ 与进函数前相同' : '✗ 被改写了'}`)
   }
 }
 
@@ -1500,6 +1746,16 @@ function soakLockSmoke(): void {
  * 托盘图标/菜单靠日志报一行，人自己扫一眼。
  */
 async function phase4Smoke(js: <T>(expr: string) => Promise<T>): Promise<void> {
+  /* 隔离空目录没有样例照片。冒烟验的是协议，不是用户有没有这张图——
+   * 跟 accept-1e 一样先落一张 1×1 PNG，缺文件会让「合法路径」和穿越失败看起来一样。 */
+  const sample = join(app.getPath('userData'), '照片', '2026-08-13', '原图', 'sj-1', '01.png')
+  mkdirSync(dirname(sample), { recursive: true })
+  if (!existsSync(sample)) {
+    writeFileSync(sample, Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    ))
+  }
   try {
     const r = await js<string>(`(async () => {
       const load = (u) => new Promise(res => {
@@ -1509,7 +1765,7 @@ async function phase4Smoke(js: <T>(expr: string) => Promise<T>): Promise<void> {
         img.src = u
         setTimeout(() => res('timeout'), 2500)
       })
-      const good = await load('photo://2026-08-13/原图/sj-1/01.jpg')
+      const good = await load('photo://2026-08-13/原图/sj-1/01.png')
       const bad1 = await load('photo://2026-08-13/原图/sj-1/..%5C..%5C..%5Cevil.jpg')
       const bad2 = await load('photo://../../../Windows/win.ini')
       return JSON.stringify({ good, bad1, bad2 })

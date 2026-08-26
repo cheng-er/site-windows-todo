@@ -14,6 +14,11 @@
 
 import { safeStorage } from 'electron'
 import type { Db } from '@core/db.ts'
+import {
+  lockedDryRunOnly,
+  META_SOAK_IMPORT_AT_MS,
+  type WriteGateLock,
+} from '@core/sync/write-gate.ts'
 
 export interface SyncSettings {
   enabled: boolean
@@ -60,7 +65,8 @@ export const DEFAULT_SETTINGS: SyncSettings = {
 const KEY = 'sync_settings'
 const PW_KEY = 'sync_password_enc'
 
-export function loadSettings(db: Db): SyncSettings {
+/** 库里存着的配置，**不加写闸**。给冒烟还原用——视图值永远是 true 的库，用视图还原会把存着的 false 盖掉。 */
+export function loadStoredSettings(db: Db): SyncSettings {
   const row = db.get<{ v: string }>('SELECT v FROM meta WHERE k = ?', KEY)
   const base = { ...DEFAULT_SETTINGS }
   if (row) {
@@ -70,25 +76,29 @@ export function loadSettings(db: Db): SyncSettings {
     } catch { /* 坏了就用默认值，不让配置把应用卡死 */ }
   }
   base.password = loadPassword(db)
+  return base
+}
 
-  /* **浸泡库永久钉死只试跑。**
+export function loadSettings(db: Db): SyncSettings {
+  const base = loadStoredSettings(db)
+
+  /* **没完成切换导入的库永久钉死只试跑。**
    *
-   * `core/import/import.mjs --soak` 会搬一份旧版未投递的 outbox 过来，
-   * 好让阶段 6 的对拍有东西可比。带着那份重复 outbox 的库
-   * **一旦写云盘就是双发**——同一批事件旧版发一次、新版再发一次。
+   * `--soak` 会搬一份旧版未投递的 outbox 过来。带着那份重复 outbox
+   * **一旦写云盘就是双发**。A.1/A.2 装正式版自建的空库没有 soak 标记，
+   * 以前只靠默认值和手册「不该有人关它」——那是纪律不是架构。
    *
-   * 所以这里无视配置里存的值直接压成 true。
-   * 这是结构保证不是提醒：界面上把开关关掉也没用，
-   * 想解开必须先删掉 meta 里的标记，而那个动作等同于
-   * 「这库不再是浸泡库了」——到那一步本来就该重新导一次。 */
-  if (isSoakDb(db)) base.dryRunOnly = true
+   * 现在：浸泡标记 → 强制；否则还没有 `cutover_import_at_ms` → 同样强制。
+   * 只有正常导入（不带 `--soak`）写下切换标记之后，才按配置里存的值走。
+   * 配置里存 false 也照样压成 true：界面把开关关掉没用。 */
+  base.dryRunOnly = lockedDryRunOnly(db, base.dryRunOnly)
 
   return base
 }
 
 /** 这库是不是 `--soak` 导进来的。 */
 export function isSoakDb(db: Db): boolean {
-  return !!db.get<{ v: string }>('SELECT v FROM meta WHERE k = ?', 'soak_import_at_ms')
+  return !!db.get<{ v: string }>('SELECT v FROM meta WHERE k = ?', META_SOAK_IMPORT_AT_MS)
 }
 
 export function saveSettings(db: Db, s: SyncSettings): void {
@@ -163,17 +173,20 @@ export interface SettingsView {
    */
   passwordUndecryptable: boolean
   dryRunOnly: boolean
-  /** true = 写闸被浸泡库钉死了，界面上关不掉（关了也没用，所以要说明白） */
+  /** true = 写闸被结构钉死了，界面上关不掉（关了也没用，所以要说明白） */
   dryRunLocked: boolean
+  /** 没锁 / 浸泡标记锁 / 尚未导入老库锁。本机 RPC，不是同步线格式。 */
+  dryRunLockReason: WriteGateLock
 }
 
-export function toView(s: SyncSettings, locked = false, hasCipher = false): SettingsView {
+export function toView(s: SyncSettings, lock: WriteGateLock = 'none', hasCipher = false): SettingsView {
   return {
     enabled: s.enabled, baseUrl: s.baseUrl, dir: s.dir, user: s.user,
     hasPassword: !!s.password, intervalMinutes: s.intervalMinutes,
     passwordUndecryptable: !s.password && hasCipher,
     encryptionAvailable: safeStorage.isEncryptionAvailable(),
     dryRunOnly: s.dryRunOnly,
-    dryRunLocked: locked,
+    dryRunLocked: lock !== 'none',
+    dryRunLockReason: lock,
   }
 }

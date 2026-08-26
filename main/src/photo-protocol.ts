@@ -16,9 +16,11 @@
  */
 
 import { protocol, net } from 'electron'
+import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { join, resolve, sep } from 'node:path'
 import { checkPhoto } from '@core/sync/photos.ts'
+import type { PhotoCacheService, PhotoCacheResult } from '@core/photo-cache.ts'
 
 export const PHOTO_SCHEME = 'photo'
 
@@ -38,10 +40,10 @@ export function registerPhotoScheme(): void {
 /**
  * @param root 照片根目录。所有解析出来的路径**必须落在它下面**。
  */
-export function installPhotoProtocol(root: string): void {
+export function installPhotoProtocol(root: string, cache?: PhotoCacheService): void {
   const rootAbs = resolve(root)
 
-  protocol.handle(PHOTO_SCHEME, (request) => {
+  protocol.handle(PHOTO_SCHEME, async (request) => {
     const rel = decodeRelative(request.url)
     if (!rel) return new Response('bad path', { status: 400 })
 
@@ -64,7 +66,25 @@ export function installPhotoProtocol(root: string): void {
       return new Response('outside root', { status: 403 })
     }
 
-    return net.fetch(pathToFileURL(abs).toString())
+    if (existsSync(abs)) return net.fetch(pathToFileURL(abs).toString())
+
+    /* 缓存 miss 才触发只读 GET。**没有 cache 时保持旧行为**，
+     * 这样打包自检和未接同步的开发壳仍然只是诚实 404。 */
+    if (!cache) return new Response('missing photo', { status: 404 })
+    const result = await cache.ensure(check.path)
+    if (result.status === 'ready' && result.path) {
+      return net.fetch(pathToFileURL(result.path).toString())
+    }
+    return photoFailure(result)
+  })
+}
+
+function photoFailure(result: PhotoCacheResult): Response {
+  const status = result.status === 'missing' ? 404
+    : result.status === 'unsupported' ? 415 : 503
+  return new Response(JSON.stringify({ status: result.status, code: result.code, message: result.message }), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
   })
 }
 

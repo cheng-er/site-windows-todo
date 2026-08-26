@@ -132,7 +132,11 @@ export function createMockTransport(opts: MockOptions): Transport {
           const { id, ...rest } = params as Record<string, unknown> & { id: string }
           const before = find(id)
           nowMs += 1
-          const after = { ...before, ...rest, updatedAtMs: nowMs } as Item
+          const normalized = { ...rest }
+          for (const key of ['dueAt', 'remindAt', 'repeat'] as const) {
+            if (Object.hasOwn(normalized, key) && normalized[key] === null) normalized[key] = undefined
+          }
+          const after = { ...before, ...normalized, updatedAtMs: nowMs } as Item
           items = items.map(x => (x.id === id ? after : x))
           return notify({ item: after, revision: ++revision })
         }

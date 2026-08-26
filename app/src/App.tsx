@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import './styles/tokens.css'
 import './styles/app.css'
 import './styles/views.css'
@@ -47,12 +47,97 @@ const queryClient = new QueryClient({
 })
 
 export default function App() {
+  return <RemoteGate><StartupGate /></RemoteGate>
+}
+
+type StartupStatus = {
+  ok: boolean
+  code: string
+  summary: string
+  dbPath: string
+  reportPath: string
+}
+
+function StartupGate() {
+  const remote = isRemotePage()
+  /* **开发态不再整体绕过自检。**
+   *
+   * 原先的条件是 `import.meta.env.DEV || remote`，后果是 `npm run dev` 起的
+   * Electron 会在数据库根本打不开的情况下照样进业务界面——而 R4 的出口判据
+   * 恰恰是「打开失败必须停在持久错误页」。**验不到的红线等于没有红线。**
+   *
+   * 该绕过的只有「没有 main 可问」这一种：纯浏览器 mock 壳（vite 单跑，
+   * 没有 contextBridge），以及远程页（它自己有登录闸，自检由本机窗口负责）。
+   * 只要 bridge 在，无论开发态还是打包态，一律问 main。 */
+  const bypass = remote || (!hasBridge() && import.meta.env.DEV)
+  const [status, setStatus] = useState<StartupStatus | null>(
+    bypass
+      ? { ok: true, code: 'READY', summary: '开发/远程后端已就绪', dbPath: '', reportPath: '' }
+      : null,
+  )
+
+  useEffect(() => {
+    if (bypass) return
+    if (!hasBridge() || !window.api) {
+      setStatus({
+        ok: false,
+        code: 'PRELOAD_UNAVAILABLE',
+        summary: '主进程接口未注入，业务数据未加载。',
+        dbPath: '',
+        reportPath: '',
+      })
+      return
+    }
+    let alive = true
+    void window.api.request('app.startupStatus', {}).then(env => {
+      if (!alive) return
+      if (!env.ok) {
+        setStatus({
+          ok: false,
+          code: env.code,
+          summary: env.message,
+          dbPath: '',
+          reportPath: '',
+        })
+        return
+      }
+      setStatus(env.value as StartupStatus)
+    })
+    return () => { alive = false }
+  }, [bypass])
+
+  if (status === null) return <div className="app startup-loading">正在检查本地数据…</div>
+  if (!status.ok) return <StartupFailureScreen status={status} />
   return (
     <QueryClientProvider client={queryClient}>
-      <RemoteGate>
-        <AppInner />
-      </RemoteGate>
+      <AppInner />
     </QueryClientProvider>
+  )
+}
+
+function StartupFailureScreen({ status }: { status: StartupStatus }) {
+  const [message, setMessage] = useState('')
+  const call = async (method: string) => {
+    if (!window.api) return
+    const result = await window.api.request(method, {})
+    setMessage(result.ok ? '已发送请求' : result.message)
+  }
+  return (
+    <div className="app startup-failure" role="alert">
+      <div className="startup-card">
+        <div className="startup-code">{status.code}</div>
+        <h1>无法打开工程记录</h1>
+        <p>{status.summary}</p>
+        {status.dbPath && <p className="startup-path">数据文件：{status.dbPath}</p>}
+        {status.reportPath && <p className="startup-path">诊断报告：{status.reportPath}</p>}
+        <div className="startup-actions">
+          <button onClick={() => void call('app.openDataDirectory')}>打开数据目录</button>
+          <button onClick={() => void call('app.openStartupReport')}>打开诊断报告</button>
+          <button className="danger" onClick={() => void call('app.quit')}>退出应用</button>
+        </div>
+        {message && <div className="startup-message">{message}</div>}
+      </div>
+    </div>
   )
 }
 
@@ -82,31 +167,6 @@ function RemoteGate({ children }: { children: React.ReactNode }) {
 }
 
 function AppInner() {
-  /* **必须在任何 hook 之前** —— 早退夹在 hooks 中间会破坏 hooks 顺序。
-   * 这个条件在应用生命周期内不变（取决于 preload 有没有加载），所以早退是安全的。
-   *
-   * 后端不可用时**如实报错，不给假数据**。这一屏很丑但必须有：
-   * 静默退到假数据会让人往里记东西，然后发现全没了——那比白屏严重得多。
-   * （开发模式不走这条：浏览器里直接打开原型是合法用法，那时用假数据。） */
-  /* 远程浏览器没有 contextBridge，但它有 HTTP 后端 —— **不能落进这个分支**，
-   * 否则远程页面永远显示「无法连接到数据」。 */
-  if (!import.meta.env.DEV && !hasBridge() && !isRemotePage()) {
-    return (
-      <div className="app" style={{ display: 'grid', placeItems: 'center' }}>
-        <div style={{ maxWidth: 420, textAlign: 'center', color: 'var(--text-2)' }}>
-          <div style={{ fontSize: 'var(--fs-lg)', color: 'var(--text-1)', marginBottom: 8 }}>
-            无法连接到数据
-          </div>
-          <div style={{ fontSize: 'var(--fs-sm)', lineHeight: 1.7 }}>
-            主进程没有把接口注入进来（preload 未加载）。
-            <br />
-            请重启应用。若反复出现，把 startup-check.json 发出来。
-          </div>
-        </div>
-      </div>
-    )
-  }
-
   const [view, setView] = useState<ViewKey>('WORK_TASK')
   const [page, setPage] = useState<Page>('list')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -142,6 +202,30 @@ function AppInner() {
     [scenario, net, todayOverride])
 
   const qc = useQueryClient()
+
+  const backupQuery = useQuery({
+    queryKey: ['backup-status'],
+    queryFn: () => backend.client!.request<import('./components/SettingsView').BackupStatusView>('backup.status'),
+    enabled: !import.meta.env.DEV && !isRemotePage(),
+    staleTime: 5_000,
+  })
+  /* `backup.run` **失败时也是正常 resolve**（`core/src/backup.ts` 返回
+   * `{ ok:false, error }`，不抛）——所以只 `.then()` 就报「已生成」是错的：
+   * 备份根本没生成，用户却以为有了。**必须看返回值里的 `ok`。**
+   * `.catch()` 只兜 RPC 层本身的失败（备份未接入、通道断了）。 */
+  const runBackup = () => {
+    void backend.client!.mutate<{ ok: boolean; error?: string }>('backup.run')
+      .then(r => {
+        toast(r.ok ? '备份已生成' : `备份失败：${r.error ?? '原因见设置页状态'}`)
+      })
+      .catch(() => toast('备份失败，请查看设置页状态'))
+      /* 成功要刷新「上次备份」，失败要刷新出 `lastError`——两条路都得刷。 */
+      .finally(() => { void qc.invalidateQueries({ queryKey: ['backup-status'] }) })
+  }
+  const openBackupDirectory = () => {
+    void backend.client!.request('backup.openDirectory')
+      .catch(() => toast('无法打开备份目录'))
+  }
 
   useChangeSubscription(backend.client!, qc)
   const itemsQuery = useItems(backend.client!)
@@ -308,7 +392,11 @@ function AppInner() {
         theme={theme} onTheme={setTheme}
         sync={syncUi.settings} syncStatus={syncUi.status}
         onSyncConfigure={syncUi.configure} onSyncNow={syncUi.runNow}
+        onAbandonPendingDelivery={syncUi.abandonPendingDelivery}
         onExport={act.exportFile}
+        backup={backupQuery.data ?? null}
+        onBackup={runBackup}
+        onOpenBackupDirectory={openBackupDirectory}
       />}
 
       {page === 'list' && <ListPane
@@ -377,7 +465,7 @@ function AppInner() {
           index={Math.min(viewer!.index, viewerItem.photos.length - 1)}
           onIndex={i => setViewer(v => (v ? { ...v, index: i } : v))}
           onClose={() => setViewer(null)}
-          onExport={list => act.notYet(`导出 ${list.length} 张照片`)}
+          onExport={list => viewerItem && act.exportPhotos(viewerItem.id, list)}
         />
       )}
 

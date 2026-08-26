@@ -23,6 +23,7 @@ export interface SyncUi {
   status: SyncStatusView | null
   configure: (patch: Record<string, unknown>) => void
   runNow: (dryRun: boolean) => void
+  abandonPendingDelivery: () => void
 }
 
 export function useSyncUi(client: AppClient, toast: (m: string) => void): SyncUi {
@@ -57,5 +58,19 @@ export function useSyncUi(client: AppClient, toast: (m: string) => void): SyncUi
       .catch((e: unknown) => toast(e instanceof ClientError ? e.message : '同步失败'))
   }, [client, toast])
 
-  return { settings, status, configure, runNow }
+  /* 放弃待确认批次。**只有设置页那个按钮会调到这里**，
+   * 且按钮自己已经弹过二次确认——这一层不再重复确认，只负责发请求与回报结果。 */
+  const abandonPendingDelivery = useCallback(() => {
+    void client.mutate<{ abandoned: boolean; deliveryId: string | null; events: number }>(
+      'sync.abandonPendingDelivery', {})
+      .then(r => {
+        toast(r.abandoned
+          ? `已放弃 ${r.deliveryId}，${r.events} 条事件将以新编号重发`
+          : '当前没有待确认批次')
+        void client.request<SyncStatusView>('sync.status', {}).then(setStatus).catch(() => {})
+      })
+      .catch((e: unknown) => toast(e instanceof ClientError ? e.message : '放弃待确认批次失败'))
+  }, [client, toast])
+
+  return { settings, status, configure, runNow, abandonPendingDelivery }
 }

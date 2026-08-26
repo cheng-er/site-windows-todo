@@ -86,6 +86,14 @@ describe('参数校验', () => {
     const h = makeHarness()
     assert.doesNotThrow(() => h.rpc.dispatch('items.list', undefined))
   })
+
+  test('照片导出只接受 itemId + indices，不接受 renderer 路径', () => {
+    const h = makeHarness()
+    expectCode(() => h.rpc.dispatch('photos.export', {
+      itemId: 'item-1', indices: [0], path: 'C:\\Windows\\secret.jpg',
+    }), 'BAD_PARAMS')
+    expectCode(() => h.rpc.dispatch('photos.export', { itemId: 'item-1', indices: [-1] }), 'BAD_PARAMS')
+  })
 })
 
 describe('错误不泄漏内部信息', () => {
@@ -204,10 +212,15 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
   test('local-only 集合等于显式清单', () => {
     const LOCAL_ONLY = [
       /* 「写到指定路径」一律不给远程（`01-架构` §10.5.6）。 */
+      'backup.openDirectory', 'backup.run', 'backup.status',
       'export.save',
+      'photos.export',
       /* 远程开关与口令。比 sync 三件套更硬：
        * 让远程能调它，等于让拿到一个会话的人把端口永久打开。 */
       'remote.configure', 'remote.status',
+      /* `abandonPendingDelivery` 的后果是「手机可能重复收到一批事件」。
+       * 那种代价要按的人正看着这台机器，不给远程。 */
+      'sync.abandonPendingDelivery',
       'sync.configure', 'sync.runNow', 'sync.settings',
     ]
     const actual = Object.entries(METHODS)

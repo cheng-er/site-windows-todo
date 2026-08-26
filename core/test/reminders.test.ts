@@ -116,3 +116,50 @@ describe('账本清理', () => {
     assert.equal(h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM reminder_fired')!.n, 1)
   })
 })
+
+/* 时区形态的边界。补的是验收矩阵里点名缺的那一块。
+ *
+ * R1 修的是「带 offset 的提醒被按字符串比较」——字符串比较下
+ * `2026-02-02T18:00:00+08:00` 会被判成晚于 `2026-02-02T10:00:00Z`，
+ * 而这两个**是同一个瞬间**。所以这里一律用「同一瞬间的不同写法」当输入，
+ * 断言它们的判定结果必须一致。
+ *
+ * 顺带说明为什么没有真正的夏令时用例：业务时区是 Asia/Shanghai，**它没有 DST**。
+ * 真正会出现的是「手机在别的时区」，那表现为任意 offset，下面已经覆盖。
+ */
+describe('提醒的时区形态', () => {
+  /* 全都是 2026-02-02T10:00:00Z 这一个瞬间的不同写法。 */
+  const SAME_INSTANT = [
+    '2026-02-02T10:00:00.000Z',
+    '2026-02-02T18:00:00+08:00',
+    '2026-02-02T05:00:00-05:00',
+    '2026-02-02T11:00:00+01:00',
+    '2026-02-02T19:30:00+09:30',      // 半小时 offset 也得认
+  ]
+
+  for (const form of SAME_INSTANT) {
+    test(`${form} 早一分钟必弹`, () => {
+      const h = makeHarness()
+      const id = withRemind(h, form)
+      /* 把「现在」推到那个瞬间之后一分钟。 */
+      const now = NOW_MS + 60_000
+      const due = findDueReminders(h.db, new Date(now).toISOString(), { nowMs: now })
+      assert.deepEqual(due.map(d => d.itemId), [id], '同一瞬间的不同写法必须判成同一时刻')
+    })
+
+    test(`${form} 晚一分钟不许早弹`, () => {
+      const h = makeHarness()
+      withRemind(h, form)
+      const now = NOW_MS - 60_000
+      const due = findDueReminders(h.db, new Date(now).toISOString(), { nowMs: now })
+      assert.equal(due.length, 0, '字符串比较会在这里早弹或晚弹')
+    })
+  }
+
+  test('正好压在提醒时刻上要弹，不能因为「不早于」写成「早于」而漏掉', () => {
+    const h = makeHarness()
+    const id = withRemind(h, '2026-02-02T18:00:00+08:00')
+    const due = findDueReminders(h.db, NOW, { nowMs: NOW_MS })
+    assert.deepEqual(due.map(d => d.itemId), [id])
+  })
+})

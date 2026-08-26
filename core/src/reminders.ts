@@ -13,6 +13,7 @@
  */
 
 import type { Db } from './db.ts'
+import { parseReminderInstant } from './domain/date.ts'
 
 export interface DueReminder {
   itemId: string
@@ -35,26 +36,34 @@ export interface DueReminder {
 export function findDueReminders(
   db: Db,
   nowIso: string,
-  opts: { graceMs?: number; nowMs?: number } = {},
+  opts: { graceMs?: number; nowMs?: number; onInvalid?: (itemId: string, raw: string) => void } = {},
 ): DueReminder[] {
-  const nowMs = opts.nowMs ?? Date.parse(nowIso)
+  const nowMs = opts.nowMs ?? parseReminderInstant(nowIso)
+  if (nowMs === null || !Number.isFinite(nowMs)) return []
   const grace = opts.graceMs ?? 24 * 3600 * 1000
-  const floorIso = new Date(nowMs - grace).toISOString()
+  const floorMs = nowMs - grace
 
   return db.all<{ id: string; text: string; remind_at: string }>(
     `SELECT i.id, i.text, i.remind_at
        FROM items i
       WHERE i.remind_at IS NOT NULL
         AND i.remind_at <> ''
-        AND i.remind_at <= ?
-        AND i.remind_at >= ?
         AND i.canonical_status <> 'DONE'
         AND NOT EXISTS (
               SELECT 1 FROM reminder_fired f
                WHERE f.item_id = i.id AND f.remind_at = i.remind_at)
-      ORDER BY i.remind_at`,
-    nowIso, floorIso,
-  ).map(r => ({ itemId: r.id, text: r.text, remindAt: r.remind_at }))
+      ORDER BY i.id`,
+  ).flatMap(r => {
+    const remindMs = parseReminderInstant(r.remind_at)
+    if (remindMs === null) {
+      opts.onInvalid?.(r.id, r.remind_at)
+      return []
+    }
+    return remindMs >= floorMs && remindMs <= nowMs
+      ? [{ itemId: r.id, text: r.text, remindAt: r.remind_at, remindMs }]
+      : []
+  }).sort((a, b) => a.remindMs - b.remindMs)
+    .map(({ itemId, text, remindAt }) => ({ itemId, text, remindAt }))
 }
 
 /**

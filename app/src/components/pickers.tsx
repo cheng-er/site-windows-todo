@@ -1,6 +1,13 @@
 import { useState } from 'react'
 import type { RepeatRule } from '../types'
 import { addDays, addMonths, diffDays, parse, toKey, today } from '../lib/date'
+import {
+  businessDateTimeParts,
+  businessReminderInstant,
+  normalizeReminderInstant,
+  parseReminderInstant,
+  reminderInputValue,
+} from '@core/domain/date.ts'
 
 const WEEK = ['一', '二', '三', '四', '五', '六', '日']
 
@@ -91,7 +98,7 @@ export function RepeatPicker({
   value, onPick,
 }: {
   value?: RepeatRule
-  onPick: (r?: RepeatRule) => void
+  onPick: (r: RepeatRule | null) => void
 }) {
   const [n, setN] = useState(value?.kind === 'custom' ? value.everyDays : 3)
 
@@ -102,7 +109,7 @@ export function RepeatPicker({
     <div className="picker">
       <div className="picker-list">
         {PRESETS.map(p => (
-          <button key={p.label} onClick={() => onPick(p.rule)} aria-pressed={on(p.rule)}>
+          <button key={p.label} onClick={() => onPick(p.rule ?? null)} aria-pressed={on(p.rule)}>
             <span>{p.label}</span>
             {on(p.rule) && <span className="tick">✓</span>}
           </button>
@@ -134,11 +141,7 @@ export function RemindPicker({
   onClear: () => void
 }) {
   const t = today()
-  const at = (dayKey: string, h: number) => {
-    const d = parse(dayKey)
-    d.setHours(h, 0, 0, 0)
-    return d.toISOString()
-  }
+  const at = (dayKey: string, h: number) => businessReminderInstant(dayKey, h, 0)
   const quick = [
     { label: '今天 18:00', iso: at(t, 18) },
     { label: '明天 08:00', iso: at(addDays(t, 1), 8) },
@@ -146,10 +149,18 @@ export function RemindPicker({
   ]
 
   const [custom, setCustom] = useState(() => {
-    const d = value ? new Date(value) : new Date(at(t, 9))
-    const p = (x: number) => String(x).padStart(2, '0')
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+    return reminderInputValue(value) || reminderInputValue(at(t, 9))
   })
+  const [invalid, setInvalid] = useState(false)
+
+  const applyCustom = () => {
+    try {
+      onPick(normalizeReminderInstant(custom))
+      setInvalid(false)
+    } catch {
+      setInvalid(true)
+    }
+  }
 
   return (
     <div className="picker">
@@ -163,8 +174,9 @@ export function RemindPicker({
       <div className="picker-custom">
         <input type="datetime-local" value={custom} onChange={e => setCustom(e.target.value)}
           aria-label="自定义提醒时间" />
-        <button className="linkish" onClick={() => onPick(new Date(custom).toISOString())}>应用</button>
+        <button className="linkish" onClick={applyCustom}>应用</button>
       </div>
+      {invalid && <div className="picker-note" role="alert">请输入合法的业务时间（按北京时间解释）</div>}
       {value && (
         <div className="picker-foot">
           <button className="linkish" onClick={onClear}>清除提醒</button>
@@ -194,11 +206,12 @@ export function dueLabel(d?: string): string {
 
 export function remindLabel(iso?: string): string {
   if (!iso) return '添加提醒'
-  const d = new Date(iso)
-  const p = (x: number) => String(x).padStart(2, '0')
-  const key = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  const instant = parseReminderInstant(iso)
+  if (instant === null) return '提醒时间无效'
+  const parts = businessDateTimeParts(instant)
+  const key = parts.date
   const t = today()
   const day = key === t ? '今天' : key === addDays(t, 1) ? '明天'
     : `${Number(key.slice(5, 7))}月${Number(key.slice(8, 10))}日`
-  return `${day} ${p(d.getHours())}:${p(d.getMinutes())}`
+  return `${day} ${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`
 }

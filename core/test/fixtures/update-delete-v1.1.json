@@ -5,7 +5,8 @@
     "canonical_three_types": true,
     "canonical_three_statuses": true,
     "field_presence": true,
-    "tombstones": true
+    "tombstones": true,
+    "downlink_ack_v1": true
   },
   "generated_at": "2026-08-16T10:00:00.456+08:00",
   "live_record": {

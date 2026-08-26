@@ -47,6 +47,8 @@ export interface SyncSettingsView {
   passwordUndecryptable: boolean
   dryRunOnly: boolean
   dryRunLocked: boolean
+  /** 没锁 / 浸泡标记锁 / 尚未导入老库锁。本机 RPC，不是同步线格式。 */
+  dryRunLockReason?: 'none' | 'soak' | 'no-cutover'
 }
 
 import type { Template } from '../types'
@@ -62,11 +64,24 @@ export interface SyncStatusView {
   lastOutcome: string
   lastAtMs: number
   dryRunOnly?: boolean
+  /** 待确认批次卡住了（R0-b）。`null` / 缺失 = 没卡。 */
+  stuck?: { sinceMs: number; puts: number; backlog: number } | null
+}
+
+export interface BackupStatusView {
+  dataPath: string
+  itemCount: number
+  dbSizeBytes: number
+  running: boolean
+  automatic: { lastSuccessAtMs: number | null; relativePath: string | null; exists: boolean }
+  manual: { lastSuccessAtMs: number | null; relativePath: string | null; exists: boolean }
+  lastError: string | null
 }
 
 export function SettingsView({
   theme, onTheme, sync, syncStatus, onSyncConfigure, onSyncNow, onExport,
   templates, onTemplateApply, onTemplateDelete, remote, onRemoteConfigure,
+  backup, onBackup, onOpenBackupDirectory, onAbandonPendingDelivery,
 }: {
   theme: 'light' | 'dark'
   onTheme: (t: 'light' | 'dark') => void
@@ -74,18 +89,24 @@ export function SettingsView({
   syncStatus: SyncStatusView | null
   onSyncConfigure: (patch: Record<string, unknown>) => void
   onSyncNow: (dryRun: boolean) => void
+  onAbandonPendingDelivery?: () => void
   onExport: (format: 'csv' | 'markdown' | 'json') => void
   templates: Template[]
   onTemplateApply: (id: string) => void
   onTemplateDelete: (id: string) => void
   remote: RemoteStatusView | null
   onRemoteConfigure: (patch: Record<string, unknown>) => void
+  backup?: BackupStatusView | null
+  onBackup?: () => void
+  onOpenBackupDirectory?: () => void
 }) {
   const syncOn = sync?.enabled ?? false
   /* 默认按「闸是关着的」渲染：设置还没拉回来的那一帧，
      宁可显示得更保守，也不要闪一下「会写云盘」。 */
   const dryRunOnly = sync?.dryRunOnly ?? true
   const locked = sync?.dryRunLocked ?? false
+  const lockReason = sync?.dryRunLockReason ?? (locked ? 'soak' : 'none')
+  const stuck = syncStatus?.stuck ?? null
   const setSyncOn = (v: boolean): void => onSyncConfigure({ enabled: v })
   const [pwd, setPwd] = useState('')
   /* 远程的开关与状态**全部来自 main**（`remote` 这个 prop），
@@ -112,17 +133,38 @@ export function SettingsView({
         <section className="set-group">
           <h2>数据</h2>
           <Row label="数据目录" hint="库、附件、备份都在这里。移动位置后要在这里重设">
-            <code className="path">D:\工程记录\data</code>
+            <code className="path">{backup?.dataPath ?? '正在读取…'}</code>
           </Row>
           <Row label="数据库" hint="schema 1（新库）· 从旧 console.db 一次性导入">
-            <span className="set-value num">96 条事项 · 3.2 MB</span>
+            <span className="set-value num">{backup ? `${backup.itemCount} 条事项 · ${formatBytes(backup.dbSizeBytes)}` : '状态读取失败'}</span>
           </Row>
           <Row label="每日自动备份" hint="保留最近 14 份，迁移前额外存底档">
-            <span className="set-value">已开启 · 最近 08-22 03:00</span>
+            <span className="set-value">
+              {backup?.automatic.lastSuccessAtMs
+                ? `最近成功 ${sinceText(backup.automatic.lastSuccessAtMs)}${backup.automatic.exists ? '' : ' · 文件缺失'}`
+                : '尚无成功自动备份'}
+            </span>
+          </Row>
+          <Row label="最近手动备份">
+            <span className="set-value">
+              {backup?.manual.lastSuccessAtMs
+                ? `最近成功 ${sinceText(backup.manual.lastSuccessAtMs)}${backup.manual.exists ? '' : ' · 文件缺失'}`
+                : '尚无成功手动备份'}
+            </span>
           </Row>
           <Row label="立即备份">
-            <button className="btn">备份一次</button>
+            <button className="btn" disabled={!backup || backup.running} onClick={onBackup}>
+              {backup?.running ? '备份中…' : '备份一次'}
+            </button>
           </Row>
+          <Row label="备份目录" hint="自动备份和手动备份分开保存；恢复覆盖不由本应用执行">
+            <button className="btn" onClick={onOpenBackupDirectory}>打开备份目录</button>
+          </Row>
+          {backup?.lastError && (
+            <Row label="最近备份错误" danger>
+              <span className="set-value">{backup.lastError}</span>
+            </Row>
+          )}
           <Row label="导出" hint="CSV 给 Excel 做台账（带 BOM，中文不乱码）· Markdown 人可读留档 · JSON 原始数据">
             <span className="segment">
               <button className="btn" onClick={() => onExport('csv')}>CSV</button>
@@ -182,11 +224,13 @@ export function SettingsView({
               onBlur={() => { if (pwd) { onSyncConfigure({ password: pwd }); setPwd('') } }} />
           </Row>
           <Row label="只试跑，不写云盘"
-            hint={locked
-              ? '🔒 这是浸泡对拍库（带着一份从老版搬来的待发队列），写云盘会造成同一批事件双发 —— 开关已钉死，关不掉'
-              : dryRunOnly
-                ? '⚠ 当前不会向云盘写入任何内容。并行期（老版仍在用）必须保持开启'
-                : '⚠ 已关闭 —— 本机会真的向云盘写 下行.json。确认老版本已停用再保持这个状态'}>
+            hint={lockReason === 'soak'
+              ? '这是 --soak 导入的浸泡库，写云盘会与老版双发，写闸已锁死'
+              : lockReason === 'no-cutover'
+                ? '此库尚未导入老库，仍处于浸泡态；按《切换手册》B.2 导入后即可关闭写闸'
+                : dryRunOnly
+                  ? '⚠ 当前不会向云盘写入任何内容。并行期（老版仍在用）必须保持开启'
+                  : '⚠ 已关闭 —— 本机会真的向云盘写 下行.json。确认老版本已停用再保持这个状态'}>
             {/* 钉死时禁用开关。**留着能点但点了没反应是最糟的**——
                 用户会以为自己关掉了，然后去等一个永远不会发生的同步。 */}
             <Toggle on={dryRunOnly} disabled={locked}
@@ -215,6 +259,33 @@ export function SettingsView({
               <button className="btn" disabled={!syncOn || dryRunOnly || syncStatus?.running === true}
                 onClick={() => onSyncNow(false)}>同步一次</button>
             </span>
+          </Row>
+
+          {/* 待确认批次卡住时的处置入口。
+              **没卡就禁用而不是隐藏**——隐藏会让人在真卡住时找不到它，
+              而禁用态本身就是一句「现在没有卡住的批次」。 */}
+          <Row label="待确认批次"
+            hint={stuck
+              ? `手机端已 ${Math.floor(stuck.sinceMs / 3_600_000)} 小时未确认，`
+                + `${stuck.backlog} 条改动发不出去（同一份已重投 ${stuck.puts} 次）`
+              : '当前没有卡住的批次'}>
+            <button
+              className="btn danger"
+              disabled={!stuck || syncStatus?.running === true}
+              onClick={() => {
+                if (!stuck) return
+                /* 二次确认必须把后果说出来。**不写「安全」「一键修复」**——
+                   它确实有代价：手机可能重复收到这一批。 */
+                const ok = window.confirm(
+                  `将放弃当前待确认批次，并用新编号重新发送。\n\n`
+                  + `手机端已 ${Math.floor(stuck.sinceMs / 3_600_000)} 小时没有确认，`
+                  + `后面积压了 ${stuck.backlog} 条改动。\n\n`
+                  + `如果手机其实已经收到过这一批，它会再收一次。\n`
+                  + `事件不会丢失。要继续吗？`,
+                )
+                if (ok) onAbandonPendingDelivery?.()
+              }}
+            >放弃并重发</button>
           </Row>
         </section>
 
@@ -326,10 +397,10 @@ export function SettingsView({
             执行前确认旧版电脑端没有开着。
           </div>
           <Row label="从旧库重新导入" hint="会清空当前库后重建" danger>
-            <button className="btn danger">重新导入</button>
+            <span className="set-muted">尚未实现，请勿覆盖当前数据库</span>
           </Row>
           <Row label="从备份恢复" hint="选一份备份覆盖当前库" danger>
-            <button className="btn danger">选择备份…</button>
+            <span className="set-muted">尚未实现；请退出应用后按文档手工恢复</span>
           </Row>
         </section>
 
@@ -345,4 +416,10 @@ function sinceText(ms: number): string {
   if (d < 3600_000) return `${Math.floor(d / 60_000)} 分钟前`
   if (d < 86400_000) return `${Math.floor(d / 3600_000)} 小时前`
   return `${Math.floor(d / 86400_000)} 天前`
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }

@@ -121,6 +121,27 @@ describe('Markdown', () => {
     const bullets = md.split('\n').filter(l => l.startsWith('- ['))
     assert.equal(bullets.length, 1, '一条事项只该产生一个列表项')
   })
+
+  test('正文以 - * # > 开头必须转义成 \\- / \\* / \\# / \\>', () => {
+    /* 旧实现把替换串写成了 '\$1'，JS 字面量里那是 '$1'，
+     * String.replace 又把 $1 当成捕获组——等于什么都没转义。
+     * 这是用户可见的导出内容变更：这四个开头字符现在会带反斜杠。 */
+    for (const ch of ['-', '*', '#', '>'] as const) {
+      const md = toMarkdown([anItem({ id: `esc-${ch}`, text: `${ch} 开头的事项` })], '2026-08-23')
+      const line = md.split('\n').find(l => l.startsWith('- ['))
+      assert.ok(line, `${ch} 应产出一个列表项`)
+      assert.ok(line!.includes(`\\${ch} 开头的事项`), `${ch} 必须被转义，实际：${line}`)
+      assert.equal(line!.includes(`] ${ch} `), false, `${ch} 不得原样出现在列表内容开头`)
+    }
+  })
+
+  test('不以 - * # > 开头的正文保持原样', () => {
+    const md = toMarkdown([anItem({ text: '普通正文不以列表符开头' })], '2026-08-23')
+    const line = md.split('\n').find(l => l.startsWith('- ['))
+    assert.ok(line?.includes('普通正文不以列表符开头'))
+    assert.equal(line?.includes('\\普通'), false)
+    assert.equal(/\\[-*#>]/.test(line ?? ''), false)
+  })
 })
 
 describe('JSON', () => {

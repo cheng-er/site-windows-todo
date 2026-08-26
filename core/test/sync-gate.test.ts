@@ -37,7 +37,7 @@ function putUplink(): void {
     schema_version: '1.0', protocol_version: '1.1',
     capabilities: {
       canonical_three_types: true, canonical_three_statuses: true,
-      field_presence: true, tombstones: true,
+      field_presence: true, tombstones: true, downlink_ack_v1: true,
     },
     generated_at: '2026-08-13T12:00:00+08:00',
     items: [], recent_closed: [],
@@ -79,7 +79,8 @@ describe('端到端：闸开着时，一个 PUT 都不许到达服务器', () =>
     const h = makeHarness()
     /* 造一条待发的事件，确保这一轮**确实有东西要写**——
      * 否则「没有 PUT」可能只是因为无事可做，测不出闸的作用。 */
-    h.seed()
+    const id = h.seed()
+    h.db.run("INSERT INTO sync_outbox (at_ms, event, item_id, payload) VALUES (1, 'create', ?, '{}')", id)
 
     const report = await runSync({
       db: h.db,
@@ -103,7 +104,8 @@ describe('端到端：闸开着时，一个 PUT 都不许到达服务器', () =>
     dav.reset()
     putUplink()
     const h = makeHarness()
-    h.seed()
+    const id = h.seed()
+    h.db.run("INSERT INTO sync_outbox (at_ms, event, item_id, payload) VALUES (1, 'create', ?, '{}')", id)
 
     const report = await runSync({
       db: h.db,

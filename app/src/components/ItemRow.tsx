@@ -3,9 +3,7 @@ import { TYPE_LABEL, SEVERITY_LABEL, closable } from '../types'
 import { dueText, type Bucket } from '../lib/date'
 import { repeatLabel } from '../lib/item'
 import { IconCheck } from './icons'
-import { PHOTO_TINTS } from '../mock/data'
-
-const TINT = (i: number) => PHOTO_TINTS[i % PHOTO_TINTS.length]
+import { PhotoThumb } from './PhotoImage'
 
 type RowView = ViewKey | 'search' | 'filter'
 
@@ -100,11 +98,13 @@ export function ItemRow({
             ))}
           </div>
         )}
-        {isNote && item.photos.length > 0 && (
+        {item.photos.length > 0 && (
           <div className="row-thumbs">
-            {item.photos.slice(0, 3).map((_, i) => (
-              <button key={i} className={`thumb ${TINT(i)}`} aria-label={`查看第 ${i + 1} 张照片`}
-                onClick={e => { e.stopPropagation(); onOpenPhoto(i) }} />
+            {item.photos.slice(0, 3).map((refPath, i) => (
+              <button key={i} className="thumb photo-thumb-button" aria-label={`查看第 ${i + 1} 张照片`}
+                onClick={e => { e.stopPropagation(); onOpenPhoto(i) }}>
+                <PhotoThumb key={`${item.id}:${refPath}:${i}`} itemId={item.id} refPath={refPath} index={i} alt={`第 ${i + 1} 张照片`} />
+              </button>
             ))}
             {item.photos.length > 3 && (
               <button className="thumb-more num" aria-label="查看全部照片"

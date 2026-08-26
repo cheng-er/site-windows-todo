@@ -23,9 +23,17 @@ import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { openDb } from '../core/src/db.ts'
 import { buildDownlink } from '../core/src/sync/export.ts'
+import { FELL_BACK_TO_DEV_WARN, findArchiveDir, printArchiveMissing } from './archive-dir.mjs'
 
 const OLD_DB = 'D:/CCSwitch/claude/site-windows/data/console.db'
-const ARCHIVE = process.argv[2] ?? join(process.env['APPDATA'] ?? '', '工程记录-dev', 'dry-run存档')
+const found = findArchiveDir({ explicit: process.argv[2] })
+if (!found.dir) {
+  printArchiveMissing()
+  process.exit(1)
+}
+const ARCHIVE = found.dir
+console.log(`存档来源：${found.note}`)
+if (found.fellBackToDev) console.log(FELL_BACK_TO_DEV_WARN)
 
 /** 从存档里挑**最近一轮取到了对照**的记录。没有对照的轮次比不了。 */
 function latestWithActual(): { at: string; actual: Record<string, unknown> } | null {

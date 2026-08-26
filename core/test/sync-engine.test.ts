@@ -33,7 +33,7 @@ const uplinkJson = (items: unknown[], extra: Record<string, unknown> = {}) => JS
   schema_version: '1.0', protocol_version: '1.1',
   capabilities: {
     canonical_three_types: true, canonical_three_statuses: true,
-    field_presence: true, tombstones: true,
+    field_presence: true, tombstones: true, downlink_ack_v1: true,
   },
   generated_at: '2026-08-13T12:00:00+08:00',
   items, recent_closed: [], ...extra,
@@ -99,7 +99,7 @@ describe('WebDAV 客户端', () => {
 })
 
 describe('一轮同步', () => {
-  test('拉 → 摄取 → 组 → 推 → 标 delivered', async () => {
+  test('拉 → 摄取 → 组 → 推；无 ACK 时只保留 pending 不标 delivered', async () => {
     reset()
     const h = makeHarness()
     dav.files.set(path(UPLINK_FILE), uplinkJson([anItem()]))
@@ -110,13 +110,13 @@ describe('一轮同步', () => {
 
     const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW })
 
-    assert.equal(r.outcome, 'SUCCESS', summarize(r))
+    assert.equal(r.outcome, 'PARTIAL', summarize(r))
     assert.equal(r.ingest?.inserted, 1, '手机那条要进库')
     assert.equal(r.pushed, true)
     assert.equal(r.downlink?.envelope.events.length, 1)
     assert.equal(
-      h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM sync_outbox WHERE delivered=0')!.n, 0,
-      '推成功后才标 delivered')
+      h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM sync_outbox WHERE delivered=0')!.n, 1,
+      'PUT 成功但没有手机 durable ACK 时仍未确认')
     assert.ok(dav.files.has(path(DOWNLINK_FILE)), '下行文件要写上去')
   })
 
@@ -188,17 +188,15 @@ describe('一轮同步', () => {
       '没推成功就不该标已投递')
   })
 
-  test('**没有事件也写下行**', async () => {
-    /* 不写的话云盘上留着上一轮的文件，手机再读一次会重放那批事件。
-     * 事件幂等所以不会弄坏数据，但手机侧日志会充满「应用了 N 条」
-     * 而实际什么都没变，排查时极具误导性。 */
+  test('**没有事件不写下行**', async () => {
+    /* 空 PUT 不是 durable ACK，也会把旧 delivery 语义混淆；R0 明确禁止。 */
     reset()
     const h = makeHarness()
     dav.files.set(path(UPLINK_FILE), uplinkJson([]))
     const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW })
     assert.equal(r.downlink?.envelope.events.length, 0)
-    assert.equal(r.pushed, true)
-    assert.ok(dav.files.has(path(DOWNLINK_FILE)))
+    assert.equal(r.pushed, false)
+    assert.equal(dav.log.filter(l => l.method === 'PUT').length, 0)
   })
 
   test('能力门控挡下的事件要说出来', async () => {

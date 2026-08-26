@@ -62,9 +62,14 @@ export function oneOf<const T extends readonly string[]>(values: T): Validator<T
       : fail(path, `只能是 ${values.join(' / ')}`)
 }
 
-/** 可选。`undefined` 与缺键都放行；**`null` 不放行**——那通常是前端漏填，不是有意的空。 */
+/** 可选。`undefined` 与缺键都放行；null 仍交给 inner 判断。 */
 export function optional<T>(inner: Validator<T>): Validator<T | undefined> {
   return (raw, path = '') => (raw === undefined ? undefined : inner(raw, path))
+}
+
+/** 窄 nullable：只有明确允许的字段才能把 null 穿过 RPC 校验。 */
+export function nullable<T>(inner: Validator<T>): Validator<T | null> {
+  return (raw, path = '') => (raw === null ? null : inner(raw, path))
 }
 
 export function arrayOf<T>(inner: Validator<T>, opts: { max?: number } = {}): Validator<T[]> {

@@ -1,6 +1,6 @@
 # P0/P1 可靠性修复设计与 Luna 实施任务单
 
-> 2026-08-25 ｜ 状态：待实施 ｜ 修订版 r2  
+> 2026-08-25 ｜ 状态：**R0–R6 已实施，2026-08-25 通过独立验收**（未提交） ｜ 修订版 r2  
 > 桌面仓：`D:\CCSwitch\claude\site-windows-todo`（Electron / React / TypeScript）  
 > 手机仓：`D:\CCSwitch\claude\site-record-app`（Android / Kotlin）  
 > 角色：Luna 是实施方；本文件是需求、设计和验收事实源。实施方不得把“部分做完”表述成“本批完成”。

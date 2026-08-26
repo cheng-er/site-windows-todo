@@ -17,7 +17,7 @@ import type {
   Item, CanonicalStatus, RepeatRule, SyncEvent, TimelineAction,
 } from '../types.ts'
 import { closable } from '../types.ts'
-import { addDays, addMonths } from './date.ts'
+import { addDays, addMonths, normalizeReminderInstant } from './date.ts'
 
 /** 由 service 注入。domain 自己不产生任何一个。 */
 export interface Env {
@@ -150,6 +150,7 @@ function statusChange(item: Item, to: CanonicalStatus, env: Env): ItemChange {
     status: to,
     statusUpdatedAtMs: statusStamp,
     updatedAtMs: stamp(env.nowMs, item.updatedAtMs),
+    result: done ? item.result : undefined,
     closedAtMs: done ? env.nowMs : undefined,
     closedBy: done ? 'pc' : undefined,
   }
@@ -224,7 +225,12 @@ export type PatchableField =
   | 'text' | 'note' | 'category' | 'severity' | 'priority'
   | 'dueAt' | 'remindAt' | 'repeat' | 'steps' | 'tags' | 'businessDate'
 
-export type ItemPatch = Partial<Pick<Item, PatchableField>>
+type NonNullablePatch = Omit<Pick<Item, PatchableField>, 'dueAt' | 'remindAt' | 'repeat'>
+export type ItemPatch = Partial<NonNullablePatch> & {
+  dueAt?: string | null
+  remindAt?: string | null
+  repeat?: RepeatRule | null
+}
 
 /**
  * 改字段。
@@ -241,8 +247,18 @@ export type ItemPatch = Partial<Pick<Item, PatchableField>>
 export function patchItem(item: Item, patch: ItemPatch, env: Env): ItemChange {
   const changed: ItemPatch = {}
   for (const [k, v] of Object.entries(patch) as [PatchableField, unknown][]) {
-    if (!same((item as unknown as Record<string, unknown>)[k], v)) {
-      (changed as Record<string, unknown>)[k] = v
+    let normalized = (k === 'dueAt' || k === 'remindAt' || k === 'repeat') && v === null
+      ? undefined
+      : v
+    if (k === 'remindAt' && typeof normalized === 'string') {
+      try {
+        normalized = normalizeReminderInstant(normalized)
+      } catch {
+        throw new DomainError('BAD_FIELD', '提醒时间不是合法的业务时刻')
+      }
+    }
+    if (!same((item as unknown as Record<string, unknown>)[k], normalized)) {
+      (changed as Record<string, unknown>)[k] = normalized
     }
   }
   const keys = Object.keys(changed) as PatchableField[]
@@ -255,7 +271,8 @@ export function patchItem(item: Item, patch: ItemPatch, env: Env): ItemChange {
     throw new DomainError('BAD_FIELD', '问题的分类必填，不能清空')
   }
 
-  const next: Partial<Item> = { ...changed, updatedAtMs: stamp(env.nowMs, item.updatedAtMs) }
+  // Nullable RPC values were normalized to undefined above before entering the domain patch.
+  const next = { ...changed, updatedAtMs: stamp(env.nowMs, item.updatedAtMs) } as Partial<Item>
   const outbox: ItemChange['outbox'] = []
 
   if (keys.includes('dueAt')) {

@@ -108,6 +108,11 @@ const JSON_FIELDS = new Set(['photos', 'tags', 'steps', 'repeat'])
 
 /** 领域值 → 可绑定的 SQL 值 */
 export function toSqlValue(field: string, value: unknown): string | number | null {
+  if (field === 'priority') {
+    if (value === undefined || value === null || value === 'normal') return null
+    if (value === 'high') return 'high'
+    throw new Error('priority 只能编码为 high 或 NULL')
+  }
   if (value === undefined || value === null) return null
   if (JSON_FIELDS.has(field)) return JSON.stringify(value)
   if (typeof value === 'number' || typeof value === 'string') return value

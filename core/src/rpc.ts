@@ -15,12 +15,13 @@ import type { ItemService } from './service/items.ts'
 import type { FilterService } from './service/filters.ts'
 import { DomainError } from './domain/item.ts'
 import {
-  ValidationError, object, str, oneOf, optional, arrayOf, bool, int, union,
+  ValidationError, object, str, oneOf, optional, nullable, arrayOf, bool, int, union,
   type Validator,
 } from './validate.ts'
 import { RpcError, type RpcErrorCode } from './errors.ts'
 import { buildExport, type ExportFormat } from './service/export-file.ts'
 import { todayKey } from './domain/date.ts'
+import { normalizeReminderInstant } from './domain/date.ts'
 import { TemplateService, type TemplateRow } from './service/templates.ts'
 import { CANONICAL_STATUSES, CANONICAL_TYPES, ISSUE_CATEGORIES } from './types.ts'
 import type { BatchOp, CanonicalStatus, Priority } from './types.ts'
@@ -53,6 +54,10 @@ export interface Services {
    * 没接就传 null，相关方法报 INTERNAL。
    */
   remote: RemoteFacade | null
+  /** 本地备份能力；不加入 remote-allowed 方法面。 */
+  backup?: BackupFacade | null
+  /** 本机照片导出；只接 itemId + indices，不让 renderer 传路径。 */
+  photos?: PhotoFacade | null
 }
 
 /** main 侧实现。core 只认这个形状。 */
@@ -73,6 +78,8 @@ export interface SyncFacade {
   settings(): unknown
   configure(patch: Record<string, unknown>): unknown
   runNow(dryRun: boolean): Promise<unknown>
+  /** R0-b 的人工逃生通道。**只由设置页那个按钮调**，没有任何自动调用点。 */
+  abandonPendingDelivery(): unknown
 }
 
 interface ExportParams {
@@ -116,6 +123,25 @@ const idParam = object({ id: str({ min: 1, max: 128 }) })
 /** YYYY-MM-DD。只认格式，真实性（2026-02-30）由 domain 兜。 */
 const dateKey = str({ min: 10, max: 10, pattern: /^\d{4}-\d{2}-\d{2}$/ })
 
+const reminderValue: Validator<string> = (raw, path = '') => {
+  const value = str({ max: 40 })(raw, path)
+  try {
+    return normalizeReminderInstant(value)
+  } catch {
+    throw new ValidationError(path, '提醒时间不是合法的业务时刻')
+  }
+}
+
+export interface BackupFacade {
+  status(): unknown
+  runManual(): Promise<unknown>
+  openDirectory(): Promise<unknown> | unknown
+}
+
+export interface PhotoFacade {
+  exportPhotos(input: { itemId: string; indices: number[] }): Promise<unknown> | unknown
+}
+
 /* union 的各分支返回类型不同，TS 会拿第一个分支去套其余分支。
  * 这里的判别联合本来就是「几种不同形状」，显式标成 RepeatRule 让它别推。 */
 const repeatRule: Validator<RepeatRule> = union<RepeatRule>('kind', {
@@ -150,13 +176,15 @@ const patchFields = object({
   category: optional(oneOf(ISSUE_CATEGORIES)),
   severity: optional(oneOf(['high', 'mid', 'low'] as const)),
   priority: optional(oneOf(['high', 'normal'] as const)),
-  dueAt: optional(dateKey),
-  remindAt: optional(str({ max: 40 })),
-  repeat: optional(repeatRule),
+  dueAt: optional(nullable(dateKey)),
+  remindAt: optional(nullable(reminderValue)),
+  repeat: optional(nullable(repeatRule)),
   steps: optional(arrayOf(step, { max: 200 })),
   tags: optional(arrayOf(str({ min: 1, max: 40 }), { max: 50 })),
   businessDate: optional(dateKey),
 })
+
+const CLEARABLE_PATCH_FIELDS = new Set(['dueAt', 'remindAt', 'repeat'])
 
 /**
  * 白名单。**加方法就在这里加一行**，三处 channel 名不用同时改。
@@ -233,7 +261,14 @@ export const METHODS: Record<string, MethodDef> = {
     parse: patchFields,
     run: (svc, p: { id: string } & Record<string, never>) => {
       const { id, ...rest } = p
-      return svc.items.patch(id, rest)
+      const domainPatch: Record<string, unknown> = {}
+      for (const key of Object.keys(rest)) {
+        if (!Object.hasOwn(rest, key)) continue
+        const value = (rest as Record<string, unknown>)[key]
+        // RPC null means an explicit clear; domain presence logic uses own-key + undefined.
+        domainPatch[key] = CLEARABLE_PATCH_FIELDS.has(key) && value === null ? undefined : value
+      }
+      return svc.items.patch(id, domainPatch as Parameters<ItemService['patch']>[1])
     },
   },
 
@@ -280,6 +315,49 @@ export const METHODS: Record<string, MethodDef> = {
     kind: 'write',
     parse: object({ id: str({ min: 1, max: 64 }) }),
     run: (svc, p: { id: string }) => { svc.filters.remove(p.id); return { id: p.id } },
+  },
+
+  'backup.status': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => {
+      if (!svc.backup) throw new RpcError('INTERNAL', '备份未接入')
+      return svc.backup.status()
+    },
+  },
+
+  'backup.run': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({}),
+    run: (svc) => {
+      if (!svc.backup) throw new RpcError('INTERNAL', '备份未接入')
+      return svc.backup.runManual()
+    },
+  },
+
+  'backup.openDirectory': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => {
+      if (!svc.backup) throw new RpcError('INTERNAL', '备份未接入')
+      return svc.backup.openDirectory()
+    },
+  },
+
+  'photos.export': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({
+      itemId: str({ min: 1, max: 128 }),
+      indices: arrayOf(int({ min: 0, max: 1000 }), { max: 50 }),
+    }),
+    run: (svc, p: { itemId: string; indices: number[] }) => {
+      if (!svc.photos) throw new RpcError('INTERNAL', '照片导出未接入')
+      return svc.photos.exportPhotos(p)
+    },
   },
 
   /* ── 同步 ──────────────────────────────────────────────────
@@ -446,6 +524,24 @@ export const METHODS: Record<string, MethodDef> = {
     run: (svc, p: { dryRun?: boolean }) => {
       if (!svc.sync) throw new RpcError('INTERNAL', '同步未接入')
       return svc.sync.runNow(p.dryRun ?? false)
+    },
+  },
+
+  /**
+   * 放弃当前待确认下行批次，让它下一轮用新 `delivery_id` 重发。
+   *
+   * **`local-only`，而且只由设置页那个按钮触发。** 不给远程页，
+   * 是因为它的后果（手机可能重复收到一批事件）需要按的人正看着这台机器。
+   *
+   * 事件**一条都不丢**：只清 pending 标记，`rowIds` 保持 `delivered = 0`。
+   */
+  'sync.abandonPendingDelivery': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({}),
+    run: (svc) => {
+      if (!svc.sync) throw new RpcError('INTERNAL', '同步未接入')
+      return svc.sync.abandonPendingDelivery()
     },
   },
 }

@@ -5,9 +5,11 @@
     "canonical_three_types": true,
     "canonical_three_statuses": true,
     "field_presence": true,
-    "tombstones": true
+    "tombstones": true,
+    "downlink_ack_v1": true
   },
   "generated_at": "2026-08-13T12:00:00+08:00",
+  "acked_delivery_id": "pcd-golden-all-events",
   "items": [
     {
       "id": "sj-cap-reminder",

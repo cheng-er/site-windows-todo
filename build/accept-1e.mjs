@@ -28,7 +28,7 @@
  */
 
 import { spawn } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
@@ -55,6 +55,13 @@ console.log(`  验收目录  ${ACC}（每次重建）\n`)
 rmSync(ACC, { recursive: true, force: true })
 mkdirSync(ACC, { recursive: true })
 cpSync(SEED, join(ACC, 'data.db'))
+/* 照片协议 smoke 只用验收目录里的 1×1 PNG；不读生产照片，也不连云盘。 */
+const smokePhoto = join(ACC, '照片', '2026-08-13', '原图', 'sj-1', '01.png')
+mkdirSync(dirname(smokePhoto), { recursive: true })
+writeFileSync(smokePhoto, Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64',
+))
 
 /** 跑一次打包产物，等它写完自检报告再关掉。 */
 function runApp(env, label) {
@@ -64,7 +71,7 @@ function runApp(env, label) {
       stdio: 'inherit',
       env: {
         // 剥掉 PATH：逼近「没装过开发工具的机器」
-        PATH: `${process.env['SystemRoot']}\system32;${process.env['SystemRoot']}`,
+        PATH: `${process.env['SystemRoot']}\\system32;${process.env['SystemRoot']}`,
         SystemRoot: process.env['SystemRoot'],
         APPDATA: process.env['APPDATA'],
         LOCALAPPDATA: process.env['LOCALAPPDATA'],
@@ -111,9 +118,12 @@ eq('改动已落库（未闭环问题 4 → ?）', c1.o, 3)
 
 const a1 = one(accDb, `SELECT (SELECT COUNT(*) FROM timeline) tl,
   (SELECT COUNT(*) FROM edit_log) el, (SELECT COUNT(*) FROM sync_outbox) ob`)
-a1.tl > 198 ? pass(`时间线已追加（198 → ${a1.tl}）`) : fail(`时间线没追加：${a1.tl}`)
-a1.el > 17 ? pass(`审计已追加（17 → ${a1.el}）`) : fail(`edit_log 没追加：${a1.el}`)
-a1.ob > 0 ? pass(`发件箱已排队（${a1.ob} 条待上行）`) : fail('outbox 是空的')
+if (a1.tl > 198) pass(`时间线已追加（198 → ${a1.tl}）`)
+else fail(`时间线没追加：${a1.tl}`)
+if (a1.el > 17) pass(`审计已追加（17 → ${a1.el}）`)
+else fail(`edit_log 没追加：${a1.el}`)
+if (a1.ob > 0) pass(`发件箱已排队（${a1.ob} 条待上行）`)
+else fail('outbox 是空的')
 
 /* ── 第二趟：重启纯读，验「还在」──────────────────────────── */
 console.log('')
@@ -126,16 +136,16 @@ eq('重启后改动仍在（未闭环问题）', c2.o, 3)
 const r2 = report()
 const ipc2 = r2.checks.find(c => c.name.startsWith('IPC 往返'))
 console.log(`  · 重启后 IPC 读到：${ipc2?.detail}`)
-ipc2?.detail?.includes('问题 3')
-  ? pass('左栏计数跟着改动走（问题 3）')
-  : fail(`左栏计数没跟上：${ipc2?.detail}`)
+if (ipc2?.detail?.includes('问题 3')) pass('左栏计数跟着改动走（问题 3）')
+else fail(`左栏计数没跟上：${ipc2?.detail}`)
 
 /* ── 生产库一根汗毛都没动 ─────────────────────────────────── */
 if (existsSync(PROD)) {
   const t = ['items', 'timeline', 'edit_log', 'sync_outbox']
   const n = (p) => t.map(x => one(p, `SELECT COUNT(*) n FROM ${x}`).n).join('/')
   const got = n(PROD), want = n(SEED)
-  got === want ? pass(`生产库未被触碰（${got}）`) : fail(`生产库被改了：${got} ≠ 参照 ${want}`)
+  if (got === want) pass(`生产库未被触碰（${got}）`)
+  else fail(`生产库被改了：${got} ≠ 参照 ${want}`)
 }
 
 console.log('')

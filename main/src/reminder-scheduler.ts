@@ -32,13 +32,22 @@ export interface SchedulerDeps {
 
 export function startReminderScheduler(deps: SchedulerDeps): () => void {
   const fire = deps.notify ?? defaultNotify
+  const invalidDiagnostics = new Set<string>()
   let stopped = false
 
   const tick = (): void => {
     if (stopped) return
     try {
       const now = new Date()
-      const due = findDueReminders(deps.db, now.toISOString(), { nowMs: now.getTime() })
+      const due = findDueReminders(deps.db, now.toISOString(), {
+        nowMs: now.getTime(),
+        onInvalid: (itemId, raw) => {
+          const key = `${itemId}\u0000${raw}`
+          if (invalidDiagnostics.has(key)) return
+          invalidDiagnostics.add(key)
+          console.warn(`提醒时间非法，跳过事项 ${itemId}：${raw}`)
+        },
+      })
       for (const r of due) {
         /* **先记账再弹。** 反过来的话，弹窗抛异常会让这条永远弹不出去也永远记不上，
          * 下个周期又来一遍——变成一分钟一次的骚扰。

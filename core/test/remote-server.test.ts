@@ -17,6 +17,7 @@ import { makeHarness } from './helpers.ts'
 import { RemoteServer } from '../src/remote/server.ts'
 import { saveRemote } from '../src/remote/settings.ts'
 import { hashPassword } from '../src/remote/session.ts'
+import { PhotoCacheService } from '../src/photo-cache.ts'
 
 const PW = '工地口令-测试'
 
@@ -33,8 +34,14 @@ before(async () => {
    * 用中文名会让穿越测试挂在客户端上，看着像「被挡住了」——
    * 那是假通过，比不测还糟。 */
   writeFileSync(join(dir, 'secret.txt'), '不该被读到', 'utf8')
+  mkdirSync(join(dir, 'photos', '2026-08-25', '原图', 'photo-item'), { recursive: true })
+  writeFileSync(join(dir, 'photos', '2026-08-25', '原图', 'photo-item', '01.jpg'),
+    Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), 'binary')
 
   h = makeHarness()
+  h.seed({ id: 'photo-item', type: 'WORK_NOTE' })
+  h.db.run('UPDATE items SET business_date = ?, photos = ? WHERE id = ?',
+    '2026-08-25', JSON.stringify(['2026-08-25/原图/photo-item/01.jpg']), 'photo-item')
   saveRemote(h.db, { enabled: true, port: 0, passwordHash: await hashPassword(PW) })
 
   srv = new RemoteServer({
@@ -42,6 +49,10 @@ before(async () => {
     rpc: () => h.rpc,
     webRoot: join(dir, 'web'),
     stateDir: dir,
+    photoCache: new PhotoCacheService({
+      cacheDir: join(dir, 'photos'), source: null,
+      state: () => ({ enabled: false, configured: false }),
+    }),
   })
   await srv.start(0)
   port = srv.actualPort
@@ -53,7 +64,7 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-interface Res { status: number; body: string; headers: Record<string, string | string[] | undefined> }
+interface Res { status: number; body: string; bytes: Buffer; headers: Record<string, string | string[] | undefined> }
 
 /** 发一个请求。**`rejectUnauthorized: false`** —— 自签证书，这里就是要连它。 */
 function call(opts: {
@@ -77,9 +88,12 @@ function call(opts: {
         ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
       },
     }, res => {
-      let b = ''
-      res.on('data', c => { b += String(c) })
-      res.on('end', () => done({ status: res.statusCode ?? 0, body: b, headers: res.headers }))
+      const chunks: Buffer[] = []
+      res.on('data', c => { chunks.push(Buffer.from(c)) })
+      res.on('end', () => {
+        const bytes = Buffer.concat(chunks)
+        done({ status: res.statusCode ?? 0, body: bytes.toString(), bytes, headers: res.headers })
+      })
     })
     req.on('error', fail)
     if (opts.body) req.write(opts.body)
@@ -253,7 +267,7 @@ describe('RPC：没登录不给，登录了按权限给', () => {
 
   test('**local-only 的方法一律 FORBIDDEN**（云盘凭据、远程开关、写盘）', async () => {
     const s = await login()
-    for (const m of ['sync.settings', 'sync.configure', 'sync.runNow', 'remote.configure', 'remote.status', 'export.save']) {
+    for (const m of ['sync.settings', 'sync.configure', 'sync.runNow', 'remote.configure', 'remote.status', 'export.save', 'photos.export']) {
       const r = await call({
         path: '/api/rpc', method: 'POST', cookie: s.cookie, csrf: s.csrf,
         body: JSON.stringify({ method: m, params: {} }),
@@ -281,6 +295,25 @@ describe('RPC：没登录不给，登录了按权限给', () => {
       body: JSON.stringify({ method: 'items.counts', params: {} }),
     })
     assert.equal(r.status, 401)
+  })
+})
+
+describe('远程照片 endpoint', () => {
+  test('复用 session；服务端只按 itemId/index 从数据库取引用并返回真实字节', async () => {
+    const unauth = await call({ path: '/api/photos/photo-item/0' })
+    assert.equal(unauth.status, 401)
+
+    const s = await login()
+    const r = await call({ path: '/api/photos/photo-item/0', cookie: s.cookie })
+    assert.equal(r.status, 200)
+    assert.match(String(r.headers['content-type']), /image\/jpeg/)
+    assert.deepEqual([...r.bytes], [0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])
+
+    const forged = await call({
+      path: '/api/photos/photo-item/0?ref=..%2F..%2Fsecret.txt', cookie: s.cookie,
+    })
+    assert.equal(forged.status, 200, '查询参数不应改变服务端取出的引用')
+    assert.equal(forged.body.includes('不该被读到'), false)
   })
 })
 

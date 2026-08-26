@@ -24,6 +24,7 @@ export const CAPABILITIES = [
   'canonical_three_statuses',
   'field_presence',
   'tombstones',
+  'downlink_ack_v1',
 ] as const
 export type Capability = typeof CAPABILITIES[number]
 
@@ -77,6 +78,7 @@ export interface PeerCapabilities {
   canonicalThreeStatuses: boolean
   fieldPresence: boolean
   tombstones: boolean
+  downlinkAckV1: boolean
   /** 契约原话：「缺省或非对象 = legacy 对端」 */
   legacy: boolean
 }
@@ -85,7 +87,7 @@ export function parseCapabilities(raw: unknown): PeerCapabilities {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     return {
       canonicalThreeTypes: false, canonicalThreeStatuses: false,
-      fieldPresence: false, tombstones: false, legacy: true,
+      fieldPresence: false, tombstones: false, downlinkAckV1: false, legacy: true,
     }
   }
   const on = new Set<Capability>()
@@ -99,6 +101,7 @@ export function parseCapabilities(raw: unknown): PeerCapabilities {
     canonicalThreeStatuses: on.has('canonical_three_statuses'),
     fieldPresence: on.has('field_presence'),
     tombstones: on.has('tombstones'),
+    downlinkAckV1: on.has('downlink_ack_v1'),
     legacy: false,
   }
 }
@@ -226,6 +229,7 @@ export function readPresence(
 
 export interface UplinkEnvelope {
   caps: PeerCapabilities
+  ackedDeliveryId: string | null
   generatedAt: string
   items: Record<string, unknown>[]
   recentClosed: Record<string, unknown>[]
@@ -269,6 +273,7 @@ export function parseUplink(raw: unknown): UplinkEnvelope {
   if (tomb !== undefined && !Array.isArray(tomb)) {
     throw new EnvelopeError('BAD_ENVELOPE', 'tombstones 若存在必须是数组')
   }
+  const ackedDeliveryId = readOptionalDeliveryId(o, 'acked_delivery_id')
 
   const objs = (a: unknown[]): Record<string, unknown>[] =>
     a.filter((x): x is Record<string, unknown> =>
@@ -276,9 +281,23 @@ export function parseUplink(raw: unknown): UplinkEnvelope {
 
   return {
     caps: parseCapabilities(o['capabilities']),
+    ackedDeliveryId,
     generatedAt: typeof o['generated_at'] === 'string' ? o['generated_at'] : '',
     items: objs(o['items']),
     recentClosed: objs(o['recent_closed']),
     tombstones: tomb ? objs(tomb) : [],
   }
+}
+
+export const MAX_DELIVERY_ID_LENGTH = 128
+
+export function isValidDeliveryId(value: string): boolean {
+  return value.length >= 1 && value.length <= MAX_DELIVERY_ID_LENGTH
+}
+
+function readOptionalDeliveryId(raw: Record<string, unknown>, key: string): string | null {
+  if (!(key in raw)) return null
+  const value = raw[key]
+  if (typeof value === 'string' && isValidDeliveryId(value)) return value
+  throw new EnvelopeError('BAD_DELIVERY_ID', `${key} 必须是 1..${MAX_DELIVERY_ID_LENGTH} 个字符`)
 }

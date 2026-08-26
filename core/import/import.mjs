@@ -210,6 +210,13 @@ else if (pending) {
   note('attention', `旧库 outbox 还有 ${pending} 条未投递 —— 故意不搬，避免同一事件双发。切换前应让旧版把它们发完`)
 }
 
+/* 正常导入写下切换标记。`--soak` 仍然只写 soak_import_at_ms，两个不要同时写。
+ * loadSettings 见到 cutover_import_at_ms 才允许按配置关闸；
+ * 没这个标记的库（空库、浸泡期从手机拉的库）一律强制只试跑。 */
+if (!SOAK) {
+  newDb.exec(`INSERT INTO meta (k,v) VALUES ('cutover_import_at_ms','${IMPORT_MS}')`)
+}
+
 newDb.exec(`INSERT INTO meta (k,v) VALUES ('imported_at_ms','${IMPORT_MS}')`)
 newDb.exec(`INSERT INTO meta (k,v) VALUES ('imported_from','${OLD_PATH.replace(/'/g, "''")}')`)
 newDb.exec('COMMIT')

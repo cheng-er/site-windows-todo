@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Item } from '../types'
 import { TYPE_LABEL } from '../types'
-import { PHOTO_TINTS } from '../mock/data'
-
-const TINT = (i: number) => PHOTO_TINTS[i % PHOTO_TINTS.length]
+import { PhotoImage, PhotoThumb } from './PhotoImage'
 
 /** 照片查看器。
  *
@@ -73,12 +71,15 @@ export function PhotoViewer({
           <button className="viewer-nav prev" onClick={e => { e.stopPropagation(); go(-1) }}
             aria-label="上一张">‹</button>
         )}
-        {/* 原型不引二进制资产，用占位块代替真实照片 */}
-        <div className={`viewer-photo ${TINT(index)}`}>
-          <span className="viewer-ph-label num">
-            {item.businessDate.replace(/-/g, '/')} · 第 {index + 1} 张
-          </span>
-        </div>
+        <PhotoImage
+          key={`${item.id}:${item.photos[index] ?? ''}:${index}`}
+          itemId={item.id}
+          refPath={item.photos[index] ?? ''}
+          index={index}
+          alt={`第 ${index + 1} 张照片`}
+          className="viewer-photo"
+          loading="eager"
+        />
         {n > 1 && (
           <button className="viewer-nav next" onClick={e => { e.stopPropagation(); go(1) }}
             aria-label="下一张">›</button>
@@ -86,7 +87,7 @@ export function PhotoViewer({
       </div>
 
       <div className="viewer-strip">
-        {item.photos.map((_, i) => (
+        {item.photos.map((refPath, i) => (
           <button
             key={i}
             className={`strip-item${i === index ? ' current' : ''}${picked.has(i) ? ' picked' : ''}`}
@@ -96,7 +97,7 @@ export function PhotoViewer({
             aria-pressed={picked.has(i)}
             title="点击查看 · 双击选中（蓝框 = 已选）"
           >
-            <span className={`thumb ${TINT(i)}`} />
+            <PhotoThumb key={`${item.id}:${refPath}:${i}`} itemId={item.id} refPath={refPath} index={i} alt={`第 ${i + 1} 张照片`} />
           </button>
         ))}
       </div>

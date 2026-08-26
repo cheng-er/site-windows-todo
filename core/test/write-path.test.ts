@@ -96,6 +96,17 @@ describe('改字段：版本戳各归各', () => {
       h.clock.nowMs())
   })
 
+  test('提醒写入统一 UTC ISO，非法时刻在 RPC 边界拒绝', () => {
+    const h = makeHarness()
+    const id = h.seed()
+    h.rpc.dispatch('items.patch', { id, remindAt: '2026-03-01 09:00' })
+    assert.equal(
+      h.db.get<{ v: string }>('SELECT remind_at AS v FROM items WHERE id=?', id)!.v,
+      '2026-03-01T01:00:00.000Z',
+    )
+    expectCode(() => h.rpc.dispatch('items.patch', { id, remindAt: '2026-02-30 09:00' }), 'BAD_PARAMS')
+  })
+
   test('改正文一个版本戳都不抬', () => {
     // 契约 03 原话：「内容/管理编辑不得抬升该戳」
     const h = makeHarness()
@@ -129,6 +140,28 @@ describe('改字段：版本戳各归各', () => {
     h.rpc.dispatch('items.patch', { id, priority: 'high', note: '备注', tags: ['技术'] })
     assert.equal(countRows(h.db, 'sync_outbox'), 0,
       '优先级 / 备注 / 标签都是电脑本地字段（00 §四），手机端不该看到')
+  })
+
+  test('priority 的 high/normal 编码与 batch 共用 NULL 语义', () => {
+    const h = makeHarness()
+    const ids = [h.seed(), h.seed()]
+
+    h.rpc.dispatch('items.patch', { id: ids[0], priority: 'high' })
+    assert.equal(h.db.get<{ p: string | null }>('SELECT priority AS p FROM items WHERE id=?', ids[0])!.p, 'high')
+    h.rpc.dispatch('items.patch', { id: ids[0], priority: 'normal' })
+    assert.equal(h.db.get<{ p: string | null }>('SELECT priority AS p FROM items WHERE id=?', ids[0])!.p, null)
+    h.rpc.dispatch('items.batch', { ids, op: 'priority', priority: 'high' })
+    assert.deepEqual(
+      h.db.all<{ id: string; p: string | null }>('SELECT id, priority AS p FROM items ORDER BY id')
+        .map(row => row.p),
+      ['high', 'high'],
+    )
+    h.rpc.dispatch('items.batch', { ids, op: 'priority', priority: 'normal' })
+    assert.deepEqual(
+      h.db.all<{ p: string | null }>('SELECT priority AS p FROM items ORDER BY id').map(row => row.p),
+      [null, null],
+    )
+    expectCode(() => h.rpc.dispatch('items.patch', { id: ids[0], priority: null }), 'BAD_PARAMS')
   })
 
   test('值没变就不写，别把审计日志淹掉', () => {

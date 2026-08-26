@@ -10,13 +10,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { makeHarness } from './helpers.ts'
-import { buildDownlink, markDelivered } from '../src/sync/export.ts'
+import { buildDownlink } from '../src/sync/export.ts'
 import { parseCapabilities } from '../src/sync/protocol.ts'
 
 const NOW = 1_800_000_000_000
 const FULL = parseCapabilities({
   canonical_three_types: true, canonical_three_statuses: true,
-  field_presence: true, tombstones: true,
+  field_presence: true, tombstones: true, downlink_ack_v1: true,
 })
 const LEGACY = parseCapabilities(null)
 
@@ -34,8 +34,17 @@ describe('线格式与金标同构', () => {
     assert.equal(envelope.schema_version, '1.0')
     assert.equal(envelope.protocol_version, '1.1')
     assert.deepEqual(Object.keys(envelope.capabilities).sort(),
-      ['canonical_three_statuses', 'canonical_three_types', 'field_presence', 'tombstones'])
+      ['canonical_three_statuses', 'canonical_three_types', 'downlink_ack_v1', 'field_presence', 'tombstones'])
     assert.ok(envelope.generated_at.includes('+08:00'), 'generated_at 要带时区')
+  })
+
+  test('dry-run delivery_id 不含 generated_at，重复输入产生稳定 hash', () => {
+    const h = makeHarness()
+    const id = h.seed({ type: 'WORK_TASK', text: '稳定 ID' })
+    h.db.run("INSERT INTO sync_outbox (at_ms, event, item_id, payload) VALUES (1, 'create', ?, '{}')", id)
+    const first = buildDownlink({ ...deps(h), nowMs: () => NOW }).envelope.delivery_id
+    const second = buildDownlink({ ...deps(h), nowMs: () => NOW + 86_400_000 }).envelope.delivery_id
+    assert.equal(first, second)
   })
 
   test('create 的 payload 键集合与金标一致', () => {
@@ -121,7 +130,7 @@ describe('事件合并（阶段 2 留下的待解问题）', () => {
     const r = buildDownlink(deps(h))
     assert.equal(r.envelope.events.length, 1)
     assert.equal(r.envelope.events[0]!.event, 'delete')
-    assert.equal(r.mergedRowIds.length, 2, '被合并掉的也要标 delivered，否则会永远堆着')
+    assert.equal(r.mergedRowIds.length, 2, '被合并掉的行交给 engine 在 pending 事务中结算')
   })
 
   test('同种事件只留最后一条', () => {
@@ -206,8 +215,8 @@ describe('能力门控（契约 03「仍然门控的」）', () => {
   })
 })
 
-describe('投递与 delivered', () => {
-  test('**组装不标 delivered**，投递成功才标', () => {
+describe('pending 前的只读组装', () => {
+  test('组装不修改 delivered，结算由 durable ACK 流程负责', () => {
     /* 组装完就标的话，写云盘失败会让这批事件永远丢掉。 */
     const h = makeHarness()
     const id = h.seed()
@@ -217,17 +226,17 @@ describe('投递与 delivered', () => {
     assert.equal(h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM sync_outbox WHERE delivered = 0')!.n, 1,
       '组装之后仍应是未投递')
 
-    markDelivered(h.db, r.rowIds, r.mergedRowIds)
-    assert.equal(h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM sync_outbox WHERE delivered = 0')!.n, 0)
+    assert.equal(r.rowIds.length, 1)
   })
 
-  test('再次组装不会重复发已投递的', () => {
+  test('在没有 pending/ACK 结算时再次组装仍保留同一事件', () => {
     const h = makeHarness()
     const id = h.seed()
     h.db.run("INSERT INTO sync_outbox (at_ms, event, item_id, payload) VALUES (1, 'create', ?, '{}')", id)
     const r1 = buildDownlink(deps(h))
-    markDelivered(h.db, r1.rowIds, r1.mergedRowIds)
-    assert.equal(buildDownlink(deps(h)).envelope.events.length, 0)
+    const r2 = buildDownlink(deps(h))
+    assert.equal(r2.envelope.events.length, 1)
+    assert.equal(r2.envelope.delivery_id, r1.envelope.delivery_id)
   })
 })
 

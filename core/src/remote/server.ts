@@ -23,7 +23,7 @@
 
 import { createServer, type Server } from 'node:https'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { readFileSync, existsSync, writeFileSync, mkdirSync } from 'node:fs'
+import { readFileSync, existsSync, writeFileSync, mkdirSync, createReadStream } from 'node:fs'
 import { join, extname, normalize, sep, resolve } from 'node:path'
 import { networkInterfaces } from 'node:os'
 import type { Db } from '../db.ts'
@@ -34,6 +34,7 @@ import { LoginBackoff } from './backoff.ts'
 import { SessionStore, verifyPassword, safeEqual, type Session } from './session.ts'
 import { certUsable, keyLoadable, makeSelfSigned, type SelfSigned } from './cert.ts'
 import { loadRemote, canEnable } from './settings.ts'
+import type { PhotoCacheService, PhotoCacheResult } from '../photo-cache.ts'
 
 /** 请求体上限。RPC 参数再大也到不了 1MB；**不设上限等于给内存耗尽开门**。 */
 const MAX_BODY = 1024 * 1024
@@ -69,6 +70,8 @@ export interface RemoteDeps {
   webRoot: string
   /** 证书存哪儿 */
   stateDir: string
+  /** 本地受控照片缓存；远程只传 itemId/index，不能传引用或路径。 */
+  photoCache?: PhotoCacheService
   onStatus?: (s: RemoteStatus) => void
 }
 
@@ -195,7 +198,7 @@ export class RemoteServer {
   get certPem(): string { return this.#cert?.cert ?? '' }
 
   #heartbeat(): void {
-    for (const r of [...this.#streams]) {
+    for (const r of this.#streams) {
       try { r.write(': ping\n\n') } catch { this.#streams.delete(r) }
     }
   }
@@ -264,6 +267,10 @@ export class RemoteServer {
       json(res, 200, session ? { ok: true, csrf: session.csrf } : { ok: false })
       return
     }
+    if (path === '/api/photos' || path.startsWith('/api/photos/')) {
+      await this.#photo(req, res, path, session)
+      return
+    }
     if (path === '/api/rpc' && req.method === 'POST') { await this.#rpc(req, res, session); return }
     if (path === '/api/events') { this.#sse(req, res, session); return }
 
@@ -329,6 +336,56 @@ export class RemoteServer {
       const code = e instanceof RpcError ? e.code : 'INTERNAL'
       const message = e instanceof RpcError ? e.message : '调用失败'
       json(res, 200, { ok: false, code, message })
+    }
+  }
+
+  async #photo(
+    req: IncomingMessage, res: ServerResponse, path: string, session: Session | null,
+  ): Promise<void> {
+    if (!session) { json(res, 401, { error: '未登录' }); return }
+    if (req.method !== 'GET') { deny(res, 405, 'method not allowed'); return }
+    const cache = this.#deps.photoCache
+    if (!cache) { deny(res, 503, 'photo unavailable'); return }
+
+    const parts = path.slice('/api/photos/'.length).split('/')
+    if (parts.length !== 2 || !parts[0] || !/^\d+$/.test(parts[1] ?? '')) {
+      deny(res, 400, 'bad photo selector')
+      return
+    }
+    let itemId = ''
+    try { itemId = decodeURIComponent(parts[0]!) } catch { deny(res, 400, 'bad photo selector'); return }
+    const index = Number(parts[1])
+    if (!Number.isSafeInteger(index) || index < 0 || itemId.length < 1 || itemId.length > 128
+      || itemId.includes('/') || itemId.includes(BACKSLASH) || itemId.includes('\0')) {
+      deny(res, 400, 'bad photo selector')
+      return
+    }
+
+    const row = this.#deps.db.get<{ photos: string }>('SELECT photos FROM items WHERE id = ?', itemId)
+    if (!row) { deny(res, 404, 'photo not found'); return }
+    let photos: unknown
+    try { photos = JSON.parse(row.photos) } catch { deny(res, 500, 'photo unavailable'); return }
+    if (!Array.isArray(photos) || typeof photos[index] !== 'string') {
+      deny(res, 404, 'photo not found')
+      return
+    }
+
+    const result = await cache.ensure(photos[index] as string)
+    if (result.status !== 'ready' || !result.path) {
+      photoFailure(res, result)
+      return
+    }
+    try {
+      const stream = createReadStream(result.path)
+      res.writeHead(200, {
+        'Content-Type': result.mimeType ?? 'application/octet-stream',
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'private, max-age=300',
+      })
+      stream.on('error', () => { if (!res.headersSent) deny(res, 404, 'photo not found'); else res.destroy() })
+      stream.pipe(res)
+    } catch {
+      deny(res, 404, 'photo not found')
     }
   }
 
@@ -464,4 +521,13 @@ function json(res: ServerResponse, code: number, body: unknown): void {
 function deny(res: ServerResponse, code: number, why: string): void {
   res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8' })
   res.end(why)
+}
+
+/* 失败体与本机 `photo://` 协议**保持同一个形状**（`main/src/photo-protocol.ts`）。
+ * renderer 那边只写一套解析：两条取图路径给出的失败原因必须一样，
+ * 否则远程页会退化成「都显示缺失」——那正是本次要修的毛病。 */
+function photoFailure(res: ServerResponse, result: PhotoCacheResult): void {
+  const code = result.status === 'missing' ? 404 : result.status === 'unsupported' ? 415 : 503
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' })
+  res.end(JSON.stringify({ status: result.status, code: result.code, message: result.message }))
 }
