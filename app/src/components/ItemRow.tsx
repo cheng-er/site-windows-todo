@@ -9,16 +9,18 @@ type RowView = ViewKey | 'search' | 'filter'
 
 /** 智能列表里才显示类型标签——在「问题」列表里每行都写"问题"是噪声 */
 const showsTypeTag = (v: RowView) =>
-  v === 'myday' || v === 'today' || v === 'plan' || v === 'all' || v === 'done'
+  v === 'myday' || v === 'today' || v === 'plan' || v === 'all'
   || v === 'search' || v === 'filter'
 
 export function ItemRow({
-  item, view, group, selected, pending, selecting, checked,
+  item, view, group, dateGrouped = false, selected, pending, selecting, checked,
   onSelect, onToggle, onCheck, onOpenPhoto,
 }: {
   item: Item
   view: RowView
   group?: Bucket
+  /** 分节段首已经有日期时，记录行不再盖日期章。由 ListPane 按分节方式传入，行内不反推 view。 */
+  dateGrouped?: boolean
   selected: boolean
   pending: boolean
   selecting: boolean
@@ -33,13 +35,16 @@ export function ItemRow({
 
   const click = () => (selecting ? onCheck() : onSelect())
 
-  /** 多选态下左槽换成方框；否则问题/待办是圆圈、记录是日期 */
+  /** 多选态下左槽换成方框；否则问题/待办是圆圈、记录是日期。
+   *  分节页里日期章与段首重复，左槽留空占位（宽度与圆圈一致），不塞别的图标。 */
   const leftSlot = selecting ? (
     <span className={`row-check${checked ? ' on' : ''}`} aria-hidden="true"><IconCheck /></span>
   ) : isNote ? (
-    <div className="row-date">
-      <b>{Number(item.businessDate.slice(8, 10))}</b>
-      <i>{Number(item.businessDate.slice(5, 7))}月</i>
+    <div className="row-date" aria-hidden={dateGrouped || undefined}>
+      {!dateGrouped && <>
+        <b>{Number(item.businessDate.slice(8, 10))}</b>
+        <i>{Number(item.businessDate.slice(5, 7))}月</i>
+      </>}
     </div>
   ) : (
     <button
@@ -56,6 +61,7 @@ export function ItemRow({
     const openSteps = item.steps?.filter(s => !s.done).length ?? 0
     if (showsTypeTag(view)) meta.push(<span key="ty" className="tag-chip">{TYPE_LABEL[item.type]}</span>)
     if (item.status === 'FOLLOW_UP') meta.push(<span key="st" className="tag-chip follow">跟进中</span>)
+    if (done) meta.push(<span key="closed" className="tag-chip">已闭环</span>)
     if (item.type === 'SITE_ISSUE' && item.category) {
       meta.push(
         <span key="cat" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>

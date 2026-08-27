@@ -24,5 +24,5 @@ export {
 
 /** 左栏视图。**这个是纯界面概念，不进契约**，所以留在 app 侧。 */
 export type ViewKey =
-  | 'myday' | 'today' | 'plan' | 'all' | 'done'
+  | 'myday' | 'today' | 'plan' | 'all'
   | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'

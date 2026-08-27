@@ -250,7 +250,7 @@ function AppInner() {
 
   /* 全局快捷键 `Ctrl+Alt+N` → 光标进「添加」框。
    *
-   * **先把视图切到能添加的状态再计数**：搜索中、多选中、已闭环视图里
+   * **先把视图切到能添加的状态再计数**：搜索中、多选中
    * 根本没有添加框，只 bump 计数的话快捷键看着毫无反应——
    * 那比不做还糟，用户不会知道是视图的问题。 */
   useEffect(() => onQuickAdd(() => {
@@ -258,9 +258,8 @@ function AppInner() {
     setSelecting(false)
     setChecked(new Set())
     setQuery('')
-    if (view === 'done') setView('all')
     setQuickAdd(n => n + 1)
-  }), [view])
+  }), [])
 
   // Esc 退出多选
   useEffect(() => {
@@ -323,8 +322,7 @@ function AppInner() {
         case 'myday': pool = items.filter(isInMyDay); break
         case 'today': pool = items.filter(it => it.status !== 'DONE' && it.dueAt && it.dueAt <= t); break
         case 'plan':  pool = items.filter(it => it.status !== 'DONE' && !!it.dueAt); break
-        case 'all':   pool = items.filter(it => it.status !== 'DONE' || !closable(it.type)); break
-        case 'done':  pool = items.filter(it => it.status === 'DONE' && closable(it.type)); break
+        case 'all':   pool = items; break
         default:      pool = items.filter(it => it.type === view)
       }
     }
@@ -338,8 +336,7 @@ function AppInner() {
       myday: items.filter(it => isInMyDay(it) && alive(it)).length,
       today: items.filter(it => it.status !== 'DONE' && it.dueAt && it.dueAt <= t).length,
       plan:  items.filter(it => it.status !== 'DONE' && !!it.dueAt).length,
-      all:   items.filter(alive).length,
-      done:  items.filter(it => it.status === 'DONE' && closable(it.type)).length,
+      all:   items.length,
       SITE_ISSUE: items.filter(it => it.type === 'SITE_ISSUE' && it.status !== 'DONE').length,
       WORK_TASK:  items.filter(it => it.type === 'WORK_TASK' && it.status !== 'DONE').length,
       WORK_NOTE:  items.filter(it => it.type === 'WORK_NOTE').length,

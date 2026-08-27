@@ -99,21 +99,20 @@ export class ItemService {
   }
 
   counts(): Record<string, number> {
-    /* 左栏计数一律是**未闭环**口径（Todoist / MS To Do 的通行做法：计数就是「还欠多少」）。
-     * 记录不参与闭环，所以它算总数。
-     * 1e 验收对的就是这几个数，别改口径。 */
+    /* 问题 / 待办仍是未闭环口径；记录算总数。
+     * 「全部」改为总条数——流水账页含已闭环，计数要跟页面对得上。
+     * 已闭环页已撤，不再提供 done。 */
     const rows = this.#db.all<{ t: string; open: number; total: number }>(
       `SELECT canonical_type AS t,
               SUM(CASE WHEN canonical_status <> 'DONE' THEN 1 ELSE 0 END) AS open,
               COUNT(*) AS total
        FROM items GROUP BY canonical_type`,
     )
-    const out: Record<string, number> = { SITE_ISSUE: 0, WORK_TASK: 0, WORK_NOTE: 0, all: 0, done: 0 }
+    const out: Record<string, number> = { SITE_ISSUE: 0, WORK_TASK: 0, WORK_NOTE: 0, all: 0 }
     for (const r of rows) {
       const alive = r.t === 'WORK_NOTE' ? r.total : r.open
       out[r.t] = alive
-      out['all'] = (out['all'] ?? 0) + alive
-      if (r.t !== 'WORK_NOTE') out['done'] = (out['done'] ?? 0) + (r.total - r.open)
+      out['all'] = (out['all'] ?? 0) + r.total
     }
     return out
   }

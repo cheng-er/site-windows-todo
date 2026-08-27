@@ -49,3 +49,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   shortcutName: 工程记录
+  # 默认 true：点「完成」会冷启动刚写下、且没有签名的整份程序。
+  # Windows 要在那一刻扫新文件并做 SmartScreen 查询，看着像安装器卡死。
+  # 关掉之后开销还在，只是不再挂在那个按钮上。
+  runAfterFinish: false

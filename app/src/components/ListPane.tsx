@@ -9,7 +9,7 @@ import { FilterPopover } from './FilterPopover'
 import { Popover } from './Popover'
 
 export const VIEW_TITLE: Record<ViewKey, string> = {
-  myday: '我的一天', today: '今天', plan: '计划内', all: '全部', done: '已闭环',
+  myday: '我的一天', today: '今天', plan: '计划内', all: '全部',
   SITE_ISSUE: '问题', WORK_TASK: '待办', WORK_NOTE: '记录',
 }
 
@@ -17,12 +17,22 @@ export const VIEW_TITLE: Record<ViewKey, string> = {
 export const composeType = (v: ViewKey): CanonicalType =>
   v === 'SITE_ISSUE' || v === 'WORK_TASK' || v === 'WORK_NOTE' ? v : 'WORK_TASK'
 
+/** 流水账 / 记录页共用：按业务日倒序，同一天一组。 */
+function groupByBusinessDate(items: Item[]): [string, Item[]][] {
+  const byDate = new Map<string, Item[]>()
+  for (const it of [...items].sort((a, b) => b.businessDate.localeCompare(a.businessDate))) {
+    const g = byDate.get(it.businessDate) ?? []
+    g.push(it)
+    byDate.set(it.businessDate, g)
+  }
+  return [...byDate]
+}
+
 const EMPTY_COPY: Record<string, [string, string]> = {
   myday: ['今天还没挑事项', '从别的列表把今天要盯的几件事加进来，明天会自动清空'],
   today: ['今天没有到期的事项', '轻松一天'],
   plan: ['没有设了截止日期的事项', '给待办设个截止，它就会出现在这里'],
   all: ['一条都没有', '在下面输入一行，回车即建'],
-  done: ['还没有闭环的事项', ''],
   SITE_ISSUE: ['没有问题记录', '在下面输入一行，回车即建'],
   WORK_TASK: ['没有待办', '在下面输入一行，回车即建'],
   WORK_NOTE: ['没有记录', '记录是流水，不参与闭环'],
@@ -79,6 +89,8 @@ export function ListPane({
   const searching = query.trim().length > 0
   const filtering = !isEmptyFilter(filter)
   const rowView = searching ? 'search' : filtering ? 'filter' : view
+  /* 哪些页按业务日分节，只在这里决定，传给 ItemRow。不要让行自己反推 view。 */
+  const dateGrouped = !searching && !filtering && (view === 'all' || view === 'WORK_NOTE')
 
   const open = items.filter(i => i.status !== 'DONE' || !closable(i.type))
   const done = items.filter(i => i.status === 'DONE' && closable(i.type))
@@ -86,7 +98,7 @@ export function ListPane({
   const sub = searching
     ? `命中 ${items.length} 条`
     : view === 'WORK_NOTE' ? `${items.length} 条 · 按日期倒序 · 记录不参与闭环`
-    : view === 'done' ? `${items.length} 条已闭环 · 点圆圈可撤销`
+    : view === 'all' ? `${items.length} 条 · 按业务日倒序`
     : view === 'myday' ? `${open.length} 条 · 次日自动清空`
     : `${open.length} 条未闭环 · 按截止分节`
 
@@ -96,6 +108,7 @@ export function ListPane({
       item={it}
       view={rowView}
       group={group}
+      dateGrouped={dateGrouped}
       selected={selectedId === it.id}
       pending={pendingIds.has(it.id)}
       selecting={selecting}
@@ -117,19 +130,14 @@ export function ListPane({
     const key = searching ? 'search' : filtering ? 'filter' : view
     const [t, hint] = EMPTY_COPY[key] ?? ['没有内容', '']
     body = <div className="empty-state"><strong>{t}</strong>{hint}</div>
-  } else if (view === 'WORK_NOTE' && !searching && !filtering) {
-    const byDate = new Map<string, Item[]>()
-    for (const it of [...items].sort((a, b) => b.businessDate.localeCompare(a.businessDate))) {
-      const g = byDate.get(it.businessDate) ?? []
-      g.push(it); byDate.set(it.businessDate, g)
-    }
-    body = <>{[...byDate].map(([d, list]) => (
+  } else if (dateGrouped) {
+    body = <>{groupByBusinessDate(items).map(([d, list]) => (
       <div key={d}>
         <div className="group-head">{dateHeading(d)}</div>
         {list.map(it => rowOf(it))}
       </div>
     ))}</>
-  } else if (view === 'done' || searching || filtering) {
+  } else if (searching || filtering) {
     body = <>{items.map(it => rowOf(it))}</>
   } else {
     const byBucket = new Map<Bucket, Item[]>()
@@ -158,7 +166,7 @@ export function ListPane({
 
   /* 全局快捷键 `Ctrl+Alt+N`：把光标放进「添加」框。
    *
-   * **只在框真的在时才聚焦**——搜索中、多选中、已闭环视图里没有这个框，
+   * **只在框真的在时才聚焦**——搜索中、多选中没有这个框，
    * 那时 ref 是 null。不判的话是个静默的空操作：快捷键看着没反应，
    * 而用户不知道是因为当前视图没有添加框。所以那种情况下退回到列表视图，
    * 由 App 负责（它拿得到页面状态）。 */
@@ -234,7 +242,7 @@ export function ListPane({
         />
       )}
 
-      {!searching && !selecting && view !== 'done' && (
+      {!searching && !selecting && (
         <div className="composer">
           <div className="composer-box">
             <span className="plus" aria-hidden="true">＋</span>

@@ -1,7 +1,7 @@
 import type { ViewKey } from '../types'
 import type { SavedFilter } from '../lib/filter'
 import {
-  IconSun, IconToday, IconPlan, IconAll, IconDone,
+  IconSun, IconToday, IconPlan, IconAll,
   IconIssue, IconTask, IconNote, IconSearch, IconStats, IconSettings,
 } from './icons'
 
@@ -14,7 +14,6 @@ const SMART: { key: ViewKey; name: string; Icon: IconCmp }[] = [
   { key: 'today', name: '今天', Icon: IconToday },
   { key: 'plan', name: '计划内', Icon: IconPlan },
   { key: 'all', name: '全部', Icon: IconAll },
-  { key: 'done', name: '已闭环', Icon: IconDone },
 ]
 
 const TYPES: { key: ViewKey; name: string; Icon: IconCmp }[] = [

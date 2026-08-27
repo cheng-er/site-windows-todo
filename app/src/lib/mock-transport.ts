@@ -17,7 +17,6 @@
 import type { Transport } from '@core/client.ts'
 import { ClientError } from '@core/client.ts'
 import type { Item } from '@core/types.ts'
-import { closable } from '@core/types.ts'
 import { setStatus, toggleDone, toggleMyDay, DomainError } from '@core/domain/item.ts'
 import { seed, type Scenario } from '../mock/data'
 
@@ -95,13 +94,11 @@ export function createMockTransport(opts: MockOptions): Transport {
         case 'items.get':
           return find(p['id']!)
         case 'items.counts': {
-          const alive = (it: Item): boolean => it.status !== 'DONE' || !closable(it.type)
           return {
             SITE_ISSUE: items.filter(it => it.type === 'SITE_ISSUE' && it.status !== 'DONE').length,
             WORK_TASK: items.filter(it => it.type === 'WORK_TASK' && it.status !== 'DONE').length,
             WORK_NOTE: items.filter(it => it.type === 'WORK_NOTE').length,
-            all: items.filter(alive).length,
-            done: items.filter(it => it.status === 'DONE' && closable(it.type)).length,
+            all: items.length,
           }
         }
         case 'items.toggleDone':

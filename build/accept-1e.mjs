@@ -3,7 +3,7 @@
  *   npm run accept
  *
  * 验 `设计\01-架构` §5.2 那一条：
- *   打开应用，左栏 问题 4 · 待办 0 · 记录 6 · 全部 10 · 已闭环 86；
+ *   打开应用，左栏 问题 4 · 待办 0 · 记录 6 · 全部 96；
  *   点进去是真数据；改一条能落库、重启还在。
  *   **必须在 packaged app 上验**，且用每次重新复制的验收库。
  *
@@ -106,8 +106,7 @@ else fail(`启动自检有失败：${r1.checks.filter(c => !c.ok).map(c => c.nam
 
 const ipc1 = r1.checks.find(c => c.name.startsWith('IPC 往返'))
 if (ipc1?.detail?.includes('问题 4') && ipc1.detail.includes('待办 0')
-  && ipc1.detail.includes('记录 6') && ipc1.detail.includes('全部 10')
-  && ipc1.detail.includes('已闭环 86')) {
+  && ipc1.detail.includes('记录 6') && ipc1.detail.includes('全部 96')) {
   pass(`左栏起始计数正确：${ipc1.detail}`)
 } else {
   fail(`左栏起始计数不对：${ipc1?.detail ?? '（没这条检查）'}`)

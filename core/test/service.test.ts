@@ -190,8 +190,8 @@ describe('计数口径（1e 验收对的就是这个）', () => {
     assert.equal(c['SITE_ISSUE'], 1, '未闭环 1 条')
     assert.equal(c['WORK_TASK'], 0)
     assert.equal(c['WORK_NOTE'], 2, '记录不过滤状态')
-    assert.equal(c['all'], 3)
-    assert.equal(c['done'], 2, '已闭环只算可闭环的两类')
+    assert.equal(c['all'], 5, '全部是总条数，含已闭环')
+    assert.equal(c['done'], undefined, '已闭环页已撤，不再提供 done')
   })
 })
 

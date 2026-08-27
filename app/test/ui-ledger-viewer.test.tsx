@@ -1,0 +1,191 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import type { Item, ViewKey } from '../src/types'
+import { ItemRow } from '../src/components/ItemRow'
+import { ListPane } from '../src/components/ListPane'
+import { PhotoViewer } from '../src/components/PhotoViewer'
+import { setToday } from '../src/lib/date'
+
+afterEach(() => setToday(null))
+
+const base = {
+  createdBy: 'pc' as const,
+  createdAtMs: 1,
+  updatedAtMs: 1,
+  statusUpdatedAtMs: 1,
+  photos: [] as string[],
+  tags: [] as string[],
+  timeline: [] as Item['timeline'],
+}
+
+function item(over: Partial<Item> & Pick<Item, 'id' | 'type' | 'status' | 'text'>): Item {
+  return { businessDate: '2026-08-26', ...base, ...over }
+}
+
+const rowHandlers = {
+  selected: false,
+  pending: false,
+  selecting: false,
+  checked: false,
+  onSelect: vi.fn(),
+  onToggle: vi.fn(),
+  onCheck: vi.fn(),
+  onOpenPhoto: vi.fn(),
+}
+
+function listProps(over: {
+  view: ViewKey
+  items: Item[]
+  query?: string
+  title?: string
+}) {
+  return {
+    title: over.title ?? '全部',
+    query: over.query ?? '',
+    filter: {},
+    tags: [] as string[],
+    selectedId: null as string | null,
+    pendingIds: new Set<string>(),
+    loading: false,
+    selecting: false,
+    checkedIds: new Set<string>(),
+    onSelect: vi.fn(),
+    onToggle: vi.fn(),
+    onCreate: vi.fn(),
+    onFilter: vi.fn(),
+    onSaveFilter: vi.fn(),
+    onToggleSelecting: vi.fn(),
+    onCheck: vi.fn(),
+    onCheckAll: vi.fn(),
+    onOpenPhoto: vi.fn(),
+    onBatchStatus: vi.fn(),
+    onBatchPriority: vi.fn(),
+    onBatchMyDay: vi.fn(),
+    onBatchDelete: vi.fn(),
+    onBatchSaveTemplate: vi.fn(),
+    quickAddNonce: 0,
+    ...over,
+  }
+}
+
+describe('U2 已闭环标签', () => {
+  test('DONE 的问题/待办出现「已闭环」', () => {
+    render(<ItemRow item={item({ id: 'd1', type: 'SITE_ISSUE', status: 'DONE', text: '已修', category: '质量' })} view="all" {...rowHandlers} />)
+    expect(screen.getByText('已闭环')).toBeInTheDocument()
+  })
+
+  test('OPEN、跟进中、记录都不出现「已闭环」', () => {
+    const { rerender } = render(
+      <ItemRow item={item({ id: 'o1', type: 'SITE_ISSUE', status: 'OPEN', text: '未处理', category: '安全' })} view="all" {...rowHandlers} />,
+    )
+    expect(screen.queryByText('已闭环')).not.toBeInTheDocument()
+
+    rerender(<ItemRow item={item({ id: 'f1', type: 'WORK_TASK', status: 'FOLLOW_UP', text: '跟进' })} view="all" {...rowHandlers} />)
+    expect(screen.getByText('跟进中')).toBeInTheDocument()
+    expect(screen.queryByText('已闭环')).not.toBeInTheDocument()
+
+    rerender(<ItemRow item={item({ id: 'n1', type: 'WORK_NOTE', status: 'DONE', text: '流水' })} view="all" {...rowHandlers} />)
+    expect(screen.queryByText('已闭环')).not.toBeInTheDocument()
+  })
+})
+
+describe('U3 全部改流水账', () => {
+  test('已闭环出现在「全部」里，不再进折叠', () => {
+    render(<ListPane {...listProps({
+      view: 'all',
+      items: [
+        item({ id: 'closed', type: 'SITE_ISSUE', status: 'DONE', text: '钢筋已整改', category: '质量' }),
+        item({ id: 'open', type: 'WORK_TASK', status: 'OPEN', text: '明天浇筑' }),
+      ],
+    })} />)
+    expect(screen.getByText('钢筋已整改')).toBeInTheDocument()
+    expect(screen.getByText('明天浇筑')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /已闭环 \d/ })).not.toBeInTheDocument()
+  })
+
+  test('分节段首是日期，按业务日倒序', () => {
+    setToday('2026-08-26')
+    render(<ListPane {...listProps({
+      view: 'all',
+      items: [
+        item({ id: 'older', type: 'WORK_NOTE', status: 'OPEN', text: '昨天的记录', businessDate: '2026-08-25' }),
+        item({ id: 'newer', type: 'WORK_TASK', status: 'DONE', text: '今天的待办', businessDate: '2026-08-26' }),
+      ],
+    })} />)
+    const heads = [...document.querySelectorAll('.group-head')].map(el => el.textContent)
+    expect(heads).toEqual(['今天', '昨天'])
+    const rows = document.querySelectorAll('.row-title')
+    expect([...rows].map(el => el.textContent)).toEqual(['今天的待办', '昨天的记录'])
+  })
+})
+
+describe('U4 日期章去重', () => {
+  test('分节页记录行不出现日期章，左槽仍是 row-date（宽度与圆圈同一套）', () => {
+    const note = item({ id: 'n', type: 'WORK_NOTE', status: 'OPEN', text: '现场记录' })
+    const { rerender, container } = render(
+      <ItemRow item={note} view="WORK_NOTE" dateGrouped {...rowHandlers} />,
+    )
+    expect(container.querySelector('.row-date')).toBeTruthy()
+    expect(container.querySelector('.row-date b')).toBeNull()
+    expect(screen.queryByText('8月')).not.toBeInTheDocument()
+
+    rerender(<ItemRow item={note} view="WORK_NOTE" dateGrouped={false} {...rowHandlers} />)
+    expect(container.querySelector('.row-date b')?.textContent).toBe('26')
+    expect(screen.getByText('8月')).toBeInTheDocument()
+  })
+
+  test('搜索结果不分节，记录行仍然出现日期章', () => {
+    render(<ListPane {...listProps({
+      view: 'all',
+      query: '流水',
+      title: '搜索',
+      items: [item({ id: 'n', type: 'WORK_NOTE', status: 'OPEN', text: '流水账一条' })],
+    })} />)
+    expect(screen.getByText('8月')).toBeInTheDocument()
+    expect(screen.getByText('流水账一条')).toBeInTheDocument()
+    expect(document.querySelector('.group-head')).toBeNull()
+  })
+})
+
+describe('U5 照片查看器滚轮缩放', () => {
+  const photo = item({
+    id: 'p1',
+    type: 'WORK_TASK',
+    status: 'OPEN',
+    text: '裂缝照片',
+    photos: ['2026-08-25/原图/p1/01.jpg', '2026-08-25/原图/p1/02.jpg'],
+  })
+
+  const scaleOf = () => Number(document.querySelector('.viewer-stage')!.getAttribute('data-scale'))
+
+  test('滚轮向上比例变大且不越上限', () => {
+    render(<PhotoViewer item={photo} index={0} onIndex={vi.fn()} onClose={vi.fn()} onExport={vi.fn()} />)
+    const stage = document.querySelector('.viewer-stage')!
+    expect(scaleOf()).toBe(1)
+    fireEvent.wheel(stage, { deltaY: -120, clientX: 40, clientY: 40 })
+    const up = scaleOf()
+    expect(up).toBeGreaterThan(1)
+    for (let i = 0; i < 40; i++) fireEvent.wheel(stage, { deltaY: -400, clientX: 40, clientY: 40 })
+    expect(scaleOf()).toBeLessThanOrEqual(8)
+    expect(scaleOf()).toBe(8)
+  })
+
+  test('滚轮向下到适应窗口后不再继续缩小', () => {
+    render(<PhotoViewer item={photo} index={0} onIndex={vi.fn()} onClose={vi.fn()} onExport={vi.fn()} />)
+    const stage = document.querySelector('.viewer-stage')!
+    fireEvent.wheel(stage, { deltaY: -200, clientX: 40, clientY: 40 })
+    expect(scaleOf()).toBeGreaterThan(1)
+    for (let i = 0; i < 40; i++) fireEvent.wheel(stage, { deltaY: 400, clientX: 40, clientY: 40 })
+    expect(scaleOf()).toBe(1)
+  })
+
+  test('缩略图条上的滚轮不改变比例', () => {
+    render(<PhotoViewer item={photo} index={0} onIndex={vi.fn()} onClose={vi.fn()} onExport={vi.fn()} />)
+    const stage = document.querySelector('.viewer-stage')!
+    fireEvent.wheel(stage, { deltaY: -160, clientX: 40, clientY: 40 })
+    const zoomed = scaleOf()
+    expect(zoomed).toBeGreaterThan(1)
+    fireEvent.wheel(document.querySelector('.viewer-strip')!, { deltaY: -200, clientX: 40, clientY: 40 })
+    expect(scaleOf()).toBe(zoomed)
+  })
+})

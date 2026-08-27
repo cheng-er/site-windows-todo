@@ -767,7 +767,7 @@ async function checkRenderer(win: BrowserWindow, dbReady: boolean): Promise<Self
     out.push({
       name: 'IPC 往返（读）', ok: true,
       detail: `问题 ${counts['SITE_ISSUE'] ?? 0} · 待办 ${counts['WORK_TASK'] ?? 0} · `
-        + `记录 ${counts['WORK_NOTE'] ?? 0} · 全部 ${counts['all'] ?? 0} · 已闭环 ${counts['done'] ?? 0}`,
+        + `记录 ${counts['WORK_NOTE'] ?? 0} · 全部 ${counts['all'] ?? 0}`,
     })
   } catch (e) {
     out.push({ name: 'IPC 往返（读）', ok: false, detail: msg(e) })
