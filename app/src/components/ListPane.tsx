@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CanonicalStatus, CanonicalType, Item, ViewKey } from '../types'
-import { closable } from '../types'
+import { closable, TYPE_LABEL } from '../types'
 import { BUCKET_ORDER, bucketOf, dateHeading, type Bucket } from '../lib/date'
 import { chips, isEmptyFilter, type Filter } from '../lib/filter'
 import { ItemRow } from './ItemRow'
@@ -174,10 +174,10 @@ export function ListPane({
     if (quickAddNonce > 0) addRef.current?.focus()
   }, [quickAddNonce])
 
-  const placeholder =
-    view === 'SITE_ISSUE' ? '添加问题'
-    : view === 'WORK_NOTE' ? '添加记录'
-    : '添加事项'
+  /* 提示语从 composeType 推导，不手写。
+   * 手写会漂——「全部」页写着「添加事项」其实建的是待办，
+   * 程环宇 2026-08-27 就是被这一处问住的。推导出来的东西漂不了。 */
+  const placeholder = `添加${TYPE_LABEL[composeType(view)]}`
 
   const submit = () => {
     const t = draft.trim()

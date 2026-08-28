@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { Item, ViewKey } from '../src/types'
+import { TYPE_LABEL } from '../src/types'
 import { ItemRow } from '../src/components/ItemRow'
-import { ListPane } from '../src/components/ListPane'
+import { composeType, ListPane } from '../src/components/ListPane'
 import { PhotoViewer } from '../src/components/PhotoViewer'
 import { setToday } from '../src/lib/date'
 
@@ -187,5 +190,61 @@ describe('U5 照片查看器滚轮缩放', () => {
     expect(zoomed).toBeGreaterThan(1)
     fireEvent.wheel(document.querySelector('.viewer-strip')!, { deltaY: -200, clientX: 40, clientY: 40 })
     expect(scaleOf()).toBe(zoomed)
+  })
+})
+
+describe('V1 关掉原生图片拖放', () => {
+  test('PhotoViewer 渲染出的 img 带 draggable=false', () => {
+    render(<PhotoViewer item={item({
+      id: 'p1',
+      type: 'WORK_TASK',
+      status: 'OPEN',
+      text: '裂缝照片',
+      photos: ['2026-08-25/原图/p1/01.jpg', '2026-08-25/原图/p1/02.jpg'],
+    })} index={0} onIndex={vi.fn()} onClose={vi.fn()} onExport={vi.fn()} />)
+    const imgs = screen.getAllByRole('img')
+    expect(imgs.length).toBeGreaterThan(0)
+    for (const img of imgs) expect(img).toHaveAttribute('draggable', 'false')
+  })
+})
+
+describe('V2 焦点圈例外不得拆掉全局基线', () => {
+  const css = readFileSync(join(process.cwd(), 'app/src/styles/app.css'), 'utf8')
+
+  test('全局 :focus-visible 基线一个字节没动', () => {
+    expect(css).toContain(':focus-visible { outline: 0; box-shadow: var(--ring); }')
+  })
+
+  test('有容器焦点表达的裸输入框去掉内层圈', () => {
+    expect(css).toContain('.composer-box input:focus-visible')
+    expect(css).toContain('.detail-title textarea:focus-visible')
+    expect(css).toContain('.step-row input:focus-visible')
+    /* 只截到这条规则自己的 `}` 为止。原来是 slice 到文件末尾——
+       将来别处只要出现一句 box-shadow: none，这条断言就白站岗了：
+       三个选择器还在、声明被改成 var(--ring) 也照样绿。 */
+    const start = css.indexOf('.composer-box input:focus-visible')
+    const rule = css.slice(start, css.indexOf('}', start) + 1)
+    expect(rule).toMatch(/box-shadow:\s*none/)
+  })
+})
+
+describe('V3 提示语从 composeType 推导', () => {
+  const views: ViewKey[] = [
+    'myday', 'today', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE',
+  ]
+
+  test('七个视图 placeholder 都等于 添加 + TYPE_LABEL[composeType(view)]', () => {
+    for (const view of views) {
+      const want = `添加${TYPE_LABEL[composeType(view)]}`
+      const { unmount } = render(<ListPane {...listProps({ view, items: [] })} />)
+      expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', want)
+      unmount()
+    }
+  })
+
+  test('全部页是「添加待办」——流水账页默默建待办，这次疑问的原点', () => {
+    render(<ListPane {...listProps({ view: 'all', items: [] })} />)
+    expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', '添加待办')
+    expect(composeType('all')).toBe('WORK_TASK')
   })
 })

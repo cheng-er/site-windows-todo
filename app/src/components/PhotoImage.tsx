@@ -79,6 +79,7 @@ export function PhotoImage({
           src={src}
           alt={alt}
           loading={loading}
+          draggable={false}
           onLoad={() => setView({ status: 'ready', message: '' })}
           onError={diagnose}
         />

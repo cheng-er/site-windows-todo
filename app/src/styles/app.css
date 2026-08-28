@@ -240,6 +240,17 @@ ul { list-style: none; }
 .composer-box input { flex: 1; border: 0; outline: 0; background: transparent; font-size: var(--fs-base); }
 .composer-box input::placeholder { color: var(--text-3); }
 
+/* 容器已经表达了焦点（边框变蓝 ＋ 柔光圈），里面的裸输入框就不要再画一圈。
+   不加这条会叠出两个蓝框：外层来自 .composer-box:focus-within，
+   内层来自全局 :focus-visible —— 后者画在 <input> 自己身上，
+   因为这些输入框是 border:0 / outline:0，那一圈就孤零零地贴着文字。
+   **例外只开在这几个裸输入框上，全局那条是全应用的键盘可见性基线，不许动。**
+   .note-area 不在此列：它躺在没有 :focus-within 的 .card-row 里，
+   去掉内圈后聚焦会完全看不出来，所以保留它自己的全局圈。 */
+.composer-box input:focus-visible,
+.detail-title textarea:focus-visible,
+.step-row input:focus-visible { box-shadow: none; }
+
 /* ---------- 空状态 / 骨架 ---------- */
 .empty-state {
   padding: var(--sp-8) var(--sp-6);
@@ -701,7 +712,9 @@ button.card-row:hover { background: var(--fill-hover); }
   overflow: hidden;
   cursor: zoom-in;
   touch-action: none;
+  user-select: none;
 }
+.viewer-stage img { -webkit-user-drag: none; }
 .viewer-stage.is-zoomed { cursor: grab; }
 .viewer-stage.is-panning { cursor: grabbing; }
 .viewer-pan {
