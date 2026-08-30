@@ -5,6 +5,7 @@ import { formatBusinessDateTime } from '@core/domain/date.ts'
 import { ISSUE_CATEGORIES, SEVERITY_LABEL, STATUS_LABEL, closable } from '../types'
 import { isInMyDay, repeatLabel } from '../lib/item'
 import { IconCheck } from './icons'
+import { CompletionButton } from './CompletionButton'
 import { Popover, ConfirmDialog } from './Popover'
 import { DatePicker, RepeatPicker, RemindPicker, dueLabel, remindLabel } from './pickers'
 import { PhotoThumb } from './PhotoImage'
@@ -101,17 +102,13 @@ export function DetailPane({
 
   return (
     <section className="detailpane" aria-label="详情">
-      <div className="detail-scroll">
+      <div key={`detail-scroll-${item.id}`} className="detail-scroll motion-detail-enter">
 
         {/* ── 标题 + 步骤 ── */}
         <div className="card">
           <div className={`detail-title${done ? ' done' : ''}`}>
             {!isNote && (
-              <button className="row-circle" onClick={onToggle}
-                style={done ? { background: 'var(--text-3)', borderColor: 'var(--text-3)' } : undefined}
-                aria-label={done ? '撤销闭环' : '标记完成'}>
-                <IconCheck />
-              </button>
+              <CompletionButton done={done} onToggle={onToggle} />
             )}
             <textarea
               value={title.value}
@@ -285,7 +282,7 @@ export function DetailPane({
         </div>
       </div>
 
-      <div className="detail-foot">
+      <div key={`detail-foot-${item.id}`} className="detail-foot motion-detail-enter motion-detail-foot">
         <span className="num">创建于 {stamp(item.createdAtMs)}</span>
         <button className="danger" onClick={() => setConfirming(true)} aria-label="删除">🗑 删除</button>
       </div>

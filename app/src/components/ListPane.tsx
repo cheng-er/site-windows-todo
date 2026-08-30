@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CanonicalStatus, CanonicalType, Item, ViewKey } from '../types'
 import { closable, TYPE_LABEL } from '../types'
 import { BUCKET_ORDER, bucketOf, dateHeading, type Bucket } from '../lib/date'
 import { chips, isEmptyFilter, type Filter } from '../lib/filter'
+import { motionDuration, motionEasing, prefersReducedMotion } from '../lib/motion'
 import { ItemRow } from './ItemRow'
 import { BatchBar } from './BatchBar'
 import { FilterPopover } from './FilterPopover'
@@ -26,6 +27,66 @@ function groupByBusinessDate(items: Item[]): [string, Item[]][] {
     byDate.set(it.businessDate, g)
   }
   return [...byDate]
+}
+
+type RowPosition = { left: number; top: number }
+
+/** 同一视图内发生分组或顺序变化时，用 FLIP 让留下来的行接住旧位置。 */
+function useRowLayoutMotion(
+  ref: React.RefObject<HTMLDivElement | null>,
+  motionKey: string,
+  layoutItems: Item[],
+  expanded: boolean,
+) {
+  const previous = useRef(new Map<string, RowPosition>())
+  const previousKey = useRef(motionKey)
+  const previousScrollTop = useRef(0)
+
+  useLayoutEffect(() => {
+    const container = ref.current
+    if (!container) return
+
+    const elements = [...container.querySelectorAll<HTMLElement>('[data-item-id]')]
+    const next = new Map<string, RowPosition>()
+    for (const el of elements) {
+      const id = el.dataset['itemId']
+      if (!id) continue
+      const rect = el.getBoundingClientRect()
+      next.set(id, { left: rect.left, top: rect.top })
+    }
+
+    const sameContext = previousKey.current === motionKey
+      && Math.abs(previousScrollTop.current - container.scrollTop) < 1
+    if (sameContext && !prefersReducedMotion()) {
+      const duration = motionDuration('--motion-layout', 280)
+      const easing = motionEasing('--motion-emphasized', 'cubic-bezier(.25,.8,.3,1)')
+      for (const el of elements) {
+        const id = el.dataset['itemId']
+        const before = id ? previous.current.get(id) : undefined
+        const after = id ? next.get(id) : undefined
+        if (!before || !after || typeof el.animate !== 'function') continue
+        const dx = before.left - after.left
+        const dy = before.top - after.top
+        if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue
+
+        for (const animation of el.getAnimations()) {
+          if (animation.id === 'row-layout') animation.cancel()
+        }
+        const animation = el.animate(
+          [
+            { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+            { transform: 'translate3d(0, 0, 0)' },
+          ],
+          { duration, easing },
+        )
+        animation.id = 'row-layout'
+      }
+    }
+
+    previous.current = next
+    previousKey.current = motionKey
+    previousScrollTop.current = container.scrollTop
+  }, [expanded, layoutItems, motionKey, ref])
 }
 
 const EMPTY_COPY: Record<string, [string, string]> = {
@@ -84,6 +145,7 @@ export function ListPane({
   const [showDone, setShowDone] = useState(false)
   const [draft, setDraft] = useState('')
   const addRef = useRef<HTMLInputElement>(null)
+  const rowsRef = useRef<HTMLDivElement>(null)
   const [filterAnchor, setFilterAnchor] = useState<DOMRect | null>(null)
 
   const searching = query.trim().length > 0
@@ -91,6 +153,12 @@ export function ListPane({
   const rowView = searching ? 'search' : filtering ? 'filter' : view
   /* 哪些页按业务日分节，只在这里决定，传给 ItemRow。不要让行自己反推 view。 */
   const dateGrouped = !searching && !filtering && (view === 'all' || view === 'WORK_NOTE')
+  useRowLayoutMotion(
+    rowsRef,
+    `${rowView}|${title}|${dateGrouped ? 'date' : 'bucket'}`,
+    items,
+    showDone,
+  )
 
   const open = items.filter(i => i.status !== 'DONE' || !closable(i.type))
   const done = items.filter(i => i.status === 'DONE' && closable(i.type))
@@ -225,7 +293,7 @@ export function ListPane({
         )}
       </div>
 
-      <div className="listpane-rows" role="listbox" aria-label={title}>
+      <div ref={rowsRef} className="listpane-rows" role="listbox" aria-label={title}>
         {body}
       </div>
 

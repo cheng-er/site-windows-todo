@@ -2,6 +2,7 @@ import type { Item, ViewKey } from '../types'
 import { TYPE_LABEL, SEVERITY_LABEL, closable } from '../types'
 import { dueText, type Bucket } from '../lib/date'
 import { repeatLabel } from '../lib/item'
+import { CompletionButton } from './CompletionButton'
 import { IconCheck } from './icons'
 import { PhotoThumb } from './PhotoImage'
 
@@ -47,12 +48,12 @@ export function ItemRow({
       </>}
     </div>
   ) : (
-    <button
-      className={`row-circle${item.status === 'FOLLOW_UP' ? ' follow' : ''}`}
-      onClick={e => { e.stopPropagation(); onToggle() }}
-      aria-label={done ? '撤销闭环' : '标记完成'}
+    <CompletionButton
+      done={done}
+      follow={item.status === 'FOLLOW_UP'}
+      onToggle={onToggle}
       title={done ? '撤销闭环' : item.status === 'FOLLOW_UP' ? '跟进中 · 点击闭环' : '标记完成'}
-    ><IconCheck /></button>
+    />
   )
 
   const meta: React.ReactNode[] = []
@@ -84,6 +85,7 @@ export function ItemRow({
   return (
     <div
       className={`row${done ? ' done' : ''}${pending ? ' pending' : ''}${checked ? ' checked' : ''}`}
+      data-item-id={item.id}
       aria-selected={selecting ? checked : selected}
       onClick={click}
       role="option"

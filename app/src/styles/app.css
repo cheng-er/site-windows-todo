@@ -141,11 +141,11 @@ ul { list-style: none; }
   padding: 9px var(--sp-3);
   border-radius: var(--r-sm);
   text-align: left;
-  transition: background var(--t-fast);
+  transition: background var(--t-fast), transform var(--motion-press) var(--motion-standard);
 }
 .row:hover { background: var(--fill-hover); }
 .row[aria-selected="true"] { background: var(--fill-selected); }
-.row:active { background: var(--fill-pressed); }
+.row:active { background: var(--fill-pressed); transform: scale(.995); }
 .row.pending { opacity: .55; }
 
 .row-circle {
@@ -176,6 +176,46 @@ ul { list-style: none; }
 .row.done .row-circle { background: var(--text-3); border-color: var(--text-3); }
 .row.done .row-circle svg { stroke: var(--text-on-fill); opacity: 1; transform: none; }
 .row.done .row-circle:hover { background: var(--text-2); border-color: var(--text-2); }
+
+/* 详情栏里的完成圈不在 .row.done 下面，显式类与列表共用同一套状态。 */
+.row-circle.is-done { background: var(--text-3); border-color: var(--text-3); }
+.row-circle.is-done svg { stroke: var(--text-on-fill); opacity: 1; transform: none; }
+
+/* 先确认、再移位：140ms 内完成绿色确认与勾线生长，随后由列表 FLIP 接住重排。 */
+.row-circle.motion-success {
+  background: var(--ok);
+  border-color: var(--ok);
+}
+.row-circle.motion-success svg { stroke: var(--text-on-fill); opacity: 1; transform: scale(1); }
+.row-circle.motion-success.follow::after { opacity: 0; }
+.row-circle.motion-committing {
+  animation: completion-pop var(--motion-ack) var(--motion-emphasized) both;
+}
+.row-circle.motion-committing svg path {
+  stroke-dasharray: 20;
+  stroke-dashoffset: 20;
+  animation: completion-draw var(--motion-ack) var(--motion-emphasized) forwards;
+}
+.row-circle.motion-reopening {
+  animation: completion-reopen var(--motion-ack) var(--motion-standard) both;
+}
+.row-circle.motion-reopening svg {
+  animation: completion-check-out var(--motion-ack) var(--motion-standard) both;
+}
+@keyframes completion-pop {
+  0% { transform: scale(.78); }
+  62% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+@keyframes completion-draw { to { stroke-dashoffset: 0; } }
+@keyframes completion-reopen {
+  0% { transform: scale(1); }
+  55% { transform: scale(.78); }
+  100% { transform: scale(1); }
+}
+@keyframes completion-check-out {
+  to { opacity: 0; transform: scale(.4); }
+}
 
 /* 记录没有圆圈，左槽换成日期 */
 .row-date {
@@ -274,6 +314,14 @@ ul { list-style: none; }
   border-left: 1px solid var(--line);
   background: var(--bg-sunken);
   display: flex; flex-direction: column; overflow: hidden;
+}
+.motion-detail-enter {
+  animation: detail-enter var(--motion-state) var(--motion-emphasized) both;
+}
+.motion-detail-foot { animation-delay: 35ms; }
+@keyframes detail-enter {
+  from { opacity: 0; transform: translateX(12px) scale(.992); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
 }
 .detail-scroll { flex: 1; overflow-y: auto; padding: var(--sp-4); }
 .detail-empty { flex: 1; display: grid; place-items: center; padding: var(--sp-6); text-align: center; color: var(--text-3); font-size: var(--fs-sm); }
@@ -785,3 +833,13 @@ button.card-row:hover { background: var(--fill-hover); }
   transition: background var(--t-fast);
 }
 .devpanel-link:hover { background: var(--fill-hover); }
+
+/* 用户明确要求减少动态时：不仅关 CSS，JS 的确认延时与列表 FLIP 也会旁路。 */
+@media (prefers-reduced-motion: reduce) {
+  .motion-detail-enter,
+  .row-circle.motion-committing,
+  .row-circle.motion-committing svg path,
+  .row-circle.motion-reopening,
+  .row-circle.motion-reopening svg { animation: none; }
+  .row:active { transform: none; }
+}
