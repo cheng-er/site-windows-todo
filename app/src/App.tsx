@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import './styles/tokens.css'
 import './styles/app.css'
@@ -171,6 +171,7 @@ function AppInner() {
   const [page, setPage] = useState<Page>('list')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const deferredQuery = useDeferredValue(query)
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([])
 
   const [filter, setFilter] = useState<Filter>({})
@@ -280,6 +281,32 @@ function AppInner() {
    * 为什么不能用整份快照回滚，见 lib/queries.ts 里 useItemMutation 的注释。 */
   const act = useActions(backend.client!, toast)
   const pendingIds = act.pendingIds
+  // 稳定回调：避免 ListPane 每次 render 都产生新函数导致 memo 失效
+  const actRef = useRef(act)
+  useEffect(() => { actRef.current = act })
+  const handleSelect = useCallback((id: string) => setSelectedId(id), [])
+  const handleToggle = useCallback((id: string) => { void actRef.current.toggleDone([id]) }, [])
+  const handleCheck = useCallback((id: string) => setChecked(c => {
+    const n = new Set(c)
+    if (n.has(id)) n.delete(id); else n.add(id)
+    return n
+  }), [])
+  const handleCheckAll = useCallback((ids: string[]) => setChecked(new Set(ids)), [])
+  const handleOpenPhoto = useCallback((item: Item, index: number) => setViewer({ itemId: item.id, index }), [])
+  const handleCreate = useCallback((text: string) => {
+    void actRef.current.create({
+      type: composeType(view),
+      text,
+      ...(view === 'myday' ? { myDayDate: todayOverride } : {}),
+      ...(view === 'today' ? { dueAt: todayOverride } : {}),
+    })
+  }, [view, todayOverride])
+  const handleFilter = useCallback((f: Filter) => { setFilter(f); setSavedId(null) }, [])
+  const handleToggleSelecting = useCallback(() => { setSelecting(v => !v); setChecked(new Set()) }, [])
+  const handleSaveFilter = useCallback((name: string) => {
+    void actRef.current.saveFilter({ name, filter })
+    setFilter({})
+  }, [filter])
 
   /* 保存的筛选现在落库了（阶段 2c）——重开还在。
    * 之前是 useState，关掉应用就没了。 */
@@ -307,7 +334,7 @@ function AppInner() {
 
   const visible = useMemo(() => {
     const t = todayOverride
-    const q = query.trim().toLowerCase()
+    const q = deferredQuery.trim().toLowerCase()
     let pool: Item[]
 
     if (q) {
@@ -327,7 +354,7 @@ function AppInner() {
       }
     }
     return pool.filter(it => matches(it, activeFilter, t))
-  }, [items, view, query, activeFilter, savedId, todayOverride])
+  }, [items, view, deferredQuery, activeFilter, savedId, todayOverride])
 
   const counts = useMemo(() => {
     const t = todayOverride
@@ -400,7 +427,7 @@ function AppInner() {
         view={view}
         title={title}
         items={visible}
-        query={query}
+        query={deferredQuery}
         filter={savedId ? {} : filter}
         tags={tags}
         selectedId={selectedId}
@@ -408,29 +435,15 @@ function AppInner() {
         loading={loading}
         selecting={selecting}
         checkedIds={checkedIds}
-        onSelect={setSelectedId}
-        onToggle={id => act.toggleDone([id])}
-        onCreate={text => act.create({
-          type: composeType(view),
-          text,
-          // 在「我的一天」「今天」里新建，就该直接落进那个视图，不用再手动挪一次
-          ...(view === 'myday' ? { myDayDate: todayOverride } : {}),
-          ...(view === 'today' ? { dueAt: todayOverride } : {}),
-        })}
-        onFilter={f => { setFilter(f); setSavedId(null) }}
-        onSaveFilter={name => {
-          act.saveFilter({ name, filter })
-          setFilter({})
-          // 落库是异步的，拿不到 id；下一帧列表刷新后用户自己点即可
-        }}
-        onToggleSelecting={() => { setSelecting(v => !v); setChecked(new Set()) }}
-        onCheck={id => setChecked(c => {
-          const n = new Set(c)
-          if (n.has(id)) n.delete(id); else n.add(id)
-          return n
-        })}
-        onCheckAll={ids => setChecked(new Set(ids))}
-        onOpenPhoto={(it, i) => setViewer({ itemId: it.id, index: i })}
+        onSelect={handleSelect}
+        onToggle={handleToggle}
+        onCreate={handleCreate}
+        onFilter={handleFilter}
+        onSaveFilter={handleSaveFilter}
+        onToggleSelecting={handleToggleSelecting}
+        onCheck={handleCheck}
+        onCheckAll={handleCheckAll}
+        onOpenPhoto={handleOpenPhoto}
         onBatchStatus={(s: CanonicalStatus) => act.batch(checkedList, 'status', { status: s })}
         onBatchPriority={p => act.batch(checkedList, 'priority', { priority: p ?? 'normal' })}
         // **set 不是 toggle**：按钮叫「加到今天」，用 toggle 会把已经在里面的踢出去

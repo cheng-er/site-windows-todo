@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import type { Item, ViewKey } from '../types'
 import { TYPE_LABEL, SEVERITY_LABEL, closable } from '../types'
 import { dueText, type Bucket } from '../lib/date'
@@ -13,7 +14,7 @@ const showsTypeTag = (v: RowView) =>
   v === 'myday' || v === 'today' || v === 'plan' || v === 'all'
   || v === 'search' || v === 'filter'
 
-export function ItemRow({
+export const ItemRow = memo(function ItemRow({
   item, view, group, dateGrouped = false, selected, pending, selecting, checked,
   onSelect, onToggle, onCheck, onOpenPhoto,
 }: {
@@ -26,15 +27,15 @@ export function ItemRow({
   pending: boolean
   selecting: boolean
   checked: boolean
-  onSelect: () => void
-  onToggle: () => void
-  onCheck: () => void
-  onOpenPhoto: (i: number) => void
+  onSelect: (id: string) => void
+  onToggle: (id: string) => void
+  onCheck: (id: string) => void
+  onOpenPhoto: (item: Item, index: number) => void
 }) {
   const done = item.status === 'DONE'
   const isNote = !closable(item.type)
 
-  const click = () => (selecting ? onCheck() : onSelect())
+  const click = () => (selecting ? onCheck(item.id) : onSelect(item.id))
 
   /** 多选态下左槽换成方框；否则问题/待办是圆圈、记录是日期。
    *  分节页里日期章与段首重复，左槽留空占位（宽度与圆圈一致），不塞别的图标。 */
@@ -51,7 +52,7 @@ export function ItemRow({
     <CompletionButton
       done={done}
       follow={item.status === 'FOLLOW_UP'}
-      onToggle={onToggle}
+      onToggle={() => onToggle(item.id)}
       title={done ? '撤销闭环' : item.status === 'FOLLOW_UP' ? '跟进中 · 点击闭环' : '标记完成'}
     />
   )
@@ -110,13 +111,13 @@ export function ItemRow({
           <div className="row-thumbs">
             {item.photos.slice(0, 3).map((refPath, i) => (
               <button key={i} className="thumb photo-thumb-button" aria-label={`查看第 ${i + 1} 张照片`}
-                onClick={e => { e.stopPropagation(); onOpenPhoto(i) }}>
+                onClick={e => { e.stopPropagation(); onOpenPhoto(item, i) }}>
                 <PhotoThumb key={`${item.id}:${refPath}:${i}`} itemId={item.id} refPath={refPath} index={i} alt={`第 ${i + 1} 张照片`} />
               </button>
             ))}
             {item.photos.length > 3 && (
               <button className="thumb-more num" aria-label="查看全部照片"
-                onClick={e => { e.stopPropagation(); onOpenPhoto(3) }}>+{item.photos.length - 3}</button>
+                onClick={e => { e.stopPropagation(); onOpenPhoto(item, 3) }}>+{item.photos.length - 3}</button>
             )}
           </div>
         )}
@@ -125,4 +126,4 @@ export function ItemRow({
       {item.priority === 'high' && !done && <div className="row-flag" title="高优先级">⚑</div>}
     </div>
   )
-}
+})

@@ -46,6 +46,16 @@ function useRowLayoutMotion(
     const container = ref.current
     if (!container) return
 
+    // 大列表保护：超过阈值跳过布局动画，避免 500 条时无条件 getBoundingClientRect 造成长任务
+    // 小列表与 133 行待办视图仍保留动画
+    const LARGE_THRESHOLD = 200
+    if (layoutItems.length > LARGE_THRESHOLD) {
+      previous.current = new Map()
+      previousKey.current = motionKey
+      previousScrollTop.current = container.scrollTop
+      return
+    }
+
     const elements = [...container.querySelectorAll<HTMLElement>('[data-item-id]')]
     const next = new Map<string, RowPosition>()
     for (const el of elements) {
@@ -181,10 +191,10 @@ export function ListPane({
       pending={pendingIds.has(it.id)}
       selecting={selecting}
       checked={checkedIds.has(it.id)}
-      onSelect={() => onSelect(it.id)}
-      onToggle={() => onToggle(it.id)}
-      onCheck={() => onCheck(it.id)}
-      onOpenPhoto={i => onOpenPhoto(it, i)}
+      onSelect={onSelect}
+      onToggle={onToggle}
+      onCheck={onCheck}
+      onOpenPhoto={onOpenPhoto}
     />
   )
 
