@@ -2,10 +2,13 @@
  *
  *   node build/make-icons.mjs
  *
- * 产出两样：
- *   · `build/resources/icon.png`（256×256）—— 应用图标。electron-builder 从
- *     buildResources 里自动认这个名字，安装包、快捷方式、任务栏都用它。
+ * 产出：
+ *   · `build/resources/icon.png`（256×256）—— 应用图标。源文件是
+ *     `build/resources/icon-source.png`（行星+轨道，1024²），这里只缩小。
+ *     electron-builder 从 buildResources 里认 icon.png，转 ico。
+ *   · `app/public/favicon.png` —— renderer 标签页图标，同一份源。
  *   · `main/src/tray-icons.ts` —— 三态托盘图标，**内联成 base64 PNG 常量**。
+ *     图形与应用图标同一份源；失败态仍盖红点（同步失败只在托盘上标）。
  *
  * ## 为什么托盘图标要内联而不是放文件
  *
@@ -20,8 +23,9 @@
  * 之前托盘一直是空白的，根因就是这个——那不是「画得不好看」，是根本没画出来。
  */
 
+import { execFileSync } from 'node:child_process'
 import { deflateSync } from 'node:zlib'
-import { writeFileSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
@@ -104,58 +108,250 @@ function roundedRect(px, py, x, y, w, h, r) {
 }
 
 /**
- * 画一张图标。所有坐标按 16×16 的设计稿给，内部按 `size/16` 缩放，
- * 所以同一份形状可以出 16×16 的托盘图和 256×256 的应用图标。
- *
- * `badge` 为真时右上角加一个角标（同步失败态）。
+ * 新应用图标候选：只用一条开放路径、一个圆点和四个纯色。
+ * 坐标仍按 16×16 设计稿给；与托盘图标分开，避免候选稿影响三态语义。
  */
-function draw(size, fill, badge) {
+function drawAppConcept(size, depth = false) {
   const S = size / 16
-  const SS = 4                       // 4×4 超采样，边缘不至于锯齿
+  const SS = 4
   const px = Buffer.alloc(size * size * 4)
-  const [fr, fg, fb] = hex(fill)
+  const colors = {
+    paper: hex('#F5F1E8'),
+    paperShadow: hex('#D8D1C6'),
+    ink: hex(depth ? '#2A2F38' : '#20242D'),
+    inkShadow: hex('#111318'),
+    coral: hex(depth ? '#F0644D' : '#E95C43'),
+    coralShadow: hex('#B53F30'),
+    blue: hex(depth ? '#3B73FF' : '#2F6BFF'),
+    blueShadow: hex('#174CC7'),
+  }
+
+  /* 两段开放路径。拐角用短折线逼近圆弧；粗圆头会把折线连接抹平。 */
+  const inkPath = [
+    [4, 4.125], [10.5, 4.125], [11.074, 4.239],
+    [11.561, 4.561], [11.886, 5.051], [12, 5.625], [12, depth ? 7.6875 : 7.1875],
+  ]
+  const coralPath = [
+    [12, depth ? 8.0625 : 9.3125], [12, 10.5], [11.886, 11.074],
+    [11.561, 11.561], [11.074, 11.886], [10.5, 12], [5.875, 12],
+  ]
+
+  const distToPath = (u, v, points) => {
+    let d = Infinity
+    for (let i = 1; i < points.length; i++) {
+      d = Math.min(d, distToSegment(u, v, ...points[i - 1], ...points[i]))
+    }
+    return d
+  }
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      let body = 0, check = 0, dot = 0
+      let rr = 0, gg = 0, bb = 0, aa = 0
       for (let sy = 0; sy < SS; sy++) {
         for (let sx = 0; sx < SS; sx++) {
-          /* 采样点换算回 16×16 设计稿坐标 */
           const u = (x + (sx + 0.5) / SS) / S
           const v = (y + (sy + 0.5) / SS) / S
-          if (roundedRect(u, v, 2, 2, 12, 12, 3) < 0) body++
-          /* 对勾：两段折线，线宽 1.6（设计稿单位） */
-          const d = Math.min(
-            distToSegment(u, v, 5, 8.2, 7, 10.2),
-            distToSegment(u, v, 7, 10.2, 11, 6.2),
-          )
-          if (d < 0.8) check++
-          if (badge && Math.hypot(u - 13, v - 3) < 3) dot++
+          let color = null
+
+          if (depth && roundedRect(u, v, 0.5, 0.75, 15, 14.75, 3.5) < 0) color = colors.paperShadow
+          if (roundedRect(u, v, 0.5, depth ? 0.375 : 0.5, 15, depth ? 14.75 : 15, 3.5) < 0) color = colors.paper
+
+          if (depth && distToPath(u - 0.1875, v - 0.3125, coralPath) < 0.75) color = colors.coralShadow
+          if (distToPath(u, v, coralPath) < 0.75) color = colors.coral
+          if (depth && distToPath(u - 0.1875, v - 0.3125, inkPath) < 0.75) color = colors.inkShadow
+          if (distToPath(u, v, inkPath) < 0.75) color = colors.ink
+          if (depth && Math.hypot(u - 4.1875, v - 12.3125) < 0.8125) color = colors.blueShadow
+          if (Math.hypot(u - 4, v - 12) < 0.8125) color = colors.blue
+
+          if (color) {
+            rr += color[0]
+            gg += color[1]
+            bb += color[2]
+            aa += 255
+          }
         }
       }
       const n = SS * SS
       const i = (y * size + x) * 4
-      /* 先铺主体色，再把对勾涂白，最后盖角标。 */
-      let r = fr, g = fg, b = fb
-      let a = body / n
-      if (check > 0) {
-        const c = Math.min(1, check / n)
-        r = Math.round(r * (1 - c) + 255 * c)
-        g = Math.round(g * (1 - c) + 255 * c)
-        b = Math.round(b * (1 - c) + 255 * c)
-        a = Math.max(a, c)
+      px[i] = Math.round(rr / n)
+      px[i + 1] = Math.round(gg / n)
+      px[i + 2] = Math.round(bb / n)
+      px[i + 3] = Math.round(aa / n)
+    }
+  }
+  return encodePng(px, size, size)
+}
+
+/**
+ * 极简品牌候选：三条同权曲线围出一个中心负形。
+ * 只保留暖白、石墨、陶土三色；没有阴影、渐变或层叠效果。
+ */
+function drawMinimalBrandConcept(size) {
+  const S = size / 16
+  const SS = 4
+  const px = Buffer.alloc(size * size * 4)
+  const paper = hex('#F4F1EA')
+  const ink = hex('#20201E')
+  const clay = hex('#D97757')
+
+  const cubic = (p0, p1, p2, p3, steps = 18) => {
+    const points = []
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps
+      const mt = 1 - t
+      points.push([
+        mt ** 3 * p0[0] + 3 * mt ** 2 * t * p1[0] + 3 * mt * t ** 2 * p2[0] + t ** 3 * p3[0],
+        mt ** 3 * p0[1] + 3 * mt ** 2 * t * p1[1] + 3 * mt * t ** 2 * p2[1] + t ** 3 * p3[1],
+      ])
+    }
+    return points
+  }
+  const rotate = ([x, y], angle) => {
+    const a = angle * Math.PI / 180
+    const dx = x - 8, dy = y - 8
+    return [8 + dx * Math.cos(a) - dy * Math.sin(a), 8 + dx * Math.sin(a) + dy * Math.cos(a)]
+  }
+  const base = [
+    ...cubic([8, 3.625], [10.4375, 3.625], [12.375, 5.5625], [12.375, 8]),
+    ...cubic([12.375, 8], [12.375, 8.9375], [11, 9.375], [9.375, 8]).slice(1),
+  ]
+  const paths = [0, 120, 240].map(a => base.map(p => rotate(p, a)))
+  const distToPath = (u, v, points) => {
+    let d = Infinity
+    for (let i = 1; i < points.length; i++) {
+      d = Math.min(d, distToSegment(u, v, ...points[i - 1], ...points[i]))
+    }
+    return d
+  }
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let rr = 0, gg = 0, bb = 0, aa = 0
+      for (let sy = 0; sy < SS; sy++) {
+        for (let sx = 0; sx < SS; sx++) {
+          const u = (x + (sx + 0.5) / SS) / S
+          const v = (y + (sy + 0.5) / SS) / S
+          let color = null
+          if (roundedRect(u, v, 0.5, 0.5, 15, 15, 3.5) < 0) color = paper
+          if (paths.some(path => distToPath(u, v, path) < 0.6875)) color = ink
+          if (Math.hypot(u - 8, v - 8) < 0.5625) color = clay
+          if (color) {
+            rr += color[0]
+            gg += color[1]
+            bb += color[2]
+            aa += 255
+          }
+        }
       }
-      if (dot > 0) {
-        const c = Math.min(1, dot / n)
-        r = Math.round(r * (1 - c) + 0xd6 * c)
-        g = Math.round(g * (1 - c) + 0x45 * c)
-        b = Math.round(b * (1 - c) + 0x45 * c)
-        a = Math.max(a, c)
+      const n = SS * SS
+      const i = (y * size + x) * 4
+      px[i] = Math.round(rr / n)
+      px[i + 1] = Math.round(gg / n)
+      px[i + 2] = Math.round(bb / n)
+      px[i + 3] = Math.round(aa / n)
+    }
+  }
+  return encodePng(px, size, size)
+}
+
+/**
+ * 白底极简候选：一条原创开放轨迹，以陶土色收尾。
+ * 造型刻意避开结、星芒、花瓣与放射结构。
+ */
+function drawWhiteConcept(size) {
+  const S = size / 16
+  const SS = 4
+  const px = Buffer.alloc(size * size * 4)
+  const paper = hex('#FFFFFF')
+  const ink = hex('#20211F')
+  const clay = hex('#D97757')
+  const inkPath = [
+    [3.875, 3.875], [10.5, 3.875], [11.074, 3.989],
+    [11.561, 4.311], [11.886, 4.801], [12, 5.375],
+    [12, 6.5], [11.886, 7.074], [11.561, 7.561],
+    [11.074, 7.886], [10.5, 8], [5.5, 8],
+    [4.926, 8.114], [4.439, 8.436], [4.114, 8.926], [4, 9.5],
+    [4, 10.625], [4.114, 11.199], [4.439, 11.689],
+    [4.926, 12.011], [5.5, 12.125], [7.9375, 12.125],
+  ]
+  const clayPath = [[7.875, 12.125], [11.875, 12.125]]
+  const distToPath = (u, v, points) => {
+    let d = Infinity
+    for (let i = 1; i < points.length; i++) {
+      d = Math.min(d, distToSegment(u, v, ...points[i - 1], ...points[i]))
+    }
+    return d
+  }
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let rr = 0, gg = 0, bb = 0, aa = 0
+      for (let sy = 0; sy < SS; sy++) {
+        for (let sx = 0; sx < SS; sx++) {
+          const u = (x + (sx + 0.5) / SS) / S
+          const v = (y + (sy + 0.5) / SS) / S
+          let color = null
+          if (roundedRect(u, v, 0.5, 0.5, 15, 15, 3.5) < 0) color = paper
+          if (distToPath(u, v, inkPath) < 0.75) color = ink
+          if (distToPath(u, v, clayPath) < 0.75) color = clay
+          if (color) {
+            rr += color[0]
+            gg += color[1]
+            bb += color[2]
+            aa += 255
+          }
+        }
       }
-      px[i] = r
-      px[i + 1] = g
-      px[i + 2] = b
-      px[i + 3] = Math.round(a * 255)
+      const n = SS * SS
+      const i = (y * size + x) * 4
+      px[i] = Math.round(rr / n)
+      px[i + 1] = Math.round(gg / n)
+      px[i + 2] = Math.round(bb / n)
+      px[i + 3] = Math.round(aa / n)
+    }
+  }
+  return encodePng(px, size, size)
+}
+
+/**
+ * 白底原创结构标记：三根等粗圆角骨架 + 一个陶土色句点。
+ * 非对称比例来自项目自身的“结构 / 记录”气质，不借用现成品牌轮廓。
+ */
+function drawOriginalConcept(size) {
+  const S = size / 16
+  const SS = 4
+  const px = Buffer.alloc(size * size * 4)
+  const paper = hex('#FFFFFF')
+  const ink = hex('#191A18')
+  const clay = hex('#D97757')
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let rr = 0, gg = 0, bb = 0, aa = 0
+      for (let sy = 0; sy < SS; sy++) {
+        for (let sx = 0; sx < SS; sx++) {
+          const u = (x + (sx + 0.5) / SS) / S
+          const v = (y + (sy + 0.5) / SS) / S
+          let color = null
+          if (roundedRect(u, v, 0.5, 0.5, 15, 15, 3.5) < 0) color = paper
+          if (roundedRect(u, v, 3.375, 3.5, 8.5, 1.625, 0.8125) < 0) color = ink
+          if (roundedRect(u, v, 5.6875, 3.5, 1.625, 8.25, 0.8125) < 0) color = ink
+          if (roundedRect(u, v, 3.375, 10.875, 6.625, 1.625, 0.8125) < 0) color = ink
+          if (Math.hypot(u - 11.75, v - 11.6875) < 0.8125) color = clay
+          if (color) {
+            rr += color[0]
+            gg += color[1]
+            bb += color[2]
+            aa += 255
+          }
+        }
+      }
+      const n = SS * SS
+      const i = (y * size + x) * 4
+      px[i] = Math.round(rr / n)
+      px[i + 1] = Math.round(gg / n)
+      px[i + 2] = Math.round(bb / n)
+      px[i + 3] = Math.round(aa / n)
     }
   }
   return encodePng(px, size, size)
@@ -163,18 +359,51 @@ function draw(size, fill, badge) {
 
 /* ── 产出 ────────────────────────────────────────────────────── */
 
-/** 三态的主体色。改颜色改这里，然后重跑本脚本。 */
-const STATES = {
-  idle: { fill: '#4a4a4a', badge: false },
-  syncing: { fill: '#246fe0', badge: false },
-  failed: { fill: '#d64545', badge: true },
-}
-
 mkdirSync(join(ROOT, 'build/resources'), { recursive: true })
-writeFileSync(join(ROOT, 'build/resources/icon.png'), draw(256, '#246fe0', false))
 
-const lines = Object.entries(STATES).map(([k, s]) =>
-  `  ${k}: '${draw(16, s.fill, s.badge).toString('base64')}',`)
+const ICON_SOURCE = join(ROOT, 'build/resources/icon-source.png')
+if (!existsSync(ICON_SOURCE)) {
+  throw new Error('缺 build/resources/icon-source.png —— 应用图标的源文件')
+}
+const py = `
+from PIL import Image, ImageDraw
+import base64, io, json
+
+src = Image.open(${JSON.stringify(ICON_SOURCE)}).convert('RGBA')
+src.resize((256, 256), Image.Resampling.LANCZOS).convert('RGB').save(${JSON.stringify(join(ROOT, 'build/resources/icon.png'))}, 'PNG')
+src.resize((256, 256), Image.Resampling.LANCZOS).convert('RGB').save(${JSON.stringify(join(ROOT, 'app/public/icon.png'))}, 'PNG')
+src.resize((48, 48), Image.Resampling.LANCZOS).convert('RGB').save(${JSON.stringify(join(ROOT, 'app/public/favicon.png'))}, 'PNG')
+
+def tray(badge=None, size=32):
+    im = src.resize((size, size), Image.Resampling.LANCZOS).convert('RGBA')
+    if badge:
+        d = ImageDraw.Draw(im)
+        r = max(4, size // 5)
+        cx, cy = size - r - 1, r + 1
+        d.ellipse((cx-r-1, cy-r-1, cx+r+1, cy+r+1), fill=(255, 255, 255, 255))
+        d.ellipse((cx-r, cy-r, cx+r, cy+r), fill=badge)
+    buf = io.BytesIO()
+    im.save(buf, 'PNG')
+    return base64.b64encode(buf.getvalue()).decode('ascii')
+
+print(json.dumps({
+    'idle': tray(None),
+    'syncing': tray((36, 111, 224, 255)),
+    'failed': tray((214, 69, 69, 255)),
+}))
+`
+const trayJson = execFileSync('python', ['-c', py], { encoding: 'utf8' }).trim()
+const trayB64 = JSON.parse(trayJson.split('\n').at(-1))
+
+/* 评审候选，不替换正式图标。 */
+writeFileSync(join(ROOT, 'build/resources/icon-concept.png'), drawAppConcept(256))
+writeFileSync(join(ROOT, 'build/resources/icon-concept-depth.png'), drawAppConcept(256, true))
+writeFileSync(join(ROOT, 'build/resources/icon-concept-minimal.png'), drawMinimalBrandConcept(256))
+writeFileSync(join(ROOT, 'build/resources/icon-concept-white.png'), drawWhiteConcept(256))
+writeFileSync(join(ROOT, 'build/resources/icon-concept-original.png'), drawOriginalConcept(256))
+
+const lines = ['idle', 'syncing', 'failed'].map((k) =>
+  `  ${k}: '${trayB64[k]}',`)
 
 writeFileSync(join(ROOT, 'main/src/tray-icons.ts'), `\
 /* 托盘图标 —— **本文件由 \`node build/make-icons.mjs\` 生成，不要手改。**
@@ -192,5 +421,11 @@ ${lines.join('\n')}
 }
 `)
 
-console.log('✓ build/resources/icon.png（256×256 应用图标）')
+console.log('✓ build/resources/icon.png（256×256，从 icon-source.png 缩小）')
+console.log('✓ app/public/favicon.png · app/public/icon.png（同一份源）')
+console.log('✓ build/resources/icon-concept.png（256×256 简约候选）')
+console.log('✓ build/resources/icon-concept-depth.png（256×256 空间感候选）')
+console.log('✓ build/resources/icon-concept-minimal.png（256×256 极简品牌候选）')
+console.log('✓ build/resources/icon-concept-white.png（256×256 白底原创候选）')
+console.log('✓ build/resources/icon-concept-original.png（256×256 原创结构候选）')
 console.log('✓ main/src/tray-icons.ts（三态托盘图标，内联 base64 PNG）')

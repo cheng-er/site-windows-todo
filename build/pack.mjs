@@ -15,6 +15,36 @@
  */
 
 import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+function assertPng(rel, w, h) {
+  const p = join(ROOT, rel)
+  if (!existsSync(p)) {
+    console.error(`✗ 缺少图标: ${rel}`)
+    console.error(`  请先运行 node build/make-icons.mjs 生成（源为 build/resources/icon-source.png）`)
+    process.exit(1)
+  }
+  const buf = readFileSync(p)
+  const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+  if (buf.length < 24 || !buf.subarray(0, 8).equals(PNG_SIG)) {
+    console.error(`✗ 图标不是有效 PNG: ${rel}`)
+    process.exit(1)
+  }
+  const width = buf.readUInt32BE(16)
+  const height = buf.readUInt32BE(20)
+  if (width !== w || height !== h) {
+    console.error(`✗ 图标尺寸不符: ${rel} 实际 ${width}×${height}，期望 ${w}×${h}`)
+    process.exit(1)
+  }
+  console.log(`✓ 图标校验通过: ${rel} ${w}×${h}`)
+}
+
+// 生产图标必须已提交且尺寸正确，否则 electron-builder 会静默回退到默认 Electron 图标
+assertPng('build/resources/icon.png', 256, 256)
 
 const MIRRORS = {
   ELECTRON_MIRROR: 'https://npmmirror.com/mirrors/electron/',
