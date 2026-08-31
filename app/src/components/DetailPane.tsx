@@ -5,7 +5,7 @@ import { formatBusinessDateTime } from '@core/domain/date.ts'
 import { ISSUE_CATEGORIES, SEVERITY_LABEL, STATUS_LABEL, closable } from '../types'
 import { isInMyDay, repeatLabel } from '../lib/item'
 import { IconCheck } from './icons'
-import { CompletionButton } from './CompletionButton'
+import { CompletionButton, type CompletionHandle } from './CompletionButton'
 import { Popover, ConfirmDialog } from './Popover'
 import { DatePicker, RepeatPicker, RemindPicker, dueLabel, remindLabel } from './pickers'
 import { PhotoThumb } from './PhotoImage'
@@ -67,6 +67,7 @@ export function DetailPane({
 }) {
   const [picker, setPicker] = useState<{ kind: PickerKind; rect: DOMRect } | null>(null)
   const [confirming, setConfirming] = useState(false)
+  const completionRef = useRef<CompletionHandle>(null)
 
   /* 两个文本框走本地草稿，失焦才提交。理由见 useDraft 的注释。
    * hooks 必须在任何 return 之前调 —— 下面有个 `if (!item) return`，
@@ -108,7 +109,7 @@ export function DetailPane({
         <div className="card">
           <div className={`detail-title${done ? ' done' : ''}`}>
             {!isNote && (
-              <CompletionButton done={done} onToggle={onToggle} />
+              <CompletionButton key={item.id} ref={completionRef} done={done} onToggle={onToggle} />
             )}
             <textarea
               value={title.value}
@@ -158,7 +159,7 @@ export function DetailPane({
               <span className="k">状态</span>
               <span className="v segment">
                 {(['OPEN', 'FOLLOW_UP', 'DONE'] as CanonicalStatus[]).map(s => (
-                  <button key={s} aria-pressed={item.status === s} onClick={() => onStatus(s)}>
+                  <button key={s} aria-pressed={item.status === s} onClick={() => { completionRef.current?.cancelPending(); onStatus(s) }}>
                     {STATUS_LABEL[s]}
                   </button>
                 ))}

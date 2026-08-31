@@ -1,23 +1,41 @@
-import { useEffect, useRef, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { motionDuration, prefersReducedMotion } from '../lib/motion'
 import { IconCheck } from './icons'
 
 type Intent = 'complete' | 'reopen'
 
+export interface CompletionHandle {
+  cancelPending: () => void
+}
+
 /**
  * 完成圈先把动作说清楚，再让列表移位。
  * 数据仍走原来的 onToggle；这里仅持有 140ms 的视觉意图，不复制领域状态。
  */
-export function CompletionButton({
-  done, follow = false, onToggle, title,
-}: {
+export const CompletionButton = forwardRef<CompletionHandle, {
   done: boolean
   follow?: boolean
   onToggle: () => void
   title?: string
-}) {
+}>(function CompletionButton({ done, follow = false, onToggle, title }, ref) {
   const [intent, setIntent] = useState<Intent | null>(null)
+  const actionTimer = useRef<number | null>(null)
   const settleTimer = useRef<number | null>(null)
+
+  const cancelPending = useCallback(() => {
+    if (actionTimer.current !== null) {
+      window.clearTimeout(actionTimer.current)
+      actionTimer.current = null
+    }
+    if (settleTimer.current !== null) {
+      window.clearTimeout(settleTimer.current)
+      settleTimer.current = null
+    }
+    setIntent(prev => (prev !== null ? null : prev))
+  }, [])
+
+  // 暴露给父级：后一次显式状态操作可同步取消尚未提交的完成动作
+  useImperativeHandle(ref, () => ({ cancelPending }), [cancelPending])
 
   useEffect(() => () => {
     /* 只清视觉复位。确认动作故意不清：用户在 140ms 内切走页面，
@@ -36,8 +54,15 @@ export function CompletionButton({
     const acknowledgementMs = motionDuration('--motion-ack', 140)
     const settleMs = acknowledgementMs + motionDuration('--motion-state', 210) + 40
     setIntent(next)
-    window.setTimeout(onToggle, acknowledgementMs)
-    settleTimer.current = window.setTimeout(() => setIntent(null), settleMs)
+    const captured = onToggle
+    actionTimer.current = window.setTimeout(() => {
+      actionTimer.current = null
+      captured()
+    }, acknowledgementMs)
+    settleTimer.current = window.setTimeout(() => {
+      settleTimer.current = null
+      setIntent(null)
+    }, settleMs)
   }
 
   const classes = [
@@ -61,4 +86,4 @@ export function CompletionButton({
       <IconCheck />
     </button>
   )
-}
+})
