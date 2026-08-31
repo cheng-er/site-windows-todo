@@ -233,6 +233,20 @@ function AppInner() {
   const items = useMemo(() => itemsQuery.data ?? [], [itemsQuery.data])
   const loading = itemsQuery.isPending
 
+  // DevPanel 场景/网络切换：client 身份已变，固定 queryKey 会被 staleTime: Infinity 判为新鲜，
+  // 不能依赖订阅首次 resubscribe 的隐式失效（时序上仍可能用旧 queryFn）。显式失效当前 active 查询，
+  // 并清理旧场景的选中态，避免右栏残留。
+  const prevClientRef = useRef(backend.client)
+  useEffect(() => {
+    if (prevClientRef.current !== backend.client) {
+      void qc.invalidateQueries({ queryKey: ['items'] })
+      void qc.invalidateQueries({ queryKey: ['filters'] })
+      void qc.invalidateQueries({ queryKey: ['templates'] })
+      setSelectedId(cur => (cur ? null : cur))
+      prevClientRef.current = backend.client
+    }
+  }, [backend.client, qc])
+
   // 必须在 render 期间同步设置，不能放 effect 里：
   // effect 在 render 之后才跑，下面的 useMemo 会先拿旧的"今天"算一遍，
   // 界面就要闪一帧旧分组。
