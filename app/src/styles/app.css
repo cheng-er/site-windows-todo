@@ -25,14 +25,45 @@ ul { list-style: none; }
 :focus-visible { outline: 0; box-shadow: var(--ring); }
 .num { font-variant-numeric: tabular-nums; }
 
-/* ---------- 外壳：三栏 ---------- */
+/* ---------- 外壳：三栏 ----------
+ * 三栏 = 导航 + 阅读列表 + 详情。详情不再常驻：
+ * 没选中就没有这一栏（detail-closed），列表把宽度吃回去。
+ * 栏宽一律走 --col-* 令牌，窄窗断点也从令牌推。 */
 .app {
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr) 360px;
+  grid-template-columns: var(--col-side) minmax(0, 1fr) var(--col-detail);
   height: 100%;
   overflow: hidden;
 }
-.app.no-detail { grid-template-columns: 248px minmax(0, 1fr); }
+.app.no-detail,
+.app.detail-closed { grid-template-columns: var(--col-side) minmax(0, 1fr); }
+
+/* 基础规则必须先于媒体查询——同优先级时后者（源码序）赢，
+ * 「media 里 display:block / 下面 display:none」的顺序会让遮罩永远出不来。 */
+.detail-backdrop {
+  display: none;
+  position: fixed; inset: 0; left: var(--col-side);
+  z-index: 29; background: var(--overlay);
+}
+
+/* 窄窗（<1280）：详情不占栏，收成浮卡盖在列表右侧；
+ * 背后的半透明层点一下就关。详情本体仍是 grid 子元素，
+ * 只是这时被 fixed 拿出流——栅格必须收成两栏，否则右栏留个空列。 */
+@media (max-width: 1279px) {
+  .app,
+  .app.no-detail,
+  .app.detail-closed { grid-template-columns: var(--col-side) minmax(0, 1fr); }
+  .detail-backdrop { display: block; }
+  .detailpane {
+    position: fixed;
+    top: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3);
+    width: min(420px, calc(100vw - var(--col-side) - 48px));
+    z-index: 30;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-3);
+  }
+}
 
 .startup-loading, .startup-failure {
   display: grid;
@@ -67,9 +98,12 @@ ul { list-style: none; }
   padding: var(--sp-3) 0;
   overflow: hidden;
 }
+/* 品牌区是侧栏里唯一的应用标识——它回答「这是什么软件」，
+ * 不该跟占位符一个字号一档弱化。 */
 .sidebar-brand {
-  padding: 0 var(--sp-4) var(--sp-3);
-  font-size: var(--fs-xs); color: var(--text-3); letter-spacing: .04em;
+  padding: var(--sp-1) var(--sp-4) var(--sp-3);
+  font-size: var(--fs-base); font-weight: 650;
+  color: var(--text-1); letter-spacing: .02em;
 }
 .sidebar-search { margin: 0 var(--sp-3) var(--sp-3); position: relative; }
 .sidebar-search input {
@@ -121,11 +155,19 @@ ul { list-style: none; }
  * 中栏 ListPane
  * ============================================================ */
 .listpane { display: flex; flex-direction: column; min-width: 0; background: var(--bg-base); overflow: hidden; }
-.listpane-head { padding: var(--sp-6) var(--sp-6) var(--sp-3); border-bottom: 1px solid var(--line); }
+/* 阅读区上限 --read-max：两栏布局里标题、行、输入框共用同一条左对齐线。
+   内边距用 max() 推——栏宽不足时退回常规 padding，不硬挤。 */
+.listpane-head {
+  padding: var(--sp-6) max(var(--sp-4), calc((100% - var(--read-max)) / 2)) var(--sp-3);
+  border-bottom: 1px solid var(--line);
+}
 .listpane-head h1 { font-size: var(--fs-xl); font-weight: 650; line-height: var(--lh-tight); }
 .listpane-head .sub { margin-top: 3px; font-size: var(--fs-xs); color: var(--text-2); }
 
-.listpane-rows { flex: 1; overflow-y: auto; padding: var(--sp-2) var(--sp-4) 0; }
+.listpane-rows {
+  flex: 1; overflow-y: auto;
+  padding: var(--sp-2) max(var(--sp-4), calc((100% - var(--read-max)) / 2)) 0;
+}
 
 .group-head {
   margin: var(--sp-3) 0 var(--sp-1);
@@ -238,6 +280,33 @@ ul { list-style: none; }
 .row-meta .overdue { color: var(--sev-high); }
 .row-flag { flex: none; margin-left: var(--sp-2); padding-top: 2px; font-size: var(--fs-xs); color: var(--sev-high); }
 
+/* 行的 ⋯ 菜单钮：平时收起，悬停/行内聚焦时露出——
+ * 触屏和触控板没有右键，它是同一菜单的可见入口。 */
+.row-menu {
+  flex: none; align-self: center;
+  padding: 2px var(--sp-2);
+  border-radius: var(--r-sm);
+  color: var(--text-3); font-size: var(--fs-sm); line-height: 1.2;
+  opacity: 0;
+  transition: opacity var(--t-fast), background var(--t-fast);
+}
+.row:hover .row-menu,
+.row:focus-within .row-menu,
+.row-menu:focus-visible { opacity: 1; }
+.row-menu:hover { background: var(--fill-pressed); color: var(--text-1); }
+
+/* 键盘焦点行：全局 :focus-visible 画 box-shadow 圈，行是圆角所以成立；
+   但焦点在行内子控件（圆圈）上时也要能认出焦点在哪一行。 */
+.row:focus-visible { box-shadow: var(--ring); position: relative; z-index: 1; }
+.row:focus-within { background: var(--fill-hover); }
+
+/* 通知定位过来的行闪一下，告诉用户「跳的就是这条」 */
+.row.notice-flash { animation: notice-flash 1.6s var(--motion-standard); }
+@keyframes notice-flash {
+  0%, 40% { background: var(--fill-nav-selected); }
+  100% { background: transparent; }
+}
+
 .sev-dot { width: 7px; height: 7px; border-radius: var(--r-full); flex: none; }
 .sev-dot.high { background: var(--sev-high); }
 .sev-dot.mid  { background: var(--sev-mid); }
@@ -267,7 +336,10 @@ ul { list-style: none; }
 .done-fold[aria-expanded="true"] .caret { transform: rotate(90deg); }
 
 /* ---------- 底部输入行 ---------- */
-.composer { border-top: 1px solid var(--line); padding: var(--sp-3) var(--sp-6) var(--sp-4); }
+.composer {
+  border-top: 1px solid var(--line);
+  padding: var(--sp-3) max(var(--sp-4), calc((100% - var(--read-max)) / 2)) var(--sp-4);
+}
 .composer-box {
   display: flex; align-items: center; gap: var(--sp-2);
   border: 1px solid var(--line-strong); border-radius: var(--r-sm);
@@ -324,7 +396,45 @@ ul { list-style: none; }
   to { opacity: 1; transform: translateX(0) scale(1); }
 }
 .detail-scroll { flex: 1; overflow-y: auto; padding: var(--sp-4); }
-.detail-empty { flex: 1; display: grid; place-items: center; padding: var(--sp-6); text-align: center; color: var(--text-3); font-size: var(--fs-sm); }
+
+/* 详情顶条：类型标签 + 关闭。薄薄一条，不抢标题。 */
+.detail-head {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--line);
+}
+.detail-close {
+  margin-left: auto;
+  width: 26px; height: 26px;
+  border-radius: var(--r-sm);
+  color: var(--text-3); font-size: var(--fs-sm); line-height: 1;
+  transition: background var(--t-fast), color var(--t-fast);
+}
+.detail-close:hover { background: var(--fill-hover); color: var(--text-1); }
+.detail-close:active { background: var(--fill-pressed); }
+
+/* M2 层次：主卡（标题/备注/照片/重要属性）原样；
+   更多属性与操作记录退一档——它们不是不要，是不该和状态栏同级抢眼。 */
+.card-more .card-row { padding: var(--sp-2) var(--sp-3); }
+.card-more .k { color: var(--text-3); }
+.card-note-head { padding-bottom: 0; border-bottom: 0; }
+.card-note-head .k { color: var(--text-3); }
+/* 操作记录是 <details>：默认收拢，summary 自带键盘开关。 */
+.card-log { background: var(--bg-inset); border-color: var(--line); }
+.card-log-head {
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-xs); color: var(--text-3);
+  cursor: pointer; user-select: none;
+}
+.card-log[open] .card-log-head { border-bottom: 1px solid var(--line); }
+
+/* 「未保存」标记：失败草稿还在等重试——淡色标签，不抢戏但要看得见 */
+.draft-pending {
+  font-size: var(--fs-xs); color: var(--sev-mid);
+  border: 1px solid var(--sev-mid);
+  border-radius: var(--r-full);
+  padding: 1px var(--sp-2);
+}
 
 .card {
   background: var(--bg-base);
@@ -513,6 +623,37 @@ button.card-row:hover { background: var(--fill-hover); }
   animation: pop-in var(--t-fast);
 }
 @keyframes pop-in { from { opacity: 0; transform: translateY(-4px) } to { opacity: 1; transform: none } }
+
+/* ---------- 事项右键菜单 ----------
+ * 层级压在弹层之上、模态之下：从菜单里点「删除」弹出的确认框要能盖过来。 */
+.ctx-backdrop { position: fixed; inset: 0; z-index: 42; }
+.ctx-menu {
+  position: fixed; z-index: 43;
+  min-width: 190px; max-width: 280px;
+  padding: var(--sp-1);
+  background: var(--bg-base);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+  display: flex; flex-direction: column;
+  animation: pop-in var(--t-fast);
+}
+.ctx-title {
+  padding: var(--sp-2) var(--sp-3) var(--sp-1);
+  font-size: var(--fs-xs); color: var(--text-3);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ctx-item {
+  display: block; width: 100%; text-align: left;
+  padding: 6px var(--sp-3);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm); color: var(--text-1);
+}
+.ctx-item:hover { background: var(--fill-hover); }
+.ctx-item.danger { color: var(--sev-high); }
+.ctx-item:disabled { color: var(--text-3); cursor: default; }
+.ctx-item:disabled:hover { background: transparent; }
+.ctx-sep { height: 1px; background: var(--line); margin: var(--sp-1) var(--sp-2); }
 
 .modal-backdrop {
   position: fixed; inset: 0; z-index: 45;

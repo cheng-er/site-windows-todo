@@ -146,9 +146,6 @@ export function SettingsView({
   /* 远程的开关与状态**全部来自 main**（`remote` 这个 prop），
    * 这里只留输入框的本地草稿。 */
   const [remotePwd, setRemotePwd] = useState('')
-  const [remindOn, setRemindOn] = useState(true)
-  const [autostart, setAutostart] = useState(true)
-  const [tray, setTray] = useState(true)
 
   /** 云盘那一行的结论。折叠起来时只显示这句。 */
   const cloudSummary = !syncOn
@@ -218,7 +215,7 @@ export function SettingsView({
             hint={lockReason === 'soak'
               ? '这是 --soak 导入的浸泡库，写云盘会与老版双发，写闸已锁死'
               : lockReason === 'no-cutover'
-                ? '还没把旧版的数据导进来，所以现在只会空跑、不会真发给手机。按《切换手册》B.2 导入之后这个开关才能关'
+                ? '还没把旧版的数据导进来，所以现在只会检查连接、不会真发给手机。按《切换手册》B.2 导入之后这个开关才能关'
                 : dryRunOnly
                   ? '⚠ 开着的时候，你在这台电脑上的改动不会发给手机。旧版还在用的话必须保持开启'
                   : '⚠ 已关闭 —— 改动会真的发给手机。确认旧版电脑端已经停用'}>
@@ -231,15 +228,15 @@ export function SettingsView({
 
           <Row label="现在同步一次"
             hint={dryRunOnly
-              ? '上面那个开关开着，所以两个按钮都只是空跑 —— 「真的发送」已禁用，免得你以为发出去了'
-              : '「空跑一次」只读不写，用来确认账号密码填对了没'}>
+              ? '上面那个开关开着，所以两个按钮都只检查、不发送 —— 「立即同步」已禁用，免得你以为发出去了'
+              : '「检查同步」只读不写，用来确认账号和云盘配置可用'}>
             <span style={{ display: 'flex', gap: 8 }}>
               <button className="btn" disabled={!syncOn || syncStatus?.running === true}
-                onClick={() => onSyncNow(true)}>空跑一次（不发送）</button>
+                onClick={() => onSyncNow(true)}>检查同步（不发送改动）</button>
               {/* **写闸开着时禁用而不是让它悄悄降级成试跑。**
                   按下去看到「成功」却什么都没写上去，比按不动糟得多。 */}
               <button className="btn" disabled={!syncOn || dryRunOnly || syncStatus?.running === true}
-                onClick={() => onSyncNow(false)}>真的发送</button>
+                onClick={() => onSyncNow(false)}>立即同步</button>
             </span>
           </Row>
 
@@ -316,19 +313,21 @@ export function SettingsView({
           ))}
         </section>
 
-        {/* ── 提醒与系统 ──────────────────────────────────── */}
+        {/* ── 提醒与系统：这三项是固定的产品行为，不是设置。
+             * 以前摆着三个假开关——点了只动 React state，实际行为没变。
+             * 「能开关」不能是假相：只读说明，是什么样就写什么。 ── */}
         <section className="set-group">
-          <h2>提醒与开机</h2>
-          <Row label="到期提醒" hint="弹一个 Windows 通知，点它直接跳到那一条">
-            <Toggle on={remindOn} onChange={setRemindOn} label="到期提醒" />
+          <h2>提醒与系统</h2>
+          <Row label="到期提醒" hint="设了提醒时间的事项，到点会弹 Windows 通知，点通知直接跳到那条">
+            <span className="set-value">已开启</span>
           </Row>
-          <Row label="开机自动启动">
-            <Toggle on={autostart} onChange={setAutostart} label="开机自动启动" />
+          <Row label="点 ✕ 时收进托盘" hint="窗口关了应用不退；从托盘图标右键菜单里选「退出」才是真的退出">
+            <span className="set-value">已开启</span>
           </Row>
-          <Row label="点 ✕ 时收进托盘" hint="关掉的话点 ✕ 就真的退出">
-            <Toggle on={tray} onChange={setTray} label="点 ✕ 时收进托盘" />
+          <Row label="开机自动启动" hint="暂不支持在应用内开关；如需可在 Windows「设置 → 应用 → 启动」里管理">
+            <span className="set-value set-muted">未开启</span>
           </Row>
-          <Row label="主题">
+          <Row label="主题" hint="记住在这台电脑上">
             <span className="segment">
               <button aria-pressed={theme === 'light'} onClick={() => onTheme('light')}>浅色</button>
               <button aria-pressed={theme === 'dark'} onClick={() => onTheme('dark')}>深色</button>
@@ -425,7 +424,7 @@ export function SettingsView({
             <Row label="数据存在哪">
               <code className="path">{backup?.dataPath ?? '正在读取…'}</code>
             </Row>
-            <Row label="数据库">
+            <Row label="本地数据">
               <span className="set-value num">
                 {backup ? `${backup.itemCount} 条事项 · ${formatBytes(backup.dbSizeBytes)}` : '状态读取失败'}
               </span>

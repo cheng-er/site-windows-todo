@@ -3,6 +3,7 @@ import type { CanonicalStatus, CanonicalType, IssueCategory, Priority, Severity 
 import { ISSUE_CATEGORIES, SEVERITY_LABEL, STATUS_LABEL, TYPE_LABEL } from '../types'
 import type { Filter } from '../lib/filter'
 import { isEmptyFilter, suggestName } from '../lib/filter'
+import { isComposing } from '../lib/ime'
 
 const TYPES: CanonicalType[] = ['SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE']
 const STATUSES: CanonicalStatus[] = ['OPEN', 'FOLLOW_UP', 'DONE']
@@ -107,7 +108,7 @@ export function FilterPopover({
         ) : (
           <span className="save-row">
             <input value={name} onChange={e => setName(e.target.value)} autoFocus
-              onKeyDown={e => { if (e.key === 'Enter' && name.trim()) onSave(name.trim()) }}
+              onKeyDown={e => { if (e.key === 'Enter' && !isComposing(e) && name.trim()) onSave(name.trim()) }}
               aria-label="清单名称" />
             <button className="linkish" disabled={!name.trim()} onClick={() => onSave(name.trim())}>保存</button>
           </span>

@@ -58,7 +58,14 @@ export function Sidebar({
         <input
           value={query}
           onChange={e => onQuery(e.target.value)}
-          placeholder="搜索"
+          /* Esc：有词先清词（回到当前列表），没词就松开焦点 */
+          onKeyDown={e => {
+            if (e.key !== 'Escape') return
+            e.stopPropagation()
+            if (query) onQuery('')
+            else e.currentTarget.blur()
+          }}
+          placeholder="搜索（Ctrl+F）"
           aria-label="搜索事项"
         />
         {query && (

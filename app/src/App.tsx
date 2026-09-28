@@ -13,12 +13,13 @@ import { matches, type Filter } from './lib/filter'
 import { type Scenario } from './mock/data'
 import { type NetMode } from './lib/mock-transport'
 import { createBackend } from './lib/backend'
-import { hasBridge, onFocusItem, onQuickAdd } from './lib/ipc-transport'
+import { hasBridge, onFocusItem, onQuickAdd, onUiWarning } from './lib/ipc-transport'
 
 import { useActions, useChangeSubscription, useItems, useSavedFilters, useTemplates } from './lib/queries'
 import { useSyncUi } from './lib/sync-ui'
 import { useRemoteUi } from './lib/remote-ui'
 import { checkSession, isRemotePage } from './lib/http-transport'
+import { loadUiPrefs, saveUiPrefs, type UiPrefsSnapshot } from './lib/ui-prefs'
 import { RemoteLogin } from './components/RemoteLogin'
 
 import { Sidebar, type Page } from './components/Sidebar'
@@ -26,7 +27,10 @@ import { CalendarView } from './components/CalendarView'
 import { StatsView } from './components/StatsView'
 import { SettingsView } from './components/SettingsView'
 import { ListPane, VIEW_TITLE, composeType } from './components/ListPane'
-import { DetailPane } from './components/DetailPane'
+import { DetailPane, type DraftStore } from './components/DetailPane'
+import { dismissAllLayers, escDepth } from './lib/esc-stack'
+import { ItemMenu, SEP, type MenuAction } from './components/ItemMenu'
+import { type MenuAt } from './components/ItemRow'
 import { ConfirmDialog } from './components/Popover'
 import { PhotoViewer } from './components/PhotoViewer'
 import { SystemShapes } from './components/SystemShapes'
@@ -58,6 +62,20 @@ type StartupStatus = {
   reportPath: string
 }
 
+const EMPTY_UI: UiPrefsSnapshot = { prefs: {}, warning: null }
+
+/** 详情关掉（或定位落空）后焦点去哪：原行还在就回原行，不在就落列表容器。 */
+function focusRowOrList(id: string | null): void {
+  if (id) {
+    const row = document.querySelector<HTMLElement>(`.listpane-rows [data-item-id="${CSS.escape(id)}"]`)
+    if (row) { row.focus(); return }
+  }
+  const el = document.querySelector<HTMLElement>('.listpane-rows')
+    ?? document.querySelector<HTMLElement>('.calview')
+    ?? document.querySelector<HTMLElement>('.sidebar-search input')
+  el?.focus()
+}
+
 function StartupGate() {
   const remote = isRemotePage()
   /* **开发态不再整体绕过自检。**
@@ -75,6 +93,10 @@ function StartupGate() {
       ? { ok: true, code: 'READY', summary: '开发/远程后端已就绪', dbPath: '', reportPath: '' }
       : null,
   )
+  /* 界面偏好（主题/页面/列表）跟启动状态一起拿：
+   * 主题要在 AppInner 第一帧之前就铺到 documentElement 上，
+   * 不然深色用户每次启动都闪一下白屏。 */
+  const [ui, setUi] = useState<UiPrefsSnapshot | null>(bypass ? EMPTY_UI : null)
 
   useEffect(() => {
     if (bypass) return
@@ -82,14 +104,17 @@ function StartupGate() {
       setStatus({
         ok: false,
         code: 'PRELOAD_UNAVAILABLE',
-        summary: '主进程接口未注入，业务数据未加载。',
+        summary: '应用界面组件未能加载，请尝试重启应用。',
         dbPath: '',
         reportPath: '',
       })
       return
     }
     let alive = true
-    void window.api.request('app.startupStatus', {}).then(env => {
+    void Promise.all([
+      window.api.request('app.startupStatus', {}),
+      loadUiPrefs(),
+    ]).then(([env, uiSnap]) => {
       if (!alive) return
       if (!env.ok) {
         setStatus({
@@ -101,6 +126,12 @@ function StartupGate() {
         })
         return
       }
+      /* 先铺主题再进业务树——少一帧浅色闪烁 */
+      const theme = uiSnap.prefs.theme
+      if (theme === 'dark' || theme === 'light') {
+        document.documentElement.setAttribute('data-theme', theme)
+      }
+      setUi(uiSnap)
       setStatus(env.value as StartupStatus)
     })
     return () => { alive = false }
@@ -110,7 +141,7 @@ function StartupGate() {
   if (!status.ok) return <StartupFailureScreen status={status} />
   return (
     <QueryClientProvider client={queryClient}>
-      <AppInner />
+      <AppInner initialUi={ui ?? EMPTY_UI} />
     </QueryClientProvider>
   )
 }
@@ -166,9 +197,11 @@ function RemoteGate({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
-function AppInner() {
-  const [view, setView] = useState<ViewKey>('WORK_TASK')
-  const [page, setPage] = useState<Page>('list')
+function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
+  /* M6：主题/页面/内置列表从 ui-state.json 恢复。
+   * 值在 StartupGate 已经校验过一遍，这里只管取默认。 */
+  const [view, setView] = useState<ViewKey>(initialUi.prefs.view ?? 'WORK_TASK')
+  const [page, setPage] = useState<Page>(initialUi.prefs.page ?? 'list')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
@@ -185,13 +218,22 @@ function AppInner() {
    */
   const [quickAddNonce, setQuickAdd] = useState(0)
   const [confirmingBatch, setConfirmingBatch] = useState(false)
+  const [confirmingItem, setConfirmingItem] = useState<string | null>(null)
+  const [menu, setMenu] = useState<{ ids: string[]; at: MenuAt } | null>(null)
   const [viewer, setViewer] = useState<{ itemId: string; index: number } | null>(null)
   const [shapes, setShapes] = useState(false)
+  /* 通知定位来的那条：滚动到位 + 行上闪一下。与 selectedId 分开记——
+   * 用户也可能正好选中了同一条，那不算「通知定位」。 */
+  const [flashId, setFlashId] = useState<string | null>(null)
+  /* 详情文本框的失败草稿存档（R1）：会话级、按 `事项id:字段` 隔离。
+   * 放在 App 而不是 DetailPane——关详情、切条目都只是卸载组件，
+   * 存档必须活得比组件久，「没保存成功的字」才不会跟着丢。 */
+  const [draftStore] = useState<DraftStore>(() => new Map())
 
   // ── DevPanel ──
   const [scenario, setScenario] = useState<Scenario>('normal')
   const [net, setNet] = useState<NetMode>('instant')
-  const [theme, setTheme] = useState<'light' | 'dark'>('light')
+  const [theme, setTheme] = useState<'light' | 'dark'>(initialUi.prefs.theme ?? 'light')
   const [todayOverride, setTodayOverride] = useState(todayKey())
 
   useEffect(() => { document.documentElement.setAttribute('data-theme', theme) }, [theme])
@@ -252,15 +294,58 @@ function AppInner() {
   // 界面就要闪一帧旧分组。
   setToday(todayOverride)
 
+  const toast = useCallback((text: string) => {
+    const id = Date.now() + Math.round(performance.now())
+    setToasts(t => [...t, { id, text }])
+    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 3200)
+  }, [])
+
+  /* 界面偏好落盘：防抖合并，写失败也要让用户知道「没记住」而不是假记住。
+   * 启动值不写回——ref 里记的就是启动值，没变就不发。 */
+  const persistedRef = useRef({ theme, page, view })
+  useEffect(() => {
+    const prev = persistedRef.current
+    if (prev.theme === theme && prev.page === page && prev.view === view) return
+    persistedRef.current = { theme, page, view }
+    saveUiPrefs({ theme, page, view }, toast)
+  }, [theme, page, view, toast])
+
+  /* 偏好文件损坏/写不进磁盘：启动时提示一次，不重复刷。 */
+  const warnedRef = useRef(false)
+  useEffect(() => {
+    if (!warnedRef.current && initialUi.warning) {
+      warnedRef.current = true
+      toast(initialUi.warning)
+    }
+  }, [initialUi.warning, toast])
+
+  /* 运行期间窗口位置/大小写不进磁盘：main 当场推过来（B6）。
+   * 「只报一次、写成功后复位」由 main 的 UiStateStore 管，这里来一条弹一条。 */
+  useEffect(() => onUiWarning(toast), [toast])
+
   /* 点了提醒通知 → main 让界面定位到那一条（阶段 2e）。
    * 先切回列表页再选中：用户可能正停在统计或设置页，
-   * 只 setSelectedId 的话什么都不会发生，那比不响应更让人困惑。 */
+   * 只 setSelectedId 的话什么都不会发生，那比不响应更让人困惑。
+   * 多选/搜索/筛选/弹层一并清掉——它们都可能把目标行挤出结果集，
+   * 弹层（菜单/查看器/确认框）开着还会把定位遮在后面。
+   * 组件内部的弹层（列表的筛选、详情的日期选择器）App 够不着，
+   * 统一走 esc-stack 按栈全部关掉（B2）。 */
   useEffect(() => onFocusItem(id => {
+    dismissAllLayers()
+    noticeId.current = id
     setPage('list')
     setView('all')
     setSavedId(null)
     setQuery('')
+    setFilter({})
+    setSelecting(false)
+    setChecked(new Set())
+    setMenu(null)
+    setViewer(null)
+    setConfirmingItem(null)
+    setConfirmingBatch(false)
     setSelectedId(id)
+    setFlashId(id)
   }), [])
 
   /* 全局快捷键 `Ctrl+Alt+N` → 光标进「添加」框。
@@ -276,20 +361,47 @@ function AppInner() {
     setQuickAdd(n => n + 1)
   }), [])
 
-  // Esc 退出多选
+  /** 通知定位的目标 id。选中集被结果集对账清掉时，只有它能换来一句提示。 */
+  const noticeId = useRef<string | null>(null)
+
+  /* 关详情：焦点还给刚才那一行；行已不在屏上就落回列表容器（M4）。 */
+  const closeDetail = useCallback(() => {
+    setSelectedId(cur => {
+      if (cur) requestAnimationFrame(() => focusRowOrList(cur))
+      return null
+    })
+  }, [])
+
+  /* Esc 分层（冒泡层）：弹层（弹窗/菜单/查看器）在捕获阶段就把 Esc 吃掉了
+   * ——见 lib/esc-stack.ts。能落到这里的只剩「退多选 → 关详情」。 */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && selecting) { setSelecting(false); setChecked(new Set()) }
+      if (e.key !== 'Escape') return
+      if (selecting) { setSelecting(false); setChecked(new Set()); return }
+      if (selectedId) closeDetail()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [selecting])
+  }, [selecting, selectedId, closeDetail])
 
-  const toast = (text: string) => {
-    const id = Date.now() + Math.round(performance.now())
-    setToasts(t => [...t, { id, text }])
-    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 3200)
-  }
+  /* Ctrl/⌘+F → 回列表页并把光标放进搜索框。全局可用，不抢输入框的正字。
+   * **模态开着时让位**：弹层/菜单/查看器在 esc-stack 里挂了号，
+   * 这时全局抢焦点会把「框内搜索/菜单键盘流」打断。 */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || (e.key !== 'f' && e.key !== 'F')) return
+      if (escDepth() > 0) return
+      e.preventDefault()
+      setPage('list')
+      requestAnimationFrame(() => {
+        const input = document.querySelector<HTMLInputElement>('.sidebar-search input')
+        input?.focus()
+        input?.select()
+      })
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
 
   /* 乐观更新 ＋ **只回滚受影响的那几条** ＋ 用 main 返回的权威 Item 对账。
    * 为什么不能用整份快照回滚，见 lib/queries.ts 里 useItemMutation 的注释。 */
@@ -298,7 +410,11 @@ function AppInner() {
   // 稳定回调：避免 ListPane 每次 render 都产生新函数导致 memo 失效
   const actRef = useRef(act)
   useEffect(() => { actRef.current = act })
-  const handleSelect = useCallback((id: string) => setSelectedId(id), [])
+  /* 再点同一行 = 关详情（M1）；焦点留在行上，是点击目标自带的，不用搬。
+   * 键盘路径走 handleNavigate——幂等选中，不带「开关」语义，
+   * 否则方向键顶到边界再按一下会把详情关掉。 */
+  const handleSelect = useCallback((id: string) => setSelectedId(cur => cur === id ? null : id), [])
+  const handleNavigate = useCallback((id: string) => setSelectedId(id), [])
   const handleToggle = useCallback((id: string) => { void actRef.current.toggleDone([id]) }, [])
   const handleCheck = useCallback((id: string) => setChecked(c => {
     const n = new Set(c)
@@ -394,17 +510,138 @@ function AppInner() {
 
   const title = savedId ? (saved.find(f => f.id === savedId)?.name ?? '清单') : VIEW_TITLE[view]
 
+  /* 多选态没有详情：进入多选统一收掉选中项，退出也不自动重开——
+   * 「多选+详情」是个二义性界面（批量操作对着哪一条？），不收会留脏关联。 */
+  useEffect(() => {
+    if (selecting) setSelectedId(null)
+  }, [selecting])
+
   const showsDetail = page === 'list' || page === 'calendar'
+  const detailOpen = showsDetail && selected !== null && !selecting
+
+  /* ── 选中与结果集对账（M4）───────────────────────────────
+   * 详情面板必须属于当前结果集合：切页/换视图/改筛选/条目流出集合，
+   * 都按这张表结算——还在就保留（含收进已闭环分组的），不在了才关掉。
+   * **加载中不结算**：旧结果集先亮着，等数据到了再判，免得闪一下空。 */
+  useEffect(() => {
+    if (!selectedId) return
+    if (page !== 'list' && page !== 'calendar') { setSelectedId(null); return }
+    if (loading) return
+    /* query 走 deferredQuery——通知定位「清搜索→选中」与
+     * 旧 deferredQuery 还在用的那一帧会撞车：对账若抢在
+     * 筛选真正清空前跑，会把刚选中的目标又关掉。
+     * 等 deferredQuery 追平了再结算。 */
+    if (deferredQuery !== query) return
+    const scope = page === 'calendar' ? items : visible
+    if (!scope.some(i => i.id === selectedId)) {
+      if (noticeId.current === selectedId) {
+        noticeId.current = null
+        toast('这条事项已不在列表中（可能已删除）')
+        /* 定位落空时，通知前开着的弹层已收掉；它的触发控件若长在原详情里，
+         * 也随详情一起卸掉了，弹层没处还焦点，会掉到 body（第三轮复检 C1）。
+         * M4：触发控件不在了就用明确的替代焦点——落回列表。
+         * 只在焦点确实丢了时接手，不抢用户正在用的输入框。 */
+        requestAnimationFrame(() => {
+          const a = document.activeElement
+          if (!a || a === document.body) focusRowOrList(null)
+        })
+      }
+      setSelectedId(null)
+    }
+  }, [page, selectedId, loading, visible, items, toast, deferredQuery, query])
+
+  /* 通知定位的行：滚到视口中央 + 闪烁提示。visible 进依赖是因为
+   * 数据可能此刻才到——行渲染出来之前谈不上滚过去。 */
+  useEffect(() => {
+    if (!flashId) return
+    const el = document.querySelector<HTMLElement>(`.listpane-rows [data-item-id="${CSS.escape(flashId)}"]`)
+    if (el) el.scrollIntoView({ block: 'center' })
+    const t = setTimeout(() => setFlashId(null), 1800)
+    return () => clearTimeout(t)
+  }, [flashId, visible])
+
+  /* ── 事项右键菜单（M5）─────────────────────────────────
+   * 动作全部复用现有 act.*，不在菜单里再造一套业务规则。
+   * **作用域永远是「这一条」**——批量操作归批量工具栏（BatchBar），
+   * 右键菜单混进批量分支只会两头出错：用户对着一条右键，
+   * 却看见「删除 5 条」是惊吓，不是便利。
+   * 右键不碰勾选集、也不切多选态——它只决定菜单对着谁。 */
+  const openItemMenu = useCallback((id: string, at: MenuAt) => {
+    if (!selecting) setSelectedId(id)
+    setMenu({ ids: [id], at })
+  }, [selecting])
+
+  const closeMenu = useCallback(() => setMenu(null), [])
+
+  const menuActions = useMemo<MenuAction[]>(() => {
+    if (!menu) return []
+    const it = items.find(i => i.id === menu.ids[0])
+    if (!it) return []
+
+    /* pending 中的条目禁用一切会再写它的动作——
+     * 上一次写入还没落库，再发一笔只会制造「点了没反应/回滚乱跳」。 */
+    const pending = pendingIds.has(it.id)
+    const pendingHint = '正在保存，稍候'
+    const done = it.status === 'DONE'
+    const isNote = !closable(it.type)
+
+    const acts: MenuAction[] = [
+      { key: 'open', label: '查看详情',
+        run: () => { setSelecting(false); setChecked(new Set()); setSelectedId(it.id) } },
+    ]
+    /* 记录（WORK_NOTE）不进闭环——整组状态动作都不出现，
+     * 放一个灰掉的「标记完成」是拿假入口教育用户。 */
+    if (!isNote) {
+      acts.push({ key: 'done', label: done ? '撤销闭环' : '标记完成',
+        disabled: pending, disabledHint: pendingHint,
+        run: () => act.toggleDone([it.id]) })
+      if (!done) {
+        acts.push({ key: 'follow', label: '标记为待跟进',
+          disabled: pending || it.status === 'FOLLOW_UP',
+          disabledHint: pending ? pendingHint : '已经是待跟进',
+          run: () => act.setStatus([it.id], 'FOLLOW_UP') })
+      }
+      acts.push({ key: 'myday', label: isInMyDay(it) ? '移出我的一天' : '加到我的一天',
+        disabled: pending, disabledHint: pendingHint,
+        run: () => act.toggleMyDay([it.id], todayOverride) })
+    }
+    acts.push({ key: 'prio', label: it.priority === 'high' ? '取消高优先级' : '标记为高优先级',
+      disabled: pending, disabledHint: pendingHint,
+      run: () => void act.patch(it.id,
+        { priority: it.priority === 'high' ? 'normal' : 'high' }, '修改优先级') })
+    acts.push(SEP)
+    acts.push({ key: 'multi', label: '多选这条',
+      run: () => { setSelecting(true); setChecked(new Set([it.id])) } })
+    acts.push({ key: 'del', label: '删除…', danger: true,
+      disabled: pending, disabledHint: pendingHint,
+      run: () => setConfirmingItem(it.id) })
+    return acts
+    // act 每次 render 都变，但动作只在菜单打开的那一瞬间被点——
+    // 用最新 act 闭包构建即可；菜单随 state 变化自然重建。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menu, items, pendingIds, todayOverride])
+
+  const menuTitle = menu
+    ? (items.find(i => i.id === menu.ids[0])?.text ?? '').slice(0, 40)
+    : undefined
+
+  /* 切换页/视图/清单时一并清掉：旧详情、多选勾选、搜索词——
+   * 哪一个留下来都会让详情栏指着不属于当前结果集的条目。 */
+  const clearInteraction = useCallback(() => {
+    setSelectedId(null)
+    setSelecting(false)
+    setChecked(new Set())
+  }, [])
 
   return (
-    <div className={`app${showsDetail ? '' : ' no-detail'}`}>
+    <div className={`app${showsDetail ? '' : ' no-detail'}${detailOpen ? '' : ' detail-closed'}`}>
       <Sidebar
         view={view}
         savedId={savedId}
         page={page}
-        onPage={p => { setPage(p); setQuery(''); setSelecting(false); setChecked(new Set()) }}
-        onView={v => { setPage('list'); setView(v); setSavedId(null); setQuery(''); setChecked(new Set()) }}
-        onSaved={id => { setPage('list'); setSavedId(id); setQuery(''); setChecked(new Set()) }}
+        onPage={p => { setPage(p); setQuery(''); clearInteraction() }}
+        onView={v => { setPage('list'); setView(v); setSavedId(null); setQuery(''); clearInteraction() }}
+        onSaved={id => { setPage('list'); setSavedId(id); setQuery(''); clearInteraction() }}
         counts={counts}
         query={query}
         onQuery={setQuery}
@@ -449,15 +686,19 @@ function AppInner() {
         loading={loading}
         selecting={selecting}
         checkedIds={checkedIds}
+        flashId={flashId}
         onSelect={handleSelect}
+        onNavigate={handleNavigate}
         onToggle={handleToggle}
         onCreate={handleCreate}
         onFilter={handleFilter}
         onSaveFilter={handleSaveFilter}
         onToggleSelecting={handleToggleSelecting}
+        onSetSelecting={v => { setSelecting(v); if (!v) setChecked(new Set()) }}
         onCheck={handleCheck}
         onCheckAll={handleCheckAll}
         onOpenPhoto={handleOpenPhoto}
+        onMenu={openItemMenu}
         onBatchStatus={(s: CanonicalStatus) => act.batch(checkedList, 'status', { status: s })}
         onBatchPriority={p => act.batch(checkedList, 'priority', { priority: p ?? 'normal' })}
         // **set 不是 toggle**：按钮叫「加到今天」，用 toggle 会把已经在里面的踢出去
@@ -473,15 +714,24 @@ function AppInner() {
         quickAddNonce={quickAddNonce}
       />}
 
-      {showsDetail && <DetailPane
-        item={selected}
-        onPatch={(patch, label) => selected && act.patch(selected.id, patch, label)}
-        onToggle={() => selected && act.toggleDone([selected.id])}
-        onStatus={s => selected && act.setStatus([selected.id], s)}
-        onToggleMyDay={() => selected && act.toggleMyDay([selected.id], todayOverride)}
-        onDelete={() => selected && act.remove([selected.id])}
-        onOpenPhoto={i => selected && setViewer({ itemId: selected.id, index: i })}
-      />}
+      {/* 详情跟随选中态：没选中就没有这一栏（M1）。
+          窄窗（<1280）时它是浮卡，backdrop 点一下就收。 */}
+      {detailOpen && (
+        <div className="detail-backdrop" onClick={closeDetail} aria-hidden="true" />
+      )}
+      {detailOpen && selected && (
+        <DetailPane
+          item={selected}
+          onPatch={(patch, label) => act.patch(selected.id, patch, label)}
+          onToggle={() => act.toggleDone([selected.id])}
+          onStatus={s => act.setStatus([selected.id], s)}
+          onToggleMyDay={() => act.toggleMyDay([selected.id], todayOverride)}
+          onDelete={() => act.remove([selected.id])}
+          onOpenPhoto={i => setViewer({ itemId: selected.id, index: i })}
+          onClose={closeDetail}
+          drafts={draftStore}
+        />
+      )}
 
       {viewerItem && (
         <PhotoViewer
@@ -493,6 +743,16 @@ function AppInner() {
         />
       )}
 
+      {menu && menuActions.length > 0 && (
+        <ItemMenu
+          x={menu.at.x}
+          y={menu.at.y}
+          title={menuTitle}
+          actions={menuActions}
+          onClose={closeMenu}
+        />
+      )}
+
       {confirmingBatch && (
         <ConfirmDialog
           title={`删除选中的 ${checkedIds.size} 条？`}
@@ -500,6 +760,15 @@ function AppInner() {
           confirmText={`删除 ${checkedIds.size} 条`}
           onConfirm={() => { setConfirmingBatch(false); act.batch(checkedList, 'delete'); setChecked(new Set()) }}
           onCancel={() => setConfirmingBatch(false)}
+        />
+      )}
+
+      {confirmingItem && (
+        <ConfirmDialog
+          title="删除这一条？"
+          body="删除不可撤销，会同时从手机端移除。闭环则随时可以撤销——如果只是做完了，用圆圈就行。"
+          onConfirm={() => { setConfirmingItem(null); act.remove([confirmingItem]); setSelectedId(cur => cur === confirmingItem ? null : cur) }}
+          onCancel={() => setConfirmingItem(null)}
         />
       )}
 

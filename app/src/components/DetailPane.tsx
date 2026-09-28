@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import type { CanonicalStatus, Item, IssueCategory, Severity } from '../types'
 import type { ItemPatch } from '@core/domain/item.ts'
 import { formatBusinessDateTime } from '@core/domain/date.ts'
-import { ISSUE_CATEGORIES, SEVERITY_LABEL, STATUS_LABEL, closable } from '../types'
+import { ISSUE_CATEGORIES, SEVERITY_LABEL, STATUS_LABEL, TYPE_LABEL, closable } from '../types'
 import { isInMyDay, repeatLabel } from '../lib/item'
 import { IconCheck } from './icons'
 import { CompletionButton, type CompletionHandle } from './CompletionButton'
 import { Popover, ConfirmDialog } from './Popover'
 import { DatePicker, RepeatPicker, RemindPicker, dueLabel, remindLabel } from './pickers'
 import { PhotoThumb } from './PhotoImage'
+import { isComposing } from '../lib/ime'
 
 type PickerKind = 'due' | 'repeat' | 'remind'
 
@@ -31,60 +32,188 @@ const stamp = formatBusinessDateTime
  * 一个容易漏的细节：编辑期间外部数据可能变（广播回来、别的窗口改了）。
  * **正在编辑时不能拿外部值覆盖用户敲的字**，否则光标会跳、内容会被吞。
  * 所以只在「没在编辑」时才跟随外部值。
+ *
+ * ## 失败草稿（R1）
+ *
+ * 提交是异步的，失败时外部值会被乐观回滚打回原样。
+ * 若草稿只活在组件 state 里，回滚那一刻 `external` 一变、
+ * 「跟随外部值」的 effect 就把用户敲的字盖掉了——输入直接丢。
+ *
+ * 所以多一层**会话级草稿存档**：`store` 按 `事项id:字段` 存着
+ * 「提交过但没成功」的内容。提交失败→留在存档里，界面不回退；
+ * 下次失焦提交成功、或用户按 Esc 明确放弃，才清掉。
+ * 存档在 App 层、按 id 隔离——切条目、关详情、换页面都不会串也不会丢。
+ *
+ * ## 提交代次（B1）
+ *
+ * 同一个字段可以有几笔提交同时在路上（改完失焦、再改再失焦；或卸载时交出一笔、重开又交一笔）。
+ * 所以存档只认**最新一笔**的结果：
+ *   · 最新一笔成功才清档；旧的成功回来时，之后已经有新提交，不许动存档；
+ *   · 最新一笔失败，确保它的内容留在存档里；
+ *   · 有提交在路上时，「没改字的失焦」和 Esc 都不清档——显示值等于乐观值，
+ *     不等于权威保存成功，那一笔还可能失败。
+ * 代次账本挂在存档对象上（WeakMap），和存档同寿命，组件卸载再重开也认得出旧提交。
  */
-function useDraft(external: string, commit: (v: string) => void) {
-  const [draft, setDraft] = useState(external)
-  const editing = useRef(false)
+export type DraftStore = Map<string, string>
 
+type DraftLedger = { latest: number; inflight: number }
+const LEDGERS = new WeakMap<DraftStore, Map<string, DraftLedger>>()
+function ledgerOf(store: DraftStore, key: string): DraftLedger {
+  let byKey = LEDGERS.get(store)
+  if (!byKey) { byKey = new Map(); LEDGERS.set(store, byKey) }
+  let l = byKey.get(key)
+  if (!l) { l = { latest: 0, inflight: 0 }; byKey.set(key, l) }
+  return l
+}
+
+/** 先存档再提交；结果回来时只有最新一笔有权动存档。 */
+function submitDraft(store: DraftStore, key: string, v: string, commit: (v: string) => Promise<boolean>): void {
+  const l = ledgerOf(store, key)
+  const gen = ++l.latest
+  l.inflight++
+  store.set(key, v)
+  let result: Promise<boolean>
+  try { result = Promise.resolve(commit(v)) } catch { result = Promise.resolve(false) }
+  void result
+    .then(ok => ok !== false, () => false)
+    .then(ok => {
+      l.inflight--
+      if (gen !== l.latest) return
+      if (ok) store.delete(key)
+      else store.set(key, v)
+    })
+}
+
+function useDraft(
+  external: string, storeKey: string, store: DraftStore,
+  commit: (v: string) => Promise<boolean>,
+) {
+  /* 初始值：存档里的失败草稿优先于外部值——这条上次没存进去。 */
+  const [draft, setDraft] = useState(() => store.get(storeKey) ?? external)
+  const editing = useRef(false)
+  /* Esc 取消标记：先记在 ref 里，随后的 blur 读到它就知道「这次失焦不许提交」。 */
+  const cancelled = useRef(false)
+  /* 卸载兜底要拿到最后一帧的值——cleanup 闭包捕获的是注册那次 render 的
+   * draft/external，不是卸载前的。ref 在 effect 里跟着 render 走才拿得到
+   * 最新值（渲染期写 ref 会被 react-compiler lint 拦下）。 */
+  const latest = useRef({ draft, external, commit })
+  useEffect(() => { latest.current = { draft, external, commit } })
+
+  /* 跟随外部值的两个前提：没在编辑 **且** 没有失败草稿在等重试。
+   * 后者正是「回滚不吞字」的关键——存档里有稿时旧值不许盖上来。 */
   useEffect(() => {
-    if (!editing.current) setDraft(external)
-  }, [external])
+    if (!editing.current && !store.has(storeKey)) setDraft(external)
+  }, [external, store, storeKey])
+
+  /* 详情整个被关掉（切页/清空选中）时 onBlur 不会跑。
+   * 编辑中且有改动就交出去；**先存档再提交**——若失败，回滚带来的
+   * external 变化会走上面那个 effect，那时存档里已有稿，不会被盖掉。 */
+  useEffect(() => () => {
+    const { draft: d, external: ext, commit: c } = latest.current
+    const v = d.trim()
+    if (cancelled.current || !editing.current || v === ext.trim()) return
+    submitDraft(store, storeKey, v, c)
+  }, [store, storeKey])
+
+  /* Esc 取消：放弃这次编辑（连带放弃上次失败留下的草稿），**不提交**。
+   * 取消只改本地状态；随后的 blur 走 cancelled 分支，不会误当成提交。
+   * 已经交出去、还在路上的那一笔不属于「这次编辑」，它的存档不清。 */
+  const cancel = () => {
+    cancelled.current = true
+    editing.current = false
+    if (ledgerOf(store, storeKey).inflight === 0) store.delete(storeKey)
+    setDraft(external)
+  }
 
   return {
     value: draft,
+    /** 存档里有失败草稿在等重试——给界面一个「未保存」标记用 */
+    pending: store.has(storeKey),
+    cancel,
     onFocus: () => { editing.current = true },
     onChange: (v: string) => setDraft(v),
     onBlur: () => {
       editing.current = false
+      if (cancelled.current) { cancelled.current = false; setDraft(external); return }
       const v = draft.trim()
       // 没变就不写。不判这一条的话，点进点出都会产生一条 edit_log
-      if (v !== external.trim()) commit(v)
-      else setDraft(external)
+      // 有提交在路上时，和乐观值相等不代表已保存——存档留给那一笔的结果处理
+      if (v === external.trim()) {
+        if (ledgerOf(store, storeKey).inflight === 0) { store.delete(storeKey); setDraft(external) }
+        return
+      }
+      /* 先存档再提交：失败时存档留着，回滚的旧值盖不掉界面上的草稿；
+       * 成功才清档，权威值随后经 external 回来（内容相同，无感）。 */
+      submitDraft(store, storeKey, v, commit)
     },
   }
 }
 
 export function DetailPane({
-  item, onPatch, onToggle, onStatus, onToggleMyDay, onDelete, onOpenPhoto,
+  item, onPatch, onToggle, onStatus, onToggleMyDay, onDelete, onOpenPhoto, onClose, drafts,
 }: {
   item: Item | null
-  onPatch: (patch: ItemPatch, label: string) => void
+  onPatch: (patch: ItemPatch, label: string) => Promise<boolean>
   onToggle: () => void
   onStatus: (s: CanonicalStatus) => void
   onToggleMyDay: () => void
   onDelete: () => void
   onOpenPhoto: (i: number) => void
+  onClose: () => void
+  /** 失败草稿存档（会话级，按 `id:字段` 隔离）。归 App 持有——
+   *  关掉详情、切条目都不该把它弄丢。 */
+  drafts: DraftStore
+}) {
+  /* 无选中时整块不渲染——M1 之后详情栏跟随选中态，不再常驻占位。 */
+  if (!item) return null
+
+  return (
+    <section className="detailpane" aria-label="详情">
+      {/* 顶条不参与 remount：类型标签 + 关闭按钮是稳定的，不该跟着切换动一次。 */}
+      <div className="detail-head">
+        <span className="tag-chip">{TYPE_LABEL[item.type]}</span>
+        <button className="detail-close" onClick={onClose} aria-label="关闭详情" title="关闭详情（Esc）">✕</button>
+      </div>
+      {/* key=item.id：换一条就重挂整棵子树——
+          草稿、弹层、确认框全部按条目归零，物理上杜绝「上一条的草稿写进这一条」。 */}
+      <DetailItem
+        key={item.id}
+        item={item}
+        onPatch={onPatch}
+        onToggle={onToggle}
+        onStatus={onStatus}
+        onToggleMyDay={onToggleMyDay}
+        onDelete={onDelete}
+        onOpenPhoto={onOpenPhoto}
+        drafts={drafts}
+      />
+    </section>
+  )
+}
+
+/** 详情主体。M2 的层次：标题与主操作 → 正文（备注/照片）→ 重要属性 → 次要属性 → 操作记录。 */
+function DetailItem({
+  item, onPatch, onToggle, onStatus, onToggleMyDay, onDelete, onOpenPhoto, drafts,
+}: {
+  item: Item
+  onPatch: (patch: ItemPatch, label: string) => Promise<boolean>
+  onToggle: () => void
+  onStatus: (s: CanonicalStatus) => void
+  onToggleMyDay: () => void
+  onDelete: () => void
+  onOpenPhoto: (i: number) => void
+  drafts: DraftStore
 }) {
   const [picker, setPicker] = useState<{ kind: PickerKind; rect: DOMRect } | null>(null)
   const [confirming, setConfirming] = useState(false)
   const completionRef = useRef<CompletionHandle>(null)
 
-  /* 两个文本框走本地草稿，失焦才提交。理由见 useDraft 的注释。
-   * hooks 必须在任何 return 之前调 —— 下面有个 `if (!item) return`，
-   * 所以这里用 `item?.` 兜住 null，不能挪到那之后。 */
-  const title = useDraft(item?.text ?? '', v => onPatch({ text: v }, '修改标题'))
-  const note = useDraft(item?.note ?? '', v => onPatch({ note: v }, '修改备注'))
-
-  if (!item) {
-    return (
-      <section className="detailpane">
-        <div className="detail-empty">
-          选中一条事项查看详情
-          <br /><span style={{ fontSize: 12 }}>三类共用同一套详情组件，只是槽位不同</span>
-        </div>
-      </section>
-    )
-  }
+  /* 两个文本框走本地草稿，失焦（或整个详情卸载）才提交。理由见 useDraft 的注释。
+   * 存档键 `id:字段`：A 的失败草稿绝不会写进 B，关详情再开还能找回。 */
+  const title = useDraft(item.text, `${item.id}:text`, drafts,
+    v => onPatch({ text: v }, '修改标题'))
+  const note = useDraft(item.note ?? '', `${item.id}:note`, drafts,
+    v => onPatch({ note: v }, '修改备注'))
 
   const done = item.status === 'DONE'
   const isNote = !closable(item.type)
@@ -101,15 +230,18 @@ export function DetailPane({
     onPatch({ steps: [...(item.steps ?? []), { id: `s${Date.now()}`, text: t, done: false }] }, '添加步骤')
   }
 
-  return (
-    <section className="detailpane" aria-label="详情">
-      <div key={`detail-scroll-${item.id}`} className="detail-scroll motion-detail-enter">
+  /* 「更多属性」有没有东西可放——没有就整张卡不渲染，不留一张只有一个字段的孤卡 */
+  const hasMore = !isNote || item.type === 'WORK_TASK'
 
-        {/* ── 标题 + 步骤 ── */}
-        <div className="card">
+  return (
+    <>
+      <div className="detail-scroll motion-detail-enter">
+
+        {/* ── 标题与主操作 ── */}
+        <div className="card detail-hero">
           <div className={`detail-title${done ? ' done' : ''}`}>
             {!isNote && (
-              <CompletionButton key={item.id} ref={completionRef} done={done} onToggle={onToggle} />
+              <CompletionButton ref={completionRef} done={done} onToggle={onToggle} />
             )}
             <textarea
               value={title.value}
@@ -118,9 +250,12 @@ export function DetailPane({
               onChange={e => title.onChange(e.target.value)}
               onBlur={title.onBlur}
               onKeyDown={e => {
-                // 回车提交、Esc 放弃 —— 标题是单行语义，别让它变成多行编辑器
-                if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur() }
-                if (e.key === 'Escape') { title.onChange(item.text); e.currentTarget.blur() }
+                // 回车提交、Esc 放弃 —— 标题是单行语义，别让它变成多行编辑器。
+                // **组词中的 Enter 是选字键**（isComposing），不许拿去提交。
+                // stopPropagation：这个 Esc 已经被「放弃编辑」消费了，
+                // 不能再冒到 App 去把关详情也顺手做了。
+                if (e.key === 'Enter' && !e.shiftKey && !isComposing(e)) { e.preventDefault(); e.currentTarget.blur() }
+                if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); title.cancel(); e.currentTarget.blur() }
               }}
               aria-label="标题"
             />
@@ -143,7 +278,8 @@ export function DetailPane({
                 <input
                   placeholder="添加步骤"
                   onKeyDown={e => {
-                    if (e.key === 'Enter') { addStep(e.currentTarget.value); e.currentTarget.value = '' }
+                    // 组词中的 Enter 是选字，不是「添加步骤」
+                    if (e.key === 'Enter' && !isComposing(e)) { addStep(e.currentTarget.value); e.currentTarget.value = '' }
                   }}
                   aria-label="添加步骤"
                 />
@@ -152,7 +288,44 @@ export function DetailPane({
           )}
         </div>
 
-        {/* ── 属性 ── */}
+        {/* ── 正文：备注独立成区，不混进属性行 ── */}
+        <div className="card">
+          <div className="card-row card-note-head">
+            <span className="k">备注</span>
+            {note.pending && <span className="draft-pending">未保存</span>}
+          </div>
+          <textarea className="note-area" value={note.value}
+            placeholder="添加备注"
+            onFocus={note.onFocus}
+            onChange={e => note.onChange(e.target.value)}
+            /* Esc：放弃这次编辑并停在这一层——不穿透去关详情 */
+            onKeyDown={e => {
+              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); note.cancel(); e.currentTarget.blur() }
+            }}
+            onBlur={note.onBlur} />
+        </div>
+
+        {/* ── 照片：有就属于主内容区 ── */}
+        {item.photos.length > 0 && (
+          <div className="card">
+            <div className="card-row" style={{ borderBottom: 0, paddingBottom: 0 }}>
+              <span className="k">照片</span>
+              <span className="v num" style={{ color: 'var(--text-3)', fontSize: 'var(--fs-xs)' }}>
+                {item.photos.length} 张
+              </span>
+            </div>
+            <div className="photo-grid">
+              {item.photos.map((refPath, i) => (
+                <button key={i} className="thumb photo-thumb-button" aria-label={`查看第 ${i + 1} 张照片`}
+                  onClick={() => onOpenPhoto(i)}>
+                  <PhotoThumb key={`${item.id}:${refPath}:${i}`} itemId={item.id} refPath={refPath} index={i} alt={`第 ${i + 1} 张照片`} />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ── 重要属性：状态、截止、提醒这类每天都动的 ── */}
         <div className="card">
           {!isNote && (
             <div className="card-row">
@@ -165,15 +338,6 @@ export function DetailPane({
                 ))}
               </span>
             </div>
-          )}
-
-          {!isNote && (
-            <button className="card-row" onClick={onToggleMyDay}>
-              <span className="k">我的一天</span>
-              <span className={`v${isInMyDay(item) ? '' : ' placeholder'}`}>
-                {isInMyDay(item) ? '已加入 · 点此移出' : '加到我的一天'}
-              </span>
-            </button>
           )}
 
           {item.type === 'SITE_ISSUE' && (
@@ -214,6 +378,27 @@ export function DetailPane({
                 <span className={`v${item.remindAt ? '' : ' placeholder'}`}>{remindLabel(item.remindAt)}</span>
               </button>
 
+              <button className="card-row" onClick={onToggleMyDay}>
+                <span className="k">我的一天</span>
+                <span className={`v${isInMyDay(item) ? '' : ' placeholder'}`}>
+                  {isInMyDay(item) ? '已加入 · 点此移出' : '加到我的一天'}
+                </span>
+              </button>
+            </>
+          )}
+
+          {isNote && (
+            <div className="card-row">
+              <span className="k">日期</span>
+              <span className="v num">{item.businessDate.replace(/-/g, '/')}</span>
+            </div>
+          )}
+        </div>
+
+        {/* ── 更多属性：优先级、重复这类偶尔才动的，视觉退一档 ── */}
+        {hasMore && (
+          <div className="card card-more">
+            {!isNote && (
               <div className="card-row">
                 <span className="k">优先级</span>
                 <span className="v segment">
@@ -223,68 +408,42 @@ export function DetailPane({
                     onClick={() => onPatch({ priority: 'high' }, '修改优先级')}>⚑ 高</button>
                 </span>
               </div>
-            </>
-          )}
+            )}
 
-          {item.type === 'WORK_TASK' && (
-            <button className="card-row" onClick={open('repeat')}>
-              <span className="k">重复</span>
-              <span className={`v${item.repeat ? '' : ' placeholder'}`}>
-                {item.repeat ? repeatLabel(item.repeat) : '不重复'}
-              </span>
-            </button>
-          )}
+            {item.type === 'WORK_TASK' && (
+              <button className="card-row" onClick={open('repeat')}>
+                <span className="k">重复</span>
+                <span className={`v${item.repeat ? '' : ' placeholder'}`}>
+                  {item.repeat ? repeatLabel(item.repeat) : '不重复'}
+                </span>
+              </button>
+            )}
 
-          {isNote && (
-            <div className="card-row">
-              <span className="k">日期</span>
-              <span className="v num">{item.businessDate.replace(/-/g, '/')}</span>
-            </div>
-          )}
-
-          <div className="card-row" style={{ alignItems: 'flex-start' }}>
-            <span className="k" style={{ paddingTop: 6 }}>备注</span>
-            <textarea className="note-area" value={note.value}
-              placeholder="添加备注"
-              onFocus={note.onFocus}
-              onChange={e => note.onChange(e.target.value)}
-              onBlur={note.onBlur} />
-          </div>
-        </div>
-
-        {/* ── 照片 ── */}
-        {item.photos.length > 0 && (
-          <div className="card">
-            <div className="card-row" style={{ borderBottom: 0, paddingBottom: 0 }}>
-              <span className="k">照片</span>
-              <span className="v num" style={{ color: 'var(--text-3)', fontSize: 'var(--fs-xs)' }}>
-                {item.photos.length} 张
-              </span>
-            </div>
-            <div className="photo-grid">
-              {item.photos.map((refPath, i) => (
-                <button key={i} className="thumb photo-thumb-button" aria-label={`查看第 ${i + 1} 张照片`}
-                  onClick={() => onOpenPhoto(i)}>
-                  <PhotoThumb key={`${item.id}:${refPath}:${i}`} itemId={item.id} refPath={refPath} index={i} alt={`第 ${i + 1} 张照片`} />
-                </button>
-              ))}
-            </div>
+            {!isNote && (
+              <div className="card-row">
+                <span className="k">日期</span>
+                <span className="v num">{item.businessDate.replace(/-/g, '/')}</span>
+              </div>
+            )}
           </div>
         )}
 
-        {/* ── 时间线 ── */}
-        <div className="card">
+        {/* ── 操作记录：默认收拢，审计信息不该日常占位。
+             原生 details/summary 自带键盘开关与展开态，不必再造一套。 ── */}
+        <details className="card card-log">
+          <summary className="card-log-head">操作记录</summary>
           {[...item.timeline].reverse().slice(0, 6).map(t => (
             <div key={t.id} className="timeline-entry">
               <time>{stamp(t.atMs)}</time>
               <span>{t.content}</span>
             </div>
           ))}
-        </div>
+        </details>
       </div>
 
-      <div key={`detail-foot-${item.id}`} className="detail-foot motion-detail-enter motion-detail-foot">
+      <div className="detail-foot">
         <span className="num">创建于 {stamp(item.createdAtMs)}</span>
+        {(title.pending || note.pending) && <span className="draft-pending">有未保存的修改</span>}
         <button className="danger" onClick={() => setConfirming(true)} aria-label="删除">🗑 删除</button>
       </div>
 
@@ -325,6 +484,6 @@ export function DetailPane({
           onCancel={() => setConfirming(false)}
         />
       )}
-    </section>
+    </>
   )
 }

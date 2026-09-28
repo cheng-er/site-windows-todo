@@ -5,7 +5,7 @@
  * （`build/check-boundaries.mjs` 会拦住 main 直接碰 node:sqlite。）
  */
 
-import { app, Menu, safeStorage, BrowserWindow, dialog, globalShortcut, shell } from 'electron'
+import { app, Menu, safeStorage, BrowserWindow, dialog, globalShortcut, screen, shell } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { dirname, extname, join } from 'node:path'
@@ -20,6 +20,8 @@ import { TemplateService } from '@core/service/templates.ts'
 import { Rpc } from '@core/rpc.ts'
 import { runBackupCheck, runSelfCheck, type SelfCheckReport } from '@core/selfcheck.ts'
 import { broadcastChange, installIpc, trustWindow, type StartupStatusView } from './ipc.ts'
+import { UiStateStore, defaultUiState, planWindow } from './ui-state.ts'
+import { installWindowReveal, persistWindowBounds } from './window-restore.ts'
 import { focusItem, startReminderScheduler } from './reminder-scheduler.ts'
 import { SyncScheduler } from './sync-scheduler.ts'
 import { createWebdavClient, davFor } from '@core/sync/webdav.ts'
@@ -109,10 +111,21 @@ function main(): void {
       return
     }
 
+    /* 界面偏好要在建窗口之前读出来——窗口尺寸就是它管的。
+     * 它跟数据库成败无关：库坏了照样要记住窗口在哪儿。 */
+    uiState = new UiStateStore(app.getPath('userData'))
+
     const bootResult = openDatabase()
     boot = bootResult.ok ? bootResult.boot : null
     const win = createWindow()
     trustWindow(win)
+    /* 运行期间窗口几何写失败：当场告诉界面一次（B6）。
+     * 页面还在加载时送不到——返回 false，UiStateStore 会把它留给界面启动时的 getUiState。 */
+    uiState.onWriteError(message => {
+      if (win.isDestroyed() || win.webContents.isLoading()) return false
+      win.webContents.send('app:ui-warning', message)
+      return true
+    })
 
     installIpc({
         rpc: boot?.rpc ?? null,
@@ -137,6 +150,15 @@ function main(): void {
             bootResult.ok ? join(app.getPath('userData'), 'startup-check.json') : bootResult.failure.reportPath,
           ),
           quit: () => { quitting = true; app.quit() },
+        },
+        uiState: {
+          /* uiState 先于窗口建好，这里不可能还是 null；
+           * 真拿不到时给空偏好，renderer 按默认走，不让偏好问题升级成启动失败。 */
+          load: () => uiState?.view() ?? { prefs: {}, warning: null },
+          save: (patch) => {
+            if (!uiState) return { prefs: {}, warning: null }
+            return uiState.savePrefs(patch)
+          },
         },
         devUrl: DEV_URL,
         windows: () => BrowserWindow.getAllWindows(),
@@ -210,6 +232,9 @@ function main(): void {
 
   app.on('will-quit', () => {
     globalShortcut.unregisterAll()
+    /* 退出路径上 close 不一定都走到（比如 SYNCCHECK 直接 quit）。
+     * 这里兜底强写一次——防抖挂着的最后一版不能丢。 */
+    uiState?.flush()
     tray?.destroy()
     stopAutomaticBackupScheduler?.()
     /* **退出必须关掉监听端口。** 不关的话进程虽然退了，
@@ -253,6 +278,8 @@ type BootResult =
 let boot: Boot | null = null
 let tray: AppTray | null = null
 let remote: RemoteServer | null = null
+/** ui-state.json 的唯一写者。建窗口前就存在，所以 createWindow 可以直接读。 */
+let uiState: UiStateStore | null = null
 /** 真的要退出了吗。不设这个的话托盘的「退出」会被 close 事件拦回去。 */
 let quitting = false
 
@@ -603,11 +630,20 @@ function once(win: BrowserWindow): Promise<void> {
 }
 
 function createWindow(): BrowserWindow {
+  /* ── 窗口几何恢复（任务单 M6）─────────────────────────────
+   * 存下来的位置不一定还能用：外接屏拔了、分辨率降了都可能把它放成离屏。
+   * planWindow（ui-state.ts）负责夹回当前工作区，够不着的位置直接丢给系统居中。 */
+  const savedWindow = uiState?.state.window ?? defaultUiState().window
+  const workAreas = screen.getAllDisplays().map(d => d.workArea)
+  const { bounds, minWidth, minHeight } = planWindow(savedWindow, workAreas, screen.getPrimaryDisplay().workArea)
+
   const win = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 1024,
-    minHeight: 640,
+    width: bounds.width,
+    height: bounds.height,
+    /* 位置没存（或被判定离屏丢弃）就不传——Electron 会交给系统摆到默认位 */
+    ...(bounds.x !== undefined && bounds.y !== undefined ? { x: bounds.x, y: bounds.y } : {}),
+    minWidth,
+    minHeight,
     show: false,
     backgroundColor: '#fafafa',   // 与 tokens.css 的 --bg-app 一致，避免白闪
     title: '工程记录',
@@ -622,10 +658,31 @@ function createWindow(): BrowserWindow {
   })
 
   /* 开机自启拉起来的那次不弹窗口，直接待在托盘里。
-   * 开机时一堆窗口同时弹很烦，而这个应用常驻托盘本来就够用。 */
-  win.once('ready-to-show', () => { if (!startedHidden()) win.show() })
+   * 最大化要在首次可见之前补——细节与「为什么 ready-to-show 不够」
+   * 写在 window-restore.ts（R9），那里把顺序做成了可测的调用链。 */
+  const reveal = installWindowReveal(win, { maximized: bounds.maximized, startedHidden })
+
+  /* ── 窗口几何保存 ─────────────────────────────────────────
+   * move/resize 拖动时会连发，这里合进 UiStateStore 的防抖写。
+   * 什么时候该存、存什么，见 window-restore.ts 的 persistWindowBounds。 */
+  const persistBounds = (): void => {
+    if (uiState) persistWindowBounds(win, uiState, reveal)
+  }
+  let boundsTimer: ReturnType<typeof setTimeout> | null = null
+  const schedulePersist = (): void => {
+    if (boundsTimer) clearTimeout(boundsTimer)
+    boundsTimer = setTimeout(() => { boundsTimer = null; persistBounds() }, 350)
+  }
+  win.on('resize', schedulePersist)
+  win.on('move', schedulePersist)
+  win.on('maximize', schedulePersist)
+  win.on('unmaximize', schedulePersist)
 
   win.on('close', (e) => {
+    /* 关窗前最后一存：拖动防抖可能还挂着，关窗后没机会再写。 */
+    if (boundsTimer) { clearTimeout(boundsTimer); boundsTimer = null }
+    persistBounds()
+    uiState?.flush()
     if (quitting) return
     if (!tray || !boot) return
     e.preventDefault()

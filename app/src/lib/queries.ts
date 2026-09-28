@@ -214,7 +214,9 @@ export interface Actions {
   batch(ids: string[], op: BatchOp, arg?: { status?: CanonicalStatus; priority?: Priority }): void
   saveFilter(input: { id?: string; name: string; filter: Filter }): void
   deleteFilter(id: string): void
-  patch(id: string, p: ItemPatch, label: string): void
+  /* true=落库成功；false=失败（回滚与报错已在内部完成）。
+   * 详情草稿要拿这个结果决定「失败草稿是否继续留着等重试」。 */
+  patch(id: string, p: ItemPatch, label: string): Promise<boolean>
   remove(ids: string[]): void
   /** 导出。三种格式都走同一条：main 弹保存对话框、写文件。 */
   exportFile(format: 'csv' | 'markdown' | 'json'): void
@@ -298,9 +300,12 @@ export function useActions(
     void mutateRaw('items.delete', { id: ids[0] }, '删除', ids.slice(1))
   }, [mutateRaw])
 
-  /** 改字段。**乐观**——它只动一条的内容，边界干净。 */
-  const patch = useCallback((id: string, p: ItemPatch, label: string) => {
-    m.mutate({
+  /** 改字段。**乐观**——它只动一条的内容，边界干净。
+   *  返回成败给详情草稿用：失败时草稿要留着等重试，不是跟着回滚一起消失。 */
+  const patch = useCallback((id: string, p: ItemPatch, label: string): Promise<boolean> => {
+    /* mutateAsync 才能把成败带回调用方；错误提示仍在 mutation 的 onError 里弹，
+     * 这里不重复 toast。 */
+    return m.mutateAsync({
       method: 'items.patch', ids: [id], label,
       params: () => p as Record<string, unknown>,
       optimistic: it => {
@@ -310,7 +315,7 @@ export function useActions(
         }
         return next
       },
-    })
+    }).then(() => true, () => false)
   }, [m])
 
   /**

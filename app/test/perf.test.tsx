@@ -35,15 +35,15 @@ describe('大列表性能与动效边界', () => {
     // React 19 memo 的 $$typeof 为 Symbol.for('react.memo')
     expect(String(memoType)).toContain('memo')
     // 进一步验证稳定回调：ListPane 的 rowOf 直接透传 onSelect/onToggle/onCheck/onOpenPhoto，不再创建内联箭头
-    // 通过检查源码已改为 onSelect={onSelect} 等，此处仅验证 ItemRow 接收 id 回调签名
+    // 通过检查源码已改为 onSelect={onSelect} onNavigate={vi.fn()} 等，此处仅验证 ItemRow 接收 id 回调签名
     const item = makeItem('t1', '任务一')
     const onSelect = vi.fn()
     const { rerender } = render(
-      <ItemRow item={item} view="WORK_TASK" selected={false} pending={false} selecting={false} checked={false} onSelect={onSelect} onToggle={vi.fn()} onCheck={vi.fn()} onOpenPhoto={vi.fn()} />,
+      <ItemRow item={item} view="WORK_TASK" selected={false} pending={false} selecting={false} checked={false} onSelect={onSelect} onNavigate={vi.fn()} onToggle={vi.fn()} onCheck={vi.fn()} onOpenPhoto={vi.fn()} focusable={false} onCheckRange={vi.fn()} onEnterMulti={vi.fn()} onMenu={vi.fn()} onFocusRow={vi.fn()} />,
     )
     // 相同 props 重渲染不应导致 onSelect 被调用
     rerender(
-      <ItemRow item={item} view="WORK_TASK" selected={false} pending={false} selecting={false} checked={false} onSelect={onSelect} onToggle={vi.fn()} onCheck={vi.fn()} onOpenPhoto={vi.fn()} />,
+      <ItemRow item={item} view="WORK_TASK" selected={false} pending={false} selecting={false} checked={false} onSelect={onSelect} onNavigate={vi.fn()} onToggle={vi.fn()} onCheck={vi.fn()} onOpenPhoto={vi.fn()} focusable={false} onCheckRange={vi.fn()} onEnterMulti={vi.fn()} onMenu={vi.fn()} onFocusRow={vi.fn()} />,
     )
     expect(onSelect).not.toHaveBeenCalled()
   })
@@ -55,13 +55,13 @@ describe('大列表性能与动效边界', () => {
     const onCheck = vi.fn()
     const onOpenPhoto = vi.fn()
     const { rerender, container } = render(
-      <ListPane view="WORK_TASK" title="待办" items={items} query="" filter={{}} tags={[]} selectedId="a" pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={onSelect} onToggle={onToggle} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onCheck={onCheck} onCheckAll={vi.fn()} onOpenPhoto={onOpenPhoto} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
+      <ListPane view="WORK_TASK" title="待办" items={items} query="" filter={{}} tags={[]} selectedId="a" pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={onSelect} onNavigate={vi.fn()} onToggle={onToggle} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onSetSelecting={vi.fn()} onCheck={onCheck} onCheckAll={vi.fn()} onOpenPhoto={onOpenPhoto} onMenu={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
     )
     const rowsBefore = [...container.querySelectorAll<HTMLElement>('[data-item-id]')].map(el => el.dataset['itemId'])
     expect(rowsBefore).toEqual(['a', 'b', 'c'])
     // 选中从 a 切到 b，未选中的 c 不应因回调重建而被视为变化（通过稳定回调保证 memo 生效）
     rerender(
-      <ListPane view="WORK_TASK" title="待办" items={items} query="" filter={{}} tags={[]} selectedId="b" pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={onSelect} onToggle={onToggle} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onCheck={onCheck} onCheckAll={vi.fn()} onOpenPhoto={onOpenPhoto} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
+      <ListPane view="WORK_TASK" title="待办" items={items} query="" filter={{}} tags={[]} selectedId="b" pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={onSelect} onNavigate={vi.fn()} onToggle={onToggle} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onSetSelecting={vi.fn()} onCheck={onCheck} onCheckAll={vi.fn()} onOpenPhoto={onOpenPhoto} onMenu={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
     )
     const selected = container.querySelector('[data-item-id="b"]')
     expect(selected).toHaveAttribute('aria-selected', 'true')
@@ -72,7 +72,7 @@ describe('大列表性能与动效边界', () => {
   test('搜索标题、命中数与列表使用同一份 query，口径一致', () => {
     const items = [makeItem('1', 'apple'), makeItem('2', 'banana'), makeItem('3', 'Apple pie')]
     const { container } = render(
-      <ListPane view="all" title="全部" items={items.filter(it => it.text.toLowerCase().includes('apple'))} query="apple" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
+      <ListPane view="all" title="全部" items={items.filter(it => it.text.toLowerCase().includes('apple'))} query="apple" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onNavigate={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onSetSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onMenu={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
     )
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('搜索「apple」')
     expect(container.textContent).toContain('命中 2 条')
@@ -84,7 +84,7 @@ describe('大列表性能与动效边界', () => {
     const openItem = makeItem('open1', '未闭环', { dueAt: t } as Partial<Item>)
     const doneItem = makeItem('done1', '已闭环', { status: 'DONE' as const } as Partial<Item>)
     const { container } = render(
-      <ListPane view="WORK_TASK" title="待办" items={[openItem, doneItem]} query="" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
+      <ListPane view="WORK_TASK" title="待办" items={[openItem, doneItem]} query="" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onNavigate={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onSetSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onMenu={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
     )
     // 未闭环应在分组中，已闭环应在折叠按钮后（默认折叠不显示）
     expect(container.textContent).toContain('已闭环 1')
@@ -107,7 +107,7 @@ describe('大列表性能与动效边界', () => {
     // 小列表：3 条，顺序变化应触发 FLIP（同一 motionKey 内）
     const small = [makeItem('1', 'A'), makeItem('2', 'B'), makeItem('3', 'C')]
     const { rerender } = render(
-      <ListPane view="WORK_TASK" title="待办" items={small} query="" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
+      <ListPane view="WORK_TASK" title="待办" items={small} query="" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onNavigate={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onSetSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onMenu={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
     )
     // mock 首次测量后的位置：通过 getBoundingClientRect 返回不同 top
     const rectSpy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
@@ -119,7 +119,7 @@ describe('大列表性能与动效边界', () => {
     // 触发重排：同一视图内顺序反转
     const reordered = [makeItem('3', 'C'), makeItem('2', 'B'), makeItem('1', 'A')]
     rerender(
-      <ListPane view="WORK_TASK" title="待办" items={reordered} query="" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
+      <ListPane view="WORK_TASK" title="待办" items={reordered} query="" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onNavigate={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onSetSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onMenu={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
     )
     // 小列表应至少尝试动画（即使 due 位置相同，也会走 sameContext 分支）
     // 由于 jsdom 中 getBoundingClientRect 默认可能相同，但我们 mock 了，所以应有调用
@@ -131,10 +131,10 @@ describe('大列表性能与动效边界', () => {
     const large = Array.from({ length: 250 }, (_, i) => makeItem(`id-${i}`, `Item ${i}`))
     const largeReordered = [...large].reverse()
     const { rerender: rerenderLarge } = render(
-      <ListPane view="all" title="全部" items={large} query="" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
+      <ListPane view="all" title="全部" items={large} query="" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onNavigate={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onSetSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onMenu={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
     )
     rerenderLarge(
-      <ListPane view="all" title="全部" items={largeReordered} query="" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
+      <ListPane view="all" title="全部" items={largeReordered} query="" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onNavigate={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onSetSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onMenu={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
     )
     expect(animateMock).not.toHaveBeenCalled()
   })
@@ -149,10 +149,10 @@ describe('大列表性能与动效边界', () => {
 
     const items = [makeItem('1', 'A'), makeItem('2', 'B')]
     const { rerender } = render(
-      <ListPane view="WORK_TASK" title="待办" items={items} query="" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
+      <ListPane view="WORK_TASK" title="待办" items={items} query="" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onNavigate={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onSetSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onMenu={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
     )
     rerender(
-      <ListPane view="WORK_TASK" title="待办" items={[...items].reverse()} query="" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
+      <ListPane view="WORK_TASK" title="待办" items={[...items].reverse()} query="" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onNavigate={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onSetSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onMenu={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
     )
     expect(animateMock).not.toHaveBeenCalled()
   })

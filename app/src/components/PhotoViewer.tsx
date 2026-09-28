@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Item } from '../types'
 import { TYPE_LABEL } from '../types'
 import { PhotoImage, PhotoThumb } from './PhotoImage'
+import { pushEscape } from '../lib/esc-stack'
 
 const MIN_SCALE = 1
 const MAX_SCALE = 8
@@ -116,9 +117,24 @@ export function PhotoViewer({
     return () => el.removeEventListener('wheel', onWheel)
   })
 
+  /* Esc 走共享栈（esc-stack.ts）：查看器开着时按 Esc 只关它自己，
+   * 底下的详情/多选不该跟着收。方向键等仍走自己的冒泡监听——
+   * 查看器罩住全屏，底下没人会跟它抢。 */
+  useEffect(() => pushEscape(onClose), [onClose])
+
+  /* 打开时记焦点、关掉还回去——从详情照片或列表缩略图进来的，
+   * 出去时手不该被丢回 body。 */
+  const opener = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    opener.current = document.activeElement as HTMLElement | null
+    return () => {
+      const el = opener.current
+      if (el && document.contains(el)) el.focus()
+    }
+  }, [])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { onClose(); return }
       if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1) }
       if (e.key === 'ArrowRight') { e.preventDefault(); go(1) }
       if (e.key === ' ') { e.preventDefault(); toggle(index) }

@@ -20,6 +20,8 @@ const FOCUS_CHANNEL = 'app:focus-item'
 /** 全局快捷键触发的「快速添加」。main 在 main.ts 里 send 这个。 */
 const QUICK_ADD_CHANNEL = 'app:quick-add'
 const SYNC_CHANNEL = 'app:sync-status'
+/** 界面偏好/窗口几何写盘失败。main 在 main.ts 里 send 这个。 */
+const UI_WARNING_CHANNEL = 'app:ui-warning'
 
 /** 桥上传的形状。与 main/src/ipc.ts 的 Envelope 一致。
  *  **必须是可结构化克隆的普通对象**：contextBridge 会丢掉 Error 的自定义属性，
@@ -93,5 +95,13 @@ contextBridge.exposeInMainWorld('api', {
     const handler = (_e: IpcRendererEvent, s: unknown): void => { cb(s) }
     ipcRenderer.on(SYNC_CHANNEL, handler)
     return () => { ipcRenderer.removeListener(SYNC_CHANNEL, handler) }
+  },
+
+  /** 界面偏好（窗口位置大小）写不进磁盘——运行期间的一次性提示。
+   *  只收一段提示文字，页面拿它弹 toast，不能借此向 main 发任何东西。 */
+  onUiWarning(cb: (message: string) => void): () => void {
+    const handler = (_e: IpcRendererEvent, m: unknown): void => { if (typeof m === 'string') cb(m) }
+    ipcRenderer.on(UI_WARNING_CHANNEL, handler)
+    return () => { ipcRenderer.removeListener(UI_WARNING_CHANNEL, handler) }
   },
 })

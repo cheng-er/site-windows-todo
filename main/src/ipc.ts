@@ -30,6 +30,15 @@ export interface StartupIpc {
   quit: () => void
 }
 
+/** ui-state.json 的读写口。与 startup.* 同级：壳层直答，不进业务 registry。
+ *  它记的是窗口位置/主题这类本机偏好，永远不该成为远程同步面。 */
+export interface UiStateIpc {
+  /** 启动读一次；返回偏好 + 一次性诊断（文件损坏等） */
+  load: () => unknown
+  /** renderer 提交偏好补丁；校验与落盘都在 UiStateStore 里 */
+  save: (patch: unknown) => unknown
+}
+
 /** 谁算「我们自己的窗口」。main 建窗口时登记，关掉时注销。 */
 const trusted = new Set<number>()
 
@@ -72,6 +81,7 @@ function isTrustedSender(event: IpcMainInvokeEvent, devUrl: string | undefined):
 export interface IpcOptions {
   rpc: Rpc | null
   startup: StartupIpc
+  uiState: UiStateIpc
   /** 开发态的 vite 地址；打包态为 undefined */
   devUrl: string | undefined
   /** 拿到当前所有可信窗口，用于广播 */
@@ -117,6 +127,12 @@ export function installIpc(opts: IpcOptions): void {
       if (payload.method === 'app.quit') {
         opts.startup.quit()
         return { ok: true, value: null }
+      }
+      if (payload.method === 'app.getUiState') {
+        return { ok: true, value: opts.uiState.load() }
+      }
+      if (payload.method === 'app.setUiState') {
+        return { ok: true, value: opts.uiState.save(payload.params) }
       }
       if (!opts.rpc) {
         return { ok: false, code: 'STARTUP_FAILURE', message: '数据库未打开，业务功能已停用' }

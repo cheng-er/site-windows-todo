@@ -17,7 +17,9 @@ export const CompletionButton = forwardRef<CompletionHandle, {
   follow?: boolean
   onToggle: () => void
   title?: string
-}>(function CompletionButton({ done, follow = false, onToggle, title }, ref) {
+  /** 列表行里传 -1：整行才是 tab 停靠点，圆圈靠 Enter/菜单/详情触达 */
+  tabIndex?: number
+}>(function CompletionButton({ done, follow = false, onToggle, title, tabIndex }, ref) {
   const [intent, setIntent] = useState<Intent | null>(null)
   const actionTimer = useRef<number | null>(null)
   const settleTimer = useRef<number | null>(null)
@@ -77,6 +79,7 @@ export const CompletionButton = forwardRef<CompletionHandle, {
     <button
       type="button"
       className={classes}
+      tabIndex={tabIndex}
       onClick={e => { e.stopPropagation(); activate() }}
       aria-label={done ? '撤销闭环' : '标记完成'}
       aria-busy={intent !== null || undefined}

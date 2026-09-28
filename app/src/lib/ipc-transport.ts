@@ -22,6 +22,7 @@ interface Bridge {
   subscribe(cb: (revision: number) => void): () => void
   onFocusItem?(cb: (itemId: string) => void): () => void
   onQuickAdd?(cb: () => void): () => void
+  onUiWarning?(cb: (message: string) => void): () => void
 }
 
 declare global {
@@ -49,6 +50,13 @@ export function onQuickAdd(cb: () => void): () => void {
   const api = window.api
   if (!api?.onQuickAdd) return () => {}
   return api.onQuickAdd(cb)
+}
+
+/** 运行期间界面偏好写盘失败（B6）。桌面壳特有，同 onFocusItem 不进 AppClient。 */
+export function onUiWarning(cb: (message: string) => void): () => void {
+  const api = window.api
+  if (!api?.onUiWarning) return () => {}
+  return api.onUiWarning(cb)
 }
 
 export function createIpcTransport(): Transport {

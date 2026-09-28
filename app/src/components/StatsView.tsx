@@ -112,7 +112,7 @@ export function StatsView({ items }: { items: Item[] }) {
         <div className="listpane-head-top">
           <div>
             <h1>统计</h1>
-            <div className="sub">全部取自当前载入的数据，实时算，不落库</div>
+            <div className="sub">全部事项概览</div>
           </div>
           <div className="head-tools">
             <button className="tool" aria-pressed={tableView} onClick={() => setTableView(v => !v)}>
@@ -172,9 +172,9 @@ export function StatsView({ items }: { items: Item[] }) {
         ) : (
           <>
             <HBars title="问题按分类" bars={s.byCategory}
-              note={`共 ${s.issuesTotal} 条问题。分类是协议必填字段，走同步。`} />
+              note={`共 ${s.issuesTotal} 条问题。分类是必填项，会同步到手机。`} />
             <HBars title="问题按严重度" bars={s.bySeverity}
-              note="严重度是电脑本地字段，不同步。" />
+              note="严重度只存在这台电脑上，不同步到手机。" />
 
             {/* ── 两序列：图例常驻 + 固定左右顺序 + hover 读数，不靠颜色单打 ── */}
             <section className="chart-card">

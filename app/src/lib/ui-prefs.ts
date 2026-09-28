@@ -1,0 +1,86 @@
+/* 界面偏好（renderer 侧）—— `<userData>/ui-state.json` 的读写口
+ *
+ * main 是唯一写者，这里只是提交方：
+ *   · 启动时 `loadUiPrefs` 拿一次（含一次性诊断，比如文件损坏提示）
+ *   · 之后 `saveUiPrefs` **立即提交** theme/page/view 三个白名单字段——
+ *     防抖窗口内退出 = 静默丢偏好而界面已显示新值，那是假持久化
+ *
+ * 不在 Electron 里跑（浏览器预览、单测）时全部静默降级成空偏好——
+ * 有没有桥不该影响业务界面能不能用。
+ */
+
+import { hasBridge } from './ipc-transport'
+
+export interface UiPrefs {
+  theme?: 'light' | 'dark'
+  page?: 'list' | 'calendar' | 'stats' | 'settings'
+  view?: 'myday' | 'today' | 'plan' | 'all' | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'
+}
+
+export interface UiPrefsSnapshot {
+  prefs: UiPrefs
+  warning: string | null
+}
+
+const EMPTY: UiPrefsSnapshot = { prefs: {}, warning: null }
+
+/** 启动读一次。失败一律回默认——偏好不该决定界面能不能打开。 */
+export async function loadUiPrefs(): Promise<UiPrefsSnapshot> {
+  if (!hasBridge() || !window.api) return EMPTY
+  try {
+    const env = await window.api.request('app.getUiState', {})
+    if (!env.ok) return EMPTY
+    const v = env.value as { prefs?: unknown; warning?: unknown } | null
+    return {
+      prefs: sanitizePrefs(v?.prefs),
+      warning: typeof v?.warning === 'string' ? v.warning : null,
+    }
+  } catch {
+    return EMPTY
+  }
+}
+
+const VALID: Record<keyof UiPrefs, ReadonlySet<string>> = {
+  theme: new Set(['light', 'dark']),
+  page: new Set(['list', 'calendar', 'stats', 'settings']),
+  view: new Set(['myday', 'today', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE']),
+}
+
+/* main 已经校验过一遍，但 renderer 拿它来驱动状态，自己再滤一层：
+ * 往后的代码只需要考虑合法值，不用每次消费都判断。 */
+function sanitizePrefs(raw: unknown): UiPrefs {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const src = raw as Record<string, unknown>
+  const out: UiPrefs = {}
+  for (const key of Object.keys(VALID) as (keyof UiPrefs)[]) {
+    const v = src[key]
+    if (typeof v === 'string' && VALID[key].has(v)) {
+      ;(out as Record<string, string>)[key] = v
+    }
+  }
+  return out
+}
+
+/* 失败提示去抖：连点几次主题不该连刷几条 toast——失败一次报一次，
+ * 恢复成功后清零，下次再失败再报。 */
+let failWarned = false
+
+/** 提交偏好补丁。**立即发，不攒**——理由见文件头注释。
+ *  main 侧是同步落盘：返回 ok:false 就是真的没写进去。 */
+export function saveUiPrefs(patch: UiPrefs, fail: (message: string) => void): void {
+  const clean = sanitizePrefs(patch)
+  if (Object.keys(clean).length === 0) return
+  if (!hasBridge() || !window.api) return
+  void (async () => {
+    try {
+      const env = await window.api!.request('app.setUiState', clean)
+      if (!env.ok) {
+        if (!failWarned) { failWarned = true; fail(env.message || '界面偏好没能保存') }
+        return
+      }
+      failWarned = false
+    } catch {
+      if (!failWarned) { failWarned = true; fail('界面偏好没能保存') }
+    }
+  })()
+}

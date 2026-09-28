@@ -1,0 +1,7 @@
+[
+  { "waitSel": ".sidebar" },
+  { "clickText": "设置", "within": ".sidebar-foot" },
+  { "sleep": 400 },
+  { "clickText": "深色" },
+  { "quit": true }
+]

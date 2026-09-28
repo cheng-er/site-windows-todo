@@ -1,0 +1,17 @@
+[
+  { "waitSel": ".sidebar" },
+  { "sleep": 900 },
+  { "bounds": { "width": 1100, "height": 700, "left": 120, "top": 60 } },
+  { "sleep": 600 },
+  { "clickText": "记录", "within": ".sidebar-nav" },
+  { "sleep": 400 },
+  { "clickText": "设置", "within": ".sidebar-foot" },
+  { "sleep": 500 },
+  { "clickText": "深色" },
+  { "sleep": 500 },
+  { "clickText": "统计", "within": ".sidebar-foot" },
+  { "sleep": 500 },
+  { "windowState": "maximized" },
+  { "sleep": 600 },
+  { "quit": true }
+]

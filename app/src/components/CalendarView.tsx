@@ -57,7 +57,7 @@ export function CalendarView({
   }).length
 
   return (
-    <main className="listpane calview">
+    <main className="listpane calview" tabIndex={-1}>
       <div className="listpane-head">
         <div className="listpane-head-top">
           <div>

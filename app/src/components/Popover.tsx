@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { pushEscape } from '../lib/esc-stack'
 
 /** 锚定弹层基座。日期 / 重复 / 提醒三个选择器都长在它上面。
  *
@@ -15,11 +16,14 @@ export function Popover({
   width?: number
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  const opener = useRef<HTMLElement | null>(null)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
 
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
+    /* 打开者只记一次——anchor 换位置（滚动后重定位）不该换焦点归属 */
+    if (!opener.current) opener.current = document.activeElement as HTMLElement | null
     const h = el.offsetHeight
     const gap = 6
     const below = anchor.bottom + gap
@@ -29,15 +33,18 @@ export function Popover({
     el.focus()
   }, [anchor, width])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
+  /* Esc 走共享栈：叠在下层的东西收不到这次 Esc。
+   * 卸载时把焦点还给打开者——读屏和键盘都不该被丢回 body。 */
+  useEffect(() => pushEscape(onClose), [onClose])
+  useEffect(() => () => {
+    const el = opener.current
+    if (el && document.contains(el)) el.focus()
+  }, [])
 
   return (
     <>
-      <div className="popover-backdrop" onClick={onClose} />
+      <div className="popover-backdrop" onClick={onClose}
+        onContextMenu={e => { e.preventDefault(); onClose() }} />
       <div
         ref={ref}
         className="popover"
@@ -63,12 +70,16 @@ export function ConfirmDialog({
   onCancel: () => void
 }) {
   const ref = useRef<HTMLButtonElement>(null)
+  const opener = useRef<HTMLElement | null>(null)
   useEffect(() => {
+    opener.current = document.activeElement as HTMLElement | null
     ref.current?.focus()
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+    return pushEscape(onCancel)
   }, [onCancel])
+  useEffect(() => () => {
+    const el = opener.current
+    if (el && document.contains(el)) el.focus()
+  }, [])
 
   return (
     <div className="modal-backdrop" onClick={onCancel}>

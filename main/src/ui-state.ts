@@ -1,0 +1,330 @@
+/* 本机界面偏好与窗口状态 —— `<userData>/ui-state.json`
+ *
+ * 这是桌面外壳的偏好，**不是业务数据**：
+ *   · 只有 main 进程写它；renderer 只能经 `app.setUiState` 提交白名单字段
+ *   · 不进业务库、不产生同步事件、远程碰不到（它走 IPC 特判，不在 rpc registry）
+ *   · 坏了只丢「上次窗口在哪、用什么主题」这种小事，绝不能拖垮启动
+ *
+ * 文件形状（version 字段是将来改格式的唯一凭据）：
+ *
+ *   { "version": 1,
+ *     "window": { "x": 80, "y": 40, "width": 1440, "height": 900, "maximized": false },
+ *     "prefs":  { "theme": "dark", "page": "list", "view": "WORK_TASK" } }
+ */
+
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { RpcError } from '@core/errors.ts'
+
+export const UI_STATE_VERSION = 1
+
+const THEMES = new Set(['light', 'dark'])
+const PAGES = new Set(['list', 'calendar', 'stats', 'settings'])
+const VIEWS = new Set(['myday', 'today', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE'])
+
+export type UiTheme = 'light' | 'dark'
+export type UiPage = 'list' | 'calendar' | 'stats' | 'settings'
+export type UiView = 'myday' | 'today' | 'plan' | 'all' | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'
+
+/** renderer 允许提交的字段就这三个。窗口几何永远由 main 自己写。 */
+export interface UiPrefs {
+  theme?: UiTheme
+  page?: UiPage
+  view?: UiView
+}
+
+export interface WindowState {
+  x?: number
+  y?: number
+  width: number
+  height: number
+  maximized: boolean
+}
+
+export interface UiState {
+  version: number
+  window: WindowState
+  prefs: UiPrefs
+}
+
+export interface Rect { x: number; y: number; width: number; height: number }
+
+/** 与 createWindow 里的 minWidth/minHeight 同源——恢复的尺寸不许比它小。 */
+export const MIN_WINDOW = { width: 1024, height: 640 }
+
+export function defaultUiState(): UiState {
+  return { version: UI_STATE_VERSION, window: { width: 1440, height: 900, maximized: false }, prefs: {} }
+}
+
+/** renderer 补丁的白名单校验。
+ *  字段类型/枚举不对 → BAD_PARAMS；不认识的字段直接剔除——
+ *  多一个键不该让整个保存失败，但错值必须报出来，不能静默存进去。 */
+export function parsePrefsPatch(raw: unknown): UiPrefs {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new RpcError('BAD_PARAMS', '偏好补丁必须是对象')
+  }
+  const src = raw as Record<string, unknown>
+  const out: UiPrefs = {}
+  if ('theme' in src) {
+    if (typeof src['theme'] !== 'string' || !THEMES.has(src['theme'])) {
+      throw new RpcError('BAD_PARAMS', 'theme 只认 light / dark')
+    }
+    out.theme = src['theme'] as UiTheme
+  }
+  if ('page' in src) {
+    if (typeof src['page'] !== 'string' || !PAGES.has(src['page'])) {
+      throw new RpcError('BAD_PARAMS', 'page 只认 list / calendar / stats / settings')
+    }
+    out.page = src['page'] as UiPage
+  }
+  if ('view' in src) {
+    if (typeof src['view'] !== 'string' || !VIEWS.has(src['view'])) {
+      throw new RpcError('BAD_PARAMS', 'view 不是内置列表')
+    }
+    out.view = src['view'] as UiView
+  }
+  return out
+}
+
+/** 磁盘上的文件 → 合法 UiState。坏值逐字段丢弃，不连坐。 */
+export function sanitizeState(raw: unknown): UiState {
+  const st = defaultUiState()
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return st
+  const o = raw as Record<string, unknown>
+  if (o['version'] !== UI_STATE_VERSION) return st
+
+  const w = o['window']
+  if (w !== null && typeof w === 'object' && !Array.isArray(w)) {
+    const win = w as Record<string, unknown>
+    if (typeof win['width'] === 'number' && Number.isFinite(win['width']) && win['width'] > 0) {
+      st.window.width = Math.round(win['width'])
+    }
+    if (typeof win['height'] === 'number' && Number.isFinite(win['height']) && win['height'] > 0) {
+      st.window.height = Math.round(win['height'])
+    }
+    if (typeof win['x'] === 'number' && Number.isFinite(win['x'])) st.window.x = Math.round(win['x'])
+    if (typeof win['y'] === 'number' && Number.isFinite(win['y'])) st.window.y = Math.round(win['y'])
+    if (typeof win['maximized'] === 'boolean') st.window.maximized = win['maximized']
+  }
+
+  const p = o['prefs']
+  if (p !== null && typeof p === 'object' && !Array.isArray(p)) {
+    const prefs = p as Record<string, unknown>
+    if (typeof prefs['theme'] === 'string' && THEMES.has(prefs['theme'])) st.prefs.theme = prefs['theme'] as UiTheme
+    if (typeof prefs['page'] === 'string' && PAGES.has(prefs['page'])) st.prefs.page = prefs['page'] as UiPage
+    if (typeof prefs['view'] === 'string' && VIEWS.has(prefs['view'])) st.prefs.view = prefs['view'] as UiView
+  }
+  return st
+}
+
+/** 窗口矩形与显示器工作区矩形的可见交叠。 */
+function overlap(a: Rect, b: Rect): { w: number; h: number } {
+  const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
+  const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+  return { w: Math.max(0, w), h: Math.max(0, h) }
+}
+
+/** 把保存的窗口状态约束回当前可用工作区。
+ *
+ *  判定顺序（每条都对着一类真实翻车现场）：
+ *
+ *   1. **先选工作区，再谈位置。** 选「与保存矩形交叠最大」的那块屏——
+ *      左/上侧副屏坐标是负的，拿主屏的 0 起点当合法范围会把
+ *      完全正常的副屏位置误判成离屏。负坐标只在「交叠最大的屏
+ *      就是它所在的屏」这个前提下才安全保留。
+ *   2. **完全离屏（交叠为零）→ 丢位置交给系统。** 显示器拔了、
+ *      分辨率变了，硬还原坐标等于把窗口藏起来。
+ *   3. **尺寸夹进目标工作区。** 工作区比最小窗还小时优先「完整可操作」——
+ *      宁可窗口小一圈，也不让标题栏/关闭按钮冒出屏幕外。
+ *   4. **位置整体钳进同一工作区。** 不是「交叠够就放行」——
+ *      上沿露 10px 的旧判定会让标题栏和 ✕ 按钮悬在屏幕外。
+ *      钳位区间本身是 [area.x, area.x+area.width-w]，负值照常有。
+ *   5. maximized 单独记：最大化时坐标无所谓，系统恢复时自己摆。
+ */
+export function fitBoundsToDisplays(saved: WindowState, workAreas: Rect[], primary?: Rect): WindowState {
+  return fitWithArea(saved, workAreas, primary).bounds
+}
+
+/** fitBoundsToDisplays 的本体，外加「窗口实际会落在哪块工作区」——
+ *  最小尺寸必须按同一块算（B5），否则尺寸按小副屏夹、最小尺寸按大主屏算，二者打架。
+ *  没存位置或完全离屏时，窗口由系统摆到主屏；传了 primary 就按主屏算。 */
+function fitWithArea(saved: WindowState, workAreas: Rect[], primary?: Rect): { bounds: WindowState; area: Rect | null } {
+  const out: WindowState = { width: saved.width, height: saved.height, maximized: saved.maximized }
+  if (workAreas.length === 0) return { bounds: out, area: null }
+  const fallback = primary ?? workAreas[0]!
+
+  /* 1+2：选交叠最大的工作区；完全离屏就只留尺寸、丢位置。 */
+  const hasPos = saved.x !== undefined && saved.y !== undefined
+  let area = fallback
+  if (hasPos) {
+    const rect: Rect = { x: saved.x!, y: saved.y!, width: saved.width, height: saved.height }
+    let best = 0
+    for (const a of workAreas) {
+      const o = overlap(rect, a)
+      const s = o.w * o.h
+      if (s > best) { best = s; area = a }
+    }
+    if (best <= 0) {
+      out.width = Math.min(saved.width, area.width)
+      out.height = Math.min(saved.height, area.height)
+      return { bounds: out, area }
+    }
+  }
+
+  /* 3：尺寸夹进目标工作区，下限是「工作区与最小窗取小」——
+   *  小工作区（任务栏吃掉大半的屏）不该被 1024 的最小尺寸顶出去。 */
+  const minW = Math.min(MIN_WINDOW.width, area.width)
+  const minH = Math.min(MIN_WINDOW.height, area.height)
+  out.width = Math.max(minW, Math.min(saved.width, area.width))
+  out.height = Math.max(minH, Math.min(saved.height, area.height))
+
+  /* 4：有交叠才有钳位意义——把窗口整体收进选定工作区，
+   *  标题栏与右上角关闭按钮必然留在屏内。 */
+  if (hasPos) {
+    out.x = Math.min(Math.max(saved.x!, area.x), area.x + area.width - out.width)
+    out.y = Math.min(Math.max(saved.y!, area.y), area.y + area.height - out.height)
+  }
+  return { bounds: out, area }
+}
+
+/** createWindow 要的全部几何参数：恢复的矩形 ＋ 最小尺寸。 */
+export interface WindowPlan {
+  bounds: WindowState
+  minWidth: number
+  minHeight: number
+}
+
+/** 建窗口用的几何。createWindow 直接用它的结果，测试也测它——同一份代码。
+ *
+ *  坐标、尺寸、最小尺寸**共用同一块目标工作区**（B5）。
+ *  以前最小尺寸按「所有屏里最大的工作区」算：窗口存在 800×500 的小副屏上时，
+ *  尺寸夹成 800×500，最小尺寸却还是 1024×640——建出来的窗口必然冒出副屏。 */
+export function planWindow(saved: WindowState, workAreas: Rect[], primary?: Rect): WindowPlan {
+  const { bounds, area } = fitWithArea(saved, workAreas, primary)
+  return {
+    bounds,
+    minWidth: Math.min(MIN_WINDOW.width, area?.width ?? MIN_WINDOW.width),
+    minHeight: Math.min(MIN_WINDOW.height, area?.height ?? MIN_WINDOW.height),
+  }
+}
+
+export interface UiStateView {
+  prefs: UiPrefs
+  /** 启动时读文件遇到的问题；读一次就清掉，提示只该出现一次 */
+  warning: string | null
+}
+
+/** 唯一写者。所有更新合并进同一份 state，防抖落盘，flush 可强写。 */
+export class UiStateStore {
+  readonly #file: string
+  #state: UiState
+  #warning: string | null = null
+  #timer: ReturnType<typeof setTimeout> | null = null
+  /** 写失败只提示一次，不在每次 resize 里都刷；写成功后复位，下一次失败再报。 */
+  #writeWarned = false
+  /** 界面连上之后的实时通道（main 转发给 renderer），返回是否送达。没送达退回 #warning。 */
+  #onWriteError: ((message: string) => boolean) | null = null
+
+  constructor(dir: string) {
+    this.#file = join(dir, 'ui-state.json')
+    this.#state = defaultUiState()
+    try {
+      const raw = readFileSync(this.#file, 'utf8')
+      const parsed: unknown = JSON.parse(raw)
+      const version = (parsed as Record<string, unknown>)?.['version']
+      if (version !== UI_STATE_VERSION) {
+        this.#warning = '界面偏好文件版本不兼容，已按默认值打开'
+      } else {
+        this.#state = sanitizeState(parsed)
+      }
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        /* 第一次启动没有文件 —— 正常，不是损坏 */
+      } else {
+        this.#warning = '界面偏好文件损坏，已按默认值打开'
+        console.warn(`[ui-state] 读取失败: ${e instanceof Error ? e.message : e}`)
+      }
+    }
+  }
+
+  get state(): UiState { return this.#state }
+
+  view(): UiStateView {
+    const warning = this.#warning
+    this.#warning = null
+    return { prefs: { ...this.#state.prefs }, warning }
+  }
+
+  /** renderer 提交的偏好补丁。校验在这一层做，调用方拿 RpcError。
+   *
+   *  **同步落盘，不走防抖。** 偏好是用户「看得见」的设置——
+   *  防抖窗口内崩溃或快速退出 = 静默丢偏好，而界面还显示着新值，
+   *  那是「假记住了」。窗口几何用防抖是因为拖动会连发几百次事件，
+   *  主题/页面切换是低频离散操作，当场写、成败当场报。 */
+  savePrefs(patch: unknown): UiPrefs {
+    const clean = parsePrefsPatch(patch)
+    this.#state = { ...this.#state, prefs: { ...this.#state.prefs, ...clean } }
+    const err = this.#write()
+    if (err) throw new RpcError('INTERNAL', err)
+    return { ...this.#state.prefs }
+  }
+
+  /** main 自己写的窗口部分。最大化/最小化时调用方先问清楚再传。 */
+  saveWindow(w: Partial<WindowState>): void {
+    const cur = this.#state.window
+    const next: WindowState = { ...cur }
+    if (typeof w.width === 'number' && Number.isFinite(w.width) && w.width > 0) next.width = Math.round(w.width)
+    if (typeof w.height === 'number' && Number.isFinite(w.height) && w.height > 0) next.height = Math.round(w.height)
+    if (typeof w.x === 'number' && Number.isFinite(w.x)) next.x = Math.round(w.x)
+    else if (w.x === null) delete next.x
+    if (typeof w.y === 'number' && Number.isFinite(w.y)) next.y = Math.round(w.y)
+    else if (w.y === null) delete next.y
+    if (typeof w.maximized === 'boolean') next.maximized = w.maximized
+    this.#state = { ...this.#state, window: next }
+    this.#schedule()
+  }
+
+  #schedule(): void {
+    if (this.#timer) clearTimeout(this.#timer)
+    /* 拖动会连发 move 事件——攒 400ms 写一次，最后一次一定落盘（close/quit 走 flush）。 */
+    this.#timer = setTimeout(() => { this.#timer = null; this.flush() }, 400)
+  }
+
+  /** 原子写：先写 .tmp 再改名。半写的文件不能让下次启动捡到坏 JSON。
+   *  返回失败信息（null=成功）——失败往哪报由调用方决定：
+   *  窗口几何见 flush（当场通知界面），偏好写直接抛给 renderer。 */
+  #write(): string | null {
+    try {
+      mkdirSync(dirname(this.#file), { recursive: true })
+      const tmp = `${this.#file}.tmp`
+      writeFileSync(tmp, JSON.stringify(this.#state, null, 2), 'utf8')
+      renameSync(tmp, this.#file)
+      this.#writeWarned = false
+      return null
+    } catch (e) {
+      console.warn(`[ui-state] 写入失败: ${e instanceof Error ? e.message : e}`)
+      return '界面偏好没能保存到磁盘'
+    }
+  }
+
+  /** 运行期间窗口几何写失败时，当场通知界面（B6）。main 在窗口建好后接上。 */
+  onWriteError(cb: ((message: string) => boolean) | null): void {
+    this.#onWriteError = cb
+  }
+
+  /** 防抖到点/关闭前的强写。
+   *
+   *  窗口几何写失败（B6）：界面连着就当场告诉它一次；
+   *  没送达（启动早期页面还在加载）就攒进 #warning，界面启动时经 view() 读走。
+   *  **不跨进程**：退出前最后一次 flush 失败时界面已经没了，那一次没人能看到——
+   *  以前注释说「留给下次启动」，但 #warning 只在内存里，重启就没了，那是空话。 */
+  flush(): void {
+    if (this.#timer) { clearTimeout(this.#timer); this.#timer = null }
+    const err = this.#write()
+    if (err && !this.#writeWarned) {
+      this.#writeWarned = true
+      if (!this.#onWriteError?.(err)) this.#warning = err
+    }
+  }
+}
+

@@ -9,6 +9,10 @@ import { PhotoThumb } from './PhotoImage'
 
 type RowView = ViewKey | 'search' | 'filter'
 
+/** 修饰键语义：Ctrl/⌘ 切换单条多选；Shift 做锚点区间。由 ListPane 消化。 */
+export interface RowMods { ctrl: boolean; shift: boolean }
+export interface MenuAt { x: number; y: number }
+
 /** 智能列表里才显示类型标签——在「问题」列表里每行都写"问题"是噪声 */
 const showsTypeTag = (v: RowView) =>
   v === 'myday' || v === 'today' || v === 'plan' || v === 'all'
@@ -16,7 +20,8 @@ const showsTypeTag = (v: RowView) =>
 
 export const ItemRow = memo(function ItemRow({
   item, view, group, dateGrouped = false, selected, pending, selecting, checked,
-  onSelect, onToggle, onCheck, onOpenPhoto,
+  focusable, flashed,
+  onSelect, onNavigate, onToggle, onCheck, onCheckRange, onEnterMulti, onMenu, onFocusRow, onOpenPhoto,
 }: {
   item: Item
   view: RowView
@@ -27,15 +32,48 @@ export const ItemRow = memo(function ItemRow({
   pending: boolean
   selecting: boolean
   checked: boolean
+  /** 游走 tabindex：整个列表只有一个 tab 停靠点 */
+  focusable: boolean
+  /** 通知定位过来的行闪一下——让用户知道「跳过来的就是这条」 */
+  flashed?: boolean
   onSelect: (id: string) => void
+  /** 键盘激活/方向键：幂等选中（再按一次还是选中，不会反手关掉）。
+   *  与 onSelect 分开——点击同一行「开关详情」是鼠标语义，键盘不该继承。 */
+  onNavigate: (id: string) => void
   onToggle: (id: string) => void
   onCheck: (id: string) => void
+  /** Shift 点选：把锚点到本行的区间设为勾选集 */
+  onCheckRange: (id: string, additive: boolean) => void
+  /** Ctrl/⌘ 点选：进入多选并勾上本行（含当前详情选中项） */
+  onEnterMulti: (id: string) => void
+  onMenu: (id: string, at: MenuAt) => void
+  onFocusRow: (id: string) => void
   onOpenPhoto: (item: Item, index: number) => void
 }) {
   const done = item.status === 'DONE'
   const isNote = !closable(item.type)
 
-  const click = () => (selecting ? onCheck(item.id) : onSelect(item.id))
+  const activate = (mods: RowMods) => {
+    if (selecting) {
+      /* 多选态：Shift 仍按锚点拉区间（Explorer 语义），Ctrl/⌘ 与裸点都是切换单条 */
+      if (mods.shift) onCheckRange(item.id, mods.ctrl)
+      else onCheck(item.id)
+      return
+    }
+    /* 普通态与多选态同一个优先级：Shift 先判（B4）。
+     * Ctrl+Shift = 从锚点拉区间并入现有选中；先判 Ctrl 会把它当成「Ctrl 点一下」，漏掉中间行。 */
+    if (mods.shift) { onCheckRange(item.id, mods.ctrl); return }
+    if (mods.ctrl) { onEnterMulti(item.id); return }
+    onSelect(item.id)
+  }
+  const click = (e: React.MouseEvent) =>
+    activate({ ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })
+
+  const menuAt = (e: React.MouseEvent | React.KeyboardEvent): MenuAt => {
+    if ('clientX' in e && (e.clientX || e.clientY)) return { x: e.clientX, y: e.clientY }
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    return { x: Math.min(r.right - 12, window.innerWidth - 200), y: r.top + r.height / 2 }
+  }
 
   /** 多选态下左槽换成方框；否则问题/待办是圆圈、记录是日期。
    *  分节页里日期章与段首重复，左槽留空占位（宽度与圆圈一致），不塞别的图标。 */
@@ -53,6 +91,7 @@ export const ItemRow = memo(function ItemRow({
       done={done}
       follow={item.status === 'FOLLOW_UP'}
       onToggle={() => onToggle(item.id)}
+      tabIndex={-1}
       title={done ? '撤销闭环' : item.status === 'FOLLOW_UP' ? '跟进中 · 点击闭环' : '标记完成'}
     />
   )
@@ -85,13 +124,35 @@ export const ItemRow = memo(function ItemRow({
 
   return (
     <div
-      className={`row${done ? ' done' : ''}${pending ? ' pending' : ''}${checked ? ' checked' : ''}`}
+      className={`row${done ? ' done' : ''}${pending ? ' pending' : ''}${checked ? ' checked' : ''}${flashed ? ' notice-flash' : ''}`}
       data-item-id={item.id}
       aria-selected={selecting ? checked : selected}
       onClick={click}
+      /* Shift+点会顺手选中文字——mousedown 就拦掉，click 里再做区间语义 */
+      onMouseDown={e => { if (e.shiftKey) e.preventDefault() }}
+      onContextMenu={e => { e.preventDefault(); onMenu(item.id, menuAt(e)) }}
       role="option"
-      tabIndex={0}
-      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); click() } }}
+      tabIndex={focusable ? 0 : -1}
+      onFocus={() => onFocusRow(item.id)}
+      onKeyDown={e => {
+        /* **嵌套控件的 Enter/Space 不归行管**——焦点在照片/⋯/圆圈上时，
+         * 那个键属于按钮自己的原生 click（它已 stopPropagation）。
+         * 行再来一手就是「按按钮顺带选了行」，一次按键两个动作。 */
+        if ((e.key === 'Enter' || e.key === ' ') && e.target !== e.currentTarget) return
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          /* 带修饰键或在多选态：走 activate 的区间/多选语义；
+             裸键：幂等选中，不会像点击那样把已选行再关掉。 */
+          if (selecting || e.ctrlKey || e.metaKey || e.shiftKey)
+            activate({ ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })
+          else onNavigate(item.id)
+        }
+        /* 键盘上的菜单键（ContextMenu / Shift+F10）：和右键同一个入口 */
+        if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+          e.preventDefault()
+          onMenu(item.id, menuAt(e))
+        }
+      }}
     >
       {leftSlot}
 
@@ -124,6 +185,16 @@ export const ItemRow = memo(function ItemRow({
       </div>
 
       {item.priority === 'high' && !done && <div className="row-flag" title="高优先级">⚑</div>}
+
+      {/* 触控板没有右键——⋯ 是同一菜单的可见入口。tabIndex -1：键盘走 ContextMenu 键，
+          不让它变成第二个 tab 停靠点。 */}
+      <button
+        className="row-menu"
+        tabIndex={-1}
+        aria-label={`${item.text} 的更多操作`}
+        title="更多操作"
+        onClick={e => { e.stopPropagation(); onMenu(item.id, menuAt(e)) }}
+      >⋯</button>
     </div>
   )
 })

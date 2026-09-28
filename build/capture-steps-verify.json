@@ -1,0 +1,11 @@
+[
+  { "waitSel": ".sidebar" },
+  { "sleep": 1500 },
+  { "eval": "JSON.stringify({ theme: document.documentElement.dataset.theme, page: [...document.querySelectorAll('.nav-item')].find(e => e.getAttribute('aria-current') === 'true')?.textContent?.trim(), view: [...document.querySelectorAll('.sidebar-nav .nav-item')].find(e => e.getAttribute('aria-current') === 'true')?.textContent?.trim(), outer: [window.outerWidth, window.outerHeight], pos: [window.screenX, window.screenY], maximized: window.outerWidth >= screen.availWidth && window.outerHeight >= screen.availHeight })" },
+  { "shot": "R1-重启-最大化-深色-统计" },
+  { "windowState": "normal" },
+  { "sleep": 700 },
+  { "eval": "JSON.stringify({ outer: [window.outerWidth, window.outerHeight], pos: [window.screenX, window.screenY] })" },
+  { "shot": "R2-重启-还原尺寸" },
+  { "quit": true }
+]

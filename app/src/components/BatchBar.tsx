@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { CanonicalStatus } from '../types'
 import { STATUS_LABEL } from '../types'
+import { isComposing } from '../lib/ime'
 
 /** 批量条。只放台账整理真会用到的动作，不做成万能工具条。
  *  破坏性的只有删除，走二次确认；其余都可撤销，不拦。 */
@@ -55,7 +56,7 @@ export function BatchBar({
             placeholder="模板名" aria-label="模板名"
             onChange={e => setName(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter') commit()
+              if (e.key === 'Enter' && !isComposing(e)) commit()
               if (e.key === 'Escape') { setName(''); setNaming(false) }
             }} />
           <button onClick={commit}>存</button>

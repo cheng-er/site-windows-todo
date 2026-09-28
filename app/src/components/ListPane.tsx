@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CanonicalStatus, CanonicalType, Item, ViewKey } from '../types'
 import { closable, TYPE_LABEL } from '../types'
 import { BUCKET_ORDER, bucketOf, dateHeading, type Bucket } from '../lib/date'
 import { chips, isEmptyFilter, type Filter } from '../lib/filter'
 import { motionDuration, motionEasing, prefersReducedMotion } from '../lib/motion'
-import { ItemRow } from './ItemRow'
+import { isComposing } from '../lib/ime'
+import { ItemRow, type MenuAt } from './ItemRow'
 import { BatchBar } from './BatchBar'
 import { FilterPopover } from './FilterPopover'
 import { Popover } from './Popover'
@@ -114,9 +115,9 @@ const EMPTY_COPY: Record<string, [string, string]> = {
 export function ListPane({
   view, title, items, query, filter, tags,
   selectedId, pendingIds, loading,
-  selecting, checkedIds,
-  onSelect, onToggle, onCreate, onFilter, onSaveFilter,
-  onToggleSelecting, onCheck, onCheckAll, onOpenPhoto,
+  selecting, checkedIds, flashId,
+  onSelect, onNavigate, onToggle, onCreate, onFilter, onSaveFilter,
+  onToggleSelecting, onSetSelecting, onCheck, onCheckAll, onOpenPhoto, onMenu,
   onBatchStatus, onBatchPriority, onBatchMyDay, onBatchDelete, onBatchSaveTemplate,
   quickAddNonce,
 }: {
@@ -131,15 +132,23 @@ export function ListPane({
   loading: boolean
   selecting: boolean
   checkedIds: Set<string>
+  /** 通知定位来的那条，行上闪一下提示「跳的就是它」 */
+  flashId?: string | null
   onSelect: (id: string) => void
+  /** 键盘路径的幂等选中：方向键/Enter/Space 不会把已选行反手关掉 */
+  onNavigate: (id: string) => void
   onToggle: (id: string) => void
   onCreate: (text: string) => void
   onFilter: (f: Filter) => void
   onSaveFilter: (name: string) => void
   onToggleSelecting: () => void
+  /** 键盘/修饰键路径显式进出多选，语义比 toggle 可靠 */
+  onSetSelecting: (v: boolean) => void
   onCheck: (id: string) => void
   onCheckAll: (ids: string[]) => void
   onOpenPhoto: (item: Item, i: number) => void
+  /** 行上右键 / ⋯ / ContextMenu 键 */
+  onMenu: (id: string, at: MenuAt) => void
   onBatchSaveTemplate: (name: string) => void
   /**
    * 全局快捷键按下的次数。**用计数器而不是布尔**——
@@ -173,12 +182,149 @@ export function ListPane({
   const open = items.filter(i => i.status !== 'DONE' || !closable(i.type))
   const done = items.filter(i => i.status === 'DONE' && closable(i.type))
 
+  /* ── 渲染顺序的单一事实来源 ─────────────────────────────
+   * 键盘导航、Shift 区间、游走 tabindex 都拿它当「屏幕上第几行」。
+   * 必须和下面 body 的分支产出同一个顺序——两种分节方式各算各的会漂移。 */
+  const flatItems: Item[] = (() => {
+    if (loading || items.length === 0) return []
+    if (dateGrouped) return groupByBusinessDate(items).flatMap(([, l]) => l)
+    if (searching || filtering) return items
+    const byBucket = new Map<Bucket, Item[]>()
+    for (const it of open) {
+      const b = closable(it.type) ? bucketOf(it.dueAt) : '无日期'
+      const g = byBucket.get(b) ?? []
+      g.push(it); byBucket.set(b, g)
+    }
+    const flat = BUCKET_ORDER.filter(b => byBucket.has(b)).flatMap(b => byBucket.get(b)!)
+    return showDone ? [...flat, ...done] : flat
+  })()
+  const flatIds = flatItems.map(i => i.id)
+
+  /* ── 游走 tabindex 与区间锚点 ───────────────────────────
+   * 整个列表只有一个 tab 停靠点：上次聚焦的行 → 选中行 → 第一行。 */
+  const [focusId, setFocusId] = useState<string | null>(null)
+  const anchorId = useRef<string | null>(null)
+  const focusableId =
+    (focusId && flatIds.includes(focusId) ? focusId : null)
+    ?? (selectedId && flatIds.includes(selectedId) ? selectedId : null)
+    ?? flatIds[0]
+    ?? null
+
+  /* props/状态要进稳定回调——ItemRow 是 memo 的，回调每次新建等于白 memo。
+   * 用 ref 读最新值，回调本体用 useCallback([]) 钉死。
+   * ref 的更新放 layout effect：事件不可能在提交之前派发，事件时刻读到的
+   * 一定是最新值，而且这样不会在渲染期写 ref（React Compiler 会拦）。 */
+  const flatIdsRef = useRef<string[]>(flatIds)
+  const checkedRef = useRef(checkedIds)
+  const selectingRef = useRef(selecting)
+  const selectedIdRef = useRef(selectedId)
+  useLayoutEffect(() => {
+    flatIdsRef.current = flatIds
+    checkedRef.current = checkedIds
+    selectingRef.current = selecting
+    selectedIdRef.current = selectedId
+  })
+
+  const focusRowById = useCallback((id: string) => {
+    setFocusId(id)
+    const el = rowsRef.current?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"]`)
+    el?.focus()
+    el?.scrollIntoView({ block: 'nearest' })
+  }, [])
+
+  const handleRowSelect = useCallback((id: string) => {
+    anchorId.current = id
+    onSelect(id)
+  }, [onSelect])
+
+  const handleRowCheck = useCallback((id: string) => {
+    anchorId.current = id
+    onCheck(id)
+  }, [onCheck])
+
+  /* Shift+点/Shift+方向：从锚点到目标的连续区间。
+   * additive（Ctrl+Shift）= 并进现有勾选集，否则替换（Explorer 语义）。 */
+  const handleCheckRange = useCallback((id: string, additive: boolean) => {
+    const ids = flatIdsRef.current
+    const b = ids.indexOf(id)
+    if (b < 0) return
+    /* 锚点只认两个来源：刚才点过的行 → 详情当前选中的行。
+     * **没有锚点不许造**（旧的 `?? ids[0]` 会把 Shift 第一下变成
+     * 「从第一行拉过来」——那是凭空选一段，不是用户的意思）。 */
+    const anchor = anchorId.current ?? selectedIdRef.current
+    const a = anchor ? ids.indexOf(anchor) : -1
+    const lo = a >= 0 && a <= b ? a : b
+    const hi = a > b ? a : b
+    /* 从普通态直接 Ctrl+Shift：「现有选中」是详情里选着的那一条（和 Ctrl 点一致） */
+    const kept = additive
+      ? [...checkedRef.current, ...(!selectingRef.current && selectedIdRef.current ? [selectedIdRef.current] : [])]
+      : []
+    onSetSelecting(true)
+    const range = ids.slice(lo, hi + 1)
+    onCheckAll(additive ? [...new Set([...kept, ...range])] : range)
+  }, [onSetSelecting, onCheckAll])
+
+  /* Ctrl/⌘+点：进入多选并勾上这条。当前详情选中项一并进集合——
+   * 和文件管理器一致：Ctrl 点的是「加到选集」，不是「换选」。 */
+  const handleEnterMulti = useCallback((id: string) => {
+    onSetSelecting(true)
+    const next = new Set(checkedRef.current)
+    const sel = selectedIdRef.current
+    if (sel) next.add(sel)
+    next.add(id)
+    onCheckAll([...next])
+    anchorId.current = id
+  }, [onSetSelecting, onCheckAll])
+
+  const handleFocusRow = useCallback((id: string) => setFocusId(id), [])
+
+  /* 行内键盘导航挂在容器上（事件委托）：
+   * 焦点在行上、在行内的圆圈/缩略图按钮上都算数。
+   * 输入框不在这个容器里，天然不会误伤打字。 */
+  const onRowsKeyDown = (e: React.KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+    const ids = flatIdsRef.current
+    if (ids.length === 0) return
+    const row = (e.target as HTMLElement).closest<HTMLElement>('[data-item-id]')
+    const curId = row?.dataset['itemId'] ?? null
+    const cur = curId ? ids.indexOf(curId) : -1
+    /* 翻页步长按容器高估算，行高约 48px */
+    const pageStep = Math.max(1, Math.floor((rowsRef.current?.clientHeight ?? 480) / 48))
+
+    const go = (idx: number, shift: boolean) => {
+      const ni = Math.max(0, Math.min(ids.length - 1, idx))
+      const nid = ids[ni]
+      if (!nid) return
+      if (shift) {
+        /* Shift+方向：扩选区间但锚点不动——下一次 Shift 仍从同一个锚点拉 */
+        handleCheckRange(nid, false)
+        focusRowById(nid)
+        return
+      }
+      anchorId.current = nid
+      focusRowById(nid)
+      /* 普通态：选中跟着焦点走（详情随行切换）；多选态：只移焦点，勾选不动。
+       * 走 onNavigate 不走 onSelect——键盘在边界上停住再按一次必须幂等，
+       * 不能触发「点同一行=关详情」的鼠标语义。 */
+      if (!selectingRef.current) onNavigate(nid)
+    }
+
+    switch (e.key) {
+      case 'ArrowDown': e.preventDefault(); go(cur < 0 ? 0 : cur + 1, e.shiftKey); break
+      case 'ArrowUp': e.preventDefault(); go(cur < 0 ? 0 : cur - 1, e.shiftKey); break
+      case 'Home': e.preventDefault(); go(0, e.shiftKey); break
+      case 'End': e.preventDefault(); go(ids.length - 1, e.shiftKey); break
+      case 'PageDown': e.preventDefault(); go((cur < 0 ? 0 : cur) + pageStep, e.shiftKey); break
+      case 'PageUp': e.preventDefault(); go((cur < 0 ? 0 : cur) - pageStep, e.shiftKey); break
+    }
+  }
+
   const sub = searching
     ? `命中 ${items.length} 条`
     : view === 'WORK_NOTE' ? `${items.length} 条 · 按日期倒序 · 记录不参与闭环`
     : view === 'all' ? `${items.length} 条 · 按业务日倒序`
     : view === 'myday' ? `${open.length} 条 · 次日自动清空`
-    : `${open.length} 条未闭环 · 按截止分节`
+    : `${open.length} 条未闭环 · 按截止日期分组`
 
   const rowOf = (it: Item, group?: Bucket) => (
     <ItemRow
@@ -191,9 +337,16 @@ export function ListPane({
       pending={pendingIds.has(it.id)}
       selecting={selecting}
       checked={checkedIds.has(it.id)}
-      onSelect={onSelect}
+      focusable={focusableId === it.id}
+      flashed={flashId === it.id}
+      onSelect={handleRowSelect}
+      onNavigate={onNavigate}
       onToggle={onToggle}
-      onCheck={onCheck}
+      onCheck={handleRowCheck}
+      onCheckRange={handleCheckRange}
+      onEnterMulti={handleEnterMulti}
+      onMenu={onMenu}
+      onFocusRow={handleFocusRow}
       onOpenPhoto={onOpenPhoto}
     />
   )
@@ -245,12 +398,13 @@ export function ListPane({
   /* 全局快捷键 `Ctrl+Alt+N`：把光标放进「添加」框。
    *
    * **只在框真的在时才聚焦**——搜索中、多选中没有这个框，
-   * 那时 ref 是 null。不判的话是个静默的空操作：快捷键看着没反应，
-   * 而用户不知道是因为当前视图没有添加框。所以那种情况下退回到列表视图，
-   * 由 App 负责（它拿得到页面状态）。 */
+   * 那时 ref 是 null。App 收到快捷键会先清搜索/退多选，但 query 走
+   * deferredQuery、晚一帧才变——nonce 变化的这一帧 searching 可能还是
+   * true。把 searching 放进依赖：框随下一次渲染出现时补一次聚焦，
+   * 否则快捷键就是一次静默的空操作。 */
   useEffect(() => {
-    if (quickAddNonce > 0) addRef.current?.focus()
-  }, [quickAddNonce])
+    if (quickAddNonce > 0 && !searching && !selecting) addRef.current?.focus()
+  }, [quickAddNonce, searching, selecting])
 
   /* 提示语从 composeType 推导，不手写。
    * 手写会漂——「全部」页写着「添加事项」其实建的是待办，
@@ -303,7 +457,10 @@ export function ListPane({
         )}
       </div>
 
-      <div ref={rowsRef} className="listpane-rows" role="listbox" aria-label={title}>
+      {/* tabIndex=-1：详情关掉/通知定位落空时焦点能落到这里，
+          又不至于成为 tab 环里的幽灵停靠点 */}
+      <div ref={rowsRef} className="listpane-rows" role="listbox" aria-label={title}
+        tabIndex={-1} onKeyDown={onRowsKeyDown}>
         {body}
       </div>
 
@@ -328,7 +485,12 @@ export function ListPane({
               ref={addRef}
               value={draft}
               onChange={e => setDraft(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') submit() }}
+              onKeyDown={e => {
+                /* 组词中的 Enter 是选字，不是新建（B3）；草稿原样留着 */
+                if (e.key === 'Enter' && !isComposing(e)) submit()
+                /* Esc 在这里只负责松开焦点——详情开着时不许顺手把它关了 */
+                if (e.key === 'Escape') { e.stopPropagation(); e.currentTarget.blur() }
+              }}
               placeholder={placeholder}
               aria-label={placeholder}
             />
