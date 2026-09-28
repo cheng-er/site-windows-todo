@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>排版样板对比 · 我的一天</title>
+<style>
+* { box-sizing:border-box; margin:0; padding:0; }
+html, body { height:100%; }
+body { font:400 14px/20px "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif; color:#242424; background:#f3f3f3; display:flex; flex-direction:column; overflow:hidden; }
+button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+.bar { flex:none; display:flex; align-items:center; gap:6px; padding:8px 14px; background:#fff; border-bottom:1px solid #e6e6e6; overflow-x:auto; }
+.bar b { font-weight:600; margin-right:10px; white-space:nowrap; }
+.bar button { height:30px; padding:0 12px; border-radius:6px; color:#616161; white-space:nowrap; }
+.bar button:hover { background:rgba(0,0,0,.04); color:#242424; }
+.bar button[aria-pressed="true"] { background:#2564cf; color:#fff; font-weight:600; }
+.sz { display:inline-flex; align-items:center; gap:2px; margin-left:16px; padding-left:16px; border-left:1px solid #e6e6e6; font-size:12px; color:#616161; white-space:nowrap; }
+.sz button { height:26px !important; padding:0 10px !important; font-size:12px; }
+.bar .hint { margin-left:auto; font-size:12px; color:#616161; white-space:nowrap; padding-left:12px; }
+.stage { flex:1; min-height:0; display:grid; grid-template-columns:1fr; gap:0; }
+.stage.split { grid-template-columns:1fr 1fr; gap:8px; padding:8px; }
+.pane { display:flex; flex-direction:column; min-width:0; min-height:0; background:#fff; }
+.stage.split .pane { border-radius:8px; overflow:hidden; box-shadow:0 1px 4px rgba(0,0,0,.08); }
+.cap { flex:none; font-size:12px; font-weight:600; color:#616161; padding:6px 10px; border-bottom:1px solid #ebebeb; display:none; }
+.stage.split .cap { display:block; }
+iframe { flex:1; width:100%; border:0; }
+[hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <b>排版样板对比 · 我的一天</b>
+  <button data-v="new" aria-pressed="true">新样板</button>
+  <button data-v="old">现状</button>
+  <button data-v="split">并排</button>
+  <span class="sz">新样板字号 <button data-size="m">标准</button><button data-size="l">大</button><button data-size="xl">更大</button></span>
+  <span class="hint">两边都用“蓝＋AI 紫”，差别只在排版</span>
+</div>
+<div class="stage" id="stage">
+  <div class="pane" id="pNew"><div class="cap">新样板</div><iframe src="样板-我的一天.html" title="新样板"></iframe></div>
+  <div class="pane" id="pOld" hidden><div class="cap">现状（第 2 段渲染稿）</div><iframe data-src="02-今天做什么.html?accent=blue-ai" title="现状"></iframe></div>
+</div>
+<script>
+const stage = document.getElementById('stage'), pNew = document.getElementById('pNew'), pOld = document.getElementById('pOld')
+function show(v) {
+  document.querySelectorAll('.bar button[data-v]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)))
+  const f = pOld.querySelector('iframe'); if (v !== 'new' && !f.src) f.src = f.dataset.src
+  stage.classList.toggle('split', v === 'split')
+  pNew.hidden = v === 'old'; pOld.hidden = v === 'new'
+}
+document.querySelector('.bar').addEventListener('click', e => {
+  const b = e.target.closest('button[data-v]'); if (b) return show(b.dataset.v)
+  const z = e.target.closest('button[data-size]'); if (z) setSize(z.dataset.size)
+})
+/* 字号档：新样板带参数重载（默认“大”） */
+function setSize(v) {
+  document.querySelectorAll('.sz button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.size === v)))
+  pNew.querySelector('iframe').src = '样板-我的一天.html?size=' + v
+}
+setSize('l')
+</script>
+</body>
+</html>

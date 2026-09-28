@@ -1,0 +1,1130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>风格方向 · 四选一</title>
+<!--
+  四个风格方向的“我的一天”首屏，单文件。
+  同一份内容、同样 1440×900 的画面，只换风格；静态效果图，不带交互（C 的命令面板除外）。
+  日期按今天算；“现在”固定为 13:40。
+  查看：顶部切换“对比 / A / B / C / D”，也可以用 ← →；Esc 回到对比；地址后加 #A 之类可直接打开某一张。
+-->
+<style>
+/* ================= 查看器外壳 ================= */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: #e7e8eb; color: #1d1f24; font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+a { color: inherit; text-decoration: none; cursor: pointer; }
+p, h1, h2, h3, h4 { margin: 0; font-weight: inherit; }
+svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+svg.i.s { width: 16px; height: 16px; stroke-width: 1.8; }
+svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
+svg.mark { flex: none; fill: none; stroke: currentColor; stroke-linecap: round; }
+.num { font-variant-numeric: tabular-nums; }
+@keyframes blink { 50% { opacity: 0; } }
+
+.vbar { position: sticky; top: 0; z-index: 50; height: 56px; display: flex; align-items: center; gap: 14px; padding: 0 24px;
+  background: rgba(247, 247, 249, .9); backdrop-filter: blur(12px); border-bottom: 1px solid #d8dade; }
+.vbar h1 { font-size: 16px; font-weight: 600; white-space: nowrap; }
+.vbar .hint { color: #6b7080; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vbar .sp { flex: 1; }
+.vseg { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: #e1e3e7; }
+.vseg button { height: 30px; padding: 0 12px; border-radius: 7px; color: #4a4f5c; font-size: 14px; white-space: nowrap; }
+.vseg button b { font-weight: 700; margin-right: 6px; }
+.vseg button[aria-pressed="true"] { background: #fff; color: #111; box-shadow: 0 1px 2px rgba(0, 0, 0, .1); }
+.vseg.small button { height: 26px; font-size: 13px; padding: 0 10px; }
+
+#overview { max-width: 1760px; margin: 0 auto; padding: 24px 32px 56px; }
+.ov-intro { color: #4a4f5c; margin-bottom: 22px; font-size: 15px; }
+.ov-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 40px 32px; }
+.ov-cap { min-height: 32px; display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.ov-cap .k { width: 28px; height: 28px; border-radius: 8px; background: #1d1f24; color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+.ov-cap h2 { font-size: 18px; font-weight: 600; }
+.ov-cap .ref { color: #6b7080; font-size: 14px; }
+.ov-cap .vseg { margin-left: auto; }
+.thumb { position: relative; aspect-ratio: 1440 / 900; border-radius: 12px; overflow: hidden; cursor: zoom-in;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .08), 0 14px 36px -10px rgba(20, 24, 40, .28); }
+.thumb > .scr { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+.ov-notes { margin-top: 14px; display: grid; gap: 6px; font-size: 14.5px; color: #3b3f4a; }
+.ov-notes b { display: inline-block; min-width: 40px; color: #1d1f24; font-weight: 600; }
+
+#full { height: calc(100vh - 56px); display: grid; place-items: center; overflow: hidden; }
+#stage { position: relative; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 4px rgba(0, 0, 0, .08), 0 24px 60px -16px rgba(20, 24, 40, .35); }
+#stage > .scr { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+
+.scr { position: relative; width: 1440px; height: 900px; overflow: hidden; text-align: left; }
+
+/* ================= A · AI 对话优先（对标 Grok） ================= */
+.dA { --bg: #0b0b0c; --panel: #151517; --panel2: #1d1d20; --chip: #2a2a2e; --line: #28282c; --line2: #1c1c1f;
+  --fg1: #f1f1f2; --fg2: #9e9ea6; --fg3: #67676f; --btn: #f1f1f2; --btnfg: #0b0b0c;
+  --ai: #b3a6ff; --aibg: rgba(150, 130, 255, .14); --red: #ff7a7a; --redbg: rgba(255, 110, 110, .12);
+  --amber: #f3b65c; --amberbg: rgba(243, 182, 92, .12); --shadow: 0 24px 60px -24px rgba(0, 0, 0, .8);
+  display: flex; background: var(--bg); color: var(--fg1); font: 15px/1.55 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+.dA[data-theme="light"] { --bg: #f8f8f7; --panel: #fff; --panel2: #f1f1ef; --chip: #fff; --line: #e2e2df; --line2: #ececea;
+  --fg1: #151517; --fg2: #6a6a71; --fg3: #a2a2a8; --btn: #151517; --btnfg: #fff;
+  --ai: #6e56cf; --aibg: rgba(110, 86, 207, .09); --red: #d23b3b; --redbg: #fdeeee; --amber: #a86400; --amberbg: #fdf3e2;
+  --shadow: 0 16px 40px -18px rgba(20, 20, 40, .22); }
+.dA .rail { width: 72px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px 0 18px; border-right: 1px solid var(--line2); }
+.dA .logo { width: 40px; height: 40px; display: grid; place-items: center; margin-bottom: 16px; }
+.dA .ri { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: var(--fg2); }
+.dA .ri.on { background: var(--panel2); color: var(--fg1); }
+.dA .grow { flex: 1; }
+.dA .me { width: 34px; height: 34px; border-radius: 50%; margin-top: 8px; display: grid; place-items: center; font-size: 14px; color: #fff; background: linear-gradient(135deg, #3b6cf0, #8a6cf0); }
+.dA .main { flex: 1; position: relative; overflow: hidden; }
+.dA .main::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 72px; background: linear-gradient(rgba(0, 0, 0, 0), var(--bg)); pointer-events: none; }
+.dA .top { position: absolute; top: 20px; right: 24px; display: flex; align-items: center; gap: 10px; }
+.dA .seg { display: flex; padding: 3px; border-radius: 999px; border: 1px solid var(--line); }
+.dA .seg button { height: 30px; padding: 0 14px; border-radius: 999px; color: var(--fg2); font-size: 14px; }
+.dA .seg button.on { background: var(--panel2); color: var(--fg1); }
+.dA .seg b { font-weight: 400; color: var(--fg3); margin-left: 6px; }
+.dA .tbtn { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; color: var(--fg2); }
+.dA .col { width: 760px; margin: 0 auto; padding-top: 76px; }
+.dA .date { color: var(--fg2); font-size: 15px; }
+.dA h1 { margin-top: 6px; font: 600 34px/1.25 "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif; letter-spacing: -.01em; }
+.dA .lede { margin-top: 8px; color: var(--fg2); font-size: 17px; }
+.dA .lede em { font-style: normal; color: var(--red); }
+.dA .ask { margin-top: 28px; padding: 18px 14px 12px 24px; border-radius: 28px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.dA .ph { height: 30px; display: flex; align-items: center; font-size: 17px; color: var(--fg3); }
+.dA .ph i { width: 2px; height: 20px; margin-right: 3px; background: var(--fg1); animation: blink 1.1s steps(1) infinite; }
+.dA .askbar { display: flex; align-items: center; gap: 8px; margin-top: 16px; margin-left: -10px; }
+.dA .ib { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: var(--fg2); }
+.dA .mode { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--panel2); }
+.dA .mode button { height: 30px; padding: 0 13px; border-radius: 999px; display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--fg2); }
+.dA .mode button.on { background: var(--chip); color: var(--fg1); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.dA .send { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--btn); color: var(--btnfg); }
+.dA .chips { display: flex; gap: 8px; margin-top: 14px; }
+.dA .chips button { height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); display: flex; align-items: center; gap: 7px; font-size: 14px; color: var(--fg2); }
+.dA .msg { display: flex; gap: 14px; margin-top: 30px; }
+.dA .av { width: 32px; height: 32px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--aibg); color: var(--ai); }
+.dA .msg p { padding-top: 3px; font-size: 16px; line-height: 1.65; }
+.dA .msg b { font-weight: 600; }
+.dA .macts { display: flex; gap: 8px; margin-top: 12px; }
+.dA .b { height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.dA .b.pri { background: var(--btn); color: var(--btnfg); border-color: transparent; }
+.dA .b.ghost { border-color: transparent; color: var(--fg2); }
+.dA .sh { display: flex; align-items: baseline; gap: 10px; margin: 32px 0 10px; padding: 0 6px; }
+.dA .sh h2 { font-size: 16px; font-weight: 600; }
+.dA .sh .n { color: var(--fg3); font-size: 14px; }
+.dA .sh a { margin-left: auto; display: flex; align-items: center; gap: 4px; font-size: 14px; color: var(--fg2); }
+.dA .list { padding: 6px; border-radius: 22px; background: var(--panel); border: 1px solid var(--line2); }
+.dA .row { height: 50px; display: flex; align-items: center; gap: 14px; padding: 0 14px; border-radius: 16px; }
+.dA .ck { width: 20px; height: 20px; flex: none; border-radius: 50%; border: 1.6px solid var(--fg3); }
+.dA .tt { min-width: 0; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dA .imp { color: var(--amber); display: grid; margin-left: -6px; }
+.dA .row .grow { flex: 1; }
+.dA .mt { display: flex; gap: 6px; flex: none; }
+.dA .c { height: 26px; padding: 0 10px; border-radius: 999px; display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--fg2); background: var(--panel2); }
+.dA .c.red { color: var(--red); background: var(--redbg); }
+.dA .c.amber { color: var(--amber); background: var(--amberbg); }
+
+/* ================= B · 卡片工作台（对标 Clash Verge / Arc） ================= */
+.dB { --bg: #edf0f5; --card: #fff; --line: #e6e9ef; --soft: #f3f5f8; --fg1: #191c22; --fg2: #5d6574; --fg3: #99a1ae;
+  --blue: #2564cf; --bluebg: #e8effc; --ai: #6e56cf; --aibg: #f0edfd; --red: #d23b3b; --redbg: #fdeeee;
+  --amber: #ad6800; --amberbg: #fdf2df; --green: #1c9553; --greenbg: #e3f4ea;
+  display: flex; background: var(--bg); color: var(--fg1); font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+.dB .side { width: 236px; flex: none; display: flex; flex-direction: column; padding: 22px 14px 18px; }
+.dB .brand { height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 10px; margin-bottom: 20px; font-size: 17px; font-weight: 700; }
+.dB .brand .mk { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--fg1); color: #fff; }
+.dB .nav a { height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 14px; margin-bottom: 2px; border-radius: 12px; color: var(--fg2); }
+.dB .nav a.on { background: var(--blue); color: #fff; font-weight: 600; box-shadow: 0 8px 18px -8px rgba(37, 100, 207, .75); }
+.dB .nav .n { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--fg3); }
+.dB .nav a.on .n { color: rgba(255, 255, 255, .8); }
+.dB .grow { flex: 1; }
+.dB .scope { padding: 12px; border-radius: 14px; background: var(--card); }
+.dB .scope span { display: block; font-size: 12.5px; color: var(--fg3); margin: 0 2px 8px; }
+.dB .scope .seg { display: flex; padding: 3px; border-radius: 10px; background: var(--soft); }
+.dB .scope .seg button { flex: 1; height: 30px; border-radius: 8px; font-size: 14px; color: var(--fg2); }
+.dB .scope .seg button.on { background: var(--card); color: var(--fg1); font-weight: 600; box-shadow: 0 1px 3px rgba(16, 24, 40, .12); }
+.dB .set { height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 14px; margin-top: 8px; color: var(--fg2); }
+.dB .main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 22px 28px 24px 12px; }
+.dB .hd { height: 44px; display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+.dB .hd h1 { font-size: 26px; font-weight: 700; }
+.dB .hd .date { color: var(--fg2); padding-top: 5px; }
+.dB .search { margin-left: auto; width: 340px; height: 42px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px; border-radius: 12px; background: var(--card); color: var(--fg3); }
+.dB kbd { margin-left: auto; padding: 5px 7px; border-radius: 6px; background: var(--soft); color: var(--fg3); font: 12px/1 "Segoe UI", sans-serif; }
+.dB .new { height: 42px; display: flex; align-items: center; gap: 8px; padding: 0 18px; border-radius: 12px; background: var(--blue); color: #fff; font-weight: 600; box-shadow: 0 8px 18px -8px rgba(37, 100, 207, .75); }
+.dB .bento { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: 176px minmax(0, 1fr); gap: 18px; }
+.dB .card { min-height: 0; display: flex; flex-direction: column; padding: 18px 20px; border-radius: 20px; background: var(--card); box-shadow: 0 1px 2px rgba(16, 24, 40, .04); }
+.dB .c3 { grid-column: span 3; } .dB .c8 { grid-column: span 8; } .dB .c4 { grid-column: span 4; }
+.dB .ch { height: 28px; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: var(--fg2); }
+.dB .ch .r { margin-left: auto; display: flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 400; color: var(--fg3); }
+.dB .ico { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; }
+.dB .blue { color: var(--blue); } .dB .ico.blue { background: var(--bluebg); }
+.dB .red { color: var(--red); } .dB .ico.red { background: var(--redbg); }
+.dB .amber { color: var(--amber); } .dB .ico.amber { background: var(--amberbg); }
+.dB .green { color: var(--green); } .dB .ico.green { background: var(--greenbg); }
+.dB .aic { color: var(--ai); } .dB .ico.aic { background: rgba(110, 86, 207, .12); }
+.dB .ico.gray { color: var(--fg2); background: var(--soft); }
+.dB .pb { flex: 1; display: flex; align-items: center; gap: 18px; }
+.dB .rw { position: relative; width: 100px; height: 100px; flex: none; }
+.dB .ring { width: 100px; height: 100px; }
+.dB .ring circle { fill: none; stroke-width: 11; stroke-linecap: round; }
+.dB .ring .tr { stroke: #edf1f7; } .dB .ring .fg { stroke: var(--blue); }
+.dB .rw .pct { position: absolute; inset: 0; display: grid; place-items: center; font-size: 18px; font-weight: 700; }
+.dB .big { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.01em; }
+.dB .big small { font-size: 15px; font-weight: 400; color: var(--fg2); letter-spacing: 0; }
+.dB .sub { margin-top: 6px; font-size: 14px; color: var(--fg2); line-height: 1.55; }
+.dB .odt { margin-top: 14px; font-size: 17px; font-weight: 600; }
+.dB .tags { display: flex; gap: 6px; margin-top: 8px; }
+.dB .tag { height: 24px; padding: 0 8px; border-radius: 7px; display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 13px; color: var(--fg2); background: var(--soft); }
+.dB .tag.red { color: var(--red); background: var(--redbg); }
+.dB .tag.amber { color: var(--amber); background: var(--amberbg); }
+.dB .cf { margin-top: auto; display: flex; align-items: center; gap: 8px; }
+.dB .muted { color: var(--fg3); font-size: 13.5px; }
+.dB .sb { height: 32px; padding: 0 14px; border-radius: 10px; font-size: 14px; font-weight: 600; background: var(--bluebg); color: var(--blue); }
+.dB .cf .sb:first-of-type { margin-left: auto; }
+.dB .sb.ai { background: var(--ai); color: #fff; margin-left: 0; }
+.dB .sb.ghost { background: none; color: var(--fg2); font-weight: 400; }
+.dB .rmt { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.dB .rmx { margin-top: 8px; font-size: 15px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dB .card.ai { background: linear-gradient(140deg, #f3effe 0%, #ecf1fd 100%); }
+.dB .card.ai p { margin-top: 12px; font-size: 15.5px; line-height: 1.6; }
+.dB .card.ai b { font-weight: 700; }
+.dB .todo { padding: 16px 12px 12px; }
+.dB .th { height: 36px; display: flex; align-items: center; gap: 14px; padding: 0 8px; margin-bottom: 4px; }
+.dB .th h3 { font-size: 17px; font-weight: 700; }
+.dB .tabs2 { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--soft); }
+.dB .tabs2 button { height: 28px; padding: 0 12px; border-radius: 8px; font-size: 13.5px; color: var(--fg2); }
+.dB .tabs2 button.on { background: var(--card); color: var(--fg1); font-weight: 600; box-shadow: 0 1px 3px rgba(16, 24, 40, .12); }
+.dB .th .ibtn { margin-left: auto; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: var(--fg2); }
+.dB .rows { flex: 1; min-height: 0; overflow: hidden; }
+.dB .gl { height: 30px; display: flex; align-items: flex-end; gap: 8px; padding: 0 12px 5px; font-size: 13px; font-weight: 600; color: var(--fg2); }
+.dB .gl span { font-weight: 400; color: var(--fg3); }
+.dB .dot { width: 8px; height: 8px; border-radius: 3px; align-self: center; margin-top: 8px; }
+.dB .dot.red { background: var(--red); } .dB .dot.blue { background: var(--blue); } .dB .dot.amber { background: #e59a1f; } .dB .dot.gray { background: #b7bec9; }
+.dB .row { height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 12px; }
+.dB .row:first-of-type { background: var(--soft); }
+.dB .ck { width: 20px; height: 20px; flex: none; border-radius: 50%; border: 1.6px solid #c2c8d3; margin-right: 2px; }
+.dB .tt { flex: 1; min-width: 0; font-size: 15.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dB .add { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 14px; margin-top: 4px; border-radius: 12px; border: 1.5px dashed #d6dbe3; color: var(--fg3); }
+.dB .add .kb { margin-left: auto; font-size: 12.5px; }
+.dB .stack { grid-column: span 4; min-height: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 18px; }
+.dB .qg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.dB .q { height: 64px; display: flex; flex-direction: column; justify-content: space-between; padding: 9px 12px; border-radius: 12px; font-size: 13px; color: var(--fg2); }
+.dB .q b { font-size: 22px; line-height: 1; font-weight: 700; }
+.dB .q.red { background: #fdf0ef; } .dB .q.red b { color: var(--red); }
+.dB .q.blue { background: #edf3fd; } .dB .q.blue b { color: var(--blue); }
+.dB .q.amber { background: #fdf5e6; } .dB .q.amber b { color: var(--amber); }
+.dB .q.gray { background: var(--soft); } .dB .q.gray b { color: var(--fg2); }
+.dB .ci { height: 38px; display: flex; align-items: center; gap: 10px; }
+.dB .ci:first-of-type { margin-top: 8px; }
+.dB .ci .ck { width: 17px; height: 17px; }
+.dB .ci .tt { font-size: 14.5px; }
+.dB .wide { height: 34px; margin-top: 10px; border-radius: 10px; background: var(--bluebg); color: var(--blue); font-size: 14px; font-weight: 600; }
+.dB .bars { flex: 1; display: flex; align-items: flex-end; justify-content: space-between; padding: 8px 6px 0; }
+.dB .bar { width: 30px; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 12px; color: var(--fg3); }
+.dB .bar i { width: 18px; border-radius: 6px; background: #e1e6ee; }
+.dB .bar.on i { background: var(--blue); }
+.dB .bar.on { color: var(--blue); font-weight: 600; }
+
+/* ================= C · 专业深色工具（对标 Linear / Raycast） ================= */
+.dC { --frame: #08090a; --bg: #0f1012; --line: #212327; --line2: #18191c; --fg1: #e6e8eb; --fg2: #8b9098; --fg3: #5c6168;
+  --sel: #1a1c20; --gh: #131417; --blue: #5b8cff; --ai: #a797ff; --aibg: rgba(167, 151, 255, .1);
+  --red: #f26b6b; --amber: #eba43f; --green: #3dbb7c; --kbd: #1c1e22;
+  display: flex; background: var(--frame); color: var(--fg1); font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+.dC kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; background: var(--kbd); border: 1px solid #2b2e33; border-bottom-width: 2px;
+  color: var(--fg2); font: 11.5px/1 "Segoe UI", sans-serif; }
+.dC .side { width: 248px; flex: none; display: flex; flex-direction: column; gap: 1px; padding: 12px 10px; }
+.dC .ws { height: 38px; display: flex; align-items: center; gap: 9px; padding: 0 8px; margin-bottom: 10px; }
+.dC .ws .mk { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #4d7cff, #8b6cff); }
+.dC .ws b { font-weight: 600; }
+.dC .ws .sp { margin-left: auto; display: flex; gap: 2px; }
+.dC .ws .sp button { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; color: var(--fg2); }
+.dC .it { height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: 7px; color: var(--fg2); }
+.dC .it.on { background: var(--sel); color: var(--fg1); }
+.dC .it .n { margin-left: auto; font-size: 12.5px; color: var(--fg3); }
+.dC .it.ai { color: var(--ai); }
+.dC .sec { display: flex; align-items: center; gap: 4px; padding: 16px 10px 6px; font-size: 12.5px; color: var(--fg3); }
+.dC .sq { width: 10px; height: 10px; border-radius: 3px; flex: none; margin: 0 3px; }
+.dC .grow { flex: 1; }
+.dC .panel { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; margin: 8px 8px 8px 0; overflow: hidden; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); }
+.dC .tb { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px 0 20px; border-bottom: 1px solid var(--line2); }
+.dC .crumb { display: flex; align-items: center; gap: 6px; color: var(--fg2); }
+.dC .crumb b { color: var(--fg1); font-weight: 500; }
+.dC .tb .r { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.dC .btn { height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line); font-size: 13px; color: var(--fg2); }
+.dC .btn.ai { color: var(--ai); background: var(--aibg); border-color: rgba(167, 151, 255, .28); }
+.dC .vt { display: flex; padding: 2px; border-radius: 7px; border: 1px solid var(--line); }
+.dC .vt button { width: 28px; height: 22px; border-radius: 5px; display: grid; place-items: center; color: var(--fg3); }
+.dC .vt button.on { background: var(--sel); color: var(--fg1); }
+.dC .fb { height: 42px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 20px; border-bottom: 1px solid var(--line2); }
+.dC .pill { height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: 6px; background: var(--sel); font-size: 13px; color: var(--fg2); }
+.dC .pill b { color: var(--fg1); font-weight: 500; }
+.dC .pill.dash { background: none; border: 1px dashed var(--line); color: var(--fg3); }
+.dC .fb .r { margin-left: auto; font-size: 13px; color: var(--fg3); }
+.dC .split { flex: 1; min-height: 0; display: flex; }
+.dC .list { flex: 1; min-width: 0; position: relative; overflow: hidden; }
+.dC .gh { height: 36px; display: flex; align-items: center; gap: 9px; padding: 0 16px 0 14px; background: var(--gh); border-bottom: 1px solid var(--line2); font-size: 13.5px; font-weight: 500; color: var(--fg1); }
+.dC .gh .n { color: var(--fg3); font-weight: 400; }
+.dC .gh .add { margin-left: auto; color: var(--fg3); display: grid; }
+.dC .gh > svg:first-child { color: var(--fg3); }
+.dC .row { height: 42px; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 16px; border-bottom: 1px solid var(--line2); }
+.dC .row.sel { background: var(--sel); box-shadow: inset 2px 0 0 var(--blue); }
+.dC .pu { width: 14px; height: 14px; flex: none; border-radius: 4px; display: grid; place-items: center; background: #e5623d; color: #fff; font: 700 10px/1 "Segoe UI", sans-serif; }
+.dC .pb { width: 14px; height: 14px; flex: none; display: flex; align-items: flex-end; gap: 1.5px; }
+.dC .pb i { width: 3.5px; border-radius: 1px; background: #3a3d43; }
+.dC .pb i.f { background: var(--fg2); }
+.dC .st { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 1.6px solid #6b7078; }
+.dC .st.dn { border: 0; background: var(--ai); display: grid; place-items: center; color: #0f1012; }
+.dC .tt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+.dC .lbl { height: 22px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 12.5px; color: var(--fg2); }
+.dC .lbl i { width: 7px; height: 7px; border-radius: 50%; }
+.dC .rm { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--fg2); }
+.dC .rm.amber { color: var(--amber); }
+.dC .dd { width: 48px; flex: none; text-align: right; font-size: 13px; color: var(--fg2); }
+.dC .red { color: var(--red); }
+.dC .keys { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-radius: 10px;
+  background: #16171a; border: 1px solid var(--line); box-shadow: 0 12px 30px rgba(0, 0, 0, .5); font-size: 12.5px; color: var(--fg2); white-space: nowrap; }
+.dC .keys span { display: flex; align-items: center; gap: 6px; }
+.dC .detail { width: 420px; flex: none; padding: 16px 24px; border-left: 1px solid var(--line2); overflow: hidden; }
+.dC .dtop { height: 30px; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--fg3); }
+.dC .dtop .r { margin-left: auto; display: flex; gap: 10px; color: var(--fg2); }
+.dC .detail h2 { margin-top: 14px; font-size: 19px; line-height: 1.45; font-weight: 600; }
+.dC .desc { margin-top: 8px; color: var(--fg2); font-size: 14px; line-height: 1.65; }
+.dC .props { margin-top: 18px; padding: 10px 0; border-top: 1px solid var(--line2); border-bottom: 1px solid var(--line2); }
+.dC .pr { height: 34px; display: flex; align-items: center; }
+.dC .pr .k { width: 76px; flex: none; color: var(--fg3); font-size: 13px; }
+.dC .pr .v { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.dC .pr .v.mut { color: var(--fg3); }
+.dC .aib { margin-top: 18px; padding: 12px 14px; border-radius: 10px; background: var(--aibg); border: 1px solid rgba(167, 151, 255, .2); }
+.dC .aib h4 { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--ai); }
+.dC .aib p { margin-top: 6px; font-size: 13.5px; line-height: 1.65; color: var(--fg1); }
+.dC .act h4 { margin-top: 20px; font-size: 12.5px; color: var(--fg3); font-weight: 500; }
+.dC .ev { display: flex; gap: 10px; margin-top: 10px; font-size: 13px; color: var(--fg2); }
+.dC .ev i { width: 7px; height: 7px; flex: none; margin-top: 6px; border-radius: 50%; background: #3a3d43; }
+.dC .ev b { color: var(--fg1); font-weight: 500; }
+.dC .palback { position: absolute; inset: 0; z-index: 5; display: flex; justify-content: center; padding-top: 128px; background: rgba(0, 0, 0, .5); }
+.dC .pal { width: 640px; align-self: flex-start; overflow: hidden; border-radius: 14px; background: #17181b; border: 1px solid #2c2e33; box-shadow: 0 40px 100px rgba(0, 0, 0, .7); }
+.dC .pin { height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 18px; border-bottom: 1px solid var(--line); font-size: 16px; color: var(--fg3); }
+.dC .pin i { width: 2px; height: 20px; margin-right: -8px; background: var(--fg1); animation: blink 1.1s steps(1) infinite; }
+.dC .pin kbd { margin-left: auto; }
+.dC .pgl { padding: 12px 18px 4px; font-size: 12px; color: var(--fg3); }
+.dC .pit { height: 40px; display: flex; align-items: center; gap: 12px; margin: 0 6px; padding: 0 12px; border-radius: 8px; color: var(--fg1); }
+.dC .pit.on { background: #22242a; }
+.dC .pit svg { color: var(--fg2); }
+.dC .pit.ai svg, .dC .pit.ai .t { color: var(--ai); }
+.dC .pit .h { color: var(--fg3); font-size: 13px; }
+.dC .pit .ks { margin-left: auto; display: flex; gap: 4px; }
+.dC .pal .foot { height: 12px; }
+
+/* ================= D · 纸面笔记（对标 Craft / Bear / Notion） ================= */
+.dD { --paper: #f3eee4; --side: #e9e2d5; --sheet: #fffdf8; --ink: #2b2621; --ink2: #6d6356; --ink3: #a39785; --rule: #e8dfcf;
+  --red: #b0412c; --redbg: #f6e3db; --amber: #97600e; --ai: #6a4fc4; --note: #fbf0c8; --box: #b3a58f;
+  --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+  --sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  display: flex; background: var(--paper); color: var(--ink); font: 15px/1.6 var(--sans); }
+.dD .side { width: 256px; flex: none; display: flex; flex-direction: column; padding: 22px 18px; background: var(--side); }
+.dD .brand { display: flex; align-items: center; gap: 10px; padding: 0 4px; margin-bottom: 18px; font: 600 17px/1.4 var(--serif); }
+.dD .sf { height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 10px; background: rgba(70, 50, 20, .06); font-size: 14px; color: var(--ink3); }
+.dD .mh { display: flex; align-items: center; padding: 20px 4px 8px; font: 600 15px/1.4 var(--serif); }
+.dD .mh span { margin-left: auto; display: flex; gap: 6px; color: var(--ink3); }
+.dD .mg { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 1px; text-align: center; font-size: 12.5px; }
+.dD .mg .w { height: 22px; font-size: 11.5px; color: var(--ink3); }
+.dD .mg .d { position: relative; height: 28px; display: grid; place-items: center; color: var(--ink2); }
+.dD .mg .d.o { color: #c9bda9; }
+.dD .mg .d.t span { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--sheet); font-weight: 600; }
+.dD .mg .d.r::after { content: ''; position: absolute; bottom: 0; width: 4px; height: 4px; border-radius: 50%; background: #c0a57c; }
+.dD .jh { margin: 22px 4px 6px; font-size: 12.5px; letter-spacing: .08em; color: var(--ink3); }
+.dD .je { padding: 8px 10px; border-radius: 10px; }
+.dD .je.on { background: rgba(255, 253, 248, .75); }
+.dD .je b { display: block; font: 600 14.5px/1.5 var(--serif); }
+.dD .je span { display: block; font-size: 13px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dD .grow { flex: 1; }
+.dD .sl { display: flex; gap: 16px; padding: 0 4px; font-size: 13.5px; color: var(--ink2); }
+.dD .sl a { display: flex; align-items: center; gap: 6px; }
+.dD .main { flex: 1; min-width: 0; display: flex; justify-content: center; gap: 30px; padding: 32px 32px 0; overflow: hidden; }
+.dD .sheet { width: 740px; flex: none; padding: 50px 68px; border-radius: 4px 4px 0 0; background: var(--sheet);
+  box-shadow: 0 1px 2px rgba(80, 55, 20, .06), 0 18px 50px -18px rgba(80, 55, 20, .2); }
+.dD .eye { font-size: 12.5px; letter-spacing: .14em; color: var(--ink3); }
+.dD h1 { margin-top: 8px; font: 700 40px/1.3 var(--serif); letter-spacing: .01em; }
+.dD .lede { margin-top: 10px; font: 17px/1.7 var(--serif); color: var(--ink2); }
+.dD h2 { display: flex; align-items: baseline; gap: 10px; margin-top: 28px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); font: 700 20px/1.5 var(--serif); }
+.dD h2 small { font: 13px/1 var(--sans); color: var(--ink3); }
+.dD .ti { display: flex; align-items: flex-start; gap: 12px; padding: 5px 0; font: 16.5px/1.65 var(--serif); }
+.dD .ti:first-of-type { margin-top: 8px; }
+.dD .bx { width: 17px; height: 17px; flex: none; margin-top: 5px; border-radius: 4px; border: 1.5px solid var(--box); }
+.dD .ti.imp .tx { font-weight: 700; }
+.dD .m { margin-left: 8px; font: 13px/1 var(--sans); color: var(--ink3); white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; vertical-align: 2px; }
+.dD .m.red { color: var(--red); }
+.dD .m.amber { color: var(--amber); }
+.dD .tag { margin-left: 8px; padding: 2px 6px; border-radius: 5px; background: var(--redbg); color: var(--red); font: 12.5px/1 var(--sans); vertical-align: 2px; display: inline-block; }
+.dD .dn { display: flex; align-items: center; gap: 8px; margin-top: 8px; font: 14px/1.6 var(--serif); color: var(--ink3); }
+.dD .dn s { text-decoration-color: #cfc3b0; }
+.dD .log { display: grid; grid-template-columns: 52px 1fr; column-gap: 14px; padding: 7px 0; font: 16px/1.75 var(--serif); }
+.dD .log:first-of-type { margin-top: 8px; }
+.dD .log .at { padding-top: 3px; font: 13.5px/1.6 var(--sans); color: var(--ink3); font-variant-numeric: tabular-nums; }
+.dD .ph3 { display: flex; gap: 8px; margin-top: 8px; }
+.dD .ph3 i { width: 84px; height: 60px; border-radius: 6px; display: grid; place-items: center; color: #b8aa92; background: linear-gradient(135deg, #ece4d5, #ddd1bc); }
+.dD .cur { display: flex; align-items: center; padding: 12px 0 0 66px; font: 16px/1.6 var(--serif); color: var(--ink3); }
+.dD .cur i { width: 2px; height: 20px; margin-right: 4px; background: var(--ink); animation: blink 1.1s steps(1) infinite; }
+.dD .aside { width: 300px; flex: none; display: flex; flex-direction: column; gap: 26px; padding-top: 262px; }
+.dD .gloss { padding: 2px 0 2px 16px; border-left: 2px solid var(--ai); }
+.dD .gloss h4 { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; letter-spacing: .04em; color: var(--ai); }
+.dD .gloss p { margin-top: 6px; font: 15px/1.75 var(--serif); }
+.dD .gloss .ga { display: flex; gap: 16px; margin-top: 10px; font-size: 13.5px; color: var(--ai); }
+.dD .gloss .ga a:last-child { color: var(--ink3); }
+.dD .sticky { padding: 16px 18px 14px; border-radius: 3px; background: var(--note); box-shadow: 0 1px 1px rgba(90, 70, 20, .08), 0 12px 26px -12px rgba(90, 70, 20, .32); }
+.dD .sticky h4 { font: 700 15px/1.5 var(--serif); }
+.dD .si { display: flex; gap: 9px; margin-top: 8px; font: 14px/1.6 var(--serif); }
+.dD .si .bx { width: 15px; height: 15px; margin-top: 3px; }
+.dD .sticky a { display: inline-block; margin-top: 12px; font-size: 13.5px; color: var(--amber); }
+
+/* ================= A+D 融合：A 的用法（大输入框、AI 说人话）+ D 的版面（一天一页、宋体标题、页边旁注）
+   白天“纸色”，夜间“暖墨”（深棕黑底 + 米白字）；宋体只用在标题、日期和时间，事项和正文用黑体 ================= */
+.dAD { --canvas: #f3eee5; --side: #ebe4d7; --sheet: #fffdf8; --ink: #2b2621; --ink2: #6d6356; --ink3: #a39785; --rule: #e6ddcd; --dim: #c9bda9; --dot: #c0a57c;
+  --red: #b0412c; --redbg: #f6e3db; --amber: #93600f; --amberbg: #f7ebd3; --ai: #6a4fc4; --aibg: #f3effb; --aifg: #fff; --ailine: rgba(106, 79, 196, .35);
+  --note: #fbf0c8; --notefg: #2b2621; --noteline: transparent; --box: #b3a58f; --btn: #2b2621; --btnfg: #fffdf8;
+  --field: #fffefb; --fline: #e2d8c6; --chip: #f3ede2; --hover: #f8f3ea; --onbg: #fffdf8; --ph1: #ece4d5; --ph2: #ddd1bc; --phi: #b8aa92;
+  --shadow: 0 1px 2px rgba(80, 55, 20, .06), 0 18px 50px -18px rgba(80, 55, 20, .2);
+  --fshadow: 0 10px 28px -14px rgba(80, 55, 20, .3);
+  --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+  --sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  display: flex; background: var(--canvas); color: var(--ink); font: 15px/1.6 var(--sans); }
+.dAD[data-theme="ink"] { --canvas: #15120e; --side: #1a1712; --sheet: #1f1b16; --ink: #ebe3d5; --ink2: #a89c8a; --ink3: #6f6558; --rule: #2e2922; --dim: #4a4339; --dot: #8a7650;
+  --red: #ec8e76; --redbg: rgba(236, 142, 118, .13); --amber: #e0b168; --amberbg: rgba(224, 177, 104, .12); --ai: #b9a8ff; --aibg: rgba(185, 168, 255, .09); --aifg: #17131f; --ailine: rgba(185, 168, 255, .35);
+  --note: #2a2519; --notefg: #e6dcc6; --noteline: rgba(255, 220, 150, .08); --box: #62594c; --btn: #ebe3d5; --btnfg: #15120e;
+  --field: #26211b; --fline: #38322a; --chip: #2a251f; --hover: #25211b; --onbg: #332d25; --ph1: #2c2720; --ph2: #221e18; --phi: #5d5446;
+  --shadow: 0 30px 70px -30px rgba(0, 0, 0, .8);
+  --fshadow: 0 14px 34px -16px rgba(0, 0, 0, .7); }
+.dAD .rail { width: 68px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px 0 18px; background: var(--side); border-right: 1px solid var(--rule); }
+.dAD .logo { width: 40px; height: 40px; display: grid; place-items: center; margin-bottom: 14px; }
+.dAD .ri { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: var(--ink2); }
+.dAD .ri.on { background: var(--onbg); color: var(--ink); box-shadow: 0 1px 2px rgba(60, 40, 10, .08); }
+.dAD .grow { flex: 1; }
+.dAD .me { width: 34px; height: 34px; border-radius: 50%; margin-top: 8px; display: grid; place-items: center; font-size: 14px; color: #fff; background: linear-gradient(135deg, #3b6cf0, #8a6cf0); }
+.dAD .idx { width: 236px; flex: none; display: flex; flex-direction: column; padding: 22px 16px 18px; background: var(--side); }
+.dAD .mh { display: flex; align-items: center; padding: 6px 4px 8px; font: 600 15px/1.4 var(--serif); }
+.dAD .mh span { margin-left: auto; display: flex; gap: 6px; color: var(--ink3); }
+.dAD .mg { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 1px; text-align: center; font-size: 12.5px; }
+.dAD .mg .w { height: 22px; font-size: 11.5px; color: var(--ink3); }
+.dAD .mg .d { position: relative; height: 28px; display: grid; place-items: center; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.dAD .mg .d.o { color: var(--dim); }
+.dAD .mg .d.t span { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--btn); color: var(--btnfg); font-weight: 600; }
+.dAD .mg .d.r::after { content: ''; position: absolute; bottom: 0; width: 4px; height: 4px; border-radius: 50%; background: var(--dot); }
+.dAD .jh { margin: 22px 4px 6px; font-size: 12.5px; letter-spacing: .08em; color: var(--ink3); }
+.dAD .je { padding: 8px 10px; border-radius: 10px; }
+.dAD .je.on { background: var(--onbg); }
+.dAD .je b { display: block; font: 600 14.5px/1.5 var(--serif); }
+.dAD .je span { display: block; font-size: 13px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dAD .fold { display: flex; align-items: center; gap: 8px; padding: 0 6px; font-size: 13px; color: var(--ink3); }
+.dAD .main { flex: 1; min-width: 0; position: relative; display: flex; justify-content: center; gap: 28px; padding: 28px 28px 0; overflow: hidden; }
+.dAD .top { position: absolute; top: 20px; right: 24px; display: flex; align-items: center; gap: 8px; }
+.dAD .seg { display: flex; padding: 3px; border-radius: 999px; border: 1px solid var(--rule); }
+.dAD .seg button { height: 28px; padding: 0 12px; border-radius: 999px; font-size: 13.5px; color: var(--ink2); }
+.dAD .seg button.on { background: var(--onbg); color: var(--ink); box-shadow: 0 1px 2px rgba(60, 40, 10, .1); }
+.dAD .seg b { font-weight: 400; color: var(--ink3); margin-left: 5px; }
+.dAD .tbtn { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--rule); display: grid; place-items: center; color: var(--ink2); }
+.dAD .sheet { width: 720px; flex: none; padding: 40px 60px; border-radius: 6px 6px 0 0; background: var(--sheet); box-shadow: var(--shadow); }
+.dAD .eye { font-size: 12.5px; letter-spacing: .14em; color: var(--ink3); }
+.dAD h1 { margin-top: 6px; font: 700 36px/1.3 var(--serif); letter-spacing: .01em; }
+.dAD .lede { margin-top: 8px; font-size: 16px; color: var(--ink2); }
+.dAD .lede em { font-style: normal; color: var(--red); }
+.dAD .ask { margin-top: 22px; padding: 16px 12px 10px 20px; border-radius: 22px; background: var(--field); border: 1px solid var(--fline); box-shadow: var(--fshadow); }
+.dAD .ask.ai { border-color: var(--ailine); }
+.dAD .ph { height: 28px; display: flex; align-items: center; font-size: 16.5px; color: var(--ink3); }
+.dAD .ph i { width: 2px; height: 20px; margin-right: 3px; background: var(--ink); animation: blink 1.1s steps(1) infinite; }
+.dAD .askbar { display: flex; align-items: center; gap: 6px; margin: 14px 0 0 -8px; }
+.dAD .ib { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: var(--ink2); }
+.dAD .mode { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--chip); }
+.dAD .mode button { height: 28px; padding: 0 12px; border-radius: 999px; display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--ink2); }
+.dAD .mode button.on { background: var(--onbg); color: var(--ink); box-shadow: 0 1px 2px rgba(60, 40, 10, .12); }
+.dAD .mode button.on.ai { color: var(--ai); }
+.dAD .send { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--btn); color: var(--btnfg); }
+.dAD .meq { display: flex; justify-content: flex-end; margin-top: 18px; }
+.dAD .meq span { padding: 7px 16px; border-radius: 18px 18px 4px 18px; background: var(--chip); font-size: 15px; }
+.dAD .ans { display: flex; gap: 12px; margin-top: 12px; padding: 16px 18px; border-radius: 18px; background: var(--aibg); }
+.dAD .ans .av { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--sheet); color: var(--ai); }
+.dAD .ans p { padding-top: 3px; font-size: 15px; line-height: 1.65; }
+.dAD .ans b { font-weight: 600; }
+.dAD .ans ol { margin: 6px 0 0; padding: 0; list-style: none; counter-reset: n; }
+.dAD .ans li { counter-increment: n; height: 30px; display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.dAD .ans li::before { content: counter(n); width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--sheet); color: var(--ai); font: 600 12px/20px var(--sans); text-align: center; }
+.dAD .ans li span { font-size: 13.5px; color: var(--ink2); }
+.dAD .ans .also { margin-top: 4px; }
+.dAD .acts { display: flex; gap: 8px; margin-top: 12px; }
+.dAD .b { height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--rule); background: var(--sheet); font-size: 13.5px; }
+.dAD .b.pri { background: var(--ai); color: var(--aifg); border-color: transparent; }
+.dAD .b.ghost { background: none; border-color: transparent; color: var(--ink2); }
+.dAD .src { margin-top: 10px; font-size: 12.5px; color: var(--ink3); }
+.dAD h2 { display: flex; align-items: baseline; gap: 10px; margin-top: 24px; padding-bottom: 7px; border-bottom: 1px solid var(--rule); font: 700 19px/1.5 var(--serif); }
+.dAD h2 small { font: 13px/1 var(--sans); color: var(--ink3); }
+.dAD h2 .r { margin-left: auto; display: flex; align-items: center; gap: 3px; font: 13px/1 var(--sans); color: var(--ink2); }
+.dAD .todo, .dAD .logs { margin-top: 6px; }
+.dAD .ti { height: 38px; display: flex; align-items: center; gap: 12px; padding: 0 10px; margin: 0 -10px; border-radius: 10px; }
+.dAD .ti.hov { background: var(--hover); }
+.dAD .bx { width: 17px; height: 17px; flex: none; border-radius: 5px; border: 1.5px solid var(--box); }
+.dAD .tx { min-width: 0; font-size: 15.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dAD .imp { display: grid; margin-left: -4px; color: var(--amber); }
+.dAD .ti .grow { flex: 1; }
+.dAD .mt { display: flex; gap: 6px; flex: none; }
+.dAD .c { height: 22px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: 999px; font-size: 12.5px; color: var(--ink2); background: var(--chip); }
+.dAD .c.red { color: var(--red); background: var(--redbg); }
+.dAD .c.amber { color: var(--amber); background: var(--amberbg); }
+.dAD .ops { display: flex; gap: 2px; margin-left: -4px; }
+.dAD .ops button { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--ink2); }
+.dAD .dn { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13.5px; color: var(--ink3); }
+.dAD .dn s { text-decoration-color: var(--box); }
+.dAD .log { display: grid; grid-template-columns: 48px 1fr; column-gap: 14px; padding: 7px 0; font-size: 15.5px; line-height: 1.75; }
+.dAD .log .at { font: 14px/1.95 var(--serif); color: var(--ink3); font-variant-numeric: tabular-nums; }
+.dAD .tag { margin-left: 8px; padding: 1px 7px; border-radius: 5px; font-size: 12.5px; color: var(--red); background: var(--redbg); }
+.dAD .ph3 { display: flex; gap: 8px; margin-top: 8px; }
+.dAD .ph3 i { width: 76px; height: 54px; border-radius: 6px; display: grid; place-items: center; color: var(--phi); background: linear-gradient(135deg, var(--ph1), var(--ph2)); }
+.dAD .aside { width: 300px; flex: none; display: flex; flex-direction: column; gap: 26px; padding-top: 176px; }
+.dAD .gloss { padding: 2px 0 2px 16px; border-left: 2px solid var(--ai); }
+.dAD .gloss h4 { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; letter-spacing: .04em; color: var(--ai); }
+.dAD .gloss p { margin-top: 6px; font-size: 14.5px; line-height: 1.7; }
+.dAD .gloss .ga { display: flex; gap: 16px; margin-top: 8px; font-size: 13.5px; color: var(--ai); }
+.dAD .gloss .ga a:last-child { color: var(--ink3); }
+.dAD .asks h5 { margin: 0 0 8px; font-size: 12.5px; font-weight: 400; letter-spacing: .06em; color: var(--ink3); }
+.dAD .asks button { height: 32px; display: flex; align-items: center; gap: 7px; padding: 0 12px; margin-bottom: 6px; border-radius: 999px; border: 1px solid var(--rule); font-size: 13.5px; color: var(--ink2); }
+.dAD .sticky { padding: 14px 16px 12px; border-radius: 3px; background: var(--note); color: var(--notefg); border: 1px solid var(--noteline);
+  box-shadow: 0 1px 1px rgba(90, 70, 20, .08), 0 12px 26px -12px rgba(60, 40, 10, .35); }
+.dAD .sticky h4 { font: 700 14.5px/1.5 var(--serif); }
+.dAD .si { display: flex; gap: 9px; margin-top: 7px; font-size: 13.5px; line-height: 1.55; }
+.dAD .si .bx { width: 15px; height: 15px; margin-top: 2px; }
+.dAD .sticky a { display: inline-block; margin-top: 10px; font-size: 13px; color: var(--amber); }
+
+/* 对比页里 A+D 放在最上面，纸色和暖墨并排 */
+.ov-lead { margin-bottom: 40px; }
+.ov-lead .ov-cap .k { width: auto; padding: 0 9px; background: linear-gradient(135deg, #6a4fc4, #2b2621); }
+.ov-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+.ov-pair figure { margin: 0; }
+.ov-pair figcaption { margin-top: 10px; font-size: 14px; color: #4a4f5c; }
+.ov-lead .ov-notes { margin-top: 16px; }
+.ov-lead .ov-notes b { min-width: 56px; }
+.ov-sub { margin: 0 0 16px; padding-top: 22px; border-top: 1px solid #d3d5da; font-size: 15px; font-weight: 600; color: #4a4f5c; }
+.vctl { display: flex; gap: 8px; }
+</style>
+</head>
+<body>
+<header class="vbar">
+  <h1>风格方向</h1>
+  <span class="hint" id="hint"></span>
+  <span class="sp"></span>
+  <div class="vseg" id="aTheme" title="A 的深浅色"><button data-at="dark">A 深色</button><button data-at="light">A 浅色</button></div>
+  <div class="vctl" id="adCtl"><div class="vseg"><button data-adt="paper">纸色</button><button data-adt="ink">暖墨</button></div>
+    <div class="vseg"><button data-ask="0">平时</button><button data-ask="1">问 AI 时</button></div></div>
+  <nav class="vseg" id="tabs">
+    <button data-v="all">对比</button>
+    <button data-v="AD"><b>A+D</b>融合</button>
+    <button data-v="A"><b>A</b>对话优先</button>
+    <button data-v="B"><b>B</b>卡片工作台</button>
+    <button data-v="C"><b>C</b>专业深色</button>
+    <button data-v="D"><b>D</b>纸面笔记</button>
+  </nav>
+</header>
+<main id="overview">
+  <p class="ov-intro">同一屏“我的一天”、同一份内容，只换风格。A+D 融合放在最上面，下面是原来的四个方向。点任意一张看大图，大图里用 ← → 切换，Esc 回到这里。</p>
+  <section class="ov-lead" id="lead"></section>
+  <h3 class="ov-sub">原来的四个方向</h3>
+  <div class="ov-grid" id="grid"></div>
+</main>
+<main id="full" hidden><div id="stage"></div></main>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+
+/* ── 日期与文字 ── */
+const WK = '日一二三四五六', DAY = 864e5;
+const T = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })();
+const D = n => new Date(T.getTime() + n * DAY);
+const md = d => `${d.getMonth() + 1}/${d.getDate()}`;
+/* 中文与数字/字母相接处补一个空格，中文与中文不加 */
+const cj = (...parts) => parts.filter(p => p !== '' && p != null).map(String).reduce((a, p) =>
+  a + ((/[0-9A-Za-z:)]$/.test(a) && /^[一-鿿]/.test(p)) || (/[一-鿿]$/.test(a) && /^[0-9A-Za-z(]/.test(p)) ? ' ' : '') + p);
+const dayWord = n => ({ 0: '今天', 1: '明天', 2: '后天', '-1': '昨天' })[n] ?? md(D(n));
+const dueText = n => n < -1 ? `逾期 ${-n} 天` : cj(dayWord(n), '截止');
+const isoWeek = d => { const t = new Date(d); t.setDate(t.getDate() + 3 - (t.getDay() + 6) % 7); const w1 = new Date(t.getFullYear(), 0, 4);
+  return 1 + Math.round(((t - w1) / DAY - 3 + (w1.getDay() + 6) % 7) / 7); };
+const TODAY = { md: `${T.getMonth() + 1}月${T.getDate()}日`, wk: `星期${WK[T.getDay()]}`, wkS: `周${WK[T.getDay()]}` };
+const NOW = { hello: '下午好', left: '1 小时 20 分' };
+const QN = ['', '重要且紧急', '重要', '紧急', '其他'];
+
+/* ── 内容：四张图共用。工程这边的今天，10 件做完 3 件 ── */
+const ITEMS = [
+  { id: 'e1', q: 1, title: '5 号楼外架连墙件缺两处，让架子工补上', tag: '安全', due: 0 },
+  { id: 'e2', q: 1, title: '复核三层顶板混凝土浇筑记录', due: 0 },
+  { id: 'e3', q: 1, title: '给监理报送隐蔽工程验收申请', due: 1, remind: '16:00' },
+  { id: 'e4', q: 2, title: '编制十月施工进度计划', due: 6 },
+  { id: 'e5', q: 3, title: '报下周劳务人数', due: 0 },
+  { id: 'e6', q: 4, title: '给监理回电话，说一下三楼防水返修进度', remind: '15:00' },
+  { id: 'e7', q: 4, title: '整理本周现场照片', remind: '明天 9:00' },
+  { id: 'd1', done: true, title: '早班会安全交底', at: '08:40' },
+  { id: 'd2', done: true, title: '签收钢筋进场验收单', at: '09:12' },
+  { id: 'd3', done: true, title: '确认下午商砼到场时间', at: '10:25' },
+];
+const TODO = ITEMS.filter(i => !i.done), DONE = ITEMS.filter(i => i.done);
+const imp = it => it.q === 1 || it.q === 2;
+const CARRY = [{ title: '打印下周进度计划并张贴到公示栏' }, { title: '把三楼卫生间闭水试验记录发给王工', due: -1 }];
+const WEEK = [5, 7, 6, 8, 4, 1, 3].map((n, k) => ({ n, d: D(k - 6) }));   // 最近 7 天每天做完几件，最后一天是今天
+
+/* ── 图标：沿用 v2 那套（24 格、圆头、描边按尺寸分档），补了几个这里要用的 ── */
+const FILL = 'fill="currentColor" stroke="none"';
+const P = {
+  sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"/>',
+  sunF: `<circle cx="12" cy="12" r="4.6" ${FILL}/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"/>`,
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
+  cal: `<rect x="3.2" y="4.8" width="17.6" height="16" rx="2.4"/><path d="M3.2 9.4h17.6M7.8 2.8v3.4M16.2 2.8v3.4"/><g ${FILL}><rect x="6.6" y="12" width="3" height="2.4" rx=".8"/><rect x="11.4" y="12" width="3" height="2.4" rx=".8"/><rect x="6.6" y="16" width="3" height="2.4" rx=".8"/></g>`,
+  all: '<path d="M4 6.5h16M4 12h16M4 17.5h10"/>',
+  flagF: `<path d="M6 3.4v17.2"/><path d="M6 4.4h11.8l-2.6 4 2.6 4H6z" ${FILL}/>`,
+  note: `<rect x="3.2" y="5" width="17.6" height="14" rx="2.4"/><path d="M3.6 16l4.6-4.2 3.4 3 3-2.6 5.8 5"/><circle cx="9" cy="9.6" r="1.5" ${FILL}/>`,
+  stats: '<rect x="3.5" y="12" width="4.4" height="8.5" rx="1.4"/><rect x="9.8" y="7.5" width="4.4" height="13" rx="1.4"/><rect x="16.1" y="3.5" width="4.4" height="17" rx="1.4"/>',
+  gear: '<circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="3.1"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/>',
+  check: '<path d="M6 12l4.2 3.6L18 8.4"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 2.2H4.4zM10 21.2h4"/>',
+  due: '<path d="M7 3.5h10M7 20.5h10M8 3.5c0 4.2 4 5.2 4 8.5 0-3.3 4-4.3 4-8.5M8 20.5c0-4.2 4-5.2 4-8.5 0 3.3 4 4.3 4 8.5"/>',
+  more: `<circle cx="6" cy="12" r="1.6" ${FILL}/><circle cx="12" cy="12" r="1.6" ${FILL}/><circle cx="18" cy="12" r="1.6" ${FILL}/>`,
+  x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  spark: '<path d="M12 3.5l1.8 5.2 5.2 1.8-5.2 1.8L12 17.5l-1.8-5.2L5 10.5l5.2-1.8zM18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>',
+  sparkF: `<path d="M12 3.5l1.8 5.2 5.2 1.8-5.2 1.8L12 17.5l-1.8-5.2L5 10.5l5.2-1.8zM18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" ${FILL}/>`,
+  hist: '<path d="M4.4 12a7.6 7.6 0 1 0 2.2-5.4M4.2 4.2v3.9h3.9M12 8v4.3l2.9 1.8"/>',
+  chev: '<path d="M9.5 6l6 6-6 6"/>',
+  chevD: '<path d="M6 9.5l6 6 6-6"/>',
+  chevL: '<path d="M14.5 6l-6 6 6 6"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  moon: '<path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  clip: '<path d="M20 11.5l-7.8 7.8a5 5 0 0 1-7.1-7.1l8.2-8.2a3.4 3.4 0 0 1 4.8 4.8l-8.1 8.1a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4"/>',
+  pencil: '<path d="M12 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V12"/><path d="M17.6 3.6l2.8 2.8-7.6 7.6-3.6.8.8-3.6z"/>',
+  sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  board: '<rect x="3.5" y="4" width="4.6" height="16" rx="1.6"/><rect x="9.7" y="4" width="4.6" height="11" rx="1.6"/><rect x="15.9" y="4" width="4.6" height="7" rx="1.6"/>',
+  star: '<path d="M12 3.8l2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z"/>',
+  warn: '<path d="M12 4.2l8.6 15H3.4z"/><path d="M12 10v4M12 16.8v.1"/>',
+  photo: '<rect x="3.2" y="5" width="17.6" height="14" rx="2.4"/><path d="M3.6 16l4.6-4.2 3.4 3 3-2.6 5.8 5"/><circle cx="9" cy="9.6" r="1.5"/>',
+  layout: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
+};
+const ic = (name, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name]}</svg>`;
+/* 现有应用图标（C 字加一道斜线）的线稿版，跟随文字颜色 */
+const MARK = (size = 22, w = 2.6) => `<svg class="mark" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.4 6.6A7.6 7.6 0 1 0 17.4 17.4" stroke-width="${w}"/><path d="M5.2 20.2L19.6 3.6" stroke-width="${w * .5}"/></svg>`;
+
+const S = { view: 'all', aTheme: 'dark', pal: false, adTheme: 'paper', adAsk: false };
+
+/* ================= A · AI 对话优先 ================= */
+function renderA() {
+  const chips = it => [
+    it.tag ? `<span class="c">#${it.tag}</span>` : '',
+    it.remind ? `<span class="c${it.remind === '15:00' ? ' amber' : ''}">${ic('bell', 'i xs')}${it.remind}</span>` : '',
+    it.due != null ? `<span class="c${it.due <= 0 ? ' red' : ''}">${dueText(it.due)}</span>` : '',
+  ].join('');
+  const rows = TODO.map(it => `<div class="row"><span class="ck"></span><span class="tt">${it.title}</span>`
+    + `${imp(it) ? `<span class="imp" title="重要">${ic('flagF', 'i xs')}</span>` : ''}<span class="grow"></span><span class="mt">${chips(it)}</span></div>`).join('');
+  return `<div class="scr dA" data-theme="${S.aTheme}">
+  <nav class="rail">
+    <div class="logo">${MARK(26)}</div>
+    <button class="ri on" title="我的一天">${ic('sunF')}</button>
+    <button class="ri" title="四象限">${ic('grid')}</button>
+    <button class="ri" title="日历">${ic('cal')}</button>
+    <button class="ri" title="全部">${ic('all')}</button>
+    <button class="ri" title="找回">${ic('search')}</button>
+    <div class="grow"></div>
+    <button class="ri" title="设置">${ic('gear')}</button>
+    <div class="me">程</div>
+  </nav>
+  <div class="main">
+    <div class="top">
+      <div class="seg"><button class="on">工程<b>7</b></button><button>日常<b>3</b></button><button>全部</button></div>
+      <button class="tbtn" data-at="${S.aTheme === 'dark' ? 'light' : 'dark'}" title="切换深浅色">${ic(S.aTheme === 'dark' ? 'sun' : 'moon', 'i s')}</button>
+    </div>
+    <div class="col">
+      <div class="date">${TODAY.md} ${TODAY.wk}</div>
+      <h1>${NOW.hello}，今天还剩 7 件事</h1>
+      <p class="lede"><em>3 件今天截止</em>，15:00 要给监理回电话。</p>
+      <div class="ask">
+        <div class="ph"><i></i>记一件事，或者问我点什么…</div>
+        <div class="askbar">
+          <button class="ib" title="附件 / 截图">${ic('clip', 'i s')}</button>
+          <div class="mode"><button class="on">${ic('pencil', 'i xs')}记事</button><button>${ic('spark', 'i xs')}问 AI</button></div>
+          <span class="grow"></span>
+          <button class="ib" title="语音">${ic('mic', 'i s')}</button>
+          <button class="send" title="发送">${ic('up', 'i s')}</button>
+        </div>
+      </div>
+      <div class="chips">
+        <button>${ic('sun', 'i xs')}今天先做什么？</button>
+        <button>${ic('hist', 'i xs')}昨天没做完的 2 件</button>
+        <button>${ic('warn', 'i xs')}逾期的事</button>
+        <button>${ic('note', 'i xs')}写今天的日报</button>
+      </div>
+      <div class="msg">
+        <div class="av">${ic('sparkF', 'i s')}</div>
+        <div>
+          <p>先做<b>外架连墙件</b>：安全问题，今天截止。<b>塔吊维保</b>已经逾期 2 天，还没排进今天。</p>
+          <div class="macts"><button class="b pri">${ic('plus', 'i xs')}把塔吊维保加进今天</button><button class="b">按建议排顺序</button><button class="b ghost">不用</button></div>
+        </div>
+      </div>
+      <div class="sh"><h2>今天</h2><span class="n">7 件 · 做完 3</span><a>按四象限看${ic('chev', 'i xs')}</a></div>
+      <div class="list">${rows}</div>
+    </div>
+  </div>
+</div>`;
+}
+
+/* ================= B · 卡片工作台 ================= */
+function renderB() {
+  const QC = ['', 'red', 'blue', 'amber', 'gray'];
+  const tags = it => [
+    it.tag ? `<span class="tag red">${it.tag}</span>` : '',
+    it.remind ? `<span class="tag${it.remind === '15:00' ? ' amber' : ''}">${ic('bell', 'i xs')}${it.remind}</span>` : '',
+    it.due != null ? `<span class="tag${it.due <= 0 ? ' red' : ''}">${ic('due', 'i xs')}${dueText(it.due)}</span>` : '',
+  ].join('');
+  const rows = [1, 2, 3, 4].map(q => {
+    const g = TODO.filter(i => i.q === q);
+    return `<div class="gl"><i class="dot ${QC[q]}"></i>${QN[q]}<span>${g.length}</span></div>`
+      + g.map(it => `<div class="row"><span class="ck"></span><span class="tt">${it.title}</span>${tags(it)}</div>`).join('');
+  }).join('');
+  const max = Math.max(...WEEK.map(w => w.n));
+  const bars = WEEK.map((w, k) => `<div class="bar${k === 6 ? ' on' : ''}"><span class="num">${w.n}</span><i style="height:${Math.round(w.n / max * 60) + 6}px"></i><span>${k === 6 ? '今天' : '周' + WK[w.d.getDay()]}</span></div>`).join('');
+  const C = 2 * Math.PI * 40, pct = DONE.length / ITEMS.length;
+  return `<div class="scr dB">
+  <aside class="side">
+    <div class="brand"><span class="mk">${MARK(20, 2.4)}</span>工程记录</div>
+    <nav class="nav">
+      <a class="on">${ic('sunF')}我的一天<span class="n">7</span></a>
+      <a>${ic('grid')}四象限</a>
+      <a>${ic('cal')}日历</a>
+      <a>${ic('all')}全部事项</a>
+      <a>${ic('bell')}提醒<span class="n">2</span></a>
+      <a>${ic('stats')}统计</a>
+    </nav>
+    <div class="grow"></div>
+    <div class="scope"><span>看哪边</span><div class="seg"><button class="on">工程</button><button>日常</button><button>全部</button></div></div>
+    <a class="set">${ic('gear')}设置</a>
+  </aside>
+  <div class="main">
+    <header class="hd">
+      <h1>我的一天</h1><span class="date">${TODAY.md} ${TODAY.wk}</span>
+      <div class="search">${ic('search', 'i s')}搜索，或者问 AI<kbd>Ctrl F</kbd></div>
+      <button class="new">${ic('plus', 'i s')}记一笔</button>
+    </header>
+    <div class="bento">
+      <section class="card c3">
+        <div class="ch"><span class="ico blue">${ic('sunF', 'i s')}</span>今天进度</div>
+        <div class="pb">
+          <div class="rw"><svg class="ring" viewBox="0 0 100 100"><circle class="tr" cx="50" cy="50" r="40"/><circle class="fg" cx="50" cy="50" r="40" stroke-dasharray="${(C * pct).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 50 50)"/></svg><span class="pct num">${Math.round(pct * 100)}%</span></div>
+          <div><div class="big num">3<small> / 10 件</small></div><div class="sub">还剩 7 件<br><span class="red">3 件今天截止</span></div></div>
+        </div>
+      </section>
+      <section class="card c3">
+        <div class="ch"><span class="ico red">${ic('warn', 'i s')}</span>逾期<span class="r">1 件</span></div>
+        <div class="odt">跟进塔吊维保到期</div>
+        <div class="tags"><span class="tag red">逾期 2 天</span><span class="tag">重要</span></div>
+        <div class="cf"><span class="muted">还没排进今天</span><button class="sb">加进今天</button></div>
+      </section>
+      <section class="card c3">
+        <div class="ch"><span class="ico amber">${ic('bell', 'i s')}</span>下一条提醒<span class="r">今天还有 2 条</span></div>
+        <div class="rmt"><span class="big num">15:00</span><span class="tag amber">还有 ${NOW.left}</span></div>
+        <div class="rmx">给监理回电话，说一下三楼防水返修进度</div>
+      </section>
+      <section class="card c3 ai">
+        <div class="ch"><span class="ico aic">${ic('sparkF', 'i s')}</span><span class="aic">AI 建议</span></div>
+        <p>先做<b>外架连墙件</b>：安全问题，今天截止。</p>
+        <div class="cf"><button class="sb ai">按建议排顺序</button><button class="sb ghost">换一条</button></div>
+      </section>
+      <section class="card c8 todo">
+        <div class="th"><h3>今天要做</h3>
+          <div class="tabs2"><button class="on">全部 7</button><button>重要 4</button><button>今天截止 3</button><button>已完成 3</button></div>
+          <button class="ibtn">${ic('more', 'i s')}</button></div>
+        <div class="rows">${rows}</div>
+        <div class="add">${ic('plus', 'i s')}添加到今天<span class="kb">Ctrl N</span></div>
+      </section>
+      <div class="stack">
+        <section class="card">
+          <div class="ch"><span class="ico blue">${ic('grid', 'i s')}</span>四象限<a class="r">打开${ic('chev', 'i xs')}</a></div>
+          <div class="qg">
+            <div class="q red">重要且紧急<b class="num">3</b></div>
+            <div class="q blue">重要<b class="num">1</b></div>
+            <div class="q amber">紧急<b class="num">1</b></div>
+            <div class="q gray">其他<b class="num">2</b></div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="ch"><span class="ico gray">${ic('hist', 'i s')}</span>昨天没做完<span class="r">2 件</span></div>
+          ${CARRY.map(c => `<div class="ci"><span class="ck"></span><span class="tt">${c.title}</span>${c.due != null ? `<span class="tag red">${dueText(c.due)}</span>` : ''}</div>`).join('')}
+          <button class="wide">全部加进今天</button>
+        </section>
+        <section class="card">
+          <div class="ch"><span class="ico green">${ic('stats', 'i s')}</span>最近 7 天<span class="r">做完 ${WEEK.reduce((a, w) => a + w.n, 0)} 件</span></div>
+          <div class="bars">${bars}</div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>`;
+}
+
+/* ================= C · 专业深色工具 ================= */
+function renderC() {
+  const QS = ['', 'var(--red)', 'var(--blue)', 'var(--amber)', '#5c6168'];
+  const prio = q => q === 1 ? '<span class="pu" title="重要且紧急">!</span>'
+    : `<span class="pb">${[0, 1, 2].map(k => `<i class="${k < ({ 2: 3, 3: 2 }[q] || 0) ? 'f' : ''}" style="height:${5 + k * 4}px"></i>`).join('')}</span>`;
+  const due = n => n == null ? '<span class="dd"></span>' : `<span class="dd${n <= 0 ? ' red' : ''}">${n === 0 ? '今天' : n === 1 ? '明天' : n === -1 ? '昨天' : md(D(n))}</span>`;
+  const row = (it, sel) => `<div class="row${sel ? ' sel' : ''}">${prio(it.q)}<span class="st"></span><span class="tt">${it.title}</span>`
+    + `${it.tag ? `<span class="lbl"><i style="background:var(--red)"></i>${it.tag}</span>` : ''}`
+    + `${it.remind ? `<span class="rm${it.remind === '15:00' ? ' amber' : ''}">${ic('bell', 'i xs')}${it.remind}</span>` : ''}${due(it.due)}</div>`;
+  const gh = (glyph, name, n, open = true) => `<div class="gh">${ic(open ? 'chevD' : 'chev', 'i xs')}${glyph}<span>${name}</span><span class="n">${n}</span><span class="add">${ic('plus', 'i xs')}</span></div>`;
+  const sq = c => `<i class="sq" style="background:${c}"></i>`;
+  let list = gh(`<span style="color:var(--fg2);display:grid">${ic('hist', 'i xs')}</span>`, '昨天没做完', 2)
+    + CARRY.map(c => row({ ...c, q: 4 })).join('');
+  for (const q of [1, 2, 3, 4]) {
+    const g = TODO.filter(i => i.q === q);
+    list += gh(sq(QS[q]), QN[q], g.length) + g.map(it => row(it, it.id === 'e1')).join('');
+  }
+  list += gh(`<span style="color:var(--green);display:grid">${ic('check', 'i xs')}</span>`, '已完成', DONE.length, false);
+  const pal = !S.pal ? '' : `<div class="palback" data-pal><div class="pal">
+    <div class="pin">${ic('search', 'i s')}<i></i>输入命令、找事项，或者直接问…<kbd>Esc</kbd></div>
+    <div class="pgl">AI</div>
+    <div class="pit ai on">${ic('sparkF', 'i s')}<span class="t">问 AI：今天先做什么？</span><span class="h">会看今天、逾期和提醒</span><span class="ks"><kbd>Enter</kbd></span></div>
+    <div class="pit ai">${ic('spark', 'i s')}<span class="t">帮我写今天的日报</span><span class="ks"><kbd>Ctrl</kbd><kbd>J</kbd></span></div>
+    <div class="pgl">选中的这件 · 5 号楼外架连墙件…</div>
+    <div class="pit">${ic('check', 'i s')}<span>标为完成</span><span class="ks"><kbd>X</kbd></span></div>
+    <div class="pit">${ic('due', 'i s')}<span>改截止日…</span><span class="ks"><kbd>D</kbd></span></div>
+    <div class="pit">${ic('bell', 'i s')}<span>设提醒…</span><span class="ks"><kbd>R</kbd></span></div>
+    <div class="pgl">跳转</div>
+    <div class="pit">${ic('grid', 'i s')}<span>四象限</span><span class="ks"><kbd>G</kbd><kbd>Q</kbd></span></div>
+    <div class="pit">${ic('cal', 'i s')}<span>日历</span><span class="ks"><kbd>G</kbd><kbd>C</kbd></span></div>
+    <div class="foot"></div>
+  </div></div>`;
+  return `<div class="scr dC">
+  <aside class="side">
+    <div class="ws"><span class="mk">${MARK(16, 2.6)}</span><b>工程记录</b>${ic('chevD', 'i xs')}
+      <span class="sp"><button>${ic('search', 'i s')}</button><button>${ic('pencil', 'i s')}</button></span></div>
+    <a class="it on">${ic('sunF', 'i s')}我的一天<span class="n">7</span></a>
+    <a class="it">${ic('grid', 'i s')}四象限</a>
+    <a class="it">${ic('cal', 'i s')}日历</a>
+    <a class="it">${ic('all', 'i s')}全部事项</a>
+    <a class="it">${ic('bell', 'i s')}提醒<span class="n">2</span></a>
+    <div class="sec">分类${ic('chevD', 'i xs')}</div>
+    <a class="it">${sq('var(--blue)')}工程<span class="n">7</span></a>
+    <a class="it">${sq('var(--green)')}日常<span class="n">3</span></a>
+    <div class="sec">常用筛选${ic('chevD', 'i xs')}</div>
+    <a class="it">${ic('warn', 'i s')}逾期<span class="n">1</span></a>
+    <a class="it">${ic('due', 'i s')}本周截止<span class="n">4</span></a>
+    <a class="it">${ic('flagF', 'i s')}安全问题<span class="n">1</span></a>
+    <a class="it">${ic('search', 'i s')}闭水 / 防水</a>
+    <div class="grow"></div>
+    <a class="it ai">${ic('sparkF', 'i s')}问 AI<span class="n"><kbd>Ctrl</kbd> <kbd>J</kbd></span></a>
+    <a class="it" data-pal>${ic('search', 'i s')}命令面板<span class="n"><kbd>Ctrl</kbd> <kbd>K</kbd></span></a>
+  </aside>
+  <section class="panel">
+    <div class="tb">
+      <div class="crumb">工程${ic('chev', 'i xs')}<b>我的一天</b></div>
+      <span style="color:var(--fg3);display:grid;margin-left:4px">${ic('star', 'i s')}</span>
+      <div class="r">
+        <button class="btn">${ic('sliders', 'i xs')}显示</button>
+        <div class="vt"><button class="on">${ic('all', 'i xs')}</button><button>${ic('board', 'i xs')}</button></div>
+        <button class="btn ai">${ic('sparkF', 'i xs')}问 AI</button>
+      </div>
+    </div>
+    <div class="fb">
+      <span class="pill">安排<b>今天</b></span><span class="pill">分组<b>四象限</b></span><span class="pill">隐藏<b>已完成</b></span>
+      <span class="pill dash">${ic('plus', 'i xs')}筛选</span>
+      <span class="r">10 件 · 做完 3</span>
+    </div>
+    <div class="split">
+      <div class="list">
+        ${list}
+        <div class="keys"><span><kbd>↑</kbd><kbd>↓</kbd>选择</span><span><kbd>X</kbd>完成</span><span><kbd>T</kbd>加进今天</span><span><kbd>D</kbd>截止日</span><span><kbd>Ctrl</kbd><kbd>K</kbd>命令</span></div>
+      </div>
+      <div class="detail">
+        <div class="dtop">工程${ic('chev', 'i xs')}问题<span class="r">${ic('star', 'i s')}${ic('more', 'i s')}${ic('x', 'i s')}</span></div>
+        <h2>5 号楼外架连墙件缺两处，让架子工补上</h2>
+        <p class="desc">早班会上提的：东北角 3 层、5 层各缺一处。补完拍照留底。</p>
+        <div class="props">
+          <div class="pr"><span class="k">状态</span><span class="v"><span class="st"></span>没做</span></div>
+          <div class="pr"><span class="k">象限</span><span class="v"><span class="pu">!</span>重要且紧急</span></div>
+          <div class="pr"><span class="k">安排</span><span class="v">${ic('sun', 'i xs')}今天</span></div>
+          <div class="pr"><span class="k">截止</span><span class="v red">${ic('due', 'i xs')}今天 ${md(T)}</span></div>
+          <div class="pr"><span class="k">提醒</span><span class="v mut">没设</span></div>
+          <div class="pr"><span class="k">标签</span><span class="v"><span class="lbl"><i style="background:var(--red)"></i>安全</span></span></div>
+        </div>
+        <div class="aib"><h4>${ic('sparkF', 'i xs')}AI</h4><p>安全问题、今天截止，建议排第一个做。补完的照片可以直接挂在这条下面。</p></div>
+        <div class="act"><h4>活动</h4>
+          <div class="ev"><i></i><span><b>昨天 17:20</b> · 随手记创建</span></div>
+          <div class="ev"><i></i><span><b>今天 08:40</b> · 早班会记录里提到</span></div>
+          <div class="ev"><i></i><span><b>今天 09:02</b> · 加进我的一天</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  ${pal}
+</div>`;
+}
+
+/* 月历和按天的日志索引：D 和 A+D 共用 */
+function monthCells() {
+  const y = T.getFullYear(), m = T.getMonth();
+  const off = (new Date(y, m, 1).getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate(), prev = new Date(y, m, 0).getDate();
+  const rec = new Set([0, 1, 2, 3, 5, 6, 7, 9, 10, 12, 13, 14, 16].map(n => D(-n).getDate()));
+  let cells = '一二三四五六日'.split('').map(w => `<span class="w">${w}</span>`).join('');
+  for (let k = off; k > 0; k--) cells += `<span class="d o">${prev - k + 1}</span>`;
+  for (let d = 1; d <= days; d++) {
+    const t = d === T.getDate(), r = !t && d < T.getDate() && rec.has(d);
+    cells += `<span class="d${t ? ' t' : ''}${r ? ' r' : ''}">${t ? `<span>${d}</span>` : d}</span>`;
+  }
+  for (let d = 1; (off + days + d - 1) % 7; d++) cells += `<span class="d o">${d}</span>`;
+  return cells;
+}
+const JOURNAL = [
+  [0, '外架连墙件整改；钢筋进场；监理来电'],
+  [-1, '闭水试验记录没发出去；买打印纸'],
+  [-2, '三楼防水返修，监理现场看过'],
+  [-3, '周例会；塔吊维保通知'],
+];
+const journalHtml = () => JOURNAL.map(([n, t]) => `<div class="je${n === 0 ? ' on' : ''}"><b>${n === 0 ? `今天 ${md(T)}` : `${md(D(n))} 周${WK[D(n).getDay()]}`}</b><span>${t}</span></div>`).join('');
+
+/* ================= D · 纸面笔记 ================= */
+function renderD() {
+  const y = T.getFullYear(), m = T.getMonth(), cells = monthCells(), jour = journalHtml();
+  const meta = it => [
+    it.tag ? `<span class="tag">#${it.tag}</span>` : '',
+    it.remind ? `<span class="m${it.remind === '15:00' ? ' amber' : ''}">${ic('bell', 'i xs')}${it.remind}</span>` : '',
+    it.due != null ? `<span class="m${it.due <= 0 ? ' red' : ''}">${dueText(it.due)}</span>` : '',
+  ].join('');
+  const todo = TODO.map(it => `<div class="ti${imp(it) ? ' imp' : ''}"><span class="bx"></span><span><span class="tx">${it.title}</span>${meta(it)}</span></div>`).join('');
+  return `<div class="scr dD">
+  <aside class="side">
+    <div class="brand">${MARK(22, 2.4)}工程记录</div>
+    <div class="sf">${ic('search', 'i s')}搜索记录和待办</div>
+    <div class="mh">${y}年${m + 1}月<span>${ic('chevL', 'i xs')}${ic('chev', 'i xs')}</span></div>
+    <div class="mg">${cells}</div>
+    <div class="jh">日志</div>
+    ${jour}
+    <div class="grow"></div>
+    <div class="sl"><a>${ic('grid', 'i s')}四象限</a><a>${ic('all', 'i s')}全部</a><a>${ic('gear', 'i s')}设置</a></div>
+  </aside>
+  <div class="main">
+    <article class="sheet">
+      <div class="eye">工程 · 第 ${isoWeek(T)} 周</div>
+      <h1>${TODAY.md}，${TODAY.wk}</h1>
+      <p class="lede">${NOW.hello}。今天记了 3 条，做完 3 件，还剩 7 件——其中 3 件今天截止。</p>
+      <h2>要做<small>7 件</small></h2>
+      ${todo}
+      <p class="dn">${ic('check', 'i xs')}做完了：<s>${DONE.map(d => d.title).join('、')}</s></p>
+      <h2>记录<small>3 条 · 随手记</small></h2>
+      <div class="log"><span class="at">08:40</span><div>早班会安全交底。5 号楼外架东北角 3 层、5 层各缺一处连墙件，已经记成待办，下午前让架子工补上。<span class="tag">#安全</span></div></div>
+      <div class="log"><span class="at">09:12</span><div>钢筋进场，验收单已签收。<div class="ph3"><i>${ic('photo', 'i s')}</i><i>${ic('photo', 'i s')}</i><i>${ic('photo', 'i s')}</i></div></div></div>
+      <div class="log"><span class="at">11:05</span><div>监理来电，问三楼防水返修进度。答应下午回电，已设 15:00 提醒。</div></div>
+      <p class="cur"><i></i>写点什么，或者输入 / 插入待办…</p>
+    </article>
+    <aside class="aside">
+      <div class="gloss">
+        <h4>${ic('sparkF', 'i xs')}AI 旁注</h4>
+        <p>先做外架连墙件：安全问题，今天截止。</p>
+        <p>塔吊维保已经逾期 2 天，还没排进今天。</p>
+        <div class="ga"><a>把塔吊维保加进今天</a><a>知道了</a></div>
+      </div>
+      <div class="sticky">
+        <h4>昨天没做完 · 2</h4>
+        ${CARRY.map(c => `<div class="si"><span class="bx"></span><span>${c.title}</span></div>`).join('')}
+        <a>都挪到今天 →</a>
+      </div>
+    </aside>
+  </div>
+</div>`;
+}
+
+/* ================= A+D 融合 ================= */
+function renderAD(theme = S.adTheme, ask = S.adAsk) {
+  const y = T.getFullYear(), m = T.getMonth();
+  const chips = it => [
+    it.tag ? `<span class="c">#${it.tag}</span>` : '',
+    it.remind ? `<span class="c${it.remind === '15:00' ? ' amber' : ''}">${ic('bell', 'i xs')}${it.remind}</span>` : '',
+    it.due != null ? `<span class="c${it.due <= 0 ? ' red' : ''}">${dueText(it.due)}</span>` : '',
+  ].join('');
+  /* 第一行画成鼠标停在上面的样子：行尾多出提醒、截止日、更多三个按钮——补 D 操作感弱的短板 */
+  const todo = TODO.map((it, k) => `<div class="ti${k === 0 ? ' hov' : ''}"><span class="bx"></span><span class="tx">${it.title}</span>`
+    + `${imp(it) ? `<span class="imp" title="重要">${ic('flagF', 'i xs')}</span>` : ''}<span class="grow"></span><span class="mt">${chips(it)}</span>`
+    + `${k === 0 ? `<span class="ops"><button title="提醒">${ic('bell', 'i s')}</button><button title="截止日">${ic('due', 'i s')}</button><button title="更多">${ic('more', 'i s')}</button></span>` : ''}</div>`).join('');
+  /* 问 AI 时：回答以对话形式展开在输入框下面（A 的样子）；平时 AI 只在页边写旁注（D 的样子） */
+  const answer = !ask ? '' : `
+      <div class="meq"><span>今天先做什么？</span></div>
+      <div class="ans">
+        <div class="av">${ic('sparkF', 'i s')}</div>
+        <div>
+          <p>建议这样排：安全和今天截止的先做，回电话卡在 15:00。</p>
+          <ol>
+            <li><b>外架连墙件</b><span>安全问题 · 今天截止</span></li>
+            <li><b>复核三层顶板浇筑记录</b><span>今天截止</span></li>
+            <li><b>给监理回电话</b><span>15:00 提醒</span></li>
+            <li><b>报下周劳务人数</b><span>今天截止，几分钟的事</span></li>
+            <li><b>隐蔽工程验收申请</b><span>明天截止 · 16:00 提醒</span></li>
+          </ol>
+          <p class="also">另外，<b>塔吊维保</b>已经逾期 2 天，还没排进今天。</p>
+          <div class="acts"><button class="b pri">按这个顺序排</button><button class="b">把塔吊维保加进今天</button><button class="b ghost">收起</button></div>
+          <div class="src">依据：今天的 7 件、逾期 1 件、今天 2 条提醒</div>
+        </div>
+      </div>`;
+  return `<div class="scr dAD" data-theme="${theme}">
+  <nav class="rail">
+    <div class="logo">${MARK(26)}</div>
+    <button class="ri on" title="我的一天">${ic('sunF')}</button>
+    <button class="ri" title="四象限">${ic('grid')}</button>
+    <button class="ri" title="日历">${ic('cal')}</button>
+    <button class="ri" title="全部">${ic('all')}</button>
+    <button class="ri" title="找回">${ic('search')}</button>
+    <div class="grow"></div>
+    <button class="ri" title="设置">${ic('gear')}</button>
+    <div class="me">程</div>
+  </nav>
+  <aside class="idx">
+    <div class="mh">${y}年${m + 1}月<span>${ic('chevL', 'i xs')}${ic('chev', 'i xs')}</span></div>
+    <div class="mg">${monthCells()}</div>
+    <div class="jh">日志</div>
+    ${journalHtml()}
+    <div class="grow"></div>
+    <a class="fold">${ic('layout', 'i s')}收起这一栏</a>
+  </aside>
+  <div class="main">
+    <div class="top">
+      <div class="seg"><button class="on">工程<b>7</b></button><button>日常<b>3</b></button><button>全部</button></div>
+      <button class="tbtn" data-adt="${theme === 'paper' ? 'ink' : 'paper'}" title="${theme === 'paper' ? '换成暖墨' : '换成纸色'}">${ic(theme === 'paper' ? 'moon' : 'sun', 'i s')}</button>
+    </div>
+    <article class="sheet">
+      <div class="eye">工程 · 第 ${isoWeek(T)} 周</div>
+      <h1>${TODAY.md}，${TODAY.wk}</h1>
+      <p class="lede">${NOW.hello}。还剩 7 件，<em>3 件今天截止</em>；15:00 要给监理回电话。</p>
+      <div class="ask${ask ? ' ai' : ''}">
+        <div class="ph"><i></i>${ask ? '接着问…' : '记一件事，或者问我点什么…'}</div>
+        <div class="askbar">
+          <button class="ib" title="附件 / 截图">${ic('clip', 'i s')}</button>
+          <div class="mode"><button class="${ask ? '' : 'on'}">${ic('pencil', 'i xs')}记事</button><button class="ai${ask ? ' on' : ''}">${ic('spark', 'i xs')}问 AI</button></div>
+          <span class="grow"></span>
+          <button class="ib" title="语音">${ic('mic', 'i s')}</button>
+          <button class="send" title="发送">${ic('up', 'i s')}</button>
+        </div>
+      </div>${answer}
+      <h2>要做<small>7 件</small><a class="r">按四象限看${ic('chev', 'i xs')}</a></h2>
+      <div class="todo">${todo}</div>
+      <p class="dn">${ic('check', 'i xs')}做完了：<s>${DONE.map(d => d.title).join('、')}</s></p>
+      <h2>记录<small>3 条 · 随手记</small></h2>
+      <div class="logs">
+        <div class="log"><span class="at">08:40</span><div>早班会安全交底。5 号楼外架东北角 3 层、5 层各缺一处连墙件，已经记成待办，下午前让架子工补上。<span class="tag">#安全</span></div></div>
+        <div class="log"><span class="at">09:12</span><div>钢筋进场，验收单已签收。<div class="ph3"><i>${ic('photo', 'i s')}</i><i>${ic('photo', 'i s')}</i><i>${ic('photo', 'i s')}</i></div></div></div>
+        <div class="log"><span class="at">11:05</span><div>监理来电，问三楼防水返修进度。答应下午回电，已设 15:00 提醒。</div></div>
+      </div>
+    </article>
+    <aside class="aside">
+      ${ask ? '' : `<div class="gloss">
+        <h4>${ic('sparkF', 'i xs')}AI 旁注</h4>
+        <p>先做外架连墙件：安全问题，今天截止。</p>
+        <p>塔吊维保已经逾期 2 天，还没排进今天。</p>
+        <div class="ga"><a>把塔吊维保加进今天</a><a>知道了</a></div>
+      </div>`}
+      <div class="asks"><h5>可以问我</h5>
+        <button>${ic('sun', 'i xs')}今天先做什么？</button>
+        <button>${ic('note', 'i xs')}写今天的日报</button>
+        <button>${ic('due', 'i xs')}这周还有哪些要截止</button>
+      </div>
+      <div class="sticky">
+        <h4>昨天没做完 · 2</h4>
+        ${CARRY.map(c => `<div class="si"><span class="bx"></span><span>${c.title}</span></div>`).join('')}
+        <a>都挪到今天 →</a>
+      </div>
+    </aside>
+  </div>
+</div>`;
+}
+
+/* ================= 查看器 ================= */
+const DIRS = {
+  A: { name: 'AI 对话优先', ref: '对标 Grok · ChatGPT · Perplexity', render: renderA,
+    good: '大输入框居中，记事和问 AI 在同一个地方；AI 的建议像对话一样插在事项前面；和手机端的 Grok 风格一致。',
+    cost: '一屏能看到的事项少，事多了要往下翻；导航收成一列图标，要靠记位置。' },
+  B: { name: '卡片工作台', ref: '对标 Clash Verge Rev · Arc · Apple 健康', render: renderB,
+    good: '打开先看盘面：进度、逾期、下一条提醒、AI 建议各一张卡；有颜色、有质感，不像表格。',
+    cost: '卡片容易越加越多、越加越乱；每张卡都要单独设计，维护量最大。' },
+  C: { name: '专业深色', ref: '对标 Linear · Raycast · Warp', render: renderC,
+    good: '深色、紧凑，一屏看得最多，右边直接看详情；几乎每个操作都有快捷键，Ctrl+K 呼出命令面板（大图里可以按 Ctrl+K 试）。',
+    cost: '偏冷、偏程序员工具；字号天生偏小；不习惯键盘的人门槛高。' },
+  D: { name: '纸面笔记', ref: '对标 Craft · Bear · Notion', render: renderD,
+    good: '一天一页，要做的事和随手记的记录写在同一页，像施工日志；AI 以页边旁注出现，不打断。',
+    cost: '待办的操作感弱，事一多就显得散；宋体在小字号下不如黑体清楚。' },
+  AD: { render: () => renderAD() },
+};
+const VIEWS = ['all', 'AD', 'A', 'B', 'C', 'D'];
+const HINT = { all: '', AD: '画面右上角的按钮也能切纸色 / 暖墨', A: '右上角或顶部可切深浅色', B: '', C: '按 Ctrl+K 打开命令面板，Esc 关闭', D: '' };
+
+function renderOverview() {
+  $('#lead').innerHTML = `<div class="ov-cap"><span class="k">A+D</span><h2>对话式工作日志</h2><span class="ref">A 的用法 + D 的版面</span></div>
+    <div class="ov-pair">
+      <figure><div class="thumb" data-open="AD" data-adt="paper" title="看大图">${renderAD('paper', false)}</div><figcaption>白天 · 纸色</figcaption></figure>
+      <figure><div class="thumb" data-open="AD" data-adt="ink" title="看大图">${renderAD('ink', false)}</div><figcaption>夜间 · 暖墨（实际跟随系统切换）</figcaption></figure>
+    </div>
+    <div class="ov-notes">
+      <p><b>从 A</b>大输入框，记事和问 AI 在一起；AI 用对话口吻；问 AI 时回答展开在输入框下面（大图里切到“问 AI 时”看）。</p>
+      <p><b>从 D</b>一天一页，要做的事和随手记的记录混排；宋体标题；AI 平时只在页边写旁注；“昨天没做完”是便签；左边有日历和按天的日志。</p>
+      <p><b>补短板</b>一屏比 A 充实；事项行尾有截止、提醒小标，鼠标停上去出操作按钮（第一行就是停上去的样子），比 D 好操作。</p>
+      <p><b>留意</b>暖墨是新配色；宋体只用在标题、日期和时间，事项和正文用黑体。</p>
+    </div>`;
+  $('#grid').innerHTML = Object.entries(DIRS).filter(([k]) => k !== 'AD').map(([k, d]) => `<article>
+    <div class="ov-cap"><span class="k">${k}</span><h2>${d.name}</h2><span class="ref">${d.ref}</span>
+      ${k === 'A' ? `<div class="vseg small"><button data-at="dark" aria-pressed="${S.aTheme === 'dark'}">深色</button><button data-at="light" aria-pressed="${S.aTheme === 'light'}">浅色</button></div>` : ''}</div>
+    <div class="thumb" data-open="${k}" title="看大图">${d.render()}</div>
+    <div class="ov-notes"><p><b>看点</b>${d.good}</p><p><b>代价</b>${d.cost}</p></div>
+  </article>`).join('');
+  fitThumbs();
+}
+function fitThumbs() { document.querySelectorAll('.thumb').forEach(t => { t.firstElementChild.style.transform = `scale(${t.clientWidth / 1440})`; }); }
+function renderFull() { $('#stage').innerHTML = DIRS[S.view].render(); fitStage(); }
+function fitStage() {
+  const box = $('#full'), st = $('#stage');
+  if (!st.firstElementChild) return;
+  const k = Math.min((box.clientWidth - 48) / 1440, (box.clientHeight - 40) / 900, 1.3);
+  st.style.width = 1440 * k + 'px'; st.style.height = 900 * k + 'px';
+  st.firstElementChild.style.transform = `scale(${k})`;
+}
+function syncBar() {
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === S.view)));
+  document.querySelectorAll('#aTheme button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.at === S.aTheme)));
+  $('#aTheme').hidden = S.view !== 'A';
+  document.querySelectorAll('#adCtl [data-adt]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.adt === S.adTheme)));
+  document.querySelectorAll('#adCtl [data-ask]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.ask === '1') === S.adAsk)));
+  $('#adCtl').hidden = S.view !== 'AD';
+  $('#hint').textContent = HINT[S.view];
+}
+function show(v, fromHash) {
+  S.view = VIEWS.includes(v) ? v : 'all';
+  S.pal = false;
+  $('#overview').hidden = S.view !== 'all';
+  $('#full').hidden = S.view === 'all';
+  syncBar();
+  if (S.view === 'all') renderOverview(); else renderFull();
+  if (!fromHash) { const h = S.view === 'all' ? '' : '#' + S.view; if (location.hash !== h) { try { history.replaceState(null, '', location.pathname + location.search + h); } catch (e) { location.hash = h; } } }
+}
+function rerender() { syncBar(); if (S.view === 'all') renderOverview(); else renderFull(); }
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-v],[data-at],[data-adt],[data-ask],[data-open],[data-pal]');
+  if (!t) return;
+  if (t.dataset.v) show(t.dataset.v);
+  else if (t.dataset.open) { if (t.dataset.adt) S.adTheme = t.dataset.adt; show(t.dataset.open); }
+  else if (t.dataset.at) { S.aTheme = t.dataset.at; rerender(); }
+  else if (t.dataset.adt) { S.adTheme = t.dataset.adt; rerender(); }
+  else if (t.dataset.ask) { S.adAsk = t.dataset.ask === '1'; rerender(); }
+  else if (t.hasAttribute('data-pal') && S.view === 'C') { S.pal = e.target.closest('.pal') ? S.pal : !S.pal; renderFull(); }
+});
+addEventListener('keydown', e => {
+  if (S.view === 'C' && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); S.pal = !S.pal; renderFull(); return; }
+  if (e.key === 'Escape') { if (S.pal) { S.pal = false; renderFull(); } else if (S.view !== 'all') show('all'); return; }
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    const i = VIEWS.indexOf(S.view);
+    show(VIEWS[(i + (e.key === 'ArrowRight' ? 1 : VIEWS.length - 1)) % VIEWS.length]);
+  }
+});
+addEventListener('resize', () => { if (S.view === 'all') fitThumbs(); else fitStage(); });
+addEventListener('hashchange', () => show(location.hash.slice(1), true));
+const q = new URLSearchParams(location.search);
+if (q.get('a') === 'light') S.aTheme = 'light';
+if (q.get('pal') === '1') S.pal = true;
+if (q.get('t') === 'ink') S.adTheme = 'ink';
+if (q.get('ask') === '1') S.adAsk = true;
+{ const pal = S.pal; show(location.hash.slice(1) || 'all', true); if (pal && S.view === 'C') { S.pal = true; renderFull(); } }
+</script>
+</body>
+</html>

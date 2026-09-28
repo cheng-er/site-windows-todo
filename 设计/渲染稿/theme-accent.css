@@ -1,0 +1,48 @@
+/* 渲染稿配色方案（试用，未定稿）
+ *
+ * 各页 :root 里的默认值就是现在的黑白：--accent / --ai 都等于 --text-1。
+ * 这里只按 data-accent 覆盖这几个变量，不碰背景、文字、语义色（红/橙/绿）。
+ *
+ *   --accent      您的操作与当前位置：主按钮、选中、勾选
+ *   --ai          AI 说的话：问 AI、建议框、“先做 1 2 3”、体检
+ *   --*-soft      同色的浅底（选中底、标签底）
+ *
+ * 选色约束：不用红（红=逾期/高严重度/安全），不用黄橙（=中严重度），
+ * 不用纯绿（=已闭环）。
+ */
+
+/* A · 蓝色主色（Microsoft To Do 的思路）：操作和 AI 都用蓝 */
+:root[data-accent="blue"] {
+  --accent: #2564cf; --accent-fg: #ffffff; --accent-soft: rgba(37, 100, 207, .10);
+  --ai: #2564cf;     --ai-fg: #ffffff;     --ai-soft: rgba(37, 100, 207, .07); --ai-line: rgba(37, 100, 207, .35); --ai-tint: rgba(37, 100, 207, .04);
+  --fill-nav-selected: rgba(37, 100, 207, .11);
+}
+/* B · 蓝色主色 ＋ AI 用紫：一眼分清“这是 AI 说的” */
+:root[data-accent="blue-ai"] {
+  --accent: #2564cf; --accent-fg: #ffffff; --accent-soft: rgba(37, 100, 207, .10);
+  --ai: #6e56cf;     --ai-fg: #ffffff;     --ai-soft: rgba(110, 86, 207, .08); --ai-line: rgba(110, 86, 207, .38); --ai-tint: rgba(110, 86, 207, .045);
+  --fill-nav-selected: rgba(37, 100, 207, .11);
+}
+/* C · 青绿主色（更“工程”、更沉稳）：操作用青绿，AI 用紫 */
+:root[data-accent="teal"] {
+  --accent: #0e7c86; --accent-fg: #ffffff; --accent-soft: rgba(14, 124, 134, .10);
+  --ai: #6e56cf;     --ai-fg: #ffffff;     --ai-soft: rgba(110, 86, 207, .08); --ai-line: rgba(110, 86, 207, .38); --ai-tint: rgba(110, 86, 207, .045);
+  --fill-nav-selected: rgba(14, 124, 134, .12);
+}
+
+/* 深色主题下提亮一档，白字仍然读得清 */
+:root[data-theme="dark"][data-accent="blue"] {
+  --accent: #3d7ff0; --accent-soft: rgba(91, 155, 255, .16);
+  --ai: #3d7ff0; --ai-soft: rgba(91, 155, 255, .12); --ai-line: rgba(91, 155, 255, .45); --ai-tint: rgba(91, 155, 255, .06);
+  --fill-nav-selected: rgba(91, 155, 255, .18);
+}
+:root[data-theme="dark"][data-accent="blue-ai"] {
+  --accent: #3d7ff0; --accent-soft: rgba(91, 155, 255, .16);
+  --ai: #7c68e0; --ai-soft: rgba(150, 130, 255, .13); --ai-line: rgba(150, 130, 255, .45); --ai-tint: rgba(150, 130, 255, .07);
+  --fill-nav-selected: rgba(91, 155, 255, .18);
+}
+:root[data-theme="dark"][data-accent="teal"] {
+  --accent: #14939e; --accent-soft: rgba(40, 180, 190, .16);
+  --ai: #7c68e0; --ai-soft: rgba(150, 130, 255, .13); --ai-line: rgba(150, 130, 255, .45); --ai-tint: rgba(150, 130, 255, .07);
+  --fill-nav-selected: rgba(40, 180, 190, .18);
+}

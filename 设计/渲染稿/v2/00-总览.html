@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>设计稿总览 v2 · 日常事务与 AI 助手</title>
+<script src="boot.js"></script>
+<link rel="stylesheet" href="base.css">
+<style>
+body { display:flex; flex-direction:column; background:var(--bg-app); }
+.top { flex:none; display:flex; align-items:center; gap:4px; padding:8px 16px; background:var(--bg-content); border-bottom:1px solid var(--stroke); overflow-x:auto; }
+.top .brand2 { font:var(--t-body-s); margin-right:12px; white-space:nowrap; }
+.tab { height:32px; padding:0 12px; border-radius:var(--r); color:var(--fg2); white-space:nowrap; }
+.tab:hover { background:var(--hover); color:var(--fg1); }
+.tab[aria-selected="true"] { background:var(--accent); color:var(--on-accent); font:var(--t-body-s); }
+.tab .n { font-family:var(--font-num); opacity:.65; margin-right:4px; }
+.top .sp { margin-left:auto; }
+.mini { display:inline-flex; align-items:center; gap:2px; padding:2px; border-radius:8px; background:var(--pressed); flex:none; }
+.mini span { font:var(--t-cap); color:var(--fg2); padding:0 8px; }
+.mini button { font:var(--t-cap); color:var(--fg2); padding:4px 10px; border-radius:6px; white-space:nowrap; }
+.mini button[aria-pressed="true"] { background:var(--bg-content); color:var(--fg1); font:var(--t-cap-s); box-shadow:0 1px 2px rgba(0,0,0,.08); }
+.open-new { font:var(--t-cap); color:var(--accent); white-space:nowrap; padding:0 8px; }
+.home { flex:1; overflow-y:auto; }
+.wrap { max-width:1080px; margin:0 auto; padding:40px 32px 64px; }
+.hero h1 { font:var(--t-title); letter-spacing:-.01em; }
+.hero p { margin-top:8px; color:var(--fg2); max-width:760px; }
+.pills { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+.pill { font:var(--t-cap); padding:3px 10px; border-radius:999px; background:var(--bg-content); color:var(--fg2); border:1px solid var(--stroke); }
+.pill.acc { color:var(--accent); border-color:transparent; background:var(--accent-soft); }
+.pill.ai { color:var(--ai); border-color:transparent; background:var(--ai-soft); }
+h2 { font:var(--t-sub); margin:40px 0 14px; }
+.flow { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; }
+.step { background:var(--bg-content); border-radius:var(--r-xl); padding:16px; display:flex; flex-direction:column; gap:4px; }
+.step .when { font:var(--t-cap); color:var(--fg2); font-family:var(--font-num); }
+.step b { font:var(--t-body-s); }
+.step p { font:var(--t-cap); color:var(--fg2); flex:1; }
+.step .go { margin-top:8px; align-self:flex-start; font:var(--t-cap-s); color:var(--accent); }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(320px,1fr)); gap:12px; }
+.card2 { background:var(--bg-content); border-radius:var(--r-xl); padding:20px; display:flex; flex-direction:column; gap:8px; transition:box-shadow .15s; }
+.card2:hover { box-shadow:var(--shadow-pop); }
+.card2 .h { display:flex; align-items:center; gap:10px; }
+.card2 .no { width:24px; height:24px; border-radius:50%; background:var(--accent-soft); color:var(--accent); font:var(--t-cap-s); display:grid; place-items:center; font-family:var(--font-num); }
+.card2 .h b { font:var(--t-sub); }
+.card2 .entry { margin-left:auto; font:var(--t-cap); color:var(--fg2); white-space:nowrap; }
+.card2 p { color:var(--fg2); }
+.card2 ul { margin:4px 0 0 18px; line-height:1.9; }
+.card2 li::marker { color:var(--fg3); }
+.card2 .go { margin-top:auto; padding-top:10px; }
+.rules { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px,1fr)); gap:12px; }
+.rule { background:var(--bg-content); border-radius:var(--r-lg); padding:14px 16px; }
+.rule b { font:var(--t-body-s); display:flex; align-items:center; gap:8px; }
+.rule b i { width:8px; height:8px; border-radius:50%; background:var(--accent); }
+.rule b i.ai { background:var(--ai); } .rule b i.mute { background:var(--fg3); }
+.rule p { margin-top:4px; font:var(--t-cap); color:var(--fg2); }
+.type { display:flex; flex-wrap:wrap; gap:18px 32px; align-items:baseline; background:var(--bg-content); border-radius:var(--r-xl); padding:20px 24px; }
+.type div { display:flex; flex-direction:column; gap:2px; }
+.type small { font:var(--t-cap); color:var(--fg3); }
+.foot2 { margin-top:32px; font:var(--t-cap); color:var(--fg2); }
+.frame { flex:1; min-height:0; border:0; width:100%; background:var(--bg-content); }
+@media (max-width: 900px) { .flow { grid-template-columns:1fr; } .top .brand2 { display:none; } }
+</style>
+</head>
+<body>
+<div class="top" role="tablist">
+  <span class="brand2">设计稿总览 v2</span>
+  <button class="tab" data-tab="home" aria-selected="true">总览</button>
+  <button class="tab" data-tab="01"><span class="n">1</span>随手记</button>
+  <button class="tab" data-tab="02"><span class="n">2</span>我的一天</button>
+  <button class="tab" data-tab="03"><span class="n">3</span>四象限</button>
+  <button class="tab" data-tab="04"><span class="n">4</span>提醒</button>
+  <button class="tab" data-tab="05"><span class="n">5</span>找回与问答</button>
+  <span class="sp"></span>
+  <a class="open-new" id="openNew" target="_blank" hidden>单独打开</a>
+  <div class="mini" data-o="size"><span>字号</span><button data-v="m">标准</button><button data-v="l">大</button><button data-v="xl">更大</button></div>
+  <div class="mini" data-o="theme"><button data-v="light">浅色</button><button data-v="dark">深色</button></div>
+</div>
+
+<main class="home" id="home"><div class="wrap">
+  <div class="hero">
+    <h1>把待办加回来，让 AI 帮忙整理，每一步由您拍板</h1>
+    <p>五段设计覆盖“记下来 → 排今天 → 分轻重 → 到点提醒 → 回头找”。点上面的标签进各段，每段都能点着试；右上“演示”按钮里可以切场景。</p>
+    <div class="pills"><span class="pill acc">蓝 = 您的操作与当前位置</span><span class="pill ai">紫 = AI 说的</span><span class="pill">红 / 橙 / 绿 = 逾期、延期、已完成</span><span class="pill">4 级字号 · 2 种字重</span></div>
+  </div>
+
+  <h2>一天怎么用</h2>
+  <div class="flow">
+    <div class="step"><span class="when">8:00</span><b>早上汇总</b><p>一条通知：今天几件、最急的 3 件、没做完的。点开看卡片，一键打开“我的一天”。</p><button class="go" data-go="04">第 4 段 →</button></div>
+    <div class="step"><span class="when">上班</span><b>排今天</b><p>按轻重缓急排好；“没做完”“建议”收在右上角，点开才看。</p><button class="go" data-go="02">第 2 段 →</button></div>
+    <div class="step"><span class="when">随时</span><b>想起一件事</b><p>任何软件里按 Ctrl+Alt+N，AI 拆成草稿，回车才保存。</p><button class="go" data-go="01">第 1 段 →</button></div>
+    <div class="step"><span class="when">到点</span><b>提醒</b><p>点通知弹小卡片：完成、稍后、知道了。没理会隔 10 分钟再响。</p><button class="go" data-go="04">第 4 段 →</button></div>
+    <div class="step"><span class="when">回头</span><b>找回与问</b><p>搜索能搜到步骤和时间线；按 Tab 切到“问 AI”。</p><button class="go" data-go="05">第 5 段 →</button></div>
+  </div>
+
+  <h2>五段设计</h2>
+  <div class="cards">
+    <section class="card2"><div class="h"><span class="no">1</span><b>随手记</b><span class="entry">全局快捷键</span></div>
+      <p>在别的软件里想到事，不用切过来找窗口。</p>
+      <ul><li>AI 识别标题、类型、归属、日期，<b>先给您看，回车才保存</b></li><li>粘一段多件事，逐条列出，一次保存</li><li>拿不准的标黄；AI 不可用按原文保存</li><li>Tab 切到“问 AI”，整条变紫</li></ul>
+      <div class="go"><button class="btn pri" data-go="01">看演示</button></div></section>
+    <section class="card2"><div class="h"><span class="no">2</span><b>我的一天</b><span class="entry">左栏</span></div>
+      <p>安排日是今天的事，按轻重缓急排；列表里只有任务本身。</p>
+      <ul><li>“建议”“没做完”收进右上角按钮</li><li>截止日前挪不算延期；挪过才算，先写说明、留记录</li><li>点一行看右侧详情：安排日、截止、提醒、延期记录</li></ul>
+      <div class="go"><button class="btn pri" data-go="02">看演示</button></div></section>
+    <section class="card2"><div class="h"><span class="no">3</span><b>四象限</b><span class="entry">左栏</span></div>
+      <p>紧急看截止日，重要看优先级，不新增字段。</p>
+      <ul><li>只能上下拖（改重要不重要）</li><li>“重要且紧急”超过 5 件，格子里提示</li><li>右上“体检”：规则提醒 ＋ AI 建议</li></ul>
+      <div class="go"><button class="btn pri" data-go="03">看演示</button></div></section>
+    <section class="card2"><div class="h"><span class="no">4</span><b>提醒</b><span class="entry">系统通知</span></div>
+      <p>点开是小卡片，不叫出主窗口；不理会的不会就这么过去。</p>
+      <ul><li>完成 / 稍后 / 知道了，数字键选“稍后”</li><li>没理会每 10 分钟再响，最多 3 次</li><li>错过的合并成一条；早上 8:00 汇总</li></ul>
+      <div class="go"><button class="btn pri" data-go="04">看演示</button></div></section>
+    <section class="card2"><div class="h"><span class="no">5</span><b>找回与问答</b><span class="entry">搜索框 · Tab</span></div>
+      <p>步骤和时间线也能搜到，还能直接问。</p>
+      <ul><li>命中那一句带出来，标明在哪</li><li>问 AI：先结论，再依据，每条能直接处理</li><li>默认只查当前一边；找不到就直说</li></ul>
+      <div class="go"><button class="btn pri" data-go="05">看演示</button></div></section>
+  </div>
+
+  <h2>排版规范</h2>
+  <div class="type">
+    <div><span style="font:var(--t-title)">我的一天</span><small>标题</small></div>
+    <div><span style="font:var(--t-sub)">建议</span><small>小标题</small></div>
+    <div><span style="font:var(--t-body)">给监理报送隐蔽工程验收申请</span><small>正文</small></div>
+    <div><span style="font:var(--t-cap);color:var(--fg2)">明天截止 · 16:00</span><small>辅助</small></div>
+  </div>
+
+  <h2>贯穿全部的规则</h2>
+  <div class="rules">
+    <div class="rule"><b><i></i>日常 | 工程 | 全部</b><p>左栏最上面切换，列表、四象限、搜索、问答都跟着走。问题一律归工程。</p></div>
+    <div class="rule"><b><i class="ai"></i>AI 只出草稿和建议</b><p>写进库的每一步都要您点确认；建议收在按钮和抽屉里，不弹窗、不打断。</p></div>
+    <div class="rule"><b><i class="mute"></i>数据不出本机，除非您开</b><p>不填 AI 的 key 就不外发任何内容，AI 功能退成规则版。</p></div>
+    <div class="rule"><b><i></i>延期以截止日为准</b><p>截止日前怎么挪都不算；过了才算，先写说明。没有截止日的怎么挪都不算。</p></div>
+    <div class="rule"><b><i></i>提醒跟着安排日走</b><p>挪安排日时，同一天的提醒跟着换日期、钟点不变；不同天的不动。</p></div>
+    <div class="rule"><b><i class="mute"></i>手机端这批不动</b><p>同步协议、手机界面不改；延期说明、归属、安排日只存在电脑上。</p></div>
+  </div>
+  <p class="foot2">演示里的“AI 识别 / AI 建议 / AI 回答”都是用规则模拟的，只代表界面上长什么样。旧版（v1）稿子保留在上一级目录作对照。</p>
+</div></main>
+
+<iframe class="frame" id="frame" title="渲染稿" hidden></iframe>
+
+<script>
+const FILES = { '01': '01-随手记.html', '02': '02-我的一天.html', '03': '03-四象限.html', '04': '04-提醒.html', '05': '05-找回与问答.html' };
+const home = document.getElementById('home'), frame = document.getElementById('frame'), openNew = document.getElementById('openNew');
+let cur = 'home';
+const q = () => `?size=${V2.size()}&theme=${V2.theme()}`;
+function go(tab) {
+  cur = tab;
+  document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === tab)));
+  const isHome = tab === 'home';
+  home.hidden = !isHome; frame.hidden = isHome; openNew.hidden = isHome;
+  if (!isHome) { frame.src = FILES[tab] + q(); openNew.href = FILES[tab] + q(); }
+  try { history.replaceState(null, '', isHome ? location.pathname : '#' + tab); } catch (e) { /* 个别环境不允许在 file:// 下改地址，忽略即可 */ }
+}
+function syncMini() {
+  document.querySelectorAll('.mini[data-o="size"] button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === V2.size())));
+  document.querySelectorAll('.mini[data-o="theme"] button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === V2.theme())));
+}
+document.addEventListener('click', e => {
+  const m = e.target.closest('.mini button');
+  if (m) { const o = m.closest('.mini').dataset.o; o === 'size' ? V2.setSize(m.dataset.v) : V2.setTheme(m.dataset.v); syncMini(); if (cur !== 'home') go(cur); return; }
+  const t = e.target.closest('[data-tab],[data-go]');
+  if (t) go(t.dataset.tab || t.dataset.go);
+});
+syncMini();
+go((location.hash || '').slice(1) in FILES ? location.hash.slice(1) : 'home');
+</script>
+</body>
+</html>

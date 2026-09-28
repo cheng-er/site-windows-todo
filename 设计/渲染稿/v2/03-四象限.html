@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>第 3 段 · 四象限（v2）</title>
+<script src="boot.js"></script>
+<link rel="stylesheet" href="base.css">
+<style>
+/* 四象限：四块浅底面板，不用框线；列 = 紧急与否（看截止日），行 = 重要与否（看优先级） */
+.main { padding:0 32px; }
+.head, .quad-wrap { max-width:1200px; }
+.quad-wrap { flex:1; min-height:0; width:100%; margin:0 auto 24px; display:grid; grid-template-columns:28px 1fr 1fr; grid-template-rows:auto 1fr 1fr; gap:10px 12px; }
+.axis { font:var(--t-cap-s); color:var(--fg2); display:flex; align-items:center; justify-content:center; gap:6px; }
+.axis small { font:var(--t-cap); color:var(--fg3); }
+.axis.v { writing-mode:vertical-rl; letter-spacing:.2em; }
+.cell { min-height:0; display:flex; flex-direction:column; background:var(--bg-app); border-radius:var(--r-xl); transition:box-shadow .15s, opacity .15s; }
+.cell-h { display:flex; align-items:center; gap:8px; padding:14px 16px 6px; }
+.cell-h i { width:8px; height:8px; border-radius:2px; flex:none; }
+.q1 .cell-h i { background:var(--red); } .q2 .cell-h i { background:var(--accent); } .q3 .cell-h i { background:var(--amber-dot); } .q4 .cell-h i { background:var(--fg3); }
+.cell-h b { font:var(--t-body-s); }
+.cell-h .n { font:var(--t-cap); color:var(--fg2); }
+.cell-h .warn { font:var(--t-cap); color:var(--amber-text); }
+.cell-h .hint { margin-left:auto; font:var(--t-cap); color:var(--fg3); }
+.cell-list { flex:1; min-height:0; overflow-y:auto; padding:0 8px 8px; }
+.cell .row { padding:8px; gap:10px; cursor:grab; }
+.cell .row + .row::after { left:38px; right:8px; }
+.cell .row:hover { background:var(--bg-content); }
+.cell .row.dragging { opacity:.35; }
+.cell-empty { padding:24px 8px; text-align:center; color:var(--fg3); font:var(--t-cap); }
+.cell.drop-ok { box-shadow:inset 0 0 0 2px var(--accent); background:var(--accent-soft); }
+.cell.drop-no { opacity:.4; }
+.chk-item { display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border-radius:var(--r); }
+.chk-item:hover { background:var(--hover); }
+.chk-item .dot2 { width:8px; height:8px; border-radius:50%; margin-top:7px; flex:none; background:var(--fg3); }
+.chk-item .dot2.warn { background:var(--amber-dot); }
+.chk-item .dot2.ai { background:var(--ai); }
+.chk-item .body .t { display:block; }
+.chk-item .acts { display:flex; gap:2px; margin-top:6px; }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="side" id="side"></aside>
+  <main class="main" id="main">
+    <div class="head">
+      <div><h1>四象限</h1><div class="date" id="date"></div></div>
+      <div class="acts"><button class="hbtn ai" data-drawer="check" title="规则检查与 AI 建议"><span id="icPulse"></span>体检 <span class="cnt num" id="cntChk"></span><span class="dot" id="chkDot" hidden></span></button></div>
+    </div>
+    <div class="quad-wrap" id="quad"></div>
+    <div class="scrim" id="scrim" hidden></div>
+    <aside class="drawer" id="drawer" hidden></aside>
+  </main>
+</div>
+
+<button class="demo-fab" id="demoFab">演示</button>
+<div class="demo" id="demo" hidden>
+  <b>演示（不属于产品）</b>
+  <div>第 3 段 · 四象限。把一件事从上面拖到下面（改成不重要）；左右拖不动。右上“体检”看建议。</div>
+  <div class="row2"><button data-d="reset">恢复原样</button></div>
+  <div class="grp">AI<div class="row2" data-seg="ai"><button data-v="ok" aria-pressed="true">开</button><button data-v="off">关</button></div></div>
+  <div id="demoStd"></div>
+  <details><summary>本段已定规则</summary><ol>
+    <li>紧急 = 今天、明天截止及已逾期；没有截止日就不紧急</li>
+    <li>重要 = 优先级“高”，不新增字段；不设“安全问题一律重要”</li>
+    <li>只能上下拖（改重要不重要）；左右由截止日决定，拖不动</li>
+    <li>“重要且紧急”超过 5 件时在格子里提示</li>
+    <li>体检：规则部分 ＋ AI 重要性建议，点了才生效</li>
+    <li>只放问题和待办；跟着 日常 | 工程 | 全部 切换走</li>
+  </ol></details>
+</div>
+
+<script src="shell.js"></script>
+<script>
+function seed() {
+  const it = o => ({ type: '待办', prio: 'normal', plan: null, due: null, delays: 0, idle: 0, done: false, ...o });
+  return [
+    it({ id: 'e1', domain: '工程', type: '问题', cat: '安全', sev: 'high', prio: 'high', title: '5 号楼外架连墙件缺两处，让架子工补上', plan: D(0), due: D(0) }),
+    it({ id: 'e2', domain: '工程', prio: 'high', title: '复核三层顶板混凝土浇筑记录', plan: D(0), due: D(0), delays: 1 }),
+    it({ id: 'e3', domain: '工程', prio: 'high', title: '给监理报送隐蔽工程验收申请', plan: D(0), due: D(1) }),
+    it({ id: 's1', domain: '工程', prio: 'high', title: '跟进塔吊维保到期', due: D(-2) }),
+    it({ id: 'g1', domain: '工程', type: '问题', cat: '安全', sev: 'high', prio: 'high', title: '临边防护栏杆缺失（3 号楼西侧）', due: D(-1) }),
+    it({ id: 'g2', domain: '工程', type: '问题', cat: '质量', sev: 'mid', prio: 'high', title: '混凝土养护记录不全', due: D(1) }),
+    it({ id: 'e4', domain: '工程', prio: 'high', title: '编制十月施工进度计划', due: D(6) }),
+    it({ id: 'f1', domain: '工程', prio: 'high', title: '准备节后复工安全交底', plan: D(3), due: D(5) }),
+    it({ id: 'g3', domain: '工程', prio: 'high', title: '整理竣工资料目录', idle: 20 }),
+    it({ id: 'e5', domain: '工程', title: '报下周劳务人数', plan: D(0), due: D(0) }),
+    it({ id: 's2', domain: '工程', title: '整理周例会纪要', due: D(1) }),
+    it({ id: 'c2', domain: '工程', title: '把三楼卫生间闭水试验记录发给王工', plan: D(-1), due: D(-1) }),
+    it({ id: 'g4', domain: '工程', title: '回复材料员的钢筋报价单', due: D(0) }),
+    it({ id: 'g5', domain: '工程', type: '问题', cat: '质量', sev: 'high', title: '屋面渗水痕迹（二层卫生间顶板）', due: D(1) }),
+    it({ id: 'e6', domain: '工程', title: '给监理回电话，说一下三楼防水返修进度', plan: D(0) }),
+    it({ id: 'e7', domain: '工程', title: '整理本周现场照片', plan: D(0) }),
+    it({ id: 'c1', domain: '工程', title: '打印下周进度计划并张贴到公示栏', plan: D(-1) }),
+    it({ id: 'g6', domain: '工程', title: '更新材料进场台账' }),
+    it({ id: 'g7', domain: '工程', type: '问题', cat: '安全', sev: 'mid', title: '施工电梯超载报警频发', due: D(4), delays: 2 }),
+    it({ id: 's3', domain: '日常', prio: 'high', title: '信用卡还款', due: D(0) }),
+    it({ id: 'd3', domain: '日常', prio: 'high', title: '给孩子交学校材料费', plan: D(0), due: D(3) }),
+    it({ id: 'h1', domain: '日常', prio: 'high', title: '预约年度体检', idle: 30 }),
+    it({ id: 'd1', domain: '日常', title: '交电费', plan: D(0), due: D(1) }),
+    it({ id: 'd2', domain: '日常', title: '预约车辆保养', plan: D(0) }),
+    it({ id: 'c3', domain: '日常', title: '买打印纸', plan: D(-1) }),
+  ];
+}
+const qs = new URLSearchParams(location.search);
+const S = { side: qs.get('side') || '工程', ai: true, items: seed(), drawer: null, dismissed: {}, flash: null, drag: null };
+const byId = id => S.items.find(i => i.id === id);
+const inSide = it => S.side === '全部' || it.domain === S.side;
+const important = it => it.prio === 'high';
+const urgent = it => !!it.due && diff(it.due) <= 1;
+const quad = it => important(it) ? (urgent(it) ? 1 : 2) : (urgent(it) ? 3 : 4);
+const Q = { 1: ['重要且紧急', '先做'], 2: ['重要，不紧急', '排上日子'], 3: ['紧急，不重要', '集中处理'], 4: ['不重要，不紧急', '有空再做'] };
+const LIMIT = 5;
+const visible = () => S.items.filter(it => inSide(it) && !it.done);
+const cmp = (a, b) => (a.due ? diff(a.due) : 99) - (b.due ? diff(b.due) : 99) || (a.sev === 'high' ? -1 : 1);
+function dueMeta(it) {
+  if (!it.due) return '';
+  const n = diff(it.due);
+  if (n < 0) return `<span class="over">${IC.calS}逾期 ${-n} 天</span>`;
+  return `<span>${IC.calS}${cj(n <= 1 ? dayWord(it.due) : md(it.due), '截止')}</span>`;
+}
+
+/* 体检：规则部分 + AI 部分（稿里用规则模拟 AI 的输出形态） */
+function checkup() {
+  const v = visible(), rules = [], ai = [];
+  const q1 = v.filter(it => quad(it) === 1);
+  if (q1.length > LIMIT) rules.push({ warn: true, t: `重要且紧急 ${q1.length} 件，超过 ${LIMIT} 件`, s: '同时盯这么多件，容易哪件都没盯住。挑一两件往下拖成不重要，或跟相关的人商量往后排。' });
+  const over = v.filter(it => it.due && diff(it.due) < 0);
+  if (over.length) rules.push({ warn: true, t: `${over.length} 件已逾期`, s: over.map(i => i.title).join('、') });
+  if (!S.ai) return { rules, ai: null };
+  const tip = (id, kind, t, s) => { if (!S.dismissed[id + kind]) ai.push({ id, kind, t, s }); };
+  v.forEach(it => {
+    if (!important(it) && it.type === '问题' && it.sev === 'high') tip(it.id, 'up', `「${it.title}」可能该标重要`, '严重度高的质量问题，拖久了返工面会变大');
+    else if (!important(it) && it.delays >= 2) tip(it.id, 'up', `「${it.title}」可能该标重要`, `已经延期 ${it.delays} 次，再往后推风险在变大`);
+    if (important(it) && !it.due && it.idle >= 14) tip(it.id, 'down', `「${it.title}」标了重要，但 ${it.idle} 天没动`, '也没有截止日。要么定个截止日，要么先改成不重要');
+    if (important(it) && quad(it) === 2 && !it.plan && it.due && diff(it.due) <= 7) tip(it.id, 'plan', `「${it.title}」${md(it.due)} 截止，还没安排哪天做`, '重要不紧急的事最容易拖到变紧急');
+  });
+  const q3 = v.filter(it => quad(it) === 3);
+  if (q3.length >= 4) ai.push({ id: null, kind: 'note', t: `紧急不重要 ${q3.length} 件`, s: '多是报数、回复、交单，可以挑一段时间集中处理' });
+  return { rules, ai };
+}
+
+function renderSide() {
+  const v = visible();
+  renderSidebar($('#side'), { side: S.side, current: 'quad', counts: {
+    myday: v.filter(i => same(i.plan, T)).length, quad: v.filter(i => quad(i) === 1).length, plan: v.filter(i => i.plan || i.due).length,
+    all: v.length, issue: v.filter(i => i.type === '问题').length, task: v.filter(i => i.type === '待办').length } });
+}
+function rowHtml(it) {
+  const m = [];
+  if (S.side === '全部') m.push(`<span>${it.domain}</span>`);
+  if (it.type === '问题') m.push(`<span><i class="sev${it.sev === 'high' ? '' : ' mid'}"></i>${it.cat}</span>`);
+  if (same(it.plan, T)) m.push(`<span class="today">${IC.sun.replace('class="i"', 'class="i xs"')}今天做</span>`);
+  const d = dueMeta(it); if (d) m.push(d);
+  return `<div class="row${S.flash === it.id ? ' flash' : ''}" draggable="true" data-id="${it.id}">
+    <button class="circ" data-done="${it.id}" title="完成">${IC.check}</button>
+    <div class="body"><div class="title"><span class="t">${esc(it.title)}</span></div>${m.length ? `<div class="meta">${m.slice(0, 3).join('')}</div>` : ''}</div>
+    <div class="ract">${important(it) ? `<button class="ibtn" data-down="${it.id}" title="改成不重要（移到下面一格）">${IC.down}</button>` : `<button class="ibtn" data-up="${it.id}" title="标为重要（移到上面一格）">${IC.up}</button>`}
+      ${same(it.plan, T) ? '' : `<button class="ibtn" data-today="${it.id}" title="加进我的一天">${IC.sun.replace('class="i"', 'class="i s"')}</button>`}</div>
+  </div>`;
+}
+function renderQuad() {
+  const v = visible();
+  const cell = q => {
+    const list = v.filter(it => quad(it) === q).sort(cmp);
+    const over = q === 1 && list.length > LIMIT;
+    return `<section class="cell q${q}" data-q="${q}"><div class="cell-h"><i></i><b>${Q[q][0]}</b><span class="n num">${list.length}</span>${over ? `<span class="warn">超过 ${LIMIT} 件</span>` : ''}<span class="hint">${Q[q][1]}</span></div>
+      <div class="cell-list">${list.length ? list.map(rowHtml).join('') : '<div class="cell-empty">没有</div>'}</div></section>`;
+  };
+  $('#quad').innerHTML = `<div></div><div class="axis">紧急 <small>今明两天截止或已逾期</small></div><div class="axis">不紧急 <small>没截止日，或在后天以后</small></div>
+    <div class="axis v">重要</div>${cell(1)}${cell(2)}<div class="axis v">不重要</div>${cell(3)}${cell(4)}`;
+  $('#date').textContent = `${S.side === '全部' ? '日常＋工程' : S.side} · ${v.length} 件未完成 · 上下拖动改重要性`;
+  const c = checkup();
+  $('#cntChk').textContent = (c.rules.length + (c.ai ? c.ai.length : 0)) || '';
+  $('#chkDot').hidden = !c.rules.some(r => r.warn);
+  S.flash = null;
+}
+function renderDrawer() {
+  const dr = $('#drawer'); $('#scrim').hidden = dr.hidden = S.drawer !== 'check';
+  if (S.drawer !== 'check') return;
+  const { rules, ai } = checkup();
+  let h = `<div class="dh"><h2>体检</h2><button class="ibtn x" data-act="close" title="关闭">${IC.x}</button></div><div class="dsub">只是建议，点了才生效</div><div class="dbody">`;
+  if (rules.length) h += `<div class="dsec"><div class="dsec-h warn">需要注意</div>${rules.map(r => `<div class="chk-item"><span class="dot2${r.warn ? ' warn' : ''}"></span><div class="body"><span class="t">${esc(r.t)}</span><div class="meta">${esc(r.s)}</div></div></div>`).join('')}</div>`;
+  h += `<div class="dsec"><div class="dsec-h ai">${IC.spark}AI 建议</div>`;
+  if (!ai) h += '<div class="note">AI 未开启。上面“需要注意”照常给出。</div>';
+  else if (!ai.length) h += '<div class="note">没有别的建议了。</div>';
+  else h += ai.map(a => `<div class="chk-item"><span class="dot2 ai"></span><div class="body"><span class="t">${esc(a.t)}</span><div class="meta">${esc(a.s)}</div>
+      ${a.id ? `<div class="acts">${a.kind === 'up' ? `<button class="btn aip sm" data-up="${a.id}">标为重要</button>` : a.kind === 'down' ? `<button class="btn sm line" data-down="${a.id}">改成不重要</button>` : `<button class="btn sm line" data-plan="${a.id}">安排到明天</button>`}<button class="btn sm" data-dismiss="${a.id}${a.kind}">不用</button></div>` : ''}</div></div>`).join('');
+  h += '</div></div>';
+  dr.innerHTML = h;
+}
+function render() { renderSide(); renderQuad(); renderDrawer(); }
+
+let undoSnap = null;
+const snap = () => { undoSnap = structuredClone(S.items); };
+const undo = () => { if (undoSnap) { S.items = undoSnap; undoSnap = null; render(); } };
+function setPrio(id, prio, via) {
+  const it = byId(id); if (it.prio === prio) return;
+  snap(); it.prio = prio; S.flash = id;
+  toast(`已${prio === 'high' ? '标为重要' : '改成不重要'}：${it.title}`, via || '', undo); render();
+}
+wireSidebar($('#side'), { get side() { return S.side; }, current: 'quad', onSide: v => { S.side = v; S.drawer = null; render(); } });
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset;
+  if (d.drawer) { S.drawer = S.drawer ? null : 'check'; return render(); }
+  if (d.up) return setPrio(d.up, 'high', b.closest('.drawer') ? '按体检建议' : '');
+  if (d.down) return setPrio(d.down, 'normal', b.closest('.drawer') ? '按体检建议' : '');
+  if (d.today) { const it = byId(d.today); if (it.due && diff(it.due) < 0) return toast('已逾期，加进今天算延期', '要先写延期说明（见第 2 段）', null); snap(); it.plan = T; S.flash = it.id; toast(`已加进我的一天：${it.title}`, '', undo); return render(); }
+  if (d.plan) { const it = byId(d.plan); snap(); it.plan = D(1); S.flash = it.id; toast(`已安排到明天：${it.title}`, '', undo); return render(); }
+  if (d.dismiss) { S.dismissed[d.dismiss] = true; return render(); }
+  if (d.done) { const it = byId(d.done); snap(); it.done = true; toast(`已完成：${it.title}`, '', undo); return render(); }
+  if (d.act === 'close') { S.drawer = null; return render(); }
+});
+$('#scrim').addEventListener('click', () => { S.drawer = null; render(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.drawer) { S.drawer = null; render(); } });
+
+/* 拖动：只允许同一列上下换格（= 改重要性） */
+const col = q => (q === 1 || q === 3) ? 'u' : 'c';
+const rowOfQ = q => q <= 2 ? 'high' : 'normal';
+const quadEl = $('#quad');
+quadEl.addEventListener('dragstart', e => {
+  const r = e.target.closest('.row'); if (!r) return;
+  S.drag = r.dataset.id; r.classList.add('dragging'); e.dataTransfer?.setData('text/plain', S.drag);
+  const from = quad(byId(S.drag));
+  document.querySelectorAll('.cell').forEach(c => { const q = +c.dataset.q; if (q !== from) c.classList.add(col(q) === col(from) ? 'drop-ok' : 'drop-no'); });
+});
+quadEl.addEventListener('dragend', () => { S.drag = null; document.querySelectorAll('.cell').forEach(c => { c.classList.remove('drop-ok', 'drop-no'); delete c.dataset.told; }); document.querySelectorAll('.row.dragging').forEach(r => r.classList.remove('dragging')); });
+quadEl.addEventListener('dragover', e => { const c = e.target.closest('.cell'); if (c && S.drag && c.classList.contains('drop-ok')) e.preventDefault(); });
+quadEl.addEventListener('dragenter', e => { const c = e.target.closest('.cell.drop-no'); if (c && S.drag && !c.dataset.told) { c.dataset.told = '1'; toast('左右拖不动：紧急只看截止日', '要改紧急程度，请改这件事的截止日', null); } });
+quadEl.addEventListener('drop', e => {
+  const c = e.target.closest('.cell'); if (!c || !S.drag) return; e.preventDefault();
+  const id = S.drag, q = +c.dataset.q, from = quad(byId(id)); S.drag = null;
+  document.querySelectorAll('.cell').forEach(x => x.classList.remove('drop-ok', 'drop-no'));
+  if (q === from) return;
+  if (col(q) !== col(from)) return toast('左右拖不动：紧急只看截止日', '要改紧急程度，请改这件事的截止日', null);
+  setPrio(id, rowOfQ(q), '拖动');
+});
+
+$('#demo').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const seg = b.closest('[data-seg]');
+  if (seg) { seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); S.ai = b.dataset.v === 'ok'; return render(); }
+  if (b.dataset.d === 'reset') { Object.assign(S, { items: seed(), drawer: null, dismissed: {} }); render(); }
+});
+$('#icPulse').outerHTML = IC.pulse;
+render();
+</script>
+</body>
+</html>

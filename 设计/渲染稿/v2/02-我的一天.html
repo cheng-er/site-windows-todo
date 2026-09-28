@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>第 2 段 · 我的一天（v2）</title>
+<script src="boot.js"></script>
+<link rel="stylesheet" href="base.css">
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="side" id="side"></aside>
+  <main class="main" id="main">
+    <div class="head">
+      <div><h1>我的一天</h1><div class="date" id="date"></div></div>
+      <div class="acts">
+        <button class="hbtn ai" data-drawer="suggest" title="AI 建议与可以加进今天的事"><span id="icBulb"></span>建议 <span class="cnt num" id="cntSug"></span></button>
+        <button class="hbtn" data-drawer="carry" title="之前安排、还没做完的"><span id="icHist"></span>没做完 <span class="cnt num" id="cntCarry"></span><span class="dot" id="carryDot" hidden></span></button>
+      </div>
+    </div>
+    <div class="list" id="list"></div>
+    <div class="composer"><label><span id="icPlus"></span><input id="add" placeholder="添加任务" autocomplete="off"><span class="to" id="addTo"></span></label></div>
+    <div class="scrim" id="scrim" hidden></div>
+    <aside class="drawer" id="drawer" hidden></aside>
+  </main>
+  <aside class="detail" id="detail" hidden></aside>
+</div>
+<div class="pop" id="pop" hidden></div>
+<div class="modal-bg" id="dlg" hidden><div class="modal" id="dlgBox" role="dialog" aria-label="延期"></div></div>
+
+<button class="demo-fab" id="demoFab">演示</button>
+<div class="demo" id="demo" hidden>
+  <b>演示（不属于产品）</b>
+  <div>第 2 段 · 今天做什么。点右上“建议”“没做完”，悬停一行点日历图标改日，点一行看右侧详情。</div>
+  <div class="row2"><button data-d="reset">恢复原样</button></div>
+  <div class="grp">AI<div class="row2" data-seg="ai"><button data-v="ok" aria-pressed="true">开</button><button data-v="off">关</button></div></div>
+  <div id="demoStd"></div>
+  <details><summary>本段已定规则</summary><ol>
+    <li>左栏去掉“今天”；顶部 日常 | 工程 | 全部 切换，我的一天跟着切换走</li>
+    <li>我的一天 = 安排日是今天的事，按四象限分组排成列表</li>
+    <li>紧急 = 今天、明天截止及已逾期；重要 = 优先级“高”</li>
+    <li>截止日之前挪安排日不算延期；挪过截止日才算；没有截止日怎么挪都不算</li>
+    <li>截止日往后改、清空截止日也算延期；延期先写说明（快捷选项＋自由填写），再定新截止日，留延期记录</li>
+    <li>“建议”“没做完”收在右上角按钮里，点开才看；AI 只给建议，点了才生效</li>
+    <li>挪日期时，提醒和原安排日同一天的跟着挪，钟点不变；不同天的不动</li>
+  </ol></details>
+</div>
+
+<script src="shell.js"></script>
+<script>
+/* ---------------- 演示数据（日期都相对“今天”） ---------------- */
+function seed() {
+  const L = (n, text) => ({ at: D(n), text });
+  const it = o => ({ type: '待办', prio: 'normal', plan: null, due: null, remind: null, done: false, delays: [], log: [L(-2, '创建')], ...o });
+  return [
+    it({ id: 'e1', domain: '工程', type: '问题', cat: '安全', sev: 'high', prio: 'high', title: '5 号楼外架连墙件缺两处，让架子工补上', plan: D(0), due: D(0), log: [L(-1, '创建（随手记）')] }),
+    it({ id: 'e2', domain: '工程', prio: 'high', title: '复核三层顶板混凝土浇筑记录', plan: D(0), due: D(0),
+      delays: [{ at: D(-3), from: D(-3), to: D(0), reason: '等别人回复：试块强度报告还没出' }], log: [L(-6, '创建'), L(-3, `延期：截止 ${md(D(-3))} → ${md(D(0))}`)] }),
+    it({ id: 'e3', domain: '工程', prio: 'high', title: '给监理报送隐蔽工程验收申请', plan: D(0), due: D(1), remind: { date: D(0), h: 16, m: 0 } }),
+    it({ id: 'e4', domain: '工程', prio: 'high', title: '编制十月施工进度计划', plan: D(0), due: D(6) }),
+    it({ id: 'e5', domain: '工程', title: '报下周劳务人数', plan: D(0), due: D(0) }),
+    it({ id: 'e6', domain: '工程', title: '给监理回电话，说一下三楼防水返修进度', plan: D(0), remind: { date: D(0), h: 15, m: 0 }, log: [L(0, '创建（随手记）')] }),
+    it({ id: 'e7', domain: '工程', title: '整理本周现场照片', plan: D(0), remind: { date: D(1), h: 9, m: 0 } }),
+    it({ id: 'e8', domain: '工程', title: '签收钢筋进场验收单', plan: D(0), done: true }),
+    it({ id: 'c1', domain: '工程', title: '打印下周进度计划并张贴到公示栏', plan: D(-1) }),
+    it({ id: 'c2', domain: '工程', title: '把三楼卫生间闭水试验记录发给王工', plan: D(-1), due: D(-1) }),
+    it({ id: 's1', domain: '工程', prio: 'high', title: '跟进塔吊维保到期', due: D(-2) }),
+    it({ id: 's2', domain: '工程', title: '整理周例会纪要', due: D(1) }),
+    it({ id: 'f1', domain: '工程', title: '准备节后复工安全交底', plan: D(3), due: D(5) }),
+    it({ id: 'd1', domain: '日常', title: '交电费', plan: D(0), due: D(1) }),
+    it({ id: 'd2', domain: '日常', title: '预约车辆保养', plan: D(0) }),
+    it({ id: 'd3', domain: '日常', prio: 'high', title: '给孩子交学校材料费', plan: D(0), due: D(3) }),
+    it({ id: 'c3', domain: '日常', title: '买打印纸', plan: D(-1) }),
+    it({ id: 's3', domain: '日常', prio: 'high', title: '信用卡还款', due: D(0) }),
+  ];
+}
+const qs = new URLSearchParams(location.search);
+const S = { side: qs.get('side') || '工程', ai: true, items: seed(), drawer: null, first: {}, doneOpen: false, sel: null, pop: null, dlg: null, flash: null };
+const byId = id => S.items.find(i => i.id === id);
+const inSide = it => S.side === '全部' || it.domain === S.side;
+const urgent = it => !!it.due && diff(it.due) <= 1;
+const quad = it => (it.prio === 'high' ? 0 : 2) + (urgent(it) ? 0 : 1);
+const QN = ['重要且紧急', '重要', '紧急', '其他'];
+const lateFor = (it, plan) => !!it.due && !!plan && plan > it.due;
+const myday = () => S.items.filter(it => inSide(it) && same(it.plan, T));
+const carry = () => S.items.filter(it => inSide(it) && !it.done && it.plan && diff(it.plan) < 0);
+const cands = () => S.items.filter(it => inSide(it) && !it.done && !it.plan && it.due && diff(it.due) <= 1);
+const cmp = (a, b) => quad(a) - quad(b) || (a.due ? diff(a.due) : 99) - (b.due ? diff(b.due) : 99);
+const firstIds = () => S.first[S.side] || [];
+function aiFirst() {
+  return myday().filter(i => !i.done).sort(cmp).slice(0, 3).map(it => {
+    const w = [];
+    if (it.cat === '安全') w.push('安全问题');
+    if (it.due && urgent(it)) w.push(diff(it.due) < 0 ? `逾期 ${-diff(it.due)} 天` : `${dayWord(it.due)}截止`);
+    if (it.delays.length) w.push(`已延期 ${it.delays.length} 次`);
+    if (it.remind) w.push(`${it.remind.h}:${pad(it.remind.m)} 有提醒`);
+    return { id: it.id, why: w.join('，') || '重要，趁早开头' };
+  });
+}
+function dueMeta(it) {
+  if (!it.due) return '';
+  const n = diff(it.due);
+  if (n < 0) return `<span class="over">${IC.calS}逾期 ${-n} 天</span>`;
+  return `<span>${IC.calS}${cj(n <= 1 ? dayWord(it.due) : md(it.due), '截止')}</span>`;
+}
+const remindText = r => `${same(r.date, T) ? '' : dayWord(r.date) + ' '}${r.h}:${pad(r.m)}`;
+
+/* ---------------- 渲染 ---------------- */
+function renderSide() {
+  const open = S.items.filter(i => inSide(i) && !i.done);
+  renderSidebar($('#side'), { side: S.side, current: 'myday', counts: {
+    myday: open.filter(i => same(i.plan, T)).length, quad: open.filter(i => quad(i) === 0).length,
+    plan: open.filter(i => i.plan || i.due).length, all: open.length,
+    issue: open.filter(i => i.type === '问题').length, task: open.filter(i => i.type === '待办').length } });
+}
+function rowHtml(it) {
+  const k = firstIds().indexOf(it.id);
+  const m = [];
+  if (S.side === '全部') m.push(`<span>${it.domain}</span>`);
+  if (it.type === '问题') m.push(`<span><i class="sev${it.sev === 'high' ? '' : ' mid'}"></i>${it.cat}</span>`);
+  if (!it.done) { const d = dueMeta(it); if (d) m.push(d); }
+  if (it.remind && !it.done) m.push(`<span>${IC.bell}${remindText(it.remind)}</span>`);
+  return `<div class="row${it.done ? ' done' : ''}${S.flash === it.id ? ' flash' : ''}" data-row="${it.id}" aria-selected="${S.sel === it.id}">
+    <button class="circ" data-done="${it.id}" title="${it.done ? '撤销完成' : '完成'}">${IC.check}</button>
+    <div class="body"><div class="title">${k >= 0 && !it.done ? `<span class="first num" title="AI 建议先做的第 ${k + 1} 件">${k + 1}</span>` : ''}<span class="t">${esc(it.title)}</span></div>
+      ${m.length ? `<div class="meta">${m.slice(0, 3).join('')}</div>` : ''}</div>
+    ${it.done ? '' : `<div class="ract"><button class="ibtn" data-move="${it.id}" title="改日">${IC.calM}</button><button class="ibtn" data-row-more="${it.id}" title="更多">${IC.more}</button></div>`}
+  </div>`;
+}
+function renderList() {
+  const all = myday(), open = all.filter(i => !i.done).sort(cmp), done = all.filter(i => i.done);
+  $('#date').textContent = `${todayLine()}${S.side === '全部' ? '' : ' · ' + S.side}`;
+  let h = '';
+  if (!open.length && !done.length) h = `<div class="empty">今天还没有安排<br><button class="btn link" data-drawer="suggest">看看建议</button></div>`;
+  for (let q = 0; q < 4; q++) {
+    const g = open.filter(i => quad(i) === q);
+    if (g.length) h += `<section class="group"><div class="glabel">${QN[q]}<span class="n num">${g.length}</span></div>${g.map(rowHtml).join('')}</section>`;
+  }
+  if (done.length) {
+    h += `<button class="fold" data-act="fold" aria-expanded="${S.doneOpen}">${IC.chev}已完成 ${done.length}</button>`;
+    if (S.doneOpen) h += `<section class="group">${done.map(rowHtml).join('')}</section>`;
+  }
+  $('#list').innerHTML = h;
+  const c = carry();
+  $('#cntCarry').textContent = c.length || '';
+  $('#carryDot').hidden = !c.some(i => lateFor(i, T));
+  $('#cntSug').textContent = cands().length || '';
+  document.querySelectorAll('[data-drawer]').forEach(b => b.setAttribute('aria-pressed', String(S.drawer === b.dataset.drawer)));
+  $('#addTo').textContent = `安排今天 · ${S.side === '全部' ? '工程' : S.side}`;
+  S.flash = null;
+}
+function renderDrawer() {
+  const dr = $('#drawer');
+  $('#scrim').hidden = dr.hidden = !S.drawer;
+  if (!S.drawer) return;
+  let h = '';
+  if (S.drawer === 'suggest') {
+    const f = S.ai ? aiFirst() : [];
+    const cs = cands().sort(cmp);
+    h = `<div class="dh"><h2>建议</h2><button class="ibtn x" data-act="close" title="关闭">${IC.x}</button></div>
+      <div class="dsub">只是建议，点了才生效</div><div class="dbody">
+      <div class="dsec"><div class="dsec-h ai">${IC.spark}AI 建议先做</div>
+        ${!S.ai ? '<div class="note">AI 未开启。列表已经按轻重缓急排好，从上往下做就行。</div>'
+          : firstIds().length ? '<div class="note">已采纳，列表里标了 1 2 3，只今天有效。<button class="btn link" data-act="unfirst">取消标记</button></div>'
+          : !f.length ? '<div class="note">今天还没有要做的事。</div>'
+          : f.map((x, i) => `<div class="ditem"><span class="n num">${i + 1}</span><div class="body"><span class="t">${esc(byId(x.id).title)}</span><div class="meta">${esc(x.why)}</div></div></div>`).join('')
+            + `<div style="padding:8px 12px 0"><button class="btn aip sm" data-act="first">采纳这个顺序</button></div>`}
+      </div>
+      <div class="dsec"><div class="dsec-h" title="已逾期或今明两天截止、还没安排的">可以加进今天</div>
+        ${cs.length ? cs.map(it => `<div class="ditem"><div class="body"><span class="t">${esc(it.title)}</span><div class="meta">${S.side === '全部' ? `<span>${it.domain}</span>` : ''}${dueMeta(it)}</div></div>
+          ${lateFor(it, T) ? `<button class="btn link warn" data-today="${it.id}" title="已逾期，加进今天算延期，要先写说明">延期…</button>` : `<button class="ibtn acc" data-today="${it.id}" title="加进今天">${IC.plus}</button>`}</div>`).join('')
+          : '<div class="note">没有了。</div>'}
+      </div></div>`;
+  } else {
+    const c = carry(), free = c.filter(i => !lateFor(i, T));
+    h = `<div class="dh"><h2>没做完</h2><button class="ibtn x" data-act="close" title="关闭">${IC.x}</button></div>
+      <div class="dsub">之前安排、还没做完的。不处理也不会丢</div><div class="dbody">
+      ${c.length ? c.map(it => `<div class="ditem stack"><div class="body"><span class="t">${esc(it.title)}</span>
+        <div class="line"><div class="meta"><span>${cj(dayWord(it.plan), '安排')}</span>${dueMeta(it)}</div>
+        ${lateFor(it, T) ? `<button class="btn link warn" data-today="${it.id}" title="已过截止日，挪到今天算延期，要先写说明">延期…</button>` : `<button class="btn link" data-today="${it.id}">挪到今天</button>`}
+        <button class="ibtn" data-move="${it.id}" title="改日">${IC.calM}</button>
+        <button class="ibtn" data-noplan="${it.id}" title="不安排">${IC.x}</button></div></div></div>`).join('')
+        : '<div class="note">都处理完了。</div>'}
+      </div>
+      ${free.length ? `<div class="dfoot"><button class="btn pri" data-act="carryAll">全部挪到今天${free.length < c.length ? `（${free.length}）` : ''}</button></div>` : ''}`;
+  }
+  dr.innerHTML = h;
+}
+function renderDetail() {
+  const it = S.sel && byId(S.sel);
+  $('#app').classList.toggle('has-detail', !!it);
+  const el = $('#detail'); el.hidden = !it;
+  if (!it) return;
+  const planHint = !it.plan ? '' : !it.due ? '没有截止日，怎么挪都不算延期'
+    : it.plan > it.due ? '已超过截止日' : same(it.plan, it.due) ? '排在截止当天，再往后挪算延期' : `挪到 ${md(it.due)} 之前都不算延期`;
+  const dm = it.due ? (diff(it.due) < 0 ? `<span class="over">逾期 ${-diff(it.due)} 天</span>` : dayFull(it.due)) : '';
+  el.innerHTML = `<div class="dt-head">${it.type} · ${it.domain}<button class="ibtn x" data-act="closeDetail" title="关闭">${IC.x}</button></div>
+    <div class="dt-scroll">
+      <div class="dt-title"><button class="circ${it.done ? ' on' : ''}" data-done="${it.id}" title="完成">${IC.check}</button><div class="t">${esc(it.title)}</div></div>
+      <div class="dt-sec">
+        <button class="dt-row" data-dpick="plan">${IC.calM}<span class="k">安排日</span><span class="v${it.plan ? '' : ' ph'}">${it.plan ? dayFull(it.plan) : '未安排'}${planHint ? `<small>${planHint}</small>` : ''}</span></button>
+        <button class="dt-row" data-dpick="due">${IC.due}<span class="k">截止</span><span class="v${it.due ? '' : ' ph'}">${it.due ? dm : '无'}${it.due ? '<small>往后改算延期，要写说明</small>' : ''}</span></button>
+        <div class="dt-row">${IC.bellM}<span class="k">提醒</span><span class="v${it.remind ? '' : ' ph'}">${it.remind ? `${dayFull(it.remind.date)} ${it.remind.h}:${pad(it.remind.m)}<small>${same(it.remind.date, it.plan) ? '和安排日同一天，挪安排日时跟着走' : '和安排日不在同一天，挪安排日时不动'}</small>` : '无'}</span></div>
+      </div>
+      <div class="dt-sec">
+        <div class="dt-row"><span class="k">优先级</span><span class="v"><span class="segm">${[['normal', '普通'], ['high', '高']].map(([v, l]) => `<button data-prio="${v}" aria-pressed="${it.prio === v}">${l}</button>`).join('')}</span></span></div>
+        <div class="dt-row"><span class="k">归属</span><span class="v"><span class="segm">${['日常', '工程'].map(v => `<button data-dom="${v}" aria-pressed="${it.domain === v}" ${it.type === '问题' ? 'disabled title="问题一律归工程"' : ''}>${v}</button>`).join('')}</span></span></div>
+      </div>
+      ${it.delays.length ? `<div class="dt-cap">延期记录 ${it.delays.length} 次<span class="r">只存在本机</span></div><div class="dt-sec">
+        ${it.delays.slice().reverse().map(d => `<div class="dt-log"><time class="num">${md(d.at)}</time><div>截止 ${d.from ? md(d.from) : '无'} → ${d.to ? md(d.to) : '不设'}<div class="why">${esc(d.reason)}</div></div></div>`).join('')}</div>` : ''}
+      <details><summary class="dt-cap" style="cursor:pointer;list-style:none;gap:4px">${IC.chev}操作记录</summary><div class="dt-sec">
+        ${it.log.slice().reverse().slice(0, 6).map(l => `<div class="dt-log"><time class="num">${md(l.at)}</time><span>${esc(l.text)}</span></div>`).join('')}</div></details>
+    </div>
+    <div class="dt-foot">创建于 ${md(it.log[0].at)}</div>`;
+}
+function render() { renderSide(); renderList(); renderDrawer(); renderDetail(); }
+
+/* ---------------- 修改（都能撤销） ---------------- */
+let undoSnap = null;
+const snap = () => { undoSnap = structuredClone(S.items); };
+const undo = () => { if (undoSnap) { S.items = undoSnap; undoSnap = null; render(); } };
+const log = (it, text) => it.log.push({ at: new Date(T), text });
+function follow(it, old, plan) {
+  if (!it.remind || !plan) return '';
+  if (old && same(it.remind.date, old)) { it.remind = { ...it.remind, date: plan }; return `提醒也跟着挪到 ${dayWord(plan)} ${it.remind.h}:${pad(it.remind.m)}`; }
+  return `提醒仍在 ${dayWord(it.remind.date)} ${it.remind.h}:${pad(it.remind.m)}，没跟着挪`;
+}
+function setPlan(id, plan) {
+  const it = byId(id); closePop();
+  if (lateFor(it, plan)) return openDelay({ id, mode: 'plan', plan, due: plan });
+  snap(); const old = it.plan; it.plan = plan;
+  const sub = follow(it, old, plan);
+  log(it, plan ? `安排日 ${old ? md(old) : '无'} → ${md(plan)}` : '移出安排');
+  if (same(plan, T)) S.flash = id; else if (S.sel === id) S.sel = null;
+  toast(plan ? cj('已安排到', dayWord(plan)) : '已移出安排', sub, undo); render();
+}
+function setDue(id, due) {
+  const it = byId(id); closePop();
+  if (it.due && (!due || due > it.due)) return openDelay({ id, mode: 'due', due });
+  snap(); const old = it.due; it.due = due;
+  log(it, `截止 ${old ? md(old) : '无'} → ${due ? md(due) : '无'}`);
+  toast(due ? cj('截止日改为', dayWord(due)) : '已清除截止日', old && due && due < old ? '往前改不算延期' : '', undo); render();
+}
+
+/* ---------------- 延期对话框：先写说明，再定新截止日 ---------------- */
+const REASONS = ['等别人回复', '材料设备没到', '天气', '计划调整', '临时有更急的事'];
+function openDelay(g) { S.dlg = { ...g, reason: null, text: '' }; renderDlg(); $('#dlg').hidden = false; }
+function closeDlg() { S.dlg = null; $('#dlg').hidden = true; }
+const why = () => { const g = S.dlg; const t = g.text.trim(); return g.reason ? (t ? `${g.reason}：${t}` : g.reason) : t; };
+function renderDlg() {
+  const g = S.dlg, it = byId(g.id), ok = !!why();
+  const lead = g.mode === 'plan' ? `原定 <b>${dayWord(it.due)}截止</b>，挪到 <b>${dayWord(g.plan)}</b> 会超过截止日，算延期。`
+    : g.due ? `截止日从 <b>${dayWord(it.due)}</b> 往后改到 <b>${dayWord(g.due)}</b>，算延期。` : `清除截止日（原定 <b>${dayWord(it.due)}</b>），算延期。`;
+  $('#dlgBox').innerHTML = `<h2>延期</h2><div class="lead">「${esc(it.title)}」${lead}</div>
+    <div class="field"><span class="lab">1 · 为什么延期</span>
+      <div class="chips">${REASONS.map(r => `<button data-reason="${r}" aria-pressed="${g.reason === r}">${r}</button>`).join('')}</div>
+      <textarea class="ta" id="ta" placeholder="补充说明（不选上面的就必须写）">${esc(g.text)}</textarea></div>
+    <div class="field${ok ? '' : ' off'}"><span class="lab">2 · 新的截止日</span>
+      <div class="datev"><s class="num">${md(it.due)}</s>${IC.arrow}<span>${g.due ? dayFull(g.due) : '不设截止'}</span>${g.mode === 'plan' ? `<input type="date" data-pick min="${iso(g.plan)}">` : ''}</div></div>
+    <div class="mfoot"><span class="note2">会记进这件事的延期记录</span><button class="btn line" data-dl="cancel">取消</button><button class="btn pri" data-dl="ok" ${ok ? '' : 'disabled'}>确认延期</button></div>`;
+}
+$('#dlgBox').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.reason) { S.dlg.reason = S.dlg.reason === b.dataset.reason ? null : b.dataset.reason; return renderDlg(); }
+  if (b.dataset.dl === 'cancel') return closeDlg();
+  if (b.dataset.dl === 'ok') {
+    const g = S.dlg, it = byId(g.id); snap();
+    const oldPlan = it.plan, oldDue = it.due;
+    it.delays.push({ at: new Date(T), from: oldDue, to: g.due, reason: why() });
+    it.due = g.due; let sub = '';
+    if (g.mode === 'plan') { it.plan = g.plan; sub = follow(it, oldPlan, g.plan); if (same(g.plan, T)) S.flash = it.id; }
+    log(it, `延期：截止 ${md(oldDue)} → ${g.due ? md(g.due) : '无'}`);
+    closeDlg(); toast(`已延期：截止 ${md(oldDue)} → ${g.due ? md(g.due) : '不设'}，已记录`, sub, undo); render();
+  }
+});
+$('#dlgBox').addEventListener('input', e => {
+  if (e.target.id !== 'ta') return;
+  const had = !!why(); S.dlg.text = e.target.value;
+  if (had !== !!why()) { const p = e.target.selectionStart; renderDlg(); const t = $('#ta'); t.focus(); t.setSelectionRange(p, p); }
+});
+$('#dlgBox').addEventListener('change', e => { if (e.target.matches('[data-pick]') && e.target.value) { S.dlg.due = fromIso(e.target.value); renderDlg(); } });
+$('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') closeDlg(); });
+
+/* ---------------- 弹层：改安排日 / 改截止 ---------------- */
+function openPop(kind, id, anchor) {
+  const it = byId(id); S.pop = { kind, id };
+  const late = d => (kind === 'plan' ? lateFor(it, d) : it.due && d > it.due) ? '<span class="late">算延期</span>' : '';
+  const cur = kind === 'plan' ? it.plan : it.due;
+  const o = (v, label, d) => `<button class="opt${same(d, cur) ? ' cur' : ''}" data-val="${v}">${label}${late(d)}<span class="d num">${md(d)}</span></button>`;
+  let h = `<div class="pop-cap">${kind === 'plan' ? (it.due ? `${cj(dayWord(it.due), '截止')} · 截止前挪不算延期` : '没有截止日，怎么挪都不算延期') : (it.due ? '截止日 · 往后改算延期' : '截止日')}</div>`;
+  if (kind === 'due' || !same(it.plan, T)) h += o('0', '今天', D(0));
+  h += o('1', '明天', D(1)) + o('2', '后天', D(2));
+  if (!same(nextMon(), D(1)) && !same(nextMon(), D(2))) h += o('nm', '下周一', nextMon());
+  h += `<label class="opt-date">选日期 <input type="date" data-pick></label><div class="sep"></div>`;
+  h += kind === 'plan' ? `<button class="opt" data-val="clear">不安排<span class="d">移出我的一天</span></button>`
+    : it.due ? `<button class="opt" data-val="clear">不设截止<span class="late">算延期</span></button>` : '';
+  const p = $('#pop'); p.innerHTML = h; p.hidden = false;
+  V2.place(p, anchor, kind === 'plan' && anchor.closest('.ract') ? 'right' : 'left');
+  document.querySelectorAll('.ract.on').forEach(x => x.classList.remove('on')); anchor.closest('.ract')?.classList.add('on');
+}
+function closePop() { S.pop = null; $('#pop').hidden = true; document.querySelectorAll('.ract.on').forEach(x => x.classList.remove('on')); }
+function popValue(v, picked) {
+  const { kind, id } = S.pop;
+  const d = picked ? fromIso(picked) : v === 'clear' ? null : v === 'nm' ? nextMon() : D(+v);
+  kind === 'plan' ? setPlan(id, d) : setDue(id, d);
+}
+$('#pop').addEventListener('click', e => { const b = e.target.closest('[data-val]'); if (b) popValue(b.dataset.val); });
+$('#pop').addEventListener('change', e => { if (e.target.matches('[data-pick]') && e.target.value) popValue('', e.target.value); });
+document.addEventListener('click', e => { if (S.pop && !e.target.closest('#pop,[data-move],[data-dpick]')) closePop(); }, true);
+
+/* ---------------- 交互 ---------------- */
+wireSidebar($('#side'), { get side() { return S.side; }, current: 'myday', onSide: v => { S.side = v; S.sel = null; S.drawer = null; render(); } });
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  const row = !b && e.target.closest('.row[data-row]');
+  if (row) { S.sel = S.sel === row.dataset.row ? null : row.dataset.row; closePop(); return render(); }
+  if (!b) return;
+  const d = b.dataset;
+  if (d.drawer) { S.drawer = S.drawer === d.drawer ? null : d.drawer; return render(); }
+  if (d.done) { snap(); const it = byId(d.done); it.done = !it.done; log(it, it.done ? '完成' : '撤销完成'); toast(it.done ? '已完成' : '已撤销完成', '', undo); return render(); }
+  if (d.move) return S.pop && S.pop.id === d.move ? closePop() : openPop('plan', d.move, b);
+  if (d.dpick) return S.pop && S.pop.kind === d.dpick ? closePop() : openPop(d.dpick, S.sel, b);
+  if (d.today) return setPlan(d.today, T);
+  if (d.noplan) return setPlan(d.noplan, null);
+  if (d.rowMore) return toast('更多操作（加到四象限、改归属、删除……）', '菜单在现有软件里已有，这里不重画', null);
+  if (d.prio) { const it = byId(S.sel); snap(); it.prio = d.prio; log(it, `优先级 → ${d.prio === 'high' ? '高' : '普通'}`); return render(); }
+  if (d.dom) { const it = byId(S.sel); snap(); it.domain = d.dom; log(it, `归属 → ${d.dom}`); if (!inSide(it)) S.sel = null; toast(`已归到${d.dom}`, '', undo); return render(); }
+  switch (d.act) {
+    case 'close': S.drawer = null; return render();
+    case 'closeDetail': S.sel = null; return render();
+    case 'fold': S.doneOpen = !S.doneOpen; return renderList();
+    case 'first': S.first[S.side] = aiFirst().map(f => f.id); S.drawer = null; toast('已按 AI 建议标出先做的 3 件', '只今天有效，不改事项本身', null); return render();
+    case 'unfirst': S.first[S.side] = []; return render();
+    case 'carryAll': {
+      const free = carry().filter(i => !lateFor(i, T)); if (!free.length) return;
+      snap(); const notes = free.map(i => { const o = i.plan; i.plan = T; log(i, `安排日 ${md(o)} → ${md(T)}`); return follow(i, o, T); }).filter(Boolean);
+      const left = carry().length;
+      toast(`已挪到今天 ${free.length} 件`, left ? `还有 ${left} 件过了截止日，要逐条写延期说明` : notes[0] || '', undo); return render();
+    }
+  }
+});
+$('#scrim').addEventListener('click', () => { S.drawer = null; render(); });
+$('#add').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || !e.target.value.trim()) return;
+  snap(); const id = 'n' + Date.now();
+  S.items.push({ id, domain: S.side === '全部' ? '工程' : S.side, type: '待办', prio: 'normal', title: e.target.value.trim(), plan: T, due: null, remind: null, done: false, delays: [], log: [{ at: new Date(T), text: '创建' }] });
+  e.target.value = ''; S.flash = id; render();
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (S.dlg) return closeDlg();
+  if (S.pop) return closePop();
+  if (S.drawer) { S.drawer = null; return render(); }
+  if (S.sel) { S.sel = null; render(); }
+});
+
+/* 演示面板 */
+$('#demo').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const seg = b.closest('[data-seg]');
+  if (seg) { seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); S.ai = b.dataset.v === 'ok'; if (!S.ai) S.first = {}; return render(); }
+  if (b.dataset.d === 'reset') { Object.assign(S, { items: seed(), drawer: null, first: {}, doneOpen: false, sel: null }); closePop(); closeDlg(); render(); }
+});
+
+$('#icBulb').outerHTML = IC.bulb; $('#icHist').outerHTML = IC.hist; $('#icPlus').outerHTML = IC.plusL;
+render();
+</script>
+</body>
+</html>

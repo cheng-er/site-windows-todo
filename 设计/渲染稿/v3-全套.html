@@ -1,0 +1,1259 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工程记录 · 界面全套 v3（对话式工作日志）</title>
+<!--
+  渲染稿 v3 · 全套，单文件。风格 = 对话式工作日志（A 的用法 + D 的版面，2026-09-28 定）。
+  每个画面固定 1440×900，查看器按窗口等比缩放。静态效果图：按钮不真的改数据。
+  顶部切页面和状态；纸色 / 暖墨全局切换。快捷键：← → 切页面，↑ ↓ 切状态，Esc 回总览。
+  地址后加 #myday/ask 之类可直接打开某页某状态。日期按今天算；“现在”固定为 13:40（提醒页另有时间）。
+-->
+<style>
+/* ================= 查看器外壳（不属于产品界面） ================= */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: #e7e8eb; color: #1d1f24; font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+a { color: inherit; text-decoration: none; cursor: pointer; }
+p, h1, h2, h3, h4, h5 { margin: 0; font-weight: inherit; }
+ol, ul { margin: 0; padding: 0; list-style: none; }
+svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+svg.i.s { width: 16px; height: 16px; stroke-width: 1.8; }
+svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
+svg.mark { flex: none; fill: none; stroke: currentColor; stroke-linecap: round; }
+@keyframes blink { 50% { opacity: 0; } }
+
+.vbar { position: sticky; top: 0; z-index: 50; min-height: 56px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 24px;
+  background: rgba(247, 247, 249, .92); backdrop-filter: blur(12px); border-bottom: 1px solid #d8dade; }
+.vbar h1 { font-size: 16px; font-weight: 600; white-space: nowrap; margin-right: 6px; }
+.vbar .sp { flex: 1; }
+.vseg { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: #e1e3e7; }
+.vseg button { height: 30px; padding: 0 11px; border-radius: 7px; color: #4a4f5c; font-size: 14px; white-space: nowrap; }
+.vseg button[aria-pressed="true"] { background: #fff; color: #111; box-shadow: 0 1px 2px rgba(0, 0, 0, .1); }
+.vhint { color: #6b7080; font-size: 13px; white-space: nowrap; }
+
+#home { max-width: 1760px; margin: 0 auto; padding: 28px 32px 64px; }
+.hm-hero h2 { font: 700 30px/1.3 "Noto Serif SC", serif; }
+.hm-hero p { margin-top: 8px; color: #4a4f5c; max-width: 980px; }
+.hm-h { margin: 36px 0 14px; font-size: 17px; font-weight: 600; }
+.hm-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 28px; }
+.hm-card h3 { display: flex; align-items: baseline; gap: 10px; font-size: 17px; font-weight: 600; }
+.hm-card h3 small { font-size: 13px; font-weight: 400; color: #6b7080; }
+.hm-card .desc { margin: 4px 0 10px; font-size: 14px; color: #4a4f5c; min-height: 42px; }
+.hm-card .sts { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.hm-card .sts button { height: 26px; padding: 0 10px; border-radius: 999px; background: #dfe1e5; font-size: 12.5px; color: #3b3f4a; }
+.thumb { position: relative; aspect-ratio: 1440 / 900; border-radius: 10px; overflow: hidden; cursor: zoom-in;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .08), 0 12px 30px -10px rgba(20, 24, 40, .28); }
+.thumb > .scr { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+
+#full { height: calc(100vh - var(--barh, 56px)); display: grid; place-items: center; overflow: hidden; }
+#stage { position: relative; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 4px rgba(0, 0, 0, .08), 0 24px 60px -16px rgba(20, 24, 40, .35); }
+#stage > .scr { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.scr { position: relative; width: 1440px; height: 900px; overflow: hidden; text-align: left; }
+
+/* ================= v3 设计令牌：纸色（白天）/ 暖墨（夜间） =================
+   墨色 = 你的操作（主按钮、选中）；紫 = AI；红 = 今天截止 / 逾期；琥珀 = 提醒 / 拿不准；绿 = 完成 / 闭环
+   宋体只用在标题、日期和时间；事项和正文用黑体 */
+.v3 { --canvas: #f3eee5; --side: #ebe4d7; --sheet: #fffdf8; --ink: #2b2621; --ink2: #6d6356; --ink3: #a39785; --rule: #e6ddcd; --dim: #c9bda9; --dot: #c0a57c;
+  --red: #b0412c; --redbg: #f6e3db; --amber: #93600f; --amberbg: #f7ebd3; --green: #3f7a3a; --greenbg: #e4eedb;
+  --ai: #6a4fc4; --aibg: #f3effb; --aifg: #fff; --ailine: rgba(106, 79, 196, .35);
+  --note: #fbf0c8; --notefg: #2b2621; --noteline: transparent; --box: #b3a58f; --btn: #2b2621; --btnfg: #fffdf8;
+  --field: #fffefb; --fline: #e2d8c6; --chip: #f3ede2; --hover: #f8f3ea; --selbg: #f1e8d8; --onbg: #fffdf8; --unsure: #fbeab0; --mark: #f8e3a3;
+  --ph1: #ece4d5; --ph2: #ddd1bc; --phi: #b8aa92; --s1: #2a78d6; --s2: #1baf7a;
+  --q1: #fbf1ec; --q2: #f7f3ec; --q3: #fbf4e6; --q4: #f5f2ee;
+  --shadow: 0 1px 2px rgba(80, 55, 20, .06), 0 18px 50px -18px rgba(80, 55, 20, .2);
+  --fshadow: 0 10px 28px -14px rgba(80, 55, 20, .3);
+  --pop: 0 30px 80px -24px rgba(50, 35, 10, .45), 0 3px 10px rgba(50, 35, 10, .1);
+  --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+  --sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  color-scheme: light; background: var(--canvas); color: var(--ink); font: 15px/1.6 var(--sans); }
+.v3[data-theme="ink"] { --canvas: #15120e; --side: #1a1712; --sheet: #1f1b16; --ink: #ebe3d5; --ink2: #a89c8a; --ink3: #6f6558; --rule: #2e2922; --dim: #4a4339; --dot: #8a7650;
+  --red: #ec8e76; --redbg: rgba(236, 142, 118, .13); --amber: #e0b168; --amberbg: rgba(224, 177, 104, .12); --green: #93c07e; --greenbg: rgba(147, 192, 126, .12);
+  --ai: #b9a8ff; --aibg: rgba(185, 168, 255, .09); --aifg: #17131f; --ailine: rgba(185, 168, 255, .35);
+  --note: #2a2519; --notefg: #e6dcc6; --noteline: rgba(255, 220, 150, .08); --box: #62594c; --btn: #ebe3d5; --btnfg: #15120e;
+  --field: #26211b; --fline: #38322a; --chip: #2a251f; --hover: #25211b; --selbg: #2c261e; --onbg: #332d25; --unsure: rgba(224, 177, 104, .24); --mark: rgba(224, 177, 104, .32);
+  --ph1: #2c2720; --ph2: #221e18; --phi: #5d5446; --s1: #3987e5; --s2: #199e70;
+  --q1: #231b16; --q2: #201c17; --q3: #221d15; --q4: #1d1a16;
+  --shadow: 0 30px 70px -30px rgba(0, 0, 0, .8);
+  --fshadow: 0 14px 34px -16px rgba(0, 0, 0, .7);
+  --pop: 0 40px 100px -30px rgba(0, 0, 0, .85), 0 3px 10px rgba(0, 0, 0, .4);
+  color-scheme: dark; }
+.scr.v3 { display: flex; }
+.v3 .grow { flex: 1; }
+.v3 .num { font-variant-numeric: tabular-nums; }
+.v3 kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; border: 1px solid var(--rule); border-bottom-width: 2px;
+  background: var(--sheet); color: var(--ink2); font: 11.5px/1 var(--sans); }
+
+/* 左栏：细图标栏 + 按页面换内容的索引栏 */
+.v3 .rail { width: 68px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px 0 18px; background: var(--side); border-right: 1px solid var(--rule); }
+.v3 .logo { width: 40px; height: 40px; display: grid; place-items: center; margin-bottom: 14px; }
+.v3 .ri { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: var(--ink2); }
+.v3 .ri.on { background: var(--onbg); color: var(--ink); box-shadow: 0 1px 2px rgba(60, 40, 10, .08); }
+.v3 .me { width: 34px; height: 34px; border-radius: 50%; margin-top: 8px; display: grid; place-items: center; font-size: 14px; color: #fff; background: linear-gradient(135deg, #3b6cf0, #8a6cf0); }
+.v3 .idx { width: 236px; flex: none; display: flex; flex-direction: column; padding: 22px 16px 18px; background: var(--side); }
+.v3 .ih { padding: 4px 8px 14px; font: 700 18px/1.4 var(--serif); }
+.v3 .mh { display: flex; align-items: center; padding: 6px 4px 8px; font: 600 15px/1.4 var(--serif); }
+.v3 .mh span { margin-left: auto; display: flex; gap: 6px; color: var(--ink3); }
+.v3 .mg { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 1px; text-align: center; font-size: 12.5px; }
+.v3 .mg .w { height: 22px; font-size: 11.5px; color: var(--ink3); }
+.v3 .mg .d { position: relative; height: 28px; display: grid; place-items: center; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.v3 .mg .d.o { color: var(--dim); }
+.v3 .mg .d.t span { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--btn); color: var(--btnfg); font-weight: 600; }
+.v3 .mg .d.r::after { content: ''; position: absolute; bottom: 0; width: 4px; height: 4px; border-radius: 50%; background: var(--dot); }
+.v3 .isec { margin: 20px 10px 6px; font-size: 12.5px; letter-spacing: .08em; color: var(--ink3); }
+.v3 .je { padding: 8px 10px; border-radius: 10px; }
+.v3 .je.on { background: var(--onbg); }
+.v3 .je b { display: block; font: 600 14.5px/1.5 var(--serif); }
+.v3 .je span { display: block; font-size: 13px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v3 .ni { height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: 10px; font-size: 14.5px; color: var(--ink2); }
+.v3 .ni.on { background: var(--onbg); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(60, 40, 10, .06); }
+.v3 .ni .n { margin-left: auto; font-size: 12.5px; font-weight: 400; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.v3 .ni .n.red { color: var(--red); }
+.v3 .fold { display: flex; align-items: center; gap: 8px; padding: 0 6px; font-size: 13px; color: var(--ink3); }
+
+/* 主区：纸页 + 页边 */
+.v3 .main { flex: 1; min-width: 0; position: relative; display: flex; justify-content: center; gap: 28px; padding: 28px 28px 0; overflow: hidden; }
+.v3 .top { position: absolute; top: 20px; right: 24px; z-index: 3; display: flex; align-items: center; gap: 8px; }
+.v3 .seg { display: flex; padding: 3px; border-radius: 999px; border: 1px solid var(--rule); background: var(--canvas); }
+.v3 .seg button { height: 28px; padding: 0 12px; border-radius: 999px; font-size: 13.5px; color: var(--ink2); }
+.v3 .seg button.on { background: var(--onbg); color: var(--ink); box-shadow: 0 1px 2px rgba(60, 40, 10, .1); }
+.v3 .seg b { font-weight: 400; color: var(--ink3); margin-left: 5px; }
+.v3 .tbtn { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--rule); background: var(--canvas); display: grid; place-items: center; color: var(--ink2); }
+.v3 .sheet { width: 720px; flex: none; padding: 40px 60px; border-radius: 6px 6px 0 0; background: var(--sheet); box-shadow: var(--shadow); }
+.v3 .sheet.wide { width: 980px; padding: 36px 48px; }
+.v3 .aside { width: 300px; flex: none; display: flex; flex-direction: column; gap: 26px; padding-top: 176px; }
+.v3 .eye { font-size: 12.5px; letter-spacing: .14em; color: var(--ink3); }
+.v3 h1 { margin-top: 6px; font: 700 36px/1.3 var(--serif); letter-spacing: .01em; }
+.v3 .lede { margin-top: 8px; font-size: 16px; color: var(--ink2); }
+.v3 .lede em { font-style: normal; color: var(--red); }
+.v3 h2 { display: flex; align-items: baseline; gap: 10px; margin-top: 24px; padding-bottom: 7px; border-bottom: 1px solid var(--rule); font: 700 19px/1.5 var(--serif); }
+.v3 h2 small, .v3 h3 small, .v3 h4 small { font: 400 13px/1 var(--sans); color: var(--ink3); }
+.v3 h2 .r { margin-left: auto; display: flex; align-items: center; gap: 3px; font: 13px/1 var(--sans); color: var(--ink2); }
+
+/* 输入框（A）：记事和问 AI 共用 */
+.v3 .ask { margin-top: 22px; padding: 16px 12px 10px 20px; border-radius: 22px; background: var(--field); border: 1px solid var(--fline); box-shadow: var(--fshadow); }
+.v3 .ask.ai { border-color: var(--ailine); }
+.v3 .ph { min-height: 28px; display: flex; align-items: center; gap: 10px; font-size: 16.5px; color: var(--ink3); }
+.v3 .ph .q { color: var(--ink); }
+.v3 .ph i, .v3 .caret { width: 2px; height: 20px; margin-left: -8px; background: var(--ink); animation: blink 1.1s steps(1) infinite; flex: none; }
+.v3 .ph i:first-child { margin-left: 0; }
+.v3 .askbar { display: flex; align-items: center; gap: 6px; margin: 14px 0 0 -8px; }
+.v3 .ib { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: var(--ink2); }
+.v3 .sg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--chip); }
+.v3 .sg button { height: 28px; padding: 0 12px; border-radius: 999px; display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--ink2); white-space: nowrap; }
+.v3 .sg button.on { background: var(--onbg); color: var(--ink); box-shadow: 0 1px 2px rgba(60, 40, 10, .12); }
+.v3 .sg button.on.ai { color: var(--ai); }
+.v3 .send { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--btn); color: var(--btnfg); flex: none; }
+.v3 .meq { display: flex; justify-content: flex-end; margin-top: 18px; }
+.v3 .meq span { padding: 7px 16px; border-radius: 18px 18px 4px 18px; background: var(--chip); font-size: 15px; }
+.v3 .ans { display: flex; gap: 12px; margin-top: 12px; padding: 16px 18px; border-radius: 18px; background: var(--aibg); }
+.v3 .ans > div:last-child { flex: 1; min-width: 0; }
+.v3 .av { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--sheet); color: var(--ai); }
+.v3 .ans p { padding-top: 3px; font-size: 15px; line-height: 1.7; }
+.v3 .ans p + p { padding-top: 6px; }
+.v3 .ans b { font-weight: 600; }
+.v3 .ans ol { margin-top: 6px; counter-reset: n; }
+.v3 .ans li { counter-increment: n; height: 30px; display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.v3 .ans li::before, .v3 .sr .no { content: counter(n); width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--sheet); color: var(--ai); font: 600 12px/20px var(--sans); text-align: center; }
+.v3 .ans li span { font-size: 13.5px; color: var(--ink2); }
+.v3 .ahd { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.v3 .rng { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--sheet); font-size: 12.5px; color: var(--ink2); }
+.v3 .src { margin-top: 10px; font-size: 12.5px; color: var(--ink3); display: flex; align-items: center; gap: 12px; }
+.v3 .src .grow + * { margin-left: auto; }
+.v3 .srl { margin-top: 12px; border-top: 1px solid var(--ailine); }
+.v3 .sr { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--rule); }
+.v3 .sr .no { content: none; }
+.v3 .sr .t { flex: 1; min-width: 0; }
+.v3 .sr .t b { display: block; font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v3 .sr .t span { display: block; font-size: 13px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 按钮、小标、开关 */
+.v3 .b { height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--rule); background: var(--sheet); font-size: 13.5px; white-space: nowrap; flex: none; }
+.v3 .b.pri { background: var(--btn); color: var(--btnfg); border-color: transparent; }
+.v3 .b.ai { background: var(--ai); color: var(--aifg); border-color: transparent; }
+.v3 .b.ghost { background: none; border-color: transparent; color: var(--ink2); }
+.v3 .b.warn { color: var(--red); }
+.v3 .b.sm { height: 28px; padding: 0 10px; font-size: 13px; }
+.v3 .b.lg { height: 38px; padding: 0 18px; font-size: 14.5px; }
+.v3 .acts { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.v3 .lk { color: var(--ai); font-size: 13.5px; }
+.v3 .lk.ink { color: var(--ink2); }
+.v3 .c { height: 22px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: 999px; font-size: 12.5px; color: var(--ink2); background: var(--chip); white-space: nowrap; flex: none; }
+.v3 .c.red { color: var(--red); background: var(--redbg); }
+.v3 .c.amber { color: var(--amber); background: var(--amberbg); }
+.v3 .c.green { color: var(--green); background: var(--greenbg); }
+.v3 .c.ai { color: var(--ai); background: var(--aibg); }
+.v3 .c.uns { color: var(--ink); background: var(--unsure); }
+.v3 .tg { width: 38px; height: 22px; flex: none; position: relative; border-radius: 999px; background: var(--dim); }
+.v3 .tg::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--sheet); box-shadow: 0 1px 2px rgba(0, 0, 0, .25); }
+.v3 .tg.on { background: var(--btn); }
+.v3 .tg.on::after { left: 19px; background: var(--btnfg); }
+
+/* 事项行 */
+.v3 .todo, .v3 .logs { margin-top: 6px; }
+.v3 .ti { height: 38px; display: flex; align-items: center; gap: 12px; padding: 0 10px; margin: 0 -10px; border-radius: 10px; }
+.v3 .ti.hov { background: var(--hover); }
+.v3 .ti.sel { background: var(--selbg); }
+.v3 .bx { width: 17px; height: 17px; flex: none; border-radius: 5px; border: 1.5px solid var(--box); display: grid; place-items: center; }
+.v3 .bx.on { background: var(--btn); border-color: var(--btn); color: var(--btnfg); }
+.v3 .pk { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 1.5px solid var(--box); display: grid; place-items: center; }
+.v3 .pk.on { background: var(--btn); border-color: var(--btn); color: var(--btnfg); }
+.v3 .tx { min-width: 0; font-size: 15.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v3 .ti.done .tx { color: var(--ink3); text-decoration: line-through; text-decoration-color: var(--box); }
+.v3 .ty { display: grid; color: var(--ink3); margin: 0 -4px; }
+.v3 .ty.p { color: var(--red); }
+.v3 .imp { display: grid; margin-left: -4px; color: var(--amber); }
+.v3 .mt { display: flex; gap: 6px; flex: none; }
+.v3 .rt { width: 56px; flex: none; text-align: right; font-size: 13px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.v3 .rt.red { color: var(--red); }
+.v3 .ops { display: flex; gap: 2px; margin-left: -4px; }
+.v3 .ops button { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--ink2); }
+.v3 .mk2 { width: 8px; height: 8px; flex: none; border-radius: 50%; }
+.v3 .dn { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13.5px; color: var(--ink3); }
+.v3 .dn s { text-decoration-color: var(--box); }
+.v3 .log { display: grid; grid-template-columns: 48px 1fr; column-gap: 14px; padding: 7px 0; font-size: 15.5px; line-height: 1.75; }
+.v3 .log .at { font: 14px/1.95 var(--serif); color: var(--ink3); font-variant-numeric: tabular-nums; }
+.v3 .tag { margin-left: 8px; padding: 1px 7px; border-radius: 5px; font-size: 12.5px; color: var(--red); background: var(--redbg); }
+.v3 .ph3 { display: flex; gap: 8px; margin-top: 8px; }
+.v3 .ph3 i { width: 76px; height: 54px; border-radius: 6px; display: grid; place-items: center; color: var(--phi); background: linear-gradient(135deg, var(--ph1), var(--ph2)); }
+.v3 .ph3.sm i { width: 64px; height: 48px; }
+
+/* 页边：AI 旁注、规则提示、常用问题、便签 */
+.v3 .gloss { padding: 2px 0 2px 16px; border-left: 2px solid var(--ai); }
+.v3 .gloss h4 { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; letter-spacing: .04em; color: var(--ai); }
+.v3 .gloss p { margin-top: 6px; font-size: 14.5px; line-height: 1.7; }
+.v3 .gloss .ga { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 13.5px; color: var(--ai); }
+.v3 .gloss .ga a.m { color: var(--ink3); }
+.v3 .gloss.rl { border-left-color: var(--amber); }
+.v3 .gloss.rl h4, .v3 .gloss.rl .ga { color: var(--amber); }
+.v3 .gloss.ink { border-left-color: var(--rule); }
+.v3 .gloss.ink h4 { color: var(--ink2); }
+.v3 .gloss .it { margin-top: 12px; }
+.v3 .gloss .it p { margin-top: 0; }
+.v3 .asks h5 { margin: 0 0 8px; font-size: 12.5px; font-weight: 400; letter-spacing: .06em; color: var(--ink3); }
+.v3 .asks button { height: 32px; display: flex; align-items: center; gap: 7px; padding: 0 12px; margin-bottom: 6px; border-radius: 999px; border: 1px solid var(--rule); font-size: 13.5px; color: var(--ink2); }
+.v3 .sticky { padding: 14px 16px 12px; border-radius: 3px; background: var(--note); color: var(--notefg); border: 1px solid var(--noteline);
+  box-shadow: 0 1px 1px rgba(90, 70, 20, .08), 0 12px 26px -12px rgba(60, 40, 10, .35); }
+.v3 .sticky h4 { font: 700 14.5px/1.5 var(--serif); }
+.v3 .si { display: flex; gap: 9px; margin-top: 7px; font-size: 13.5px; line-height: 1.55; }
+.v3 .si .bx { width: 15px; height: 15px; margin-top: 2px; }
+.v3 .sticky a { display: inline-block; margin-top: 10px; font-size: 13px; color: var(--amber); }
+.v3 .mnote { font-size: 13px; line-height: 1.7; color: var(--ink2); }
+.v3 .mnote b { color: var(--ink); font-weight: 600; }
+.v3 .mnote p + p { margin-top: 6px; }
+
+/* 详情（纸页右侧抽出） */
+.v3 .dp { position: absolute; top: 0; right: 0; bottom: 0; z-index: 4; width: 440px; display: flex; flex-direction: column; background: var(--sheet); border-left: 1px solid var(--rule);
+  box-shadow: -24px 0 60px -30px rgba(60, 40, 10, .35); }
+.v3 .dp.inline { position: relative; z-index: auto; margin-top: 44px; border: 0; border-radius: 6px 6px 0 0; box-shadow: var(--shadow); flex: none; }
+.v3 .dp-top { height: 52px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 14px 0 28px; font-size: 13px; color: var(--ink3); }
+.v3 .dp-top .r { margin-left: auto; display: flex; gap: 2px; }
+.v3 .dp-top .r button { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--ink2); }
+.v3 .dp-body { flex: 1; min-height: 0; overflow: hidden; padding: 0 28px 16px; }
+.v3 .dp-title { display: flex; gap: 12px; align-items: flex-start; }
+.v3 .dp-title .bx { margin-top: 5px; width: 19px; height: 19px; }
+.v3 .dp-title h3 { font: 600 19px/1.5 var(--sans); }
+.v3 .dp-chips { display: flex; gap: 6px; margin: 8px 0 0 31px; }
+.v3 .props { margin-top: 14px; border-top: 1px solid var(--rule); }
+.v3 .pr { height: 42px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--rule); font-size: 14px; }
+.v3 .pr > svg { color: var(--ink3); }
+.v3 .pr .k { width: 56px; flex: none; color: var(--ink2); }
+.v3 .pr .v { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.v3 .pr .v.red { color: var(--red); }
+.v3 .pr .v.mut { color: var(--ink3); }
+.v3 .pr .sub { font-size: 12.5px; color: var(--ink3); }
+.v3 .pr .sg button { height: 26px; font-size: 13px; padding: 0 10px; }
+.v3 .dsec { margin-top: 16px; }
+.v3 .dsec h4 { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; font: 700 15px/1.5 var(--serif); }
+.v3 .dsec h4 .r { margin-left: auto; font: 13px/1 var(--sans); color: var(--ink2); }
+.v3 .stp { height: 30px; display: flex; align-items: center; gap: 10px; font-size: 14.5px; }
+.v3 .stp .bx { width: 15px; height: 15px; border-radius: 50%; }
+.v3 .stp.done span { color: var(--ink3); text-decoration: line-through; text-decoration-color: var(--box); }
+.v3 .stp.add { color: var(--ink3); font-size: 13.5px; }
+.v3 .dly { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; padding: 9px 12px; border-radius: 10px; background: var(--amberbg); font-size: 13.5px; }
+.v3 .dly b { font: 600 13.5px/1.6 var(--serif); color: var(--amber); }
+.v3 .dly span { color: var(--ink2); }
+.v3 .dp-note { font-size: 14px; line-height: 1.7; color: var(--ink2); }
+.v3 .dp-foot { height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 28px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--ink2); }
+.v3 .dp-foot a { display: flex; align-items: center; gap: 4px; }
+
+/* 对话框 */
+.v3 .dim { position: absolute; inset: 0; z-index: 8; display: grid; place-items: center; background: rgba(40, 30, 15, .28); }
+.v3[data-theme="ink"] .dim { background: rgba(0, 0, 0, .55); }
+.v3 .dlg { width: 600px; padding: 28px 32px 24px; border-radius: 18px; background: var(--sheet); box-shadow: var(--pop); }
+.v3 .dlg h3 { font: 700 22px/1.4 var(--serif); }
+.v3 .dlg .sub { margin-top: 6px; color: var(--ink2); font-size: 14.5px; }
+.v3 .fl { display: flex; align-items: baseline; gap: 10px; margin-top: 20px; font-size: 13px; color: var(--ink3); }
+.v3 .fl b { font-size: 15px; font-weight: 600; color: var(--ink); }
+.v3 .chs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.v3 .ch { height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--rule); font-size: 14px; color: var(--ink2); }
+.v3 .ch.on { background: var(--btn); color: var(--btnfg); border-color: transparent; }
+.v3 .ta { margin-top: 10px; min-height: 60px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--fline); background: var(--field); font-size: 14.5px; }
+.v3 .dlg .note { margin-top: 16px; font-size: 13px; color: var(--ink3); }
+.v3 .dlg .acts { justify-content: flex-end; margin-top: 20px; }
+
+/* 总览页里的设计规范卡（跟着纸色 / 暖墨走） */
+.v3.spec { display: grid; grid-template-columns: 1fr 1.35fr 1.35fr 1.45fr; gap: 32px; padding: 26px 30px 28px; border-radius: 12px; box-shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 12px 30px -12px rgba(20, 24, 40, .22); }
+.v3.spec .sp-col > h4 { margin-bottom: 12px; font: 700 16px/1.5 var(--serif); }
+.v3.spec .sw { height: 30px; display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--ink2); }
+.v3.spec .sw i { width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--rule); }
+.v3.spec .ty1 { font: 700 36px/1.3 var(--serif); }
+.v3.spec .ty2 { margin-top: 12px; font: 700 19px/1.5 var(--serif); }
+.v3.spec .ty3 { margin-top: 12px; font-size: 15.5px; }
+.v3.spec .ty4 { margin-top: 12px; font-size: 15px; }
+.v3.spec .ty5 { margin-top: 12px; display: flex; align-items: center; gap: 6px; }
+.v3.spec .tm { font: 14px/1 var(--serif); color: var(--ink3); margin-left: 6px; }
+.v3.spec .cap { margin-top: 2px; font-size: 12px; color: var(--ink3); }
+.v3.spec .row2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13.5px; color: var(--ink2); }
+.v3.spec .rules li { padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: 14px; line-height: 1.6; }
+.v3.spec .rules li:last-child { border-bottom: 0; }
+
+/* 桌面（随手记、提醒两页）：背景是别的软件，小窗和卡片用 v3 令牌 */
+.scr.v3.desk { display: block; background: linear-gradient(160deg, #d3d9e1 0%, #bcc6d2 50%, #aab5c3 100%); }
+.scr.v3.desk[data-theme="ink"] { background: linear-gradient(160deg, #202733 0%, #151a22 55%, #0e1217 100%); }
+.v3 .bgwin { position: absolute; left: 110px; top: 44px; width: 1060px; height: 760px; overflow: hidden; border-radius: 10px; background: #f3f3f3; color: #222;
+  box-shadow: 0 24px 70px rgba(20, 30, 50, .3), 0 0 0 1px rgba(0, 0, 0, .06); font: 13px/1.5 "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+.v3[data-theme="ink"] .bgwin { background: #272727; color: #ddd; box-shadow: 0 24px 70px rgba(0, 0, 0, .5), 0 0 0 1px rgba(255, 255, 255, .06); }
+.v3 .wt { height: 40px; display: flex; align-items: center; gap: 10px; padding-left: 14px; border-bottom: 1px solid rgba(128, 128, 128, .15); }
+.v3 .wic { height: 18px; padding: 0 5px; border-radius: 3px; font: 700 10px/18px "Segoe UI", sans-serif; color: #fff; background: #d0342c; }
+.v3 .wic.w { background: #2b579a; }
+.v3 .wc { margin-left: auto; display: flex; }
+.v3 .wc span { width: 46px; height: 40px; display: grid; place-items: center; font-size: 12px; opacity: .7; }
+.v3 .wb { position: absolute; top: 40px; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; padding-top: 26px; background: #e4e4e4; }
+.v3[data-theme="ink"] .wb { background: #1d1d1d; }
+.v3 .pg { width: 660px; height: 900px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .15); }
+.v3[data-theme="ink"] .pg { background: #e9e9e9; }
+.v3 .pg svg { display: block; }
+.v3 .doc { padding: 56px 64px; color: #333; }
+.v3 .doc h3 { font: 700 26px/1.4 "SimSun", "Noto Serif SC", serif; text-align: center; }
+.v3 .doc .dl { margin: 14px 0 20px; font-size: 14px; color: #555; }
+.v3 .doc .ln { height: 9px; margin: 15px 0; border-radius: 4px; background: #e1e1e1; }
+.v3 .taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: 48px; display: flex; align-items: center; justify-content: center; gap: 4px;
+  background: rgba(238, 241, 245, .9); backdrop-filter: blur(20px); border-top: 1px solid rgba(0, 0, 0, .08); color: #1a1a1a; font: 12px/1.35 "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+.v3[data-theme="ink"] .taskbar { background: rgba(28, 28, 30, .92); border-top-color: rgba(255, 255, 255, .06); color: #eee; }
+.v3 .tk { position: relative; width: 40px; height: 40px; border-radius: 6px; display: grid; place-items: center; }
+.v3 .tk.on::after { content: ''; position: absolute; bottom: 1px; width: 16px; height: 3px; border-radius: 2px; background: #0a7ce6; }
+.v3 .tray { position: absolute; right: 14px; top: 0; bottom: 0; display: flex; align-items: center; gap: 12px; }
+.v3 .tray .clk { text-align: right; }
+.v3 .tapp { width: 26px; height: 26px; flex: none; border-radius: 7px; display: grid; place-items: center; background: #2b2621; color: #fffdf8; }
+.v3[data-theme="ink"] .tapp { background: #ebe3d5; color: #15120e; }
+.v3 .tapp.sm { width: 18px; height: 18px; border-radius: 5px; }
+
+/* 随手记小窗 */
+.v3 .qc { position: absolute; left: 50%; top: 116px; transform: translateX(-50%); width: 720px; padding: 14px 20px 16px; border-radius: 20px; background: var(--sheet); border: 1px solid var(--fline);
+  box-shadow: var(--pop); color: var(--ink); font: 15px/1.6 var(--sans); }
+.v3 .qc.ai { border-color: var(--ailine); }
+.v3 .qc-h { height: 28px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink3); }
+.v3 .qc-h b { font: 700 14.5px/1 var(--serif); color: var(--ink); }
+.v3 .qc-h .sg { padding: 2px; }
+.v3 .qc-h .sg button { height: 22px; font-size: 12.5px; padding: 0 9px; }
+.v3 .qc-h .r { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.v3 .qc-in { margin-top: 10px; font-size: 18px; line-height: 1.65; }
+.v3 .qc-in .caret { display: inline-block; vertical-align: -4px; margin-left: 2px; }
+.v3 .qc-bar { display: flex; align-items: center; gap: 8px; margin: 12px 0 0 -8px; }
+.v3 .qc-hint { display: flex; align-items: center; gap: 16px; margin-top: 10px; font-size: 12.5px; color: var(--ink3); }
+.v3 .qc-hint span { display: inline-flex; align-items: center; gap: 4px; }
+.v3 .draft { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.v3 .draft-h { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ai); }
+.v3 .draft-h .r { margin-left: auto; font-weight: 400; color: var(--ink3); }
+.v3 .fg { display: grid; grid-template-columns: 72px 1fr; margin-top: 6px; }
+.v3 .fg > span { height: 40px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--rule); min-width: 0; }
+.v3 .fg .k { font-size: 13.5px; color: var(--ink2); }
+.v3 .fg .v { font-size: 15px; }
+.v3 .fg .why { font-size: 12.5px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v3 .fg .why.a { color: var(--amber); }
+.v3 .fg .uns { padding: 1px 7px; border-radius: 5px; background: var(--unsure); }
+.v3 .qc-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--ink3); }
+.v3 .qc-foot kbd { margin-left: 4px; background: transparent; color: inherit; border-color: currentColor; opacity: .7; }
+.v3 .mr { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.v3 .mr > .bx { margin-top: 4px; }
+.v3 .mr .t { flex: 1; min-width: 0; }
+.v3 .mr .t b { display: block; font-size: 15px; font-weight: 600; }
+.v3 .mr .t .mt { margin-top: 6px; flex-wrap: wrap; }
+.v3 .mr .t .aih { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12.5px; color: var(--ai); }
+.v3 .mr .t .aih a { text-decoration: underline; text-underline-offset: 3px; }
+
+/* 四象限 */
+.v3 .qd { display: grid; grid-template-columns: 26px 1fr 1fr; grid-template-rows: 28px 1fr 1fr; gap: 12px; height: 640px; margin-top: 18px; }
+.v3 .qax { display: flex; align-items: center; gap: 8px; padding-left: 4px; font-size: 13.5px; font-weight: 600; color: var(--ink2); }
+.v3 .qax small { font-size: 12.5px; font-weight: 400; color: var(--ink3); }
+.v3 .qay { writing-mode: vertical-rl; display: flex; align-items: center; justify-content: center; font-size: 13.5px; font-weight: 600; letter-spacing: .2em; color: var(--ink2); }
+.v3 .qc4 { min-height: 0; overflow: hidden; padding: 10px 16px; border-radius: 12px; background: var(--qb); border-top: 3px solid var(--ql); }
+.v3 .qc4.q1 { --qb: var(--q1); --ql: var(--red); } .v3 .qc4.q2 { --qb: var(--q2); --ql: var(--ink2); }
+.v3 .qc4.q3 { --qb: var(--q3); --ql: var(--amber); } .v3 .qc4.q4 { --qb: var(--q4); --ql: var(--dim); }
+.v3 .qc4 h3 { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; font: 700 17px/1.6 var(--serif); }
+.v3 .qc4 h3 .r { margin-left: auto; font: 12.5px/1 var(--sans); color: var(--ink3); }
+.v3 .qc4 .ti { margin: 0 -8px; padding: 0 8px; }
+
+/* 日历 */
+.v3 .calh { display: flex; align-items: center; gap: 12px; }
+.v3 .calh h1 { margin-top: 0; }
+.v3 .calh .nv { display: flex; gap: 2px; color: var(--ink2); }
+.v3 .calh .nv button { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; }
+.v3 .cg { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: 18px; border-top: 1px solid var(--rule); border-left: 1px solid var(--rule); }
+.v3 .cw { height: 34px; display: flex; align-items: center; padding: 0 10px; font-size: 12.5px; color: var(--ink3); border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.v3 .cd { height: 126px; padding: 7px 8px 6px 10px; overflow: hidden; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.v3 .cd.we { background: var(--hover); }
+.v3 .cd.sel { box-shadow: inset 0 0 0 2px var(--btn); }
+.v3 .cd .dn { height: 24px; display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; font: 600 14px/1 var(--serif); color: var(--ink2); }
+.v3 .cd.o .dn { color: var(--dim); }
+.v3 .cd.t .dn span { min-width: 24px; height: 24px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center; background: var(--btn); color: var(--btnfg); }
+.v3 .cd .rec { font: 11.5px/1 var(--sans); color: var(--ink3); }
+.v3 .ce { height: 21px; display: flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+.v3 .ce i { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--ink3); }
+.v3 .ce.red i { background: var(--red); } .v3 .ce.amber i { background: var(--amber); }
+.v3 .ce.done { color: var(--ink3); text-decoration: line-through; text-decoration-color: var(--box); }
+.v3 .ce.done i { background: var(--dim); }
+.v3 .ce.more { color: var(--ink3); padding-left: 12px; }
+.v3 .dh { font: 700 20px/1.4 var(--serif); }
+
+/* 全部事项 */
+.v3 .main.left { justify-content: flex-start; gap: 20px; }
+.v3 .sheet.list { width: 620px; padding: 32px 36px; }
+.v3 .sheet.list h1 { display: flex; align-items: baseline; gap: 12px; font-size: 30px; }
+.v3 .sheet.list h1 small { font: 400 14px/1 var(--sans); color: var(--ink3); }
+.v3 .frow { display: flex; align-items: center; gap: 6px; margin-top: 14px; }
+.v3 .fb { height: 30px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 12px; border-radius: 999px; border: 1px solid var(--rule); font-size: 13px; color: var(--ink2); white-space: nowrap; }
+.v3 .fb b { font-weight: 600; color: var(--ink); }
+.v3 .fb.dash { padding: 0 12px 0 9px; border-style: dashed; color: var(--ink3); }
+.v3 .lgp { display: flex; align-items: baseline; gap: 8px; margin-top: 14px; padding-bottom: 4px; border-bottom: 1px solid var(--rule); font: 700 15px/1.5 var(--serif); }
+.v3 .lgp.red { color: var(--red); }
+.v3 .lgp small { font: 400 12.5px/1 var(--sans); color: var(--ink3); }
+.v3 .newl { height: 42px; display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 0 12px 0 14px; border-radius: 12px; border: 1px dashed var(--fline); color: var(--ink3); font-size: 14.5px; }
+.v3 .newl kbd { margin-left: auto; }
+.v3 .aside.wide { width: 440px; }
+.v3 .bbar { position: absolute; bottom: 26px; z-index: 5; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 5px 6px 5px 18px; border-radius: 999px;
+  background: var(--btn); color: var(--btnfg); box-shadow: var(--pop); font-size: 14px; white-space: nowrap; }
+.v3 .bbar b { margin-right: 10px; font-weight: 600; }
+.v3 .bbar button { height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 11px; border-radius: 999px; }
+.v3 .bbar .sep { width: 1px; height: 18px; margin: 0 4px; background: currentColor; opacity: .25; }
+
+/* 找回与问答 */
+.v3 .rsum { display: flex; align-items: center; gap: 6px; margin-top: 18px; font-size: 14px; color: var(--ink2); }
+.v3 .rsum b { color: var(--ink); }
+.v3 .rsum a { margin-left: auto; display: flex; align-items: center; gap: 3px; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; }
+.v3 .hg { margin-top: 14px; font-size: 12.5px; letter-spacing: .08em; color: var(--ink3); }
+.v3 .hit { display: flex; gap: 12px; margin: 2px -10px 0; padding: 9px 10px; border-radius: 12px; }
+.v3 .hit.hov { background: var(--hover); }
+.v3 .hit > .bx, .v3 .hit > .ty { margin-top: 4px; }
+.v3 .hit .b0 { flex: 1; min-width: 0; }
+.v3 .hit .t { font-size: 15.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v3 .hit .s { margin-top: 1px; font-size: 14px; line-height: 1.6; color: var(--ink2); }
+.v3 .hit .m { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 12.5px; color: var(--ink3); }
+.v3 .hit .op { align-self: center; }
+.v3 mark { padding: 0 2px; border-radius: 3px; background: var(--mark); color: inherit; }
+.v3 .notice { display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 10px 14px; border-radius: 12px; background: var(--amberbg); color: var(--amber); font-size: 14px; }
+.v3 .notice span { color: var(--ink2); }
+.v3 .frm h5 { margin: 14px 0 8px; font-size: 12.5px; font-weight: 400; letter-spacing: .06em; color: var(--ink3); }
+.v3 .frm h5:first-child { margin-top: 0; }
+.v3 .frm .r2 { display: flex; flex-wrap: wrap; gap: 6px; }
+.v3 .frm .ch { height: 30px; font-size: 13.5px; padding: 0 12px; }
+.v3 .frm .tl { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 13.5px; color: var(--ink2); }
+
+/* 提醒 */
+.v3 .toast { position: absolute; right: 12px; bottom: 60px; width: 364px; padding: 12px 16px 16px; border-radius: 8px; background: rgba(250, 250, 250, .97); color: #1b1b1b;
+  border: 1px solid rgba(0, 0, 0, .06); box-shadow: 0 10px 30px rgba(0, 0, 0, .28); font: 13px/1.5 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+.v3[data-theme="ink"] .toast { background: rgba(44, 44, 46, .97); color: #f2f2f2; border-color: rgba(255, 255, 255, .06); }
+.v3 .toast .th { display: flex; align-items: center; gap: 8px; font-size: 12px; opacity: .78; }
+.v3 .toast .th .x { margin-left: auto; display: grid; }
+.v3 .toast b { display: block; margin-top: 10px; font-size: 14px; font-weight: 600; }
+.v3 .toast p { opacity: .8; }
+.v3 .rc { position: absolute; right: 36px; bottom: 72px; width: 460px; padding: 16px 22px 18px; border-radius: 18px; background: var(--sheet); border: 1px solid var(--fline);
+  box-shadow: var(--pop); color: var(--ink); font: 15px/1.6 var(--sans); }
+.v3 .rc-h { height: 28px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink3); }
+.v3 .rc-h .r { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.v3 .rc-h .r button { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--ink2); }
+.v3 .rc .tm { margin-top: 8px; font: 700 34px/1.2 var(--serif); }
+.v3 .rc .tl { margin-top: 4px; font-size: 18px; font-weight: 600; line-height: 1.5; }
+.v3 .rc > .mt { margin-top: 10px; flex-wrap: wrap; }
+.v3 .rc h3.big { margin-top: 6px; font: 700 26px/1.35 var(--serif); }
+.v3 .later { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 10px; }
+.v3 .later button { height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-radius: 12px; border: 1px solid var(--rule); font-size: 13.5px; }
+.v3 .rc-f { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--ink3); }
+.v3 .rc-f a { margin-left: auto; display: flex; align-items: center; gap: 4px; color: var(--ink2); white-space: nowrap; }
+.v3 .mrow { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.v3 .mrow .at { width: 50px; flex: none; font: 700 15px/1.3 var(--serif); }
+.v3 .mrow .at small { display: block; font: 400 12px/1.4 var(--sans); color: var(--ink3); }
+.v3 .mrow .t { flex: 1; min-width: 0; font-size: 14.5px; }
+.v3 .mrow .t .c { margin-top: 3px; }
+.v3 .rsec { margin-top: 14px; }
+.v3 .rsec h5 { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; font-size: 12.5px; font-weight: 400; letter-spacing: .06em; color: var(--ink3); }
+.v3 .rsec h5.ai { color: var(--ai); }
+.v3 .nrow { height: 36px; display: flex; align-items: center; gap: 10px; font-size: 14.5px; }
+.v3 .nrow .no { width: 20px; height: 20px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--aibg); color: var(--ai); font: 600 12px/1 var(--sans); }
+.v3 .nrow .tx { flex: 0 1 auto; font-size: 14.5px; }
+.v3 .ans .nrow .no { background: var(--sheet); }
+
+/* 统计 */
+.v3 .kpi { display: grid; grid-template-columns: repeat(5, 1fr); margin-top: 22px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.v3 .kpi > div { padding: 14px 18px 16px; border-left: 1px solid var(--rule); }
+.v3 .kpi > div:first-child { padding-left: 0; border-left: 0; }
+.v3 .kpi .k { font-size: 13px; color: var(--ink2); }
+.v3 .kpi .v { margin-top: 2px; font: 700 34px/1.2 var(--serif); font-variant-numeric: tabular-nums; }
+.v3 .kpi .v small { font: 400 14px/1 var(--sans); color: var(--ink3); }
+.v3 .kpi .v.red { color: var(--red); }
+.v3 .kpi .d { font-size: 12.5px; color: var(--ink3); }
+.v3 .lgd { display: flex; gap: 18px; margin-top: 12px; font-size: 13px; color: var(--ink2); }
+.v3 .lgd span { display: flex; align-items: center; gap: 6px; }
+.v3 .lgd i { width: 10px; height: 10px; border-radius: 3px; }
+.v3 .chart { margin-top: 6px; }
+.v3 .chart svg { display: block; overflow: visible; }
+.v3 .chart line { stroke: var(--rule); }
+.v3 .chart text { fill: var(--ink3); font: 12px var(--sans); }
+.v3 .chart text.lb { fill: var(--ink2); font-weight: 600; }
+.v3 .chart .s1 { fill: var(--s1); } .v3 .chart .s2 { fill: var(--s2); }
+.v3 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+.v3 .hr { height: 34px; display: grid; grid-template-columns: 70px 1fr 28px; align-items: center; gap: 10px; font-size: 13.5px; }
+.v3 .hr .tr i { display: block; height: 14px; border-radius: 0 4px 4px 0; background: var(--s1); }
+.v3 .hr .v { text-align: right; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.v3 .tbl { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.v3 .tbl th { padding: 7px 12px; text-align: right; font-size: 12.5px; font-weight: 400; color: var(--ink3); border-bottom: 1px solid var(--rule); }
+.v3 .tbl td { padding: 7px 12px; text-align: right; border-bottom: 1px solid var(--rule); }
+.v3 .tbl th:first-child, .v3 .tbl td:first-child { text-align: left; padding-left: 0; }
+
+/* 设置 */
+.v3 .srow { min-height: 64px; display: flex; align-items: center; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--rule); }
+.v3 .srow .l { flex: 1; min-width: 0; }
+.v3 .srow .l b { display: block; font-size: 15px; font-weight: 600; }
+.v3 .srow .l > span { display: block; margin-top: 2px; font-size: 13px; color: var(--ink2); }
+.v3 .srow .l > span.ok { color: var(--green); }
+.v3 .srow .l .chs { margin-top: 8px; gap: 6px; }
+.v3 .srow .l .ch { height: 28px; padding: 0 11px; font-size: 13px; }
+.v3 .inp { height: 36px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--fline); background: var(--field); font-size: 14px; white-space: nowrap; }
+.v3 .inp.n { width: 48px; justify-content: center; padding: 0; font-variant-numeric: tabular-nums; }
+.v3 .hk { display: inline-flex; align-items: center; gap: 4px; }
+.v3 .hk kbd { height: 28px; min-width: 34px; padding: 0 8px; font-size: 13px; }
+.v3 .chk { display: flex; flex-wrap: wrap; gap: 10px 20px; margin-top: 12px; font-size: 14.5px; }
+.v3 .chk span { display: flex; align-items: center; gap: 8px; }
+.v3 h2.red { color: var(--red); }
+.v3 .pvb { width: 36px; height: 36px; flex: none; border-radius: 10px; display: grid; place-items: center; background: var(--chip); font: 700 12.5px/1 var(--sans); color: var(--ink2); }
+.v3 .pvb.add { background: none; border: 1px dashed var(--fline); color: var(--ink3); }
+.v3 .srow .l b .c { margin-left: 8px; vertical-align: 1px; font-weight: 400; }
+.v3 .srow .l b.add { font-weight: 400; color: var(--ink2); }
+.v3 .srow .l > span.pvs { color: var(--ink2); }
+.v3 .pvs svg { margin-right: 4px; vertical-align: -2px; color: var(--green); }
+.v3 h2 .r .tg { margin-right: 2px; }
+</style>
+</head>
+<body>
+<header class="vbar" id="vbar">
+  <h1>界面全套 v3</h1>
+  <div class="vseg" id="states"></div>
+  <div class="vseg" id="themes"><button data-th="paper">纸色</button><button data-th="ink">暖墨</button></div>
+  <span class="vhint" id="vhint"></span>
+  <span class="sp"></span>
+  <nav class="vseg" id="tabs"></nav>
+</header>
+<main id="home"></main>
+<main id="full" hidden><div id="stage"></div></main>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+
+/* ── 日期与文字 ── */
+const WK = '日一二三四五六', DAY = 864e5;
+const T = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })();
+const D = n => new Date(T.getTime() + n * DAY);
+const md = d => `${d.getMonth() + 1}/${d.getDate()}`;
+const wkS = d => `周${WK[d.getDay()]}`;
+/* 中文与数字/字母相接处补一个空格，中文与中文不加 */
+const cj = (...parts) => parts.filter(p => p !== '' && p != null).map(String).reduce((a, p) =>
+  a + ((/[0-9A-Za-z:)]$/.test(a) && /^[一-鿿]/.test(p)) || (/[一-鿿]$/.test(a) && /^[0-9A-Za-z(]/.test(p)) ? ' ' : '') + p);
+const dayWord = n => ({ 0: '今天', 1: '明天', 2: '后天', '-1': '昨天' })[n] ?? md(D(n));
+const dueText = n => n < -1 ? `逾期 ${-n} 天` : cj(dayWord(n), '截止');
+const dueShort = n => n == null ? '' : n < -1 ? `逾期 ${-n} 天` : n < 2 && n > -2 ? dayWord(n) : md(D(n));
+const isoWeek = d => { const t = new Date(d); t.setDate(t.getDate() + 3 - (t.getDay() + 6) % 7); const w1 = new Date(t.getFullYear(), 0, 4);
+  return 1 + Math.round(((t - w1) / DAY - 3 + (w1.getDay() + 6) % 7) / 7); };
+const TODAY = { md: `${T.getMonth() + 1}月${T.getDate()}日`, wk: `星期${WK[T.getDay()]}` };
+const NOW = { hello: '下午好', left: '1 小时 20 分' };
+const nextMon = () => D(((8 - T.getDay()) % 7) || 7);
+const nextFri = () => D(((12 - T.getDay()) % 7) || 7);
+
+/* ── 内容：全套共用一份工程数据 ── */
+const I = {
+  e1: { ty: '问题', cat: '安全', sev: '高', q: 1, title: '5 号楼外架连墙件缺两处，让架子工补上', tag: '安全', due: 0 },
+  e2: { ty: '待办', q: 1, title: '复核三层顶板混凝土浇筑记录', due: 0 },
+  e3: { ty: '待办', q: 1, title: '给监理报送隐蔽工程验收申请', due: 1, remind: '16:00' },
+  e4: { ty: '待办', q: 2, title: '编制十月施工进度计划', due: 6 },
+  e5: { ty: '待办', q: 3, title: '报下周劳务人数', due: 0 },
+  e6: { ty: '待办', q: 4, title: '给监理回电话，说一下三楼防水返修进度', remind: '15:00' },
+  e7: { ty: '待办', q: 4, title: '整理本周现场照片', remind: '明天 9:00' },
+  t1: { ty: '待办', q: 1, title: '跟进塔吊维保到期', due: -2 },
+  c2: { ty: '待办', q: 3, title: '把三楼卫生间闭水试验记录发给王工', due: -1 },
+  c1: { ty: '待办', q: 4, title: '打印下周进度计划并张贴到公示栏' },
+  s2: { ty: '待办', q: 3, title: '整理周例会纪要', due: 1 },
+  f1: { ty: '待办', q: 2, title: '准备节后复工安全交底', due: 5 },
+  p2: { ty: '问题', cat: '质量', sev: '中', q: 2, title: '三楼卫生间防水返修', due: 4 },
+  p5: { ty: '问题', cat: '质量', sev: '中', q: 2, title: '钢筋保护层垫块不足', due: 3 },
+  r1: { ty: '记录', title: '3F 卫生间闭水试验（第一次）', at: -7 },
+};
+const TODO = ['e1', 'e2', 'e3', 'e4', 'e5', 'e6', 'e7'].map(k => ({ id: k, ...I[k] }));
+const DONE = ['早班会安全交底', '签收钢筋进场验收单', '确认下午商砼到场时间'];
+const CARRY = [{ title: '打印下周进度计划并张贴到公示栏' }, { title: '把三楼卫生间闭水试验记录发给王工', due: -1 }];
+const imp = it => it.q === 1 || it.q === 2;
+const QN = ['', '重要且紧急', '重要', '紧急', '其他'];
+
+/* ── 图标：24 格、圆头、描边按尺寸分档；选中切实心（镂空用 --onbg） ── */
+const FILL = 'fill="currentColor" stroke="none"', CUT = 'fill="var(--onbg)" stroke="none"';
+const P = {
+  sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"/>',
+  sunF: `<circle cx="12" cy="12" r="4.6" ${FILL}/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"/>`,
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
+  gridF: `<g ${FILL}><rect x="3" y="3" width="8" height="8" rx="2.2"/><rect x="13" y="3" width="8" height="8" rx="2.2"/><rect x="3" y="13" width="8" height="8" rx="2.2"/><rect x="13" y="13" width="8" height="8" rx="2.2"/></g>`,
+  cal: `<rect x="3.2" y="4.8" width="17.6" height="16" rx="2.4"/><path d="M3.2 9.4h17.6M7.8 2.8v3.4M16.2 2.8v3.4"/><g ${FILL}><rect x="6.6" y="12" width="3" height="2.4" rx=".8"/><rect x="11.4" y="12" width="3" height="2.4" rx=".8"/><rect x="6.6" y="16" width="3" height="2.4" rx=".8"/></g>`,
+  calF: `<rect x="3.2" y="4.8" width="17.6" height="16" rx="2.4" ${FILL}/><path d="M3.2 9.4h17.6" stroke="var(--onbg)"/><path d="M7.8 2.8v3.4M16.2 2.8v3.4"/><g ${CUT}><rect x="6.6" y="12" width="3" height="2.4" rx=".8"/><rect x="11.4" y="12" width="3" height="2.4" rx=".8"/><rect x="6.6" y="16" width="3" height="2.4" rx=".8"/></g>`,
+  all: '<path d="M4 6.5h16M4 12h16M4 17.5h10"/>',
+  allF: `<g ${FILL}><rect x="3" y="5" width="18" height="3" rx="1.5"/><rect x="3" y="10.5" width="18" height="3" rx="1.5"/><rect x="3" y="16" width="12" height="3" rx="1.5"/></g>`,
+  stats: '<rect x="3.5" y="12" width="4.4" height="8.5" rx="1.4"/><rect x="9.8" y="7.5" width="4.4" height="13" rx="1.4"/><rect x="16.1" y="3.5" width="4.4" height="17" rx="1.4"/>',
+  statsF: `<g ${FILL}><rect x="3.5" y="12" width="4.4" height="8.5" rx="1.4"/><rect x="9.8" y="7.5" width="4.4" height="13" rx="1.4"/><rect x="16.1" y="3.5" width="4.4" height="17" rx="1.4"/></g>`,
+  gear: '<circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="3.1"/>',
+  gearF: `<circle cx="12" cy="12" r="8.6" ${FILL}/><circle cx="12" cy="12" r="3.1" ${CUT}/>`,
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/>',
+  searchF: '<circle cx="11" cy="11" r="7" stroke-width="2.4"/><path d="M20 20l-3.6-3.6" stroke-width="2.4"/>',
+  flagF: `<path d="M6 3.4v17.2"/><path d="M6 4.4h11.8l-2.6 4 2.6 4H6z" ${FILL}/>`,
+  flag: '<path d="M6 3.4v17.2M6 4.4h11.8l-2.6 4 2.6 4H6z"/>',
+  note: `<rect x="3.2" y="5" width="17.6" height="14" rx="2.4"/><path d="M3.6 16l4.6-4.2 3.4 3 3-2.6 5.8 5"/><circle cx="9" cy="9.6" r="1.5" ${FILL}/>`,
+  photo: '<rect x="3.2" y="5" width="17.6" height="14" rx="2.4"/><path d="M3.6 16l4.6-4.2 3.4 3 3-2.6 5.8 5"/><circle cx="9" cy="9.6" r="1.5"/>',
+  rec: '<path d="M6 3.5h9l3.5 3.5v12.5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/><path d="M8.5 11h7M8.5 14.5h7M8.5 18h4"/>',
+  check: '<path d="M6 12l4.2 3.6L18 8.4"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 2.2H4.4zM10 21.2h4"/>',
+  due: '<path d="M7 3.5h10M7 20.5h10M8 3.5c0 4.2 4 5.2 4 8.5 0-3.3 4-4.3 4-8.5M8 20.5c0-4.2 4-5.2 4-8.5 0 3.3 4 4.3 4 8.5"/>',
+  more: `<circle cx="6" cy="12" r="1.6" ${FILL}/><circle cx="12" cy="12" r="1.6" ${FILL}/><circle cx="18" cy="12" r="1.6" ${FILL}/>`,
+  x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  spark: '<path d="M12 3.5l1.8 5.2 5.2 1.8-5.2 1.8L12 17.5l-1.8-5.2L5 10.5l5.2-1.8zM18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>',
+  sparkF: `<path d="M12 3.5l1.8 5.2 5.2 1.8-5.2 1.8L12 17.5l-1.8-5.2L5 10.5l5.2-1.8zM18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" ${FILL}/>`,
+  hist: '<path d="M4.4 12a7.6 7.6 0 1 0 2.2-5.4M4.2 4.2v3.9h3.9M12 8v4.3l2.9 1.8"/>',
+  chev: '<path d="M9.5 6l6 6-6 6"/>',
+  chevD: '<path d="M6 9.5l6 6 6-6"/>',
+  chevL: '<path d="M14.5 6l-6 6 6 6"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  arrow: '<path d="M5 12h13M13 7l5 5-5 5"/>',
+  moon: '<path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  clip: '<path d="M20 11.5l-7.8 7.8a5 5 0 0 1-7.1-7.1l8.2-8.2a3.4 3.4 0 0 1 4.8 4.8l-8.1 8.1a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4"/>',
+  pencil: '<path d="M12 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V12"/><path d="M17.6 3.6l2.8 2.8-7.6 7.6-3.6.8.8-3.6z"/>',
+  warn: '<path d="M12 4.2l8.6 15H3.4z"/><path d="M12 10v4M12 16.8v.1"/>',
+  layout: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
+  repeat: '<path d="M5 9a6 6 0 0 1 10.6-3.5L18 8M18 4v4h-4M19 15a6 6 0 0 1-10.6 3.5L6 16M6 20v-4h4"/>',
+  open: '<path d="M10 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19h11a1.5 1.5 0 0 0 1.5-1.5V14M14 5h5v5M19 5l-8 8"/>',
+  shot: '<path d="M4 8.5V6.5a2.5 2.5 0 0 1 2.5-2.5h2M15.5 4h2A2.5 2.5 0 0 1 20 6.5v2M20 15.5v2a2.5 2.5 0 0 1-2.5 2.5h-2M8.5 20h-2A2.5 2.5 0 0 1 4 17.5v-2"/><path d="M8.5 12h7M12 8.5v7"/>',
+  copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5V6.5A2.5 2.5 0 0 0 13 4H6.5A2.5 2.5 0 0 0 4 6.5V13a2.5 2.5 0 0 0 2.5 2.5h2"/>',
+  key: '<circle cx="8" cy="15.5" r="4"/><path d="M11 12.5l8-8M16 7.5l3 3M13.8 9.7l2 2"/>',
+  cloud: '<path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.2 4.7 4.7 0 0 0 7 18.5z"/>',
+  phone: '<rect x="7" y="2.8" width="10" height="18.4" rx="2.4"/><path d="M11 18h2"/>',
+  folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+  trash: '<path d="M4.5 6.5h15M9.5 6.5V4.8a1.3 1.3 0 0 1 1.3-1.3h2.4a1.3 1.3 0 0 1 1.3 1.3v1.7M6.5 6.5l.8 12.2a2 2 0 0 0 2 1.8h5.4a2 2 0 0 0 2-1.8l.8-12.2"/>',
+  export: '<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/>',
+  power: '<path d="M12 3.5v8M7.2 6.3a7 7 0 1 0 9.6 0"/>',
+  kb: '<rect x="2.8" y="6" width="18.4" height="12" rx="2.4"/><path d="M6.5 9.5h1M10 9.5h1M13.5 9.5h1M17 9.5h.5M6.5 12.5h1M10 12.5h4M17 12.5h.5M8 15.5h8"/>',
+  wifi: '<path d="M4 9.5a12 12 0 0 1 16 0M7 12.8a7.5 7.5 0 0 1 10 0M10 16a3 3 0 0 1 4 0"/><circle cx="12" cy="19" r=".8"/>',
+  vol: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+  text: '<path d="M5 6h14M12 6v13M9 19h6"/>',
+};
+const ic = (name, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name]}</svg>`;
+/* 应用图标（C 字加一道斜线）的线稿版，跟随文字颜色 */
+const MARK = (size = 22, w = 2.6) => `<svg class="mark" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.4 6.6A7.6 7.6 0 1 0 17.4 17.4" stroke-width="${w}"/><path d="M5.2 20.2L19.6 3.6" stroke-width="${w * .5}"/></svg>`;
+
+const S = { page: 'home', st: {}, theme: 'paper' };
+
+/* ================= 共用部件 ================= */
+const NAV = [['myday', 'sun', '我的一天'], ['quad', 'grid', '四象限'], ['cal', 'cal', '日历'], ['all', 'all', '全部事项'], ['stats', 'stats', '统计'], ['find', 'search', '找回与问答']];
+const rail = cur => `<nav class="rail"><div class="logo">${MARK(26)}</div>`
+  + NAV.map(([k, i, t]) => `<button class="ri${k === cur ? ' on' : ''}" title="${t}">${ic(k === cur ? i + 'F' : i)}</button>`).join('')
+  + `<div class="grow"></div><button class="ri${cur === 'set' ? ' on' : ''}" title="设置">${ic(cur === 'set' ? 'gearF' : 'gear')}</button><div class="me">程</div></nav>`;
+const topCtl = (counts = true, seg = true) => `<div class="top">${!seg ? '' : `<div class="seg"><button class="on">工程${counts ? '<b>7</b>' : ''}</button><button>日常${counts ? '<b>3</b>' : ''}</button><button>全部</button></div>`}`
+  + `<button class="tbtn" data-th="${S.theme === 'paper' ? 'ink' : 'paper'}" title="${S.theme === 'paper' ? '换成暖墨' : '换成纸色'}">${ic(S.theme === 'paper' ? 'moon' : 'sun', 'i s')}</button></div>`;
+function shell(cur, { idx = '', main = '', over = '', top = topCtl(), mainCls = '' } = {}) {
+  return `<div class="scr v3" data-theme="${S.theme}">${rail(cur)}${idx}<div class="main${mainCls ? ' ' + mainCls : ''}">${top}${main}</div>${over}</div>`;
+}
+/* 月历和按天的日志索引 */
+function monthCells() {
+  const y = T.getFullYear(), m = T.getMonth();
+  const off = (new Date(y, m, 1).getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate(), prev = new Date(y, m, 0).getDate();
+  const rec = new Set([0, 1, 2, 3, 5, 6, 7, 9, 10, 12, 13, 14, 16].map(n => D(-n).getDate()));
+  let cells = '一二三四五六日'.split('').map(w => `<span class="w">${w}</span>`).join('');
+  for (let k = off; k > 0; k--) cells += `<span class="d o">${prev - k + 1}</span>`;
+  for (let d = 1; d <= days; d++) {
+    const t = d === T.getDate(), r = !t && d < T.getDate() && rec.has(d);
+    cells += `<span class="d${t ? ' t' : ''}${r ? ' r' : ''}">${t ? `<span>${d}</span>` : d}</span>`;
+  }
+  for (let d = 1; (off + days + d - 1) % 7; d++) cells += `<span class="d o">${d}</span>`;
+  return cells;
+}
+const JOURNAL = [[0, '外架连墙件整改；钢筋进场；监理来电'], [-1, '闭水试验记录没发出去；买打印纸'], [-2, '三楼防水返修，监理现场看过'], [-3, '周例会；塔吊维保通知']];
+const idxJournal = () => `<aside class="idx"><div class="mh">${T.getFullYear()}年${T.getMonth() + 1}月<span>${ic('chevL', 'i xs')}${ic('chev', 'i xs')}</span></div>
+  <div class="mg">${monthCells()}</div><div class="isec">日志</div>
+  ${JOURNAL.map(([n, t]) => `<div class="je${n === 0 ? ' on' : ''}"><b>${n === 0 ? `今天 ${md(T)}` : `${md(D(n))} ${wkS(D(n))}`}</b><span>${t}</span></div>`).join('')}
+  <div class="grow"></div><a class="fold">${ic('layout', 'i s')}收起这一栏</a></aside>`;
+
+/* 事项行：勾选框、标题、行尾小标；鼠标停上去才出操作按钮 */
+const chipsOf = it => [
+  it.tag ? `<span class="c">#${it.tag}</span>` : '',
+  it.remind ? `<span class="c${it.remind === '15:00' ? ' amber' : ''}">${ic('bell', 'i xs')}${it.remind}</span>` : '',
+  it.due != null ? `<span class="c${it.due <= 0 ? ' red' : ''}">${dueText(it.due)}</span>` : '',
+].join('');
+const OPS = `<span class="ops"><button title="提醒">${ic('bell', 'i s')}</button><button title="截止日">${ic('due', 'i s')}</button><button title="更多">${ic('more', 'i s')}</button></span>`;
+const tyGlyph = it => it.ty === '问题' ? `<span class="ty p" title="问题">${ic('warn', 'i s')}</span>` : it.ty === '记录' ? `<span class="ty" title="记录">${ic('rec', 'i s')}</span>` : '';
+const row = (it, o = {}) => `<div class="ti${o.cls ? ' ' + o.cls : ''}">`
+  + (o.pick != null ? `<span class="pk${o.pick ? ' on' : ''}">${o.pick ? ic('check', 'i xs') : ''}</span>` : '')
+  + (o.pick != null ? '' : `<span class="bx${o.done ? ' on' : ''}">${o.done ? ic('check', 'i xs') : ''}</span>`) + `${o.ty ? tyGlyph(it) : ''}<span class="tx">${it.title}</span>`
+  + (imp(it) && !o.noimp ? `<span class="imp" title="重要">${ic('flagF', 'i xs')}</span>` : '') + (o.mark ? `<i class="mk2" style="background:${o.mark}"></i>` : '')
+  + `<span class="grow"></span><span class="mt">${o.chips ?? chipsOf(it)}</span>${o.ops ? OPS : ''}${o.right ?? ''}</div>`;
+const photos = (n, cls = '') => `<div class="ph3 ${cls}">${Array.from({ length: n }, () => `<i>${ic('photo', 'i s')}</i>`).join('')}</div>`;
+const askBox = ({ ai = false, text = '', ph = '记一件事，或者问我点什么…', lead = '' } = {}) => `<div class="ask${ai ? ' ai' : ''}">
+  <div class="ph">${lead}${text ? `<span class="q">${text}</span><i></i>` : `<i></i>${ph}`}</div>
+  <div class="askbar"><button class="ib" title="附件 / 截图">${ic('clip', 'i s')}</button>
+    <div class="sg"><button class="${ai ? '' : 'on'}">${ic('pencil', 'i xs')}记事</button><button class="ai${ai ? ' on' : ''}">${ic('spark', 'i xs')}问 AI</button></div>
+    <span class="grow"></span><button class="ib" title="语音">${ic('mic', 'i s')}</button><button class="send" title="发送">${ic('up', 'i s')}</button></div></div>`;
+
+/* 详情：从纸页右侧抽出。e1 = 我的一天里的问题；p2 = 全部事项里的问题 */
+function detail(id, inline = false) {
+  const it = I[id];
+  const d = id === 'e1' ? {
+    steps: [[1, '通知架子工班长'], [1, '确认连墙件材料到场'], [0, '补 3 层东北角'], [0, '补 5 层东北角']], ph: 2,
+    plan: `今天 ${md(T)}`, due: ['今天', true], remind: null, dly: [`${md(D(-1))} → ${md(T)}`, '架子工昨天没到场', `昨天 17:40 写的`], log: 6, from: '昨天 17:20 从随手记创建',
+  } : {
+    steps: [[1, '清理基层'], [1, '做附加层（JS 涂膜 1.5mm）'], [0, '闭水试验 48 小时'], [0, '约监理验收']], ph: 4,
+    plan: null, due: [`${md(D(it.due))} ${wkS(D(it.due))}`, false], remind: null, dly: null, log: 9, from: `${md(D(-2))} 监理检查后创建`,
+    note: `监理 ${md(D(-2))} 现场检查：管根附加层不到位，返修后重新闭水。`,
+  };
+  const done = d.steps.filter(s => s[0]).length;
+  return `<aside class="dp${inline ? ' inline' : ''}">
+    <div class="dp-top">工程${ic('chev', 'i xs')}${it.ty}<span class="r"><button title="更多">${ic('more', 'i s')}</button><button title="关闭（Esc）">${ic('x', 'i s')}</button></span></div>
+    <div class="dp-body">
+      <div class="dp-title"><span class="bx"></span><h3>${it.title}</h3></div>
+      <div class="dp-chips"><span class="c">${it.ty}</span><span class="c">${it.cat}</span><span class="c${it.sev === '高' ? ' red' : ' amber'}">严重 ${it.sev}</span></div>
+      <div class="props">
+        <div class="pr">${ic('sun', 'i s')}<span class="k">安排日</span><span class="v${d.plan ? '' : ' mut'}">${d.plan || '没安排'}${d.plan ? '' : `<a class="lk ink">加到我的一天</a>`}</span></div>
+        <div class="pr">${ic('due', 'i s')}<span class="k">截止</span><span class="v${d.due[1] ? ' red' : ''}">${d.due[0]}</span></div>
+        <div class="pr">${ic('bell', 'i s')}<span class="k">提醒</span><span class="v mut">没设 · 不重复</span></div>
+        <div class="pr">${ic('flag', 'i s')}<span class="k">优先级</span><span class="v"><span class="sg"><button class="on">重要</button><button>普通</button></span></span></div>
+        <div class="pr">${ic('layout', 'i s')}<span class="k">归属</span><span class="v">工程<span class="sub">问题一律归工程</span></span></div>
+      </div>
+      ${d.note ? `<div class="dsec"><h4>备注</h4><p class="dp-note">${d.note}</p></div>` : ''}
+      <div class="dsec"><h4>步骤<small>${done}/${d.steps.length}</small></h4>
+        ${d.steps.map(([ok, t]) => `<div class="stp${ok ? ' done' : ''}"><span class="bx${ok ? ' on' : ''}">${ok ? ic('check', 'i xs') : ''}</span><span>${t}</span></div>`).join('')}
+        <div class="stp add">${ic('plus', 'i xs')}添加步骤</div></div>
+      <div class="dsec"><h4>照片<small>${d.ph} 张</small></h4>${photos(d.ph, 'sm')}</div>
+      <div class="dsec"><h4>延期记录<small>${d.dly ? '1 次' : '没有'}</small></h4>
+        ${d.dly ? `<div class="dly"><b>${d.dly[0]}</b><span>${d.dly[1]}</span><span></span><span style="color:var(--ink3);font-size:12.5px">${d.dly[2]}</span></div>` : ''}</div>
+    </div>
+    <div class="dp-foot"><a>${ic('hist', 'i xs')}操作记录 ${d.log} 条</a><span style="color:var(--ink3)">· ${d.from}</span><span class="grow"></span><a style="color:var(--red)">${ic('trash', 'i xs')}删除</a></div>
+  </aside>`;
+}
+
+/* ================= 页面 ================= */
+const PAGES = [];
+
+/* ── 我的一天 ── */
+PAGES.push({ k: 'myday', name: '我的一天', desc: '一天一页：要做的事和随手记的记录写在同一页；AI 平时在页边写旁注，问它时在输入框下面回答。',
+  states: [['normal', '平时'], ['ask', '问 AI 时'], ['detail', '看详情'], ['delay', '改截止（延期）']], render: st => {
+  const ask = st === 'ask', sel = st === 'detail' ? 'e1' : st === 'delay' ? 'e2' : null;
+  const todo = TODO.map((it, k) => row(it, { cls: it.id === sel ? 'sel' : !sel && k === 0 ? 'hov' : '', ops: !sel && k === 0 })).join('');
+  const answer = !ask ? '' : `<div class="meq"><span>今天先做什么？</span></div>
+    <div class="ans"><div class="av">${ic('sparkF', 'i s')}</div><div>
+      <p>建议这样排：安全和今天截止的先做，回电话卡在 15:00。</p>
+      <ol><li><b>外架连墙件</b><span>安全问题 · 今天截止</span></li><li><b>复核三层顶板浇筑记录</b><span>今天截止</span></li>
+        <li><b>给监理回电话</b><span>15:00 提醒</span></li><li><b>报下周劳务人数</b><span>今天截止，几分钟的事</span></li>
+        <li><b>隐蔽工程验收申请</b><span>明天截止 · 16:00 提醒</span></li></ol>
+      <p>另外，<b>塔吊维保</b>已经逾期 2 天，还没排进今天。</p>
+      <div class="acts"><button class="b ai">按这个顺序排</button><button class="b">把塔吊维保加进今天</button><button class="b ghost">收起</button></div>
+      <div class="src">依据：今天的 7 件、逾期 1 件、今天 2 条提醒</div></div></div>`;
+  const sheet = `<article class="sheet">
+    <div class="eye">工程 · 第 ${isoWeek(T)} 周</div>
+    <h1>${TODAY.md}，${TODAY.wk}</h1>
+    <p class="lede">${NOW.hello}。还剩 7 件，<em>3 件今天截止</em>；15:00 要给监理回电话。</p>
+    ${askBox({ ai: ask, ph: ask ? '接着问…' : undefined })}${answer}
+    <h2>要做<small>7 件</small><a class="r">按四象限看${ic('chev', 'i xs')}</a></h2>
+    <div class="todo">${todo}</div>
+    <p class="dn">${ic('check', 'i xs')}做完了：<s>${DONE.join('、')}</s></p>
+    <h2>记录<small>3 条 · 随手记</small></h2>
+    <div class="logs">
+      <div class="log"><span class="at">08:40</span><div>早班会安全交底。5 号楼外架东北角 3 层、5 层各缺一处连墙件，已经记成待办，下午前让架子工补上。<span class="tag">#安全</span></div></div>
+      <div class="log"><span class="at">09:12</span><div>钢筋进场，验收单已签收。${photos(3)}</div></div>
+      <div class="log"><span class="at">11:05</span><div>监理来电，问三楼防水返修进度。答应下午回电，已设 15:00 提醒。</div></div>
+    </div></article>`;
+  const aside = `<aside class="aside">
+    ${ask ? '' : `<div class="gloss"><h4>${ic('sparkF', 'i xs')}AI 旁注</h4><p>先做外架连墙件：安全问题，今天截止。</p><p>塔吊维保已经逾期 2 天，还没排进今天。</p>
+      <div class="ga"><a>把塔吊维保加进今天</a><a class="m">知道了</a></div></div>`}
+    <div class="asks"><h5>可以问我</h5><button>${ic('sun', 'i xs')}今天先做什么？</button><button>${ic('note', 'i xs')}写今天的日报</button><button>${ic('due', 'i xs')}这周还有哪些要截止</button></div>
+    <div class="sticky"><h4>昨天没做完 · 2</h4>${CARRY.map(c => `<div class="si"><span class="bx"></span><span>${c.title}</span></div>`).join('')}<a>都挪到今天 →</a></div>
+  </aside>`;
+  const dlg = st !== 'delay' ? '' : `<div class="dim"><div class="dlg">
+    <h3>往后挪截止日</h3>
+    <p class="sub">「复核三层顶板混凝土浇筑记录」原定今天截止。挪了就算一次延期，会写进延期记录。</p>
+    <div class="fl"><b>1　为什么往后挪</b>先写原因，才能选日期</div>
+    <div class="chs"><span class="ch">等材料</span><span class="ch on">等别人回复</span><span class="ch">天气</span><span class="ch">图纸变更</span><span class="ch">插了急事</span><span class="ch">其他</span></div>
+    <div class="ta">试块报告实验室明天下午才出<span class="caret" style="display:inline-block;vertical-align:-4px;margin-left:2px"></span></div>
+    <div class="fl"><b>2　挪到哪天</b></div>
+    <div class="chs"><span class="ch on">明天 ${md(D(1))}</span><span class="ch">后天 ${md(D(2))}</span><span class="ch">下周一 ${md(nextMon())}</span><span class="ch">${ic('cal', 'i xs')}选日期…</span></div>
+    <p class="note">只挪安排日、不动截止日，不算延期。</p>
+    <div class="acts"><button class="b ghost lg">取消</button><button class="b pri lg">确定延期</button></div>
+  </div></div>`;
+  return shell('myday', { idx: idxJournal(), main: sheet + aside + (st === 'detail' ? detail('e1') : ''), over: dlg });
+} });
+
+/* ── 桌面：任务栏和背景里别的软件 ── */
+const taskbar = time => `<div class="taskbar">
+  <span class="tk" title="开始"><svg viewBox="0 0 24 24" width="22" height="22"><g fill="#0a7ce6"><rect x="3" y="3" width="8.4" height="8.4" rx="1.2"/><rect x="12.6" y="3" width="8.4" height="8.4" rx="1.2"/><rect x="3" y="12.6" width="8.4" height="8.4" rx="1.2"/><rect x="12.6" y="12.6" width="8.4" height="8.4" rx="1.2"/></g></svg></span>
+  <span class="tk">${ic('search')}</span>
+  <span class="tk"><svg viewBox="0 0 24 24" width="24" height="24"><path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#e8b33c"/><path d="M3 10h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#f7d36b"/></svg></span>
+  <span class="tk on"><svg viewBox="0 0 24 24" width="24" height="24"><circle cx="12" cy="12" r="9" fill="#ff7139"/><circle cx="13" cy="11" r="5" fill="#5b2bc9"/></svg></span>
+  <span class="tk"><svg viewBox="0 0 24 24" width="24" height="24"><rect x="2.5" y="2.5" width="19" height="19" rx="5" fill="#07c160"/><ellipse cx="10" cy="10.5" rx="5" ry="4" fill="#fff"/><ellipse cx="14.5" cy="14" rx="4" ry="3.2" fill="#fff" stroke="#07c160" stroke-width="1"/></svg></span>
+  <span class="tk"><span class="tapp">${MARK(16, 2.6)}</span></span>
+  <div class="tray">${ic('up', 'i xs')}${ic('wifi', 'i s')}${ic('vol', 'i s')}<span class="tapp sm">${MARK(12, 2.6)}</span><div class="clk">${time}<br>${T.getFullYear()}/${T.getMonth() + 1}/${T.getDate()}</div></div></div>`;
+const desk = (inner, time) => `<div class="scr v3 desk" data-theme="${S.theme}">${inner}${taskbar(time)}</div>`;
+const bgPdf = () => `<div class="bgwin"><div class="wt"><span class="wic">PDF</span><span>看图 — 3F 卫生间防水节点详图.pdf</span><span class="wc"><span>—</span><span>▢</span><span>✕</span></span></div>
+  <div class="wb"><div class="pg"><svg viewBox="0 0 660 900" width="660" height="900" font-family="SimSun, serif">
+    <text x="40" y="52" font-size="15" fill="#333">卫生间 3F-W2 防水节点</text><line x1="40" y1="62" x2="620" y2="62" stroke="#999"/>
+    <rect x="70" y="110" width="380" height="300" fill="none" stroke="#333" stroke-width="10"/>
+    <rect x="90" y="130" width="340" height="260" fill="none" stroke="#888" stroke-dasharray="6 4"/>
+    <circle cx="370" cy="190" r="16" fill="none" stroke="#333" stroke-width="2"/><circle cx="370" cy="190" r="28" fill="none" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="400" y="160" font-size="12" fill="#333">管井</text><text x="130" y="250" font-size="16" fill="#333">卫生间 3F-W2</text>
+    <text x="130" y="280" font-size="12" fill="#555">JS 涂膜 1.5mm，上翻 300</text><text x="300" y="235" font-size="12" fill="#c0392b">防水附加层</text>
+    <line x1="70" y1="450" x2="450" y2="450" stroke="#777"/><line x1="70" y1="442" x2="70" y2="458" stroke="#777"/><line x1="450" y1="442" x2="450" y2="458" stroke="#777"/>
+    <text x="260" y="472" font-size="12" fill="#555" text-anchor="middle">2400</text>
+    <rect x="470" y="170" width="160" height="96" fill="#fff6c2" stroke="#e0c040"/><text x="484" y="198" font-size="13" fill="#333">图纸说明</text>
+    <text x="484" y="224" font-size="12" fill="#333">2. 管根处做附加层。</text><text x="484" y="246" font-size="12" fill="#333">3. 闭水试验 48 小时。</text>
+    <rect x="70" y="540" width="560" height="200" fill="none" stroke="#bbb"/><path d="M90 700h180v-80h120v-40h200" fill="none" stroke="#333" stroke-width="2"/>
+    <text x="90" y="570" font-size="12" fill="#555">剖面 1-1</text></svg></div></div></div>`;
+const bgDoc = () => `<div class="bgwin"><div class="wt"><span class="wic w">W</span><span>施工日志 — ${T.getFullYear()} 年 ${T.getMonth() + 1} 月.docx</span><span class="wc"><span>—</span><span>▢</span><span>✕</span></span></div>
+  <div class="wb"><div class="pg doc"><h3>施工日志</h3><p class="dl">${T.getMonth() + 1} 月 ${D(-1).getDate()} 日　晴　18～26℃</p>
+  ${[92, 100, 76, 88, 100, 64, 0, 96, 100, 82, 70, 0, 100, 90, 58].map(w => w ? `<div class="ln" style="width:${w}%"></div>` : '<div style="height:18px"></div>').join('')}</div></div></div>`;
+
+/* ── 随手记（桌面小窗） ── */
+PAGES.push({ k: 'capture', name: '随手记', desc: '在任何软件里按快捷键弹出小窗，主窗口不出现。AI 先识别成草稿，你确认才保存；Tab 切到问 AI。',
+  states: [['input', '输入'], ['one', '识别成一条'], ['multi', '一次记多条'], ['ask', '问 AI']], render: st => {
+  const ai = st === 'ask';
+  const text = {
+    input: '后天上午提醒我约质监站验收，周五前要约好',
+    one: '后天上午提醒我约质监站验收，周五前要约好',
+    multi: '王工：①明天上午把三楼卫生间闭水试验记录发我 ②物业说下周二停水，提前跟班组说一声 ③周五前把十月进度计划给我看一下',
+    ask: '闭水试验记录发给王工了吗？',
+  }[st];
+  const head = `<div class="qc-h"><span class="tapp sm">${MARK(12, 2.6)}</span><b>随手记</b><span>· 记到</span><span class="sg"><button class="on">工程</button><button>日常</button></span>
+    <span class="r"><kbd>Esc</kbd>收起，字留着</span></div>`;
+  const bar = `<div class="qc-bar"><button class="ib" title="截图识别">${ic('shot', 'i s')}</button>
+    ${ai ? '' : `<span class="sg"><button class="on">待办</button><button>问题</button><button>记录</button></span>`}
+    <span class="sg"><button class="${ai ? '' : 'on'}">${ic('pencil', 'i xs')}记事</button><button class="ai${ai ? ' on' : ''}">${ic('spark', 'i xs')}问 AI</button></span>
+    <span class="grow"></span><button class="send">${ic('up', 'i s')}</button></div>`;
+  const hint = `<div class="qc-hint"><span><kbd>Enter</kbd>识别</span><span><kbd>Tab</kbd>切到问 AI</span><span><kbd>Alt</kbd>+<kbd>1</kbd>～<kbd>3</kbd>选类型</span><span>${ic('shot', 'i xs')}截图只读文字，不存附件</span></div>`;
+  let body = '';
+  if (st === 'one') body = `<div class="draft"><div class="draft-h">${ic('sparkF', 'i xs')}AI 识别结果<span class="r">拿不准的标黄，照样能保存</span></div>
+    <div class="fg">
+      <span class="k">标题</span><span class="v">约质监站验收时间<span class="why">由原话整理</span></span>
+      <span class="k">类型</span><span class="v">待办<span class="why">默认；点一下可改</span></span>
+      <span class="k">归属</span><span class="v">工程<span class="why">按你当前所在的一边</span></span>
+      <span class="k">安排日</span><span class="v">后天 ${md(D(2))} ${wkS(D(2))}</span>
+      <span class="k">提醒</span><span class="v"><span class="uns">${ic('bell', 'i xs')} 后天 9:00</span><span class="why a">“上午”没说几点，先按 9:00</span></span>
+      <span class="k">截止</span><span class="v">${md(nextFri())} ${wkS(nextFri())}<span class="why">“周五前”</span></span>
+    </div>
+    <div class="qc-foot"><span>确认无误按回车保存</span><span class="grow"></span><button class="b ghost">返回修改</button><button class="b pri">保存<kbd>Enter</kbd></button></div></div>`;
+  if (st === 'multi') body = `<div class="draft"><div class="draft-h">${ic('sparkF', 'i xs')}识别出 3 条<span class="r">默认全部勾选，不要的取消勾选</span></div>
+    <div class="mr"><span class="bx on">${ic('check', 'i xs')}</span><div class="t"><b>把三楼卫生间闭水试验记录发给王工</b>
+      <div class="mt"><span class="c">待办</span><span class="c">截止 明天</span><span class="c">${ic('bell', 'i xs')}明天 9:00</span></div></div></div>
+    <div class="mr"><span class="bx on">${ic('check', 'i xs')}</span><div class="t"><b>通知班组：下周二停水</b>
+      <div class="mt"><span class="c">待办</span><span class="c uns">安排 ${md(nextMon())} ${wkS(nextMon())}</span><span class="c" style="background:none;color:var(--amber)">“提前”没说哪天，先按前一天</span></div></div></div>
+    <div class="mr"><span class="bx on">${ic('check', 'i xs')}</span><div class="t"><b>把十月进度计划给王工看</b>
+      <div class="mt"><span class="c">待办</span><span class="c">截止 ${md(nextFri())} ${wkS(nextFri())}</span></div>
+      <div class="aih">${ic('spark', 'i xs')}和「编制十月施工进度计划」可能是一件事 · <a>合并成一条</a></div></div></div>
+    <div class="qc-foot"><span>回车保存勾选的</span><span class="grow"></span><button class="b ghost">返回修改</button><button class="b pri">保存 3 条<kbd>Enter</kbd></button></div></div>`;
+  if (ai) body = `<div class="ans" style="margin-top:14px"><div class="av">${ic('sparkF', 'i s')}</div><div>
+    <div class="ahd"><span class="rng">${ic('search', 'i xs')}范围：工程 · 全部时间</span><a class="lk">也查日常</a></div>
+    <p>还没有。「把三楼卫生间闭水试验记录发给王工」<b>昨天截止</b>，没做完，也还没排进今天。</p>
+    <div class="srl"><div class="sr"><span class="bx"></span><span class="t"><b>把三楼卫生间闭水试验记录发给王工</b><span>待办 · 昨天截止 · 王工 ${md(D(-3))} 在周例会上要的</span></span>
+      <button class="b sm">加进今天</button><button class="b sm">完成</button><button class="b sm ghost" title="打开">${ic('open', 'i xs')}</button></div></div>
+    <div class="src">发给 AI 的：事项标题、步骤、时间线 · 照片不发<span class="grow"></span><a class="lk ink">${ic('copy', 'i xs')} 复制回答</a></div></div></div>`;
+  const win = `<div class="qc${ai ? ' ai' : ''}">${head}<div class="qc-in">${text}${st === 'input' ? '<span class="caret"></span>' : ''}</div>${bar}${st === 'input' ? hint : ''}${body}</div>`;
+  return desk(bgPdf() + win, '13:40');
+} });
+
+/* ── 四象限 ── */
+PAGES.push({ k: 'quad', name: '四象限', desc: '紧急看截止日，重要看优先级；格子之间只能上下拖。体检把规则查出来的和 AI 的建议写在页边，点了才改。',
+  states: [['normal', '平时'], ['check', '体检']], render: st => {
+  const chk = st === 'check';
+  const Q = { 1: ['e1', 'e2', 'e3', 't1'], 2: ['e4', 'p2', 'p5', 'f1'], 3: ['e5', 's2', 'c2'], 4: ['e6', 'e7', 'c1'] };
+  const marks = chk ? { t1: 'var(--amber)', f1: 'var(--amber)', s2: 'var(--ai)', e7: 'var(--ai)' } : {};
+  const chip = it => it.due != null ? `<span class="c${it.due <= 0 ? ' red' : ''}">${dueText(it.due)}</span>` : it.remind ? `<span class="c">${ic('bell', 'i xs')}${it.remind}</span>` : '';
+  const cell = (q, name, hint) => `<section class="qc4 q${q}"><h3>${name}<small>${hint}</small><span class="r">${Q[q].length} 件</span></h3>`
+    + Q[q].map(k => row(I[k], { noimp: true, ty: true, mark: marks[k], chips: chip(I[k]) })).join('') + '</section>';
+  const sheet = `<article class="sheet wide">
+    <div class="eye">工程 · 没做完的都在这里</div>
+    <h1>四象限</h1>
+    <p class="lede">紧急看截止日（今明两天或已逾期），重要看优先级。格子之间只能上下拖——改的是重要不重要，不动日期。</p>
+    <div class="qd"><span></span><div class="qax">紧急<small>今明两天截止或已逾期</small></div><div class="qax">不紧急<small>没截止日，或在后天以后</small></div>
+      <div class="qay">重要</div>${cell(1, '重要且紧急', '先做')}${cell(2, '重要，不紧急', '排上日子')}
+      <div class="qay">不重要</div>${cell(3, '紧急，不重要', '集中处理')}${cell(4, '不重要，不紧急', '有空再做')}</div></article>`;
+  const aside = chk ? `<aside class="aside" style="padding-top:104px;gap:22px">
+      <div class="gloss rl"><h4>${ic('warn', 'i xs')}规则查出来的 · 2</h4>
+        <div class="it"><p>「跟进塔吊维保到期」逾期 2 天，还没排进今天。</p><div class="ga"><a>加进今天</a><a class="m">不用</a></div></div>
+        <div class="it"><p>「准备节后复工安全交底」${md(D(5))} 截止，还没安排哪天做。</p><div class="ga"><a>安排到${dayWord(2)}</a><a class="m">不用</a></div></div></div>
+      <div class="gloss"><h4>${ic('sparkF', 'i xs')}AI 建议 · 2</h4>
+        <div class="it"><p>「整理周例会纪要」里有塔吊维保的通知，可能该算重要。</p><div class="ga"><a>标为重要</a><a class="m">不用</a></div></div>
+        <div class="it"><p>「整理本周现场照片」可以留到周五再做。</p><div class="ga"><a>安排到周五</a><a class="m">不用</a></div></div></div>
+      <p class="mnote">格子里带圆点的就是这几条。AI 只给建议，点了才改。</p></aside>`
+    : `<aside class="aside" style="padding-top:104px">
+      <div class="gloss"><h4>${ic('sparkF', 'i xs')}体检</h4><p>有 4 处可以调整：2 条是规则查出来的，2 条是 AI 的建议。</p><div class="ga"><a>看体检</a></div></div>
+      <div class="mnote"><p><b>怎么分</b></p><p>紧急 = 今天、明天截止或已逾期；没有截止日就不紧急。</p><p>重要 = 优先级标了“重要”。</p><p>“重要且紧急”超过 5 件时，格子里会提示：同时盯太多，哪件都盯不住。</p></div></aside>`;
+  return shell('quad', { main: sheet + aside, top: topCtl(false) });
+} });
+
+/* ── 日历 ── */
+PAGES.push({ k: 'cal', name: '日历', desc: '月视图：每天列出安排和截止的事、记了几条；右边看选中的那一天。', states: [['month', '月视图']], render: () => {
+  const y = T.getFullYear(), m = T.getMonth();
+  const off = (new Date(y, m, 1).getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
+  const start = new Date(y, m, 1 - off), cells = Math.ceil((off + days) / 7) * 7;
+  const CAL = {
+    '-26': [['done', '钢筋隐蔽验收']], '-24': [['done', '周例会']], '-21': [['done', '楼梯间空鼓整改']], '-19': [['done', '报送八月进度']],
+    '-17': [['done', '周例会'], ['done', '塔吊螺栓复紧']], '-14': [['done', '三层顶板浇筑']], '-12': [['done', '防水基层清理']],
+    '-10': [['done', '周例会'], ['done', '劳务结算']], '-7': [['done', '闭水试验（第一次）']], '-5': [['done', '附加层施工']],
+    '-3': [['done', '周例会'], ['', '塔吊维保通知']], '-2': [['red', '塔吊维保到期'], ['done', '监理检查防水']],
+    '-1': [['red', '闭水记录发王工'], ['', '打印进度计划'], ['done', '买打印纸']],
+    '0': [['red', '外架连墙件'], ['red', '复核浇筑记录'], ['red', '报劳务人数'], ['amber', '15:00 回电话'], ['amber', '16:00 验收申请'], ['', '整理照片'], ['', '十月进度计划']],
+    '1': [['', '隐蔽工程验收申请'], ['', '周例会纪要'], ['amber', '9:00 整理照片']],
+    '3': [['', '保护层垫块整改']], '4': [['', '防水返修截止']], '5': [['', '复工安全交底']], '6': [['', '十月进度计划']],
+  };
+  const REC = { '-24': 2, '-17': 3, '-14': 1, '-10': 2, '-7': 2, '-3': 2, '-2': 2, '-1': 1, '0': 3 };
+  let g = '一二三四五六日'.split('').map(w => `<div class="cw">周${w}</div>`).join('');
+  for (let k = 0; k < cells; k++) {
+    const d = new Date(start.getTime() + k * DAY), n = Math.round((d - T) / DAY), ev = CAL[n] || [];
+    g += `<div class="cd${d.getMonth() !== m ? ' o' : ''}${n === 0 ? ' t sel' : ''}${k % 7 > 4 ? ' we' : ''}"><div class="dn"><span>${d.getDate()}</span>${REC[n] ? `<small class="rec">记 ${REC[n]}</small>` : ''}</div>`
+      + ev.slice(0, 3).map(([c, t]) => `<div class="ce ${c}"><i></i>${t}</div>`).join('') + (ev.length > 3 ? `<div class="ce more">还有 ${ev.length - 3} 件</div>` : '') + '</div>';
+  }
+  const sheet = `<article class="sheet wide">
+    <div class="calh"><h1>${y}年${m + 1}月</h1><span class="nv"><button>${ic('chevL', 'i s')}</button><button>${ic('chev', 'i s')}</button></span><button class="b sm">今天</button>
+      <span class="grow"></span><span class="sg"><button class="on">月</button><button>周</button></span></div>
+    <div class="cg">${g}</div></article>`;
+  const aside = `<aside class="aside" style="padding-top:96px;gap:24px">
+    <div><h3 class="dh">${TODAY.md} ${TODAY.wk}</h3><p class="mnote">要做 7 件 · 做完 3 · 记了 3 条</p>
+      <div class="todo">${TODO.slice(0, 5).map(it => row(it, { noimp: true, chips: it.due === 0 ? '<span class="c red">今天截止</span>' : it.remind ? `<span class="c">${ic('bell', 'i xs')}${it.remind}</span>` : '' })).join('')}</div>
+      <a class="lk ink" style="display:inline-flex;align-items:center;gap:4px;margin-top:6px">打开这一天${ic('chev', 'i xs')}</a></div>
+    <div class="gloss"><h4>${ic('sparkF', 'i xs')}AI 旁注</h4><p>「准备节后复工安全交底」${md(D(5))} 截止，还没安排哪天做；${dayWord(2)}（${wkS(D(2))}）还空着。</p>
+      <div class="ga"><a>安排到${dayWord(2)}</a><a class="m">知道了</a></div></div>
+    <div class="mnote"><p><b>这个月</b></p><p>做完 64 件 · 延期 5 次 · 记了 41 条</p></div></aside>`;
+  return shell('cal', { main: sheet + aside, top: topCtl(false) });
+} });
+
+/* ── 全部事项 ── */
+PAGES.push({ k: 'all', name: '全部事项', desc: '按截止日分组；按类型、状态、严重度筛选，筛好的存成清单。多选后能一起加到今天、闭环、改优先级。',
+  states: [['detail', '看详情'], ['multi', '多选']], render: st => {
+  const multi = st === 'multi', picked = new Set(['e2', 'e5', 's2']);
+  const G = [['已逾期', ['t1', 'c2'], true], ['今天', ['e1', 'e2', 'e5']], ['明天', ['e3', 's2']], ['本周', ['p5', 'p2', 'f1']], ['以后', ['e4']]];
+  const rchips = it => it.ty === '问题' ? `<span class="c${it.sev === '高' ? ' red' : ''}">严重 ${it.sev}</span><span class="c">${it.cat}</span>` : it.remind ? `<span class="c">${ic('bell', 'i xs')}${it.remind}</span>` : '';
+  const list = G.map(([name, ids, red]) => `<div class="lgp${red ? ' red' : ''}">${name}<small>${ids.length}</small></div>`
+    + ids.map(k => row(I[k], { ty: true, chips: rchips(I[k]), right: `<span class="rt${I[k].due <= 0 ? ' red' : ''}">${dueShort(I[k].due)}</span>`,
+      cls: multi ? (picked.has(k) ? 'sel' : '') : k === 'p2' ? 'sel' : '', pick: multi ? picked.has(k) : undefined })).join('')).join('');
+  const idx = `<aside class="idx"><div class="ih">全部事项</div>
+    <a class="ni on">${ic('all', 'i s')}全部<span class="n">23</span></a><a class="ni">${ic('check', 'i s')}待办<span class="n">17</span></a>
+    <a class="ni">${ic('warn', 'i s')}问题<span class="n">6</span></a><a class="ni">${ic('rec', 'i s')}记录<span class="n">41</span></a>
+    <div class="isec">按日期</div><a class="ni">${ic('cal', 'i s')}计划内<span class="n">12</span></a><a class="ni">${ic('due', 'i s')}已逾期<span class="n red">2</span></a>
+    <div class="isec">清单</div><a class="ni">${ic('flag', 'i s')}塔吊相关<span class="n">3</span></a><a class="ni">${ic('flag', 'i s')}防水返修<span class="n">4</span></a>
+    <a class="ni">${ic('flag', 'i s')}本周验收<span class="n">2</span></a><a class="ni" style="color:var(--ink3)">${ic('plus', 'i s')}把当前筛选存成清单</a>
+    <div class="grow"></div><a class="fold">${ic('layout', 'i s')}收起这一栏</a></aside>`;
+  const sheet = `<article class="sheet list">
+    <div class="eye">工程 · 记录是流水，不算在这里</div>
+    <h1>全部事项<small>没做完 23 条</small></h1>
+    <div class="frow"><span class="fb">类型 <b>全部</b>${ic('chevD', 'i xs')}</span><span class="fb">状态 <b>没做完</b>${ic('chevD', 'i xs')}</span>
+      <span class="fb">截止 <b>全部</b>${ic('chevD', 'i xs')}</span><span class="fb">严重度${ic('chevD', 'i xs')}</span><span class="fb dash">${ic('plus', 'i xs')}筛选</span>
+      <span class="grow"></span><button class="b sm${multi ? ' pri' : ''}">${multi ? '退出多选' : '多选'}</button></div>
+    ${list}
+    ${multi ? '' : `<div class="newl">${ic('plus', 'i s')}在这里输入一行，回车就建好<kbd>Enter</kbd></div>`}</article>`;
+  const right = multi ? `<aside class="aside wide" style="padding-top:120px"><div class="gloss ink"><h4>多选</h4>
+      <p>已选 3 条，可以一起加到今天、闭环、改优先级，或者存成模板，下次一键建好这一组。</p>
+      <p class="mnote" style="margin-top:10px"><kbd>Shift</kbd> 点选连续几条 · <kbd>Ctrl</kbd> 点选单条 · <kbd>Esc</kbd> 退出多选</p></div></aside>
+    <div class="bbar" style="left:338px"><b>已选 3 条</b><button>${ic('sun', 'i s')}加到今天</button><button>${ic('check', 'i s')}闭环</button>
+      <button>${ic('flag', 'i s')}优先级${ic('chevD', 'i xs')}</button><button>${ic('copy', 'i s')}存为模板</button><span class="sep"></span>
+      <button>${ic('trash', 'i s')}删除</button><button title="取消选择">${ic('x', 'i s')}</button></div>` : detail('p2', true);
+  return shell('all', { idx, main: sheet + right, mainCls: 'left', top: topCtl(false) });
+} });
+
+/* ── 找回与问答 ── */
+PAGES.push({ k: 'find', name: '找回与问答', desc: '搜索扩到步骤、备注和时间线，命中的那句带出来；问 AI 先说范围、列依据，能直接处理；AI 连不上就退回关键词搜索。',
+  states: [['search', '搜索'], ['ask', '问答'], ['off', 'AI 连不上']], render: st => {
+  const hit = (lead, t, s, m, cls = '', op = '') => `<div class="hit${cls ? ' ' + cls : ''}">${lead}<div class="b0"><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ''}<div class="m">${m}</div></div>${op}</div>`;
+  const P2 = ic('warn', 'i s'), mk = w => `<mark>${w}</mark>`;
+  const inputBox = (ai, q, caret = true) => `<div class="ask${ai ? ' ai' : ''}"><div class="ph">${ic(ai ? 'spark' : 'search', 'i s')}${q ? `<span class="q">${q}</span>${caret ? '<i></i>' : ''}` : '<i></i>接着问…'}</div>
+    <div class="askbar"><span style="width:8px"></span><span class="sg"><button class="${ai ? '' : 'on'}">${ic('search', 'i xs')}搜索</button><button class="ai${ai ? ' on' : ''}">${ic('spark', 'i xs')}问 AI</button></span>
+    <span class="grow"></span><span style="font-size:12.5px;color:var(--ink3);margin-right:8px"><kbd>Tab</kbd> 切换</span><button class="send">${ic(ai ? 'up' : 'arrow', 'i s')}</button></div></div>`;
+  let body = '', aside = '';
+  if (st === 'search') {
+    body = inputBox(false, '闭水') + `<div class="rsum">工程里 <b>5</b> 条 · 标题、步骤、备注、时间线都搜了<a>日常里还有 1 条${ic('chev', 'i xs')}</a></div>
+      <div class="hg">标题里 · 2</div>
+      ${hit('<span class="bx"></span>', `把三楼卫生间${mk('闭水')}试验记录发给王工`, '', '<span class="c red">昨天截止</span>待办 · 王工在周例会上要的')}
+      ${hit(`<span class="ty">${ic('rec', 'i s')}</span>`, `3F 卫生间${mk('闭水')}试验（第一次）`, '蓄水 24 小时，没见渗漏。附 6 张照片。', `记录 · ${md(D(-7))}`)}
+      <div class="hg">步骤里 · 1</div>
+      ${hit(`<span class="ty p">${P2}</span>`, '三楼卫生间防水返修', `步骤 3/4：${mk('闭水')}试验 48 小时（还没做）`, `问题 · 质量 · ${md(D(4))} 截止`, 'hov', `<button class="b sm op">${ic('open', 'i xs')}打开</button>`)}
+      <div class="hg">时间线里 · 2</div>
+      ${hit(`<span class="ty p">${P2}</span>`, '三楼卫生间防水返修', `${md(D(-2))} 监理检查：管根附加层不到位，返修后重新${mk('闭水')}。`, '问题 · 时间线')}
+      ${hit('<span class="bx"></span>', '整理周例会纪要', `${md(D(-3))} 周例会：卫生间${mk('闭水')}试验排在下周，记录发王工。`, '待办 · 时间线')}`;
+    aside = `<aside class="aside" style="padding-top:200px;gap:28px"><div class="frm"><h5>类型</h5><div class="r2"><span class="ch on">全部</span><span class="ch">待办</span><span class="ch">问题</span><span class="ch">记录</span></div>
+        <h5>时间</h5><div class="r2"><span class="ch on">全部时间</span><span class="ch">近 7 天</span><span class="ch">近 30 天</span></div>
+        <div class="tl"><span class="tg on"></span>包括做完的</div></div>
+      <div class="gloss"><h4>${ic('sparkF', 'i xs')}想问问题？</h4><p>比如“闭水试验记录发给王工了吗？”——按 <kbd>Tab</kbd> 切到问 AI，直接回答你。</p></div></aside>`;
+  } else if (st === 'ask') {
+    body = inputBox(true, '', false) + `<div class="meq"><span>三楼防水返修现在到哪一步了？</span></div>
+      <div class="ans"><div class="av">${ic('sparkF', 'i s')}</div><div>
+        <div class="ahd"><span class="rng">${ic('search', 'i xs')}范围：工程 · 全部时间</span><a class="lk">也查日常</a></div>
+        <p>做到一半：<b>清理基层</b>和<b>附加层</b>已经做完，<b>闭水试验 48 小时</b>还没开始，做完还要约监理验收。截止是 ${md(D(4))} ${wkS(D(4))}，还有 4 天。</p>
+        <p>另外，上一次的闭水试验记录还没发给王工，昨天截止。</p>
+        <div class="srl"><div class="hg" style="margin-top:10px">依据 3 条</div>
+          <div class="sr"><span class="nrow" style="height:auto"><span class="no">1</span></span><span class="t"><b>三楼卫生间防水返修</b><span>问题 · 步骤 2/4 · ${md(D(4))} 截止</span></span><button class="b sm">${ic('open', 'i xs')}打开</button></div>
+          <div class="sr"><span class="nrow" style="height:auto"><span class="no">2</span></span><span class="t"><b>监理检查记录</b><span>${md(D(-2))} · 时间线：管根附加层不到位，返修后重新闭水</span></span><button class="b sm">${ic('open', 'i xs')}打开</button></div>
+          <div class="sr"><span class="nrow" style="height:auto"><span class="no">3</span></span><span class="t"><b>把三楼卫生间闭水试验记录发给王工</b><span>待办 · 昨天截止</span></span><button class="b sm">加进今天</button><button class="b sm">完成</button></div></div>
+        <div class="src">发给 AI 的：事项标题、步骤、时间线 · 照片不发<span class="grow"></span><a class="lk ink">${ic('copy', 'i xs')} 复制回答</a></div></div></div>`;
+    aside = `<aside class="aside" style="padding-top:200px;gap:28px"><div class="mnote"><p><b>问答的规矩</b></p><p>先说查了哪个范围；找不到就直说“没找到”，不编。</p><p>每条回答都列依据，点开能看到原文。</p><p>AI 只给建议；加进今天、完成这些，你点了才算。</p></div>
+      <div class="asks"><h5>还可以问</h5><button>这周有哪些要验收？</button><button>塔吊维保上次是哪天做的？</button><button>帮我写今天的日报</button></div></aside>`;
+  } else {
+    body = inputBox(true, '三楼防水返修现在到哪一步了？', false)
+      + `<div class="notice">${ic('warn', 'i s')}AI 暂时连不上<span>（网络没连上）。先按关键词“三楼 防水 返修”找了；连上后可以</span><a class="lk">重新问</a></div>
+      <div class="rsum">找到 <b>3</b> 条</div>
+      ${hit(`<span class="ty p">${P2}</span>`, `${mk('三楼')}卫生间${mk('防水返修')}`, `步骤 2/4 做完：清理基层、做附加层；闭水试验 48 小时还没做。`, `问题 · 质量 · ${md(D(4))} 截止`)}
+      ${hit('<span class="bx"></span>', `给监理回电话，说一下${mk('三楼防水返修')}进度`, '', '<span class="c amber">' + ic('bell', 'i xs') + '15:00</span>待办 · 今天')}
+      ${hit(`<span class="ty">${ic('rec', 'i s')}</span>`, '监理检查记录', `${md(D(-2))}：管根附加层不到位，${mk('返修')}后重新闭水。`, '时间线')}`;
+    aside = `<aside class="aside" style="padding-top:200px"><div class="gloss rl"><h4>${ic('warn', 'i xs')}AI 连不上的时候</h4><p>问题原样留在框里，退成关键词搜索；什么都不会发出去。</p></div></aside>`;
+  }
+  const sheet = `<article class="sheet"><div class="eye">工程 · 找回与问答</div><h1>${st === 'search' ? '找回' : '问答'}</h1>${body}</article>`;
+  return shell('find', { main: sheet + aside, top: topCtl(false) });
+} });
+
+/* ── 提醒（桌面） ── */
+PAGES.push({ k: 'remind', name: '提醒', desc: '到点弹系统通知，点开出小卡片：完成 / 稍后 / 知道了，数字键选“稍后”。没理会隔一会儿再响；错过的合并成一条；早上 8:00 汇总。',
+  states: [['toast', '到点通知'], ['card', '点开卡片'], ['missed', '错过合并'], ['morning', '早上汇总']], render: st => {
+  let over = '';
+  if (st === 'toast') over = `<div class="toast"><div class="th"><span class="tapp sm">${MARK(12, 2.6)}</span>工程记录 · 现在<span class="x">${ic('x', 'i xs')}</span></div>
+    <b>给监理回电话，说一下三楼防水返修进度</b><p>15:00 · 工程 · 待办 · 点开处理</p></div>`;
+  if (st === 'card') over = `<div class="rc"><div class="rc-h">${ic('bell', 'i s')}提醒 · 第 1 次<span class="r"><span><kbd>Esc</kbd> = 知道了</span><button>${ic('x', 'i s')}</button></span></div>
+    <div class="tm">15:00</div><div class="tl">给监理回电话，说一下三楼防水返修进度</div>
+    <div class="mt"><span class="c">工程</span><span class="c">待办</span><span class="c">安排在今天</span><span class="c">没有截止日</span></div>
+    <div class="acts" style="margin-top:16px"><button class="b pri lg">${ic('check', 'i s')}完成</button><button class="b lg">稍后再提醒</button><button class="b ghost lg">知道了</button></div>
+    <div class="later">${[['1', '10 分钟'], ['2', '30 分钟'], ['3', '1 小时'], ['4', '今晚 20:00'], ['5', '明早 9:00']].map(([k, t]) => `<button><kbd>${k}</kbd>${t}</button>`).join('')}</div>
+    <div class="rc-f">按数字键选“稍后”；没理会 5 分钟后再响，最多 3 次<a>${ic('open', 'i xs')}在主窗口打开</a></div></div>`;
+  if (st === 'missed') over = `<div class="rc" style="width:540px"><div class="rc-h">${ic('bell', 'i s')}错过的提醒<span class="r"><button>${ic('x', 'i s')}</button></span></div>
+    <h3 class="big">错过了 3 条提醒</h3><p class="mnote">电脑关着或睡眠时到点的，合并成这一条，逐条处理。</p>
+    <div style="margin-top:6px">
+      <div class="mrow"><span class="at">17:30<small>昨天</small></span><span class="t">签收钢筋进场验收单<br><span class="c green">${ic('check', 'i xs')}已经做完了</span></span><button class="b sm ghost">知道了</button></div>
+      <div class="mrow"><span class="at">20:00<small>昨天</small></span><span class="t">交电费<br><span class="c">日常</span></span><button class="b sm pri">完成</button><button class="b sm">稍后</button><button class="b sm ghost">知道了</button></div>
+      <div class="mrow"><span class="at">16:00<small>前天</small></span><span class="t">给质监站打电话约验收时间<br><span class="c amber">超过 24 小时</span></span><button class="b sm pri">完成</button><button class="b sm">稍后</button><button class="b sm ghost">知道了</button></div></div>
+    <div class="acts" style="justify-content:flex-end;margin-top:14px"><button class="b ghost">剩下的都知道了</button></div></div>`;
+  if (st === 'morning') over = `<div class="rc" style="width:500px"><div class="rc-h">${ic('sun', 'i s')}早上汇总 · 8:00<span class="r"><button>${ic('x', 'i s')}</button></span></div>
+    <h3 class="big">早上好，今天 7 件事</h3><p class="mnote">3 件今天截止；15:00、16:00 各有一条提醒。</p>
+    <div class="rsec"><h5 class="ai">${ic('sparkF', 'i xs')}先做这 3 件</h5>
+      ${[['外架连墙件，让架子工补上', '安全 · 今天截止'], ['复核三层顶板混凝土浇筑记录', '今天截止'], ['报下周劳务人数', '今天截止']].map(([t, c], k) => `<div class="nrow"><span class="no">${k + 1}</span><span class="tx">${t}</span><span class="grow"></span><span class="c red">${c}</span></div>`).join('')}</div>
+    <div class="rsec"><h5>${ic('hist', 'i xs')}之前没做完 · 2</h5>
+      ${CARRY.map(c => `<div class="nrow"><span class="bx"></span><span class="tx">${c.title}</span><span class="grow"></span>${c.due != null ? '<span class="c red">昨天截止</span>' : ''}</div>`).join('')}</div>
+    <div class="acts" style="justify-content:flex-end;margin-top:16px"><button class="b ghost">知道了</button><button class="b pri">打开我的一天</button></div></div>`;
+  return desk(bgDoc() + over, st === 'morning' ? '8:00' : st === 'missed' ? '8:52' : '15:00');
+} });
+
+/* ── 统计 ── */
+/* 图表配色已用 dataviz 校验脚本跑过：纸色底 #2a78d6 / #1baf7a，暖墨底 #3987e5 / #199e70，全部通过；
+   纸色底上 #1baf7a 对比度 2.77 < 3，按规定配了直接标数和“看表” */
+const barPath = (x, y, w, base, r = 4) => { const rr = Math.min(r, base - y); return `M${x},${base}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${base}Z`; };
+PAGES.push({ k: 'stats', name: '统计', desc: '没闭环、逾期、近 7 天新增和闭环；近 8 周走势；问题按严重度和分类。每张图都能切成表。',
+  states: [['chart', '看图'], ['table', '看表']], render: st => {
+  const W = [[14, 12], [18, 15], [11, 13], [20, 17], [16, 18], [22, 20], [19, 21], [6, 5]];
+  const mon0 = D(-((T.getDay() + 6) % 7));
+  const wl = k => k === 7 ? '本周' : md(new Date(mon0.getTime() - (7 - k) * 7 * DAY));
+  const w = 884, h = 200, L = 28, B = 26, top = 18, max = 25, ph = h - B - top, band = (w - L) / W.length, bw = 16, base = top + ph;
+  let svg = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="近 8 周每周新增与闭环数量">`;
+  for (const v of [0, 10, 20]) { const y = top + ph - v / max * ph; svg += `<line x1="${L}" x2="${w}" y1="${y}" y2="${y}"/><text x="${L - 8}" y="${y + 4}" text-anchor="end">${v}</text>`; }
+  W.forEach(([a, c], k) => {
+    const cx = L + band * k + band / 2, ya = base - a / max * ph, yc = base - c / max * ph;
+    svg += `<path class="s1" d="${barPath(cx - bw - 1, ya, bw, base)}"><title>${wl(k)} 那周 · 新增 ${a}</title></path><path class="s2" d="${barPath(cx + 1, yc, bw, base)}"><title>${wl(k)} 那周 · 闭环 ${c}</title></path>`;
+    svg += `<text x="${cx}" y="${h - 6}" text-anchor="middle">${wl(k)}</text>`;
+    if (k === 6) svg += `<text class="lb" x="${cx - bw / 2 - 1}" y="${ya - 6}" text-anchor="middle">${a}</text><text class="lb" x="${cx + bw / 2 + 1}" y="${yc - 6}" text-anchor="middle">${c}</text>`;
+  });
+  svg += '</svg>';
+  const SEV = [['高', 1], ['中', 3], ['低', 2]], CAT = [['安全', 1], ['质量', 3], ['进度', 1], ['协调', 1]];
+  const hbars = rows => { const mx = Math.max(...rows.map(r => r[1])); return rows.map(([k, v]) => `<div class="hr"><span>${k}</span><span class="tr"><i style="width:${v / mx * 100}%" title="${k} ${v} 条"></i></span><span class="v">${v}</span></div>`).join(''); };
+  const tbl = (head, rows) => `<table class="tbl"><tr>${head.map(x => `<th>${x}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(x => `<td>${x}</td>`).join('')}</tr>`).join('')}</table>`;
+  const chart = st === 'chart'
+    ? `<div class="lgd"><span><i style="background:var(--s1)"></i>新增</span><span><i style="background:var(--s2)"></i>闭环</span></div><div class="chart">${svg}</div>`
+    : tbl(['那周', '新增', '闭环', '闭环 − 新增'], W.map(([a, c], k) => [wl(k), a, c, (c - a > 0 ? '+' : '') + (c - a)]).slice(-6));
+  const sheet = `<article class="sheet wide">
+    <div class="eye">工程 · 截至今天</div>
+    <div class="calh"><h1>统计</h1><span class="grow"></span><span class="sg"><button class="${st === 'chart' ? 'on' : ''}">看图</button><button class="${st === 'table' ? 'on' : ''}">看表</button></span></div>
+    <div class="kpi"><div><div class="k">没闭环</div><div class="v">23<small> 条</small></div><div class="d">其中问题 6 条</div></div>
+      <div><div class="k">已逾期</div><div class="v red">2</div><div class="d">最久 2 天</div></div>
+      <div><div class="k">近 7 天新增</div><div class="v">19</div><div class="d">前 7 天 22</div></div>
+      <div><div class="k">近 7 天闭环</div><div class="v">21</div><div class="d">前 7 天 20</div></div>
+      <div><div class="k">闭环率</div><div class="v">86<small>%</small></div><div class="d">近 30 天</div></div></div>
+    <h2>近 8 周 · 新增与闭环<small>每周</small></h2>${chart}
+    <div class="two"><div><h2>问题按严重度<small>没闭环的 6 条</small></h2>${st === 'chart' ? hbars(SEV) : tbl(['严重度', '条数'], SEV)}</div>
+      <div><h2>问题按分类<small>没闭环的 6 条</small></h2>${st === 'chart' ? hbars(CAT) : tbl(['分类', '条数'], CAT)}</div></div></article>`;
+  const aside = `<aside class="aside" style="padding-top:104px">
+    <div class="gloss"><h4>${ic('sparkF', 'i xs')}AI 旁注</h4><p>近 7 天闭环 21 条，比新增多 2 条，没闭环的在变少。</p><p>近 30 天延期 5 次，3 次是“等别人回复”，都在等监理。</p><div class="ga"><a>看这 5 次延期</a></div></div>
+    <div class="mnote"><p><b>延期原因</b>（近 30 天 5 次）</p>${hbars([['等别人回复', 3], ['等材料', 1], ['天气', 1]])}</div>
+    <div class="mnote"><p><b>口径</b></p><p>闭环 = 待办做完、问题关掉。记录是流水，不算进闭环。</p></div></aside>`;
+  return shell('stats', { main: sheet + aside, top: topCtl(false) });
+} });
+
+/* ── 设置 ── */
+PAGES.push({ k: 'set', name: '设置', desc: '外观、随手记快捷键、提醒、AI、同步和备份。AI 不填 key 就完全不外发；这些设置只存在这台电脑上。',
+  states: [['general', '常规与提醒'], ['ai', 'AI'], ['sync', '同步与备份']], render: st => {
+  const on = { general: '常规', ai: 'AI', sync: '与手机同步' }[st];
+  const idx = `<aside class="idx"><div class="ih">设置</div>
+    ${[['gear', '常规'], ['pencil', '随手记'], ['bell', '提醒'], ['spark', 'AI'], ['phone', '与手机同步'], ['cloud', '备份与导出'], ['all', '常用清单'], ['folder', '数据存在哪'], ['warn', '危险操作']]
+      .map(([i, t]) => `<a class="ni${t === on ? ' on' : ''}">${ic(i, 'i s')}${t}</a>`).join('')}</aside>`;
+  const srow = (b, s, r, cls = '') => `<div class="srow"><div class="l"><b>${b}</b>${s ? `<span${cls ? ` class="${cls}"` : ''}>${s}</span>` : ''}</div>${r}</div>`;
+  let body = '', note = '';
+  if (st === 'general') {
+    body = `<h1>常规</h1>
+      <h2>外观</h2>
+      ${srow('主题', '白天纸色、夜间暖墨；跟随系统时自动换', '<span class="sg"><button>纸色</button><button>暖墨</button><button class="on">跟随系统</button></span>')}
+      ${srow('字号', '事项和正文一起放大', '<span class="sg"><button>标准</button><button class="on">大</button><button>更大</button></span>')}
+      ${srow('开机自动启动', '开机后在托盘里待命，不弹主窗口', '<span class="tg on"></span>')}
+      <h2>随手记</h2>
+      ${srow('唤起快捷键', '在任何软件里按下，弹出随手记小窗', `<span class="hk"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>Space</kbd></span><button class="b sm">重新录制</button>`)}
+      ${srow('默认记到', '跟着主窗口当前所在的一边；问题一律归工程', '<span class="sg"><button class="on">跟着主窗口</button><button>工程</button><button>日常</button></span>')}
+      <h2>提醒</h2>
+      ${srow('没理会时再响', '通知弹出后没点它，就隔一会儿再响', `<span class="mnote" style="display:flex;align-items:center;gap:8px">每<span class="inp n">5</span>分钟，最多<span class="inp n">3</span>次</span>`)}
+      <div class="srow"><div class="l"><b>“稍后”的选项</b><span>提醒卡片上按 1～5 选</span><div class="chs">${['10 分钟', '30 分钟', '1 小时', '今晚 20:00', '明早 9:00'].map((t, k) => `<span class="ch"><kbd>${k + 1}</kbd>${t}</span>`).join('')}</div></div><button class="b sm">改</button></div>
+      ${srow('早上汇总', '每天到点弹一条，点开看今天的安排', '<span class="inp">8:00</span><span class="tg on"></span>')}`;
+    note = `<div class="mnote"><p><b>只存在这台电脑上</b></p><p>这些设置不同步到手机；手机和电脑的提醒各响各的。</p></div>
+      <div class="gloss rl"><h4>${ic('warn', 'i xs')}快捷键被占用时</h4><p>录的时候当场提示，比如“Ctrl+Shift+N 已被别的软件占用”，换一个就行。</p></div>`;
+  } else if (st === 'ai') {
+    /* 接口通用（2026-09-28 定）：OpenAI 兼容格式、Claude 格式各一个接法；预设 + 自定义；按用途选模型 */
+    const pv = (tag, name, fmt, stt, key) => `<div class="srow"><span class="pvb">${tag}</span><div class="l"><b>${name}<span class="c">${fmt}</span></b>`
+      + `<span class="pvs">${ic('check', 'i xs')}${stt}</span></div><span class="inp">${key}</span><button class="b sm">测试一下</button></div>`;
+    const pick = t => `<span class="inp">${t}${ic('chevD', 'i xs')}</span>`;
+    body = `<h1>AI</h1><p class="lede">用来识别随手记、排今天先做什么、体检四象限、回答问题。不填 key 就完全不外发，这些功能退回规则版。</p>
+      <h2>接了哪几家<span class="r"><span class="tg on"></span>用 AI</span></h2>
+      ${pv('DS', 'DeepSeek', 'OpenAI 兼容', '正常 · 能按固定格式输出 · 不能看图 · 0.8 秒', 'sk-••••••••3f2a')}
+      ${pv('通义', '通义千问', 'OpenAI 兼容', '正常 · 能按固定格式输出 · 能看图 · 1.1 秒', 'sk-••••••••9c07')}
+      <div class="srow"><span class="pvb add">${ic('plus', 'i s')}</span><div class="l"><b class="add">添加一家</b>
+        <span>选预设（DeepSeek、Kimi、通义千问、智谱、豆包、OpenAI、Gemini、Claude），或自定义地址和模型名</span></div></div>
+      <h2>各用途用哪个模型</h2>
+      ${srow('快的', '随手记识别、四象限体检', pick('DeepSeek · deepseek-chat'))}
+      ${srow('深的', '问 AI、日报、早上排序', pick('DeepSeek · deepseek-reasoner'))}
+      ${srow('看图的', '截图识别；下拉里只列能看图的模型', pick('通义千问 · qwen-vl-max'))}
+      <h2>能发出去的内容</h2>
+      <div class="chk">${[['事项标题', 1], ['步骤', 1], ['备注', 1], ['时间线', 1], ['照片', 0]].map(([t, v]) => `<span><span class="bx${v ? ' on' : ''}">${v ? ic('check', 'i xs') : ''}</span>${t}</span>`).join('')}</div>
+      <p class="mnote" style="margin-top:10px">照片一律不发。截图识别会把截图发给“看图的”那一家，只读出文字，截图本身不存。每次回答底部都写明这次用了哪家、哪些内容。</p>`;
+    note = `<div class="mnote"><p><b>三处可以选同一个</b></p><p>默认三处用同一个模型。选了能看图的模型，就不用单独配“看图的”。</p></div>
+      <div class="gloss ink"><h4>${ic('key', 'i xs')}key 从哪来</h4><p>手机端已经在用 DeepSeek，可以沿用同一个 key。每家的 key 都加密存在这台电脑上，不同步。</p></div>
+      <div class="mnote"><p><b>AI 能改什么</b></p><p>只出草稿和建议。写库一律要你点确认；AI 引起的改动记在操作记录里，可以按一次整批撤回。这一条固定，不能改。</p></div>`;
+  } else {
+    body = `<h1>同步与备份</h1>
+      <h2>与手机同步</h2>
+      ${srow('允许手机访问', '同一个局域网里的手机可以连上来', '<span class="tg on"></span>')}
+      ${srow('状态', `${ic('check', 'i xs')} 已连上 · 上次同步 10 分钟前`, '<button class="b sm">检查同步</button>', 'ok')}
+      ${srow('有没有改动卡住', '当前没有卡住的批次', '')}
+      <h2>备份与导出</h2>
+      ${srow('自动备份', '每天一次 · 上次今天 7:00 · 成功', '<span class="tg on"></span>')}
+      ${srow('云盘', 'WebDAV · 已设置账号', '<button class="b sm">改</button>')}
+      ${srow('手动备份', `上次 ${md(D(-8))} · 成功`, '<button class="b sm">备份一次</button><button class="b sm">导出</button>')}
+      ${srow('数据存在哪', 'D:\\工程记录\\data\\app.db', `<button class="b sm">${ic('folder', 'i xs')}打开文件夹</button>`)}
+      <h2 class="red">危险操作</h2>
+      ${srow('从备份恢复', '会清空当前库后重建，先自动备份一次', '<button class="b sm warn">恢复…</button>')}`;
+    note = `<div class="mnote"><p><b>数据都在本机</b></p><p>手机通过局域网来同步；云盘只放备份文件。</p></div>`;
+  }
+  const sheet = `<article class="sheet"><div class="eye">设置</div>${body}</article>`;
+  return shell('set', { idx, main: sheet + `<aside class="aside" style="padding-top:112px;width:260px">${note}</aside>`, top: topCtl(false, false) });
+} });
+
+/* ================= 查看器 ================= */
+function home() {
+  const spec = `<div class="v3 spec" data-theme="${S.theme}">
+    <div class="sp-col"><h4>颜色</h4>
+      ${[['--canvas', '桌面底'], ['--sheet', '纸页'], ['--ink', '正文 / 主按钮'], ['--ink2', '次要文字'], ['--ink3', '提示文字']].map(([v, t]) => `<div class="sw"><i style="background:var(${v})"></i>${t}</div>`).join('')}
+      ${[['--red', '今天截止 · 逾期'], ['--amber', '提醒 · 拿不准'], ['--green', '完成 · 闭环'], ['--ai', 'AI']].map(([v, t]) => `<div class="sw"><i style="background:var(${v})"></i>${t}</div>`).join('')}</div>
+    <div class="sp-col"><h4>字</h4>
+      <div class="ty1">${TODAY.md}，${TODAY.wk}</div><div class="cap">宋体 36 · 页标题、日期</div>
+      <div class="ty2">要做</div><div class="cap">宋体 19 · 小节</div>
+      <div class="ty3">给监理报送隐蔽工程验收申请</div><div class="cap">黑体 15.5 · 事项</div>
+      <div class="ty4">正文和说明用黑体 15，读起来清楚。</div><div class="cap">黑体 15 · 正文</div>
+      <div class="ty5"><span class="c red">今天截止</span> <span class="c amber">${ic('bell', 'i xs')}15:00</span> <span class="tm">08:40</span></div><div class="cap">黑体 12.5 小标 · 宋体 14 时间</div></div>
+    <div class="sp-col"><h4>部件</h4>
+      <div class="row2"><button class="b pri">主按钮</button><button class="b">次按钮</button><button class="b ai">AI 按钮</button><button class="b ghost">文字按钮</button></div>
+      <div class="row2"><span class="bx"></span>没做<span class="bx on">${ic('check', 'i xs')}</span>做完<span class="sg"><button class="on">记事</button><button>问 AI</button></span><span class="tg on"></span></div>
+      <div class="gloss" style="margin-top:14px"><h4>${ic('sparkF', 'i xs')}AI 旁注</h4><p>AI 平时只在页边说话。</p></div>
+      <div class="sticky" style="margin-top:14px"><h4>便签</h4><div class="si">“昨天没做完”这类提醒</div></div></div>
+    <div class="sp-col"><h4>规则</h4><ol class="rules">
+      <li>宋体只用在标题、日期和时间；事项和正文用黑体。</li>
+      <li>墨色是你的操作，紫色是 AI；红、琥珀、绿只表示状态。</li>
+      <li>AI 平时只在页边写旁注，你问它时才在正文里回答；改数据一律要你点头。</li>
+      <li>分组靠留白和细线，不加框。</li>
+      <li>事项行尾只放小标，鼠标停上去才出操作按钮。</li>
+      <li>白天纸色、夜间暖墨，跟随系统。</li></ol></div>
+  </div>`;
+  $('#home').innerHTML = `<div class="hm-hero"><h2>工程记录 · 界面全套 v3</h2>
+    <p>风格：对话式工作日志（A 的用法 + D 的版面，${md(T)} 定）。${PAGES.length} 个页面、${PAGES.reduce((a, p) => a + p.states.length, 0)} 个状态，内容用同一份工程数据。点缩略图看大图；顶部切页面和状态，纸色 / 暖墨全局切换。</p></div>
+    <h3 class="hm-h">设计规范</h3>${spec}
+    <h3 class="hm-h">页面</h3>
+    <div class="hm-grid">${PAGES.map(p => `<article class="hm-card"><h3>${p.name}<small>${p.states.length} 个状态</small></h3><p class="desc">${p.desc}</p>
+      <div class="thumb" data-go="${p.k}">${p.render(p.states[0][0])}</div>
+      <div class="sts">${p.states.map(([s, t]) => `<button data-go="${p.k}" data-st="${s}">${t}</button>`).join('')}</div></article>`).join('')}</div>`;
+  fitThumbs();
+}
+function fitThumbs() { document.querySelectorAll('.thumb').forEach(t => { t.firstElementChild.style.transform = `scale(${t.clientWidth / 1440})`; }); }
+const page = () => PAGES.find(p => p.k === S.page);
+const curSt = () => { const p = page(); return S.st[p.k] || p.states[0][0]; };
+function renderFull() { $('#stage').innerHTML = page().render(curSt()); fitStage(); }
+function fitStage() {
+  const box = $('#full'), st = $('#stage');
+  if (!st.firstElementChild) return;
+  const k = Math.min((box.clientWidth - 48) / 1440, (box.clientHeight - 32) / 900, 1.3);
+  st.style.width = 1440 * k + 'px'; st.style.height = 900 * k + 'px';
+  st.firstElementChild.style.transform = `scale(${k})`;
+}
+function syncBar() {
+  $('#tabs').innerHTML = `<button data-go="home" aria-pressed="${S.page === 'home'}">总览</button>` + PAGES.map(p => `<button data-go="${p.k}" aria-pressed="${S.page === p.k}">${p.name}</button>`).join('');
+  const p = S.page === 'home' ? null : page();
+  $('#states').hidden = !p || p.states.length < 2;
+  if (p) $('#states').innerHTML = p.states.map(([s, t]) => `<button data-st="${s}" aria-pressed="${s === curSt()}">${t}</button>`).join('');
+  document.querySelectorAll('#themes button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.th === S.theme)));
+  $('#vhint').textContent = p ? '← → 切页面 · ↑ ↓ 切状态 · Esc 回总览' : '';
+  document.documentElement.style.setProperty('--barh', $('#vbar').offsetHeight + 'px');
+}
+function setHash() {
+  const h = S.page === 'home' ? '' : '#' + S.page + (curSt() !== page().states[0][0] ? '/' + curSt() : '');
+  if (location.hash !== h) { try { history.replaceState(null, '', location.pathname + location.search + h); } catch (e) { location.hash = h; } }
+}
+function go(k, st, fromHash) {
+  S.page = k === 'home' || PAGES.some(p => p.k === k) ? k : 'home';
+  if (S.page !== 'home' && st && page().states.some(s => s[0] === st)) S.st[S.page] = st;
+  $('#home').hidden = S.page !== 'home';
+  $('#full').hidden = S.page === 'home';
+  syncBar();
+  if (S.page === 'home') home(); else renderFull();
+  if (!fromHash) setHash();
+}
+function rerender() { syncBar(); if (S.page === 'home') home(); else renderFull(); }
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-go],[data-st],[data-th]');
+  if (!t) return;
+  if (t.dataset.go) go(t.dataset.go, t.dataset.st);
+  else if (t.dataset.st && S.page !== 'home') { S.st[S.page] = t.dataset.st; rerender(); setHash(); }
+  else if (t.dataset.th) { S.theme = t.dataset.th; rerender(); }
+});
+addEventListener('keydown', e => {
+  if (e.key === 'Escape' && S.page !== 'home') return go('home');
+  const keys = ['home', ...PAGES.map(p => p.k)];
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    const i = keys.indexOf(S.page);
+    go(keys[(i + (e.key === 'ArrowRight' ? 1 : keys.length - 1)) % keys.length]);
+  } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && S.page !== 'home') {
+    e.preventDefault();
+    const sts = page().states.map(s => s[0]), i = sts.indexOf(curSt());
+    S.st[S.page] = sts[(i + (e.key === 'ArrowDown' ? 1 : sts.length - 1)) % sts.length]; rerender(); setHash();
+  }
+});
+addEventListener('resize', () => { syncBar(); if (S.page === 'home') fitThumbs(); else fitStage(); });
+addEventListener('hashchange', () => { const [k, st] = location.hash.slice(1).split('/'); go(k || 'home', st, true); });
+{
+  const q = new URLSearchParams(location.search);
+  if (q.get('t') === 'ink') S.theme = 'ink';
+  const [k, st] = location.hash.slice(1).split('/');
+  go(k || 'home', st, true);
+}
+</script>
+</body>
+</html>

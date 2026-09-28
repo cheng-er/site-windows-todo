@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>第 5 段 · 找回与问答（v2）</title>
+<script src="boot.js"></script>
+<link rel="stylesheet" href="base.css">
+<style>
+mark { background:var(--amber-soft); color:inherit; border-radius:2px; padding:0 1px; }
+.hit { display:flex; gap:8px; margin-top:6px; padding:6px 10px; border-radius:var(--r); background:var(--bg-subtle); font:var(--t-cap); color:var(--fg2); }
+.hit b { font:var(--t-cap-s); color:var(--fg1); flex:none; }
+.hit time { color:var(--fg3); flex:none; }
+.res .row { align-items:flex-start; }
+.res .row .circ { margin-top:1px; }
+.more-side { display:flex; align-items:center; gap:8px; margin-top:16px; padding:10px 12px; border-radius:var(--r); background:var(--bg-subtle); color:var(--fg2); font:var(--t-cap); }
+.tip { margin-top:20px; padding:0 12px; font:var(--t-cap); color:var(--fg2); }
+.big-empty { padding:80px 0; text-align:center; color:var(--fg2); line-height:1.9; }
+.big-empty b { display:block; font:var(--t-sub); color:var(--fg1); margin-bottom:6px; }
+
+/* 问 AI：随手记小窗切到“问”——上沿是 AI 紫，正文白底 */
+.ask { position:absolute; top:12vh; left:50%; transform:translateX(-50%); width:min(720px, calc(100% - 48px)); background:var(--bg-content); border-radius:var(--r-xl); box-shadow:var(--shadow-float); overflow:hidden; }
+.ask-bar { display:flex; align-items:center; gap:10px; padding:12px 14px; background:var(--ai); color:var(--on-ai); }
+.ask-bar .pill { background:var(--on-ai); color:var(--ai); font:var(--t-cap-s); padding:3px 10px; border-radius:999px; flex:none; }
+.ask-bar input { flex:1; min-width:0; border:0; outline:0; background:transparent; font:var(--t-body); color:var(--on-ai); }
+.ask-bar input::placeholder { color:rgba(255,255,255,.7); }
+.ask-bar .scope { flex:none; font:var(--t-cap); padding:3px 10px; border-radius:999px; border:1px solid rgba(255,255,255,.45); color:var(--on-ai); }
+.ask-bar .scope:hover { background:rgba(255,255,255,.12); }
+.ask-body { padding:16px 18px 6px; }
+.thinking { display:flex; align-items:center; gap:10px; color:var(--fg2); padding:6px 0 12px; }
+.spin { width:16px; height:16px; border-radius:50%; border:2px solid var(--ai-soft); border-top-color:var(--ai); animation:spin .8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg) } }
+.ans-h { display:flex; align-items:center; gap:8px; font:var(--t-cap); color:var(--fg2); }
+.ans-h .range { font:var(--t-cap-s); color:var(--ai); background:var(--ai-soft); padding:1px 8px; border-radius:999px; }
+.ans-h .r { margin-left:auto; display:flex; gap:2px; }
+.ans-text { font:var(--t-body); margin:10px 0 4px; line-height:1.75; }
+.ans-text b { font-weight:600; }
+.ans-text.none { color:var(--fg2); }
+.src-cap { font:var(--t-cap-s); color:var(--fg2); margin:14px 0 4px; }
+.src { display:flex; align-items:center; gap:10px; padding:8px 0; }
+.src + .src { border-top:1px solid var(--stroke); }
+.src .n { width:22px; height:22px; border-radius:50%; background:var(--bg-subtle); color:var(--fg2); font:var(--t-cap-s); display:grid; place-items:center; flex:none; }
+.src .body .t { display:block; cursor:pointer; }
+.src .body .t:hover { color:var(--accent); }
+.src .meta .ok { color:var(--green); }
+.nexts { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 6px; }
+.ans-foot { margin:12px -18px 0; padding:10px 18px; background:var(--bg-app); border-top:1px solid var(--stroke); font:var(--t-cap); color:var(--fg2); }
+.ans-foot b { font:var(--t-cap-s); color:var(--fg1); }
+.ask-keys { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:10px 18px; border-top:1px solid var(--stroke); font:var(--t-cap); color:var(--fg2); }
+.ask-keys .sp { margin-left:auto; }
+</style>
+</head>
+<body>
+<!-- 场景一：主窗口搜索 -->
+<div class="app" id="stageSearch">
+  <aside class="side" id="side"></aside>
+  <main class="main">
+    <div class="head"><div><h1 id="sTitle">搜索</h1><div class="date" id="sSub"></div></div></div>
+    <div class="list res" id="sRows"></div>
+  </main>
+</div>
+<!-- 场景二：随手记里问 AI（在任何软件上面弹出） -->
+<div class="desktop" id="stageAsk" hidden>
+  <div class="desk-note"><b>场景：在别的软件里按 Ctrl+Alt+N，再按 Tab 切到“问 AI”</b>　主窗口不出现</div>
+  <div class="ask" id="ask">
+    <div class="ask-bar"><span class="pill">问 AI</span><input id="askInput" placeholder="问点什么…（例如：这周工程上还有哪些没跟进）" autocomplete="off"><button class="scope" id="scopeBtn"></button></div>
+    <div class="ask-body" id="askBody" hidden></div>
+    <div class="ask-keys"><span><kbd>Enter</kbd> 提问</span><span><kbd>Tab</kbd> 回到「记」</span><span><kbd>Esc</kbd> 关闭</span><span class="sp">唤起 <kbd>Ctrl+Alt+N</kbd></span></div>
+  </div>
+  <div class="taskbar"><i></i><i></i><i></i><i></i><i></i></div>
+</div>
+
+<button class="demo-fab" id="demoFab">演示</button>
+<div class="demo" id="demo" hidden>
+  <b>演示（不属于产品）</b>
+  <div class="grp">看哪个场景<div class="row2" data-seg="stage"><button data-v="search" aria-pressed="true">主窗口搜索</button><button data-v="ask">问 AI</button></div></div>
+  <div class="grp" id="demoSearch">搜一搜（或直接在左上搜索框打字）<div class="scn">
+    <button data-q="闭水"><b>闭水</b>标题、步骤、时间线都有命中</button>
+    <button data-q="试块"><b>试块</b>只在时间线里——以前搜不到</button>
+    <button data-q="监理"><b>监理</b>命中多条，含已完成的</button>
+    <button data-q="电费"><b>电费</b>在“工程”这边搜，提示日常里有</button></div></div>
+  <div class="grp" id="demoAsk" hidden>问一问（填好后按回车）<div class="scn">
+    <button data-ask="1"><b>这周工程上还有哪些没跟进</b>列依据，每条能直接处理</button>
+    <button data-ask="2"><b>闭水试验的记录发给王工了没</b>回答一件具体的事</button>
+    <button data-ask="3"><b>这个月家里还有什么费要交</b>在工程这边问 → 点“也查日常”</button>
+    <button data-ask="4"><b>上个月给甲方的签证单交了没</b>找不到就直说，不编</button></div></div>
+  <div class="grp">AI<div class="row2" data-seg="ai"><button data-v="ok" aria-pressed="true">开</button><button data-v="off">关</button></div></div>
+  <div id="demoStd"></div>
+  <details><summary>本段已定规则</summary><ol>
+    <li>普通搜索扩到步骤和时间线（原来只搜标题、备注、标签），命中那一句带出来</li>
+    <li>普通搜索跟着 日常 | 工程 | 全部 走；另一边有命中时末尾提示一行</li>
+    <li>“记”和“问”共用随手记的输入框，Tab 切换；“问”整条是 AI 紫</li>
+    <li>AI 回答默认只看当前一边，写明范围，可“也查日常 / 也查工程”</li>
+    <li>先给结论，再列依据；每条依据能直接“完成 / 加进今天 / 打开”；找不到就直说</li>
+    <li>回答底部写明这次用了哪些数据（不含照片）；AI 不可用时退成普通搜索</li>
+    <li>不做周回顾，不做“可能相关”</li>
+  </ol></details>
+</div>
+
+<script src="shell.js"></script>
+<script>
+const L = (n, text) => ({ at: D(n), text });
+const ITEMS = [
+  { id: 'c2', domain: '工程', type: '待办', title: '把三楼卫生间闭水试验记录发给王工', due: D(-1), plan: D(-1), note: '', tags: [], steps: [], log: [L(-2, '创建（随手记）')] },
+  { id: 'a1', domain: '工程', type: '问题', cat: '质量', sev: 'high', title: '三楼卫生间地漏周边渗水', due: D(2), note: '地漏周边 500 范围附加层厚度不够，已通知防水班组返工。', tags: ['防水'], steps: [{ t: '返工后重做闭水试验 48 小时' }, { t: '拍照留存' }], log: [L(-5, '创建'), L(-3, '状态 → 跟进中'), L(-1, '备注：返工完成，等闭水复验')] },
+  { id: 'a2', domain: '工程', type: '待办', title: '复核三层顶板混凝土浇筑记录', due: D(0), plan: D(0), note: '浇筑方量以搅拌站小票为准。', tags: [], steps: [], log: [L(-6, '创建'), L(-3, '延期：等别人回复——试块强度报告还没出')] },
+  { id: 'a3', domain: '工程', type: '待办', title: '给监理报送隐蔽工程验收申请', due: D(1), plan: D(0), note: '附闭水试验记录和隐蔽部位照片。', tags: ['验收'], steps: [], log: [L(-2, '创建')] },
+  { id: 'a4', domain: '工程', type: '待办', title: '给监理回电话，说一下三楼防水返修进度', plan: D(0), note: '', tags: [], steps: [], log: [L(0, '创建（随手记）')] },
+  { id: 'a5', domain: '工程', type: '待办', title: '监理例会：塔吊拆除方案周五前交', done: true, note: '', tags: [], steps: [], log: [L(-8, '创建'), L(-4, '完成')] },
+  { id: 'a6', domain: '工程', type: '问题', cat: '安全', sev: 'high', title: '临边防护栏杆缺失（3 号楼西侧）', due: D(-1), note: '架子工说材料周一才到。', tags: [], steps: [], log: [L(-4, '创建'), L(-2, '备注：材料周一到')] },
+  { id: 'a7', domain: '工程', type: '待办', title: '跟进塔吊维保到期', due: D(-2), note: '', tags: [], steps: [], log: [L(-9, '创建')] },
+  { id: 'd1', domain: '日常', type: '待办', title: '交电费', due: D(1), plan: D(0), note: '', tags: [], steps: [], log: [L(-1, '创建（随手记）')] },
+  { id: 'd3', domain: '日常', type: '待办', title: '给孩子交学校材料费', due: D(3), plan: D(0), note: '班主任在群里发了收款码。', tags: [], steps: [], log: [L(-2, '创建')] },
+  { id: 'd4', domain: '日常', type: '待办', title: '物业费', done: true, note: '', tags: [], steps: [], log: [L(-12, '创建'), L(-10, '完成')] },
+];
+const byId = id => ITEMS.find(i => i.id === id);
+const qs = new URLSearchParams(location.search);
+const S = { stage: 'search', side: qs.get('side') || '工程', ai: true, q: qs.get('q') || '', both: false, last: null, done: {}, today: {} };
+const inSide = (it, both) => both || S.side === '全部' || it.domain === S.side;
+const other = () => S.side === '工程' ? '日常' : '工程';
+
+/* ---------------- 普通搜索：标题、备注、标签 + 步骤、时间线 ---------------- */
+const hl = (s, q) => esc(s).split(esc(q)).join(`<mark>${esc(q)}</mark>`);
+function hitsOf(it, q) {
+  const h = [];
+  if (it.note.includes(q)) h.push({ w: '备注', t: it.note });
+  it.tags.forEach(t => t.includes(q) && h.push({ w: '标签', t: '#' + t }));
+  it.steps.forEach(s => s.t.includes(q) && h.push({ w: '步骤', t: s.t }));
+  it.log.forEach(l => l.text.includes(q) && h.push({ w: '时间线', at: l.at, t: l.text }));
+  return h;
+}
+function search(q, both) {
+  return ITEMS.filter(it => inSide(it, both)).map(it => ({ it, inTitle: it.title.includes(q), hits: hitsOf(it, q) }))
+    .filter(r => r.inTitle || r.hits.length).sort((a, b) => (b.inTitle - a.inTitle) || ((a.it.done ? 1 : 0) - (b.it.done ? 1 : 0)));
+}
+function dueMeta(it) {
+  if (!it.due || it.done || S.done[it.id]) return '';
+  const n = diff(it.due);
+  if (n < 0) return `<span class="over">${IC.calS}逾期 ${-n} 天</span>`;
+  return `<span>${IC.calS}${cj(n <= 1 ? dayWord(it.due) : md(it.due), '截止')}</span>`;
+}
+function renderSearch() {
+  renderSidebar($('#side'), { side: S.side, current: null, query: S.q, counts: {} });
+  const q = S.q.trim();
+  if (!q) {
+    $('#sTitle').textContent = '搜索'; $('#sSub').textContent = '';
+    $('#sRows').innerHTML = `<div class="big-empty"><b>在左上搜索框里打字</b>现在能搜到标题、备注、标签，以及步骤和时间线里的字</div>`;
+    return;
+  }
+  const res = search(q, false), otherN = S.side === '全部' ? 0 : search(q, true).length - res.length;
+  $('#sTitle').textContent = `搜索“${q}”`;
+  $('#sSub').textContent = `${S.side === '全部' ? '日常＋工程' : S.side} · ${res.length} 条`;
+  let h = '<section class="group">' + res.map(({ it, hits }) => {
+    const m = [];
+    if (S.side === '全部') m.push(`<span>${it.domain}</span>`);
+    m.push(`<span>${it.type}</span>`);
+    if (it.type === '问题') m.push(`<span><i class="sev${it.sev === 'high' ? '' : ' mid'}"></i>${it.cat}</span>`);
+    if (it.done) m.push('<span>已完成</span>');
+    const dm = dueMeta(it); if (dm) m.push(dm);
+    return `<div class="row${it.done ? ' done' : ''}"><span class="circ${it.done ? ' on' : ''}">${IC.check}</span><div class="body">
+      <div class="title"><span class="t">${hl(it.title, q)}</span></div><div class="meta">${m.slice(0, 3).join('')}</div>
+      ${hits.map(x => `<div class="hit"><b>${x.w}</b>${x.at ? `<time class="num">${md(x.at)}</time>` : ''}<span>${hl(x.t, q)}</span></div>`).join('')}</div></div>`;
+  }).join('') + '</section>';
+  if (!res.length) h = `<div class="big-empty"><b>${esc(S.side)}这边没搜到“${esc(q)}”</b>换个说法试试</div>`;
+  if (otherN > 0) h += `<div class="more-side">${other()}里还有 <b class="num">${otherN}</b> 条<button class="btn link" data-side-all>切到“全部”看看</button></div>`;
+  h += '<div class="tip">想问“某件事办了没”这类问题，按 Ctrl+Alt+N 再按 Tab，直接问 AI。</div>';
+  $('#sRows').innerHTML = h;
+}
+wireSidebar($('#side'), { get side() { return S.side; }, current: null,
+  onSide: v => { S.side = v; renderSearch(); },
+  onSearch: (v, live) => { S.q = v; if (!live) renderSearch(); else { renderSearch(); const i = $('#sideSearch'); i.focus(); i.setSelectionRange(v.length, v.length); } } });
+document.addEventListener('click', e => { if (e.target.closest('[data-side-all]')) { S.side = '全部'; renderSearch(); } });
+
+/* ---------------- 问 AI（稿里是写好的回答，代表输出形态） ---------------- */
+const QUESTIONS = { 1: '这周工程上还有哪些没跟进', 2: '闭水试验的记录发给王工了没', 3: '这个月家里还有什么费要交', 4: '上个月给甲方的签证单交了没' };
+function answerFor(text, both) {
+  const scope = both || S.side === '全部' ? '日常＋工程' : S.side;
+  if (/没跟进|还有哪些/.test(text)) return { scope, text: '这周工程上还有 <b>5 件</b>没办完，其中 <b>3 件已经逾期</b>。最急的是临边防护栏杆——安全问题，逾期 1 天，材料要周一才到，建议先拉警戒带。', src: ['a6', 'a7', 'c2', 'a2', 'a3'] };
+  if (/闭水/.test(text)) return { scope, text: '<b>还没有发。</b>这件事原定昨天截止，已逾期 1 天。隐蔽工程验收申请（明天截止）要附这份记录，建议今天一起办了。', src: ['c2', 'a3'] };
+  if (/费/.test(text)) {
+    if (!(both || S.side !== '工程')) return { scope, none: `${S.side}这边没找到要交的费用。这类事一般记在日常里。`, other: true };
+    return { scope, text: '这个月还有 <b>2 笔</b>要交：电费明天截止，孩子学校材料费 3 天后截止。物业费已经交过了。', src: ['d1', 'd3', 'd4'] };
+  }
+  return { scope, none: '没找到和“签证单”有关的记录。可能当时没记，或者用了别的说法。', other: S.side !== '全部' && !both, kw: '签证' };
+}
+function renderScope() { $('#scopeBtn').textContent = S.both || S.side === '全部' ? '范围：日常＋工程' : `范围：${S.side} · 也查${other()}`; }
+function ask(text) {
+  if (!text.trim()) return;
+  S.last = text; const body = $('#askBody'); body.hidden = false;
+  body.innerHTML = `<div class="thinking"><span class="spin"></span>正在查${S.both || S.side === '全部' ? '日常和工程' : S.side}这边的记录…</div>`;
+  clearTimeout(ask.t); ask.t = setTimeout(() => renderAnswer(text), 900);
+}
+function srcRow(it, i) {
+  const done = S.done[it.id] || it.done, today = S.today[it.id] || (it.plan && same(it.plan, T));
+  const meta = [`<span>${it.type}</span>`, done ? '<span class="ok">已完成</span>' : dueMeta(it), today && !done ? '<span class="today">在今天的安排里</span>' : ''].filter(Boolean).join('');
+  return `<div class="src"><span class="n num">${i + 1}</span><div class="body"><span class="t" data-open="${it.id}">${esc(it.title)}</span><div class="meta">${meta}</div></div>
+    ${done ? '' : `<button class="btn sm line" data-fin="${it.id}">完成</button>${today ? '' : `<button class="btn sm line" data-td="${it.id}">加进今天</button>`}`}
+    <button class="ibtn" data-open="${it.id}" title="在主窗口打开">${IC.open}</button></div>`;
+}
+function renderAnswer(text) {
+  const body = $('#askBody'), both = S.both;
+  if (!S.ai) {
+    const kw = (text.match(/闭水|监理|电费|签证|塔吊|试块/) || [text.slice(0, 2)])[0];
+    const res = search(kw, both);
+    body.innerHTML = `<div class="ans-h"><span class="range">普通搜索</span>AI 暂不可用，改用关键词“${esc(kw)}”搜</div>
+      ${res.length ? res.slice(0, 5).map((r, i) => srcRow(r.it, i)).join('') : '<div class="ans-text none">没搜到。</div>'}
+      <div class="ans-foot">AI 恢复后可以再问一次。普通搜索不会把任何内容发出本机。</div>`;
+    return;
+  }
+  const a = answerFor(text, both), pool = ITEMS.filter(it => inSide(it, both || S.side === '全部')).length;
+  let h = `<div class="ans-h">回答 · 范围<span class="range">${a.scope}</span><span class="r">${!both && S.side !== '全部' ? `<button class="btn link ai" data-act="both">也查${other()}</button>` : ''}<button class="btn link" data-act="copy">复制回答</button></span></div>`;
+  if (a.none) {
+    h += `<div class="ans-text none">${esc(a.none)}</div><div class="nexts">${a.other ? `<button class="btn aip sm" data-act="both">也查${other()}</button>` : ''}${a.kw ? `<button class="btn sm line" data-act="kw" data-kw="${a.kw}">用普通搜索找“${a.kw}”</button>` : ''}<button class="btn link" data-act="rephrase">换个说法再问</button></div>`;
+  } else {
+    h += `<div class="ans-text">${a.text}</div><div class="src-cap">依据</div>${a.src.map((id, i) => srcRow(byId(id), i)).join('')}`;
+  }
+  h += `<div class="ans-foot">这次用到：<b>${a.scope}这边 ${pool} 条事项</b>的标题、备注、日期、步骤和时间线；不含照片。</div>`;
+  body.innerHTML = h;
+}
+$('#askBody').addEventListener('click', e => {
+  const b = e.target.closest('[data-act],[data-fin],[data-td],[data-open]'); if (!b) return;
+  const d = b.dataset;
+  if (d.fin) { S.done[d.fin] = true; toast(`已完成：${byId(d.fin).title}`, '', null); return renderAnswer(S.last); }
+  if (d.td) { const it = byId(d.td); if (it.due && diff(it.due) < 0) return toast('已逾期，加进今天要先写延期说明', '见第 2 段的延期对话框', null); S.today[d.td] = true; toast(`已加进今天：${it.title}`, '', null); return renderAnswer(S.last); }
+  if (d.open) return toast(`在主窗口打开「${byId(d.open).title}」`, '主窗口出现并定位到它', null);
+  if (d.act === 'both') { S.both = true; renderScope(); return ask(S.last); }
+  if (d.act === 'copy') return toast('回答和依据已复制', '可以直接粘到微信或日志里', null);
+  if (d.act === 'kw') { setStage('search'); S.q = d.kw; return renderSearch(); }
+  if (d.act === 'rephrase') { $('#askInput').focus(); $('#askInput').select(); }
+});
+$('#scopeBtn').addEventListener('click', () => { S.both = !S.both; renderScope(); if (S.last) ask(S.last); });
+$('#askInput').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) ask(e.target.value); if (e.key === 'Tab') { e.preventDefault(); toast('切回“记”', '随手记见第 1 段', null); } });
+
+function setStage(v) {
+  S.stage = v; $('#stageSearch').hidden = v !== 'search'; $('#stageAsk').hidden = v !== 'ask';
+  $('#demoSearch').hidden = v !== 'search'; $('#demoAsk').hidden = v !== 'ask';
+  $('#demoFab').classList.toggle('desk', v === 'ask'); $('#demo').classList.toggle('desk', v === 'ask');
+  document.querySelectorAll('[data-seg="stage"] button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.v === v)));
+  if (v === 'ask') { renderScope(); $('#askInput').focus(); } else renderSearch();
+}
+$('#demo').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const seg = b.closest('[data-seg]');
+  if (seg && seg.dataset.seg === 'stage') return setStage(b.dataset.v);
+  if (seg && seg.dataset.seg === 'ai') { seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); S.ai = b.dataset.v === 'ok'; if (S.last && !$('#askBody').hidden) renderAnswer(S.last); return; }
+  if (b.dataset.q) { S.q = b.dataset.q; if (b.dataset.q === '电费') S.side = '工程'; return renderSearch(); }
+  if (b.dataset.ask) { S.both = false; S.side = '工程'; renderScope(); $('#askInput').value = QUESTIONS[b.dataset.ask]; $('#askBody').hidden = true; $('#askInput').focus(); }
+});
+setStage(qs.get('stage') === 'ask' ? 'ask' : 'search');
+</script>
+</body>
+</html>
