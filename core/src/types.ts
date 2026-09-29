@@ -22,6 +22,10 @@ export type Severity = 'high' | 'mid' | 'low'
 /** 优先级：电脑本地字段，不同步 */
 export type Priority = 'high' | 'normal'
 
+/** 归属：'work' 工程 / 'daily' 日常。电脑本地字段，不同步（schema v2 起）。
+ *  问题（SITE_ISSUE）一律是 'work'，库里的列级 CHECK 兜底。 */
+export type ItemDomain = 'work' | 'daily'
+
 /** 重复规则：规则本身不同步，但它推进出的 due 会作为 due 事件下行 */
 export type RepeatRule =
   | { kind: 'daily' }
@@ -100,6 +104,8 @@ export interface Item {
   tags: string[]
   /** 加进「我的一天」的那一天；次日自动失效 */
   myDayDate?: string
+  /** 归属：工程 / 日常。本批只读，创建与修改都还不开放选择。 */
+  domain: ItemDomain
 
   timeline: TimelineEntry[]
 }

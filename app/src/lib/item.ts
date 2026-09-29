@@ -103,6 +103,7 @@ export function newItem(type: Item['type'], text: string): Item {
     statusUpdatedAtMs: now,
     photos: [],
     tags: [],
+    domain: 'work',
     // 问题分类必填（协议要求），新建时先给个默认值，详情面板里能改
     category: type === 'SITE_ISSUE' ? '安全' : undefined,
     severity: type === 'SITE_ISSUE' ? 'mid' : undefined,

@@ -253,20 +253,25 @@ export class ItemService {
     })
   }
 
+  /* `domain` **显式写入** `newItem` 给的值，不靠列默认值：
+   * 归属的规则只在 `newItem` 一处定。靠默认值的话，以后开放「新建时选日常」，
+   * 这里漏加一列就会把选择静默丢成 'work'，而且不报错。显式写了，
+   * 真出了「问题 + 日常」也会被列级 CHECK 当场拒掉，而不是悄悄改掉。 */
   #insertRow(it: Item): void {
     this.#db.run(
       `INSERT INTO items (
          id, canonical_type, canonical_status, text, business_date, created_by,
          created_at_ms, updated_at_ms, status_updated_at_ms,
          due_at, due_updated_at_ms, photos, category, severity, priority,
-         tags, next_steps, my_day_date
-       ) VALUES (?,?,?,?,?,?, ?,?,?, ?,?,?,?,?,?, ?,?,?)`,
+         tags, next_steps, my_day_date, domain
+       ) VALUES (?,?,?,?,?,?, ?,?,?, ?,?,?,?,?,?, ?,?,?,?)`,
       it.id, it.type, it.status, it.text, it.businessDate, it.createdBy,
       it.createdAtMs, it.updatedAtMs, it.statusUpdatedAtMs,
       it.dueAt ?? null, it.dueUpdatedAtMs ?? null,
       JSON.stringify(it.photos), it.category ?? null, it.severity ?? null,
       it.priority === 'high' ? 'high' : null,
       JSON.stringify(it.tags), JSON.stringify(it.steps ?? []), it.myDayDate ?? null,
+      it.domain,
     )
   }
 

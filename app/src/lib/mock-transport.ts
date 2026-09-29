@@ -117,7 +117,7 @@ export function createMockTransport(opts: MockOptions): Transport {
             businessDate: opts.today(), createdBy: 'pc',
             createdAtMs: nowMs, updatedAtMs: nowMs, statusUpdatedAtMs: nowMs,
             dueAt: p['dueAt'], myDayDate: p['myDayDate'],
-            photos: [], tags: [], priority: 'normal',
+            photos: [], tags: [], priority: 'normal', domain: 'work',
             category: p['type'] === 'SITE_ISSUE' ? '安全' : undefined,
             steps: p['type'] === 'WORK_TASK' ? [] : undefined,
             timeline: [],

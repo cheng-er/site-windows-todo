@@ -1,11 +1,18 @@
 -- ============================================================
--- 工程记录 · schema v1
--- 2026-08-22 ｜ 阶段 1
+-- 工程记录 · schema v2
+-- 2026-08-22 ｜ 阶段 1 建立 v1
+-- 2026-09-28 ｜ P1 批次 2 升到 v2
 --
--- 从旧库 schema 2.4 收敛而来。旧库 items 有 47 列，这里 31 列。
+-- 从旧库 schema 2.4 收敛而来。旧库 items 有 47 列，v1 收敛到 31 列，v2 为 32 列。
 -- （早先估的"26 列"偏乐观：协议要求的 promote 四件套、同步用的
 --   sync_rev / sj_last_status、以及原型新增的 note / my_day_date /
 --   repeat_rule 都得占位，实际收敛到 31。数字以本文件为准。）
+--
+-- v2 相对 v1 只加了一列：items.domain（归属：'work' 工程 / 'daily' 日常），
+-- 电脑本地字段，不进同步；问题（SITE_ISSUE）一律归工程，由列级 CHECK 兜底。
+-- 已有的 v1 库不会被自动升级：程序打开时版本不对就拒开，
+-- 要用 `npm run db:migrate -- <库路径> [--dry-run]` 单独迁移（core/migrate/v1-to-v2.ts）。
+-- 迁移用 ALTER TABLE ADD COLUMN 加这一列，列定义必须与下面 items 表里那一行逐字一致。
 --
 -- 上位约束：site-windows-r2\设计\契约\02-数据字典（现行）.md、03-同步协议（现行）.md
 -- 凡标「协议」的列，取值与语义由契约决定，不得自行改动。
@@ -72,7 +79,9 @@ CREATE TABLE items (
   next_steps            TEXT NOT NULL DEFAULT '[]',  -- JSON [{id,text,done}]
   note                  TEXT,                        -- 备注
   my_day_date           TEXT,                        -- 加进「我的一天」的那天，次日自动失效
-  repeat_rule           TEXT                         -- JSON，如 {"kind":"weekly"}；不同步
+  repeat_rule           TEXT,                        -- JSON，如 {"kind":"weekly"}；不同步
+  -- 归属（v2 新增）：'work' 工程 / 'daily' 日常，界面再显示成中文。问题一律归工程。
+  domain                TEXT NOT NULL DEFAULT 'work' CHECK (domain IN ('work','daily') AND (canonical_type <> 'SITE_ISSUE' OR domain = 'work'))
 );
 
 CREATE INDEX idx_items_type_status ON items (canonical_type, canonical_status);
@@ -158,7 +167,7 @@ CREATE TABLE meta (
 );
 
 INSERT INTO meta (k, v) VALUES
-  ('schema_version',   '1'),
+  ('schema_version',   '2'),
   ('protocol_version', '1.1'),
   ('contract_version', '2');
 

@@ -353,6 +353,10 @@ export function newItem(
     tags: [],
     priority: 'normal',
     myDayDate: input.myDayDate,
+    /* 归属（本地字段，不同步）。本批创建时不开放选择，三类一律「工程」。
+     * 问题无论将来开不开放选择都只能是工程——库里的列级 CHECK 兜同一条，
+     * 以后给 input 加归属时，SITE_ISSUE 仍须强制成 'work'。 */
+    domain: 'work',
     timeline: [],
   }
 

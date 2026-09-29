@@ -35,7 +35,7 @@ test('backup uses SQLite backup, verifies the result, separates manual and autom
     assert.equal(readdirSync(join(dir, '备份', '手动')).length, 1)
     const check = openDb(manualFile, { readonly: true })
     assert.equal(check.get<{ integrity_check: string }>('PRAGMA integrity_check')?.integrity_check, 'ok')
-    assert.equal(check.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")?.v, '1')
+    assert.equal(check.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")?.v, '2')
     check.close()
 
     const automatic = await service.runAutomatic()
