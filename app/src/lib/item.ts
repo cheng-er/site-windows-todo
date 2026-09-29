@@ -2,6 +2,9 @@
 
 import type { CanonicalStatus, Item, RepeatRule, TimelineEntry } from '../types'
 import { STATUS_LABEL } from '../types'
+import {
+  businessDateTimeParts, businessReminderInstant, parseReminderInstant,
+} from '@core/domain/date.ts'
 import { addDays, addMonths, today } from './date'
 
 let seq = 0
@@ -78,15 +81,161 @@ export function setField<K extends keyof Item>(item: Item, key: K, value: Item[K
   return { ...item, [key]: value, updatedAtMs: Date.now() }
 }
 
-export function isInMyDay(item: Item): boolean {
-  return item.myDayDate === today()
+/** 「安排在这一天」。安排日就是 my_day_date——普通日期语义，
+ *  不再「次日自动失效」（P1 批次 4）。判定用业务日，不看机器时区。 */
+export function isInMyDay(item: Item, day = today()): boolean {
+  return item.myDayDate === day
 }
 
-/** 我的一天：次日自动清空——判定用业务日，不用自然时间，
- *  所以应用连开几天不重启也会自己切。 */
+/** 没排在今天就排到今天；排在今天就撤成「不安排」。 */
 export function toggleMyDay(item: Item): Item {
   return { ...item, myDayDate: isInMyDay(item) ? undefined : today(), updatedAtMs: Date.now() }
 }
+
+const WEEK = '日一二三四五六'
+
+/** 安排日的短标签：`今天 9/30`、`明天 10/1`、`10月5日 周一`；没安排 → null。 */
+export function planLabel(d: string | undefined, t = today()): string | null {
+  if (!d) return null
+  const md = `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
+  if (d === t) return `今天 ${md}`
+  if (d === addDays(t, 1)) return `明天 ${md}`
+  const w = new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))).getDay()
+  return `${Number(d.slice(5, 7))}月${Number(d.slice(8, 10))}日 周${WEEK[w]}`
+}
+
+/** 提醒落在哪个业务日；没有或解析不出 → null。 */
+export function reminderDay(item: Item): string | null {
+  if (!item.remindAt) return null
+  const inst = parseReminderInstant(item.remindAt)
+  return inst === null ? null : businessDateTimeParts(inst).date
+}
+
+/** 改安排日的乐观补丁——和 core domain 的 setPlanDate 同一份规则：
+ *  提醒在原安排日那天的跟着挪（钟点不变），其余不动。权威结果以 main 返回为准。 */
+export function planDatePatch(item: Item, date: string | undefined): Item {
+  const next: Partial<Item> = { myDayDate: date, updatedAtMs: Date.now() }
+  if (date && item.myDayDate) {
+    const day = reminderDay(item)
+    if (day && day === item.myDayDate && item.remindAt) {
+      const inst = parseReminderInstant(item.remindAt)
+      if (inst !== null) {
+        const at = businessDateTimeParts(inst)
+        next.remindAt = businessReminderInstant(date, at.hour, at.minute)
+      }
+    }
+  }
+  return { ...item, ...next, timeline: push(item, 'note', date ? `安排日改为 ${date}` : '改为不安排') }
+}
+
+/** 提醒小标：今天 → `15:00`；明天 → `明天 9:00`；别的日子 → `10/3 9:00`。
+ *  初验提的：小标只写「已设提醒」等于没信息——把钟点带上。 */
+export function remindChip(item: Item, t = today()): string | null {
+  if (!item.remindAt) return null
+  const inst = parseReminderInstant(item.remindAt)
+  if (inst === null) return null
+  const p = businessDateTimeParts(inst)
+  const hm = `${p.hour}:${String(p.minute).padStart(2, '0')}`
+  if (p.date === t) return hm
+  if (p.date === addDays(t, 1)) return `明天 ${hm}`
+  return `${Number(p.date.slice(5, 7))}/${Number(p.date.slice(8, 10))} ${hm}`
+}
+
+/** `9/28` 式短日期。 */
+export function md(d: string): string {
+  return `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
+}
+
+/* ── 延期（P1 批次 4 阶段 B，任务单 §3.5）──────────────────── */
+
+/** 快捷原因。选「其他」或没选 → 必须写自由说明（domain 同一条规则）。 */
+export const DELAY_REASONS = ['等材料', '等别人回复', '天气', '图纸变更', '插了急事', '其他'] as const
+
+/** 延期记录：timeline 里 action='delay' 的那条，content 是结构化 JSON。 */
+export interface DelayRecord {
+  fromDue: string
+  toDue: string | null
+  reason: string | null
+  note: string
+  trigger: 'plan' | 'due'
+}
+
+export function delayOf(content: string): DelayRecord | null {
+  try {
+    const c = JSON.parse(content) as Record<string, unknown>
+    if (typeof c['fromDue'] !== 'string') return null
+    return {
+      fromDue: c['fromDue'],
+      toDue: typeof c['toDue'] === 'string' ? c['toDue'] : null,
+      reason: typeof c['reason'] === 'string' ? c['reason'] : null,
+      note: typeof c['note'] === 'string' ? c['note'] : '',
+      trigger: c['trigger'] === 'plan' ? 'plan' : 'due',
+    }
+  } catch { return null }
+}
+
+/** 改安排日构不构成延期：原就有截止日，且新安排日晚于它。 */
+export function isDelayPlan(item: Item, plan: string | null): boolean {
+  return !!item.dueAt && !!plan && plan > item.dueAt
+}
+/** 改截止日构不构成延期：原就有截止日，往后改或清空（提前、不变都不是）。 */
+export function isDelayDue(item: Item, due: string | null | undefined): boolean {
+  return !!item.dueAt && (due === null || due === undefined || due > item.dueAt)
+}
+
+/** `items.delay` 的入参（与 core DelayArgs 同形，app 侧不引 core 的内部类型）。 */
+export interface DelayInput {
+  trigger: 'plan' | 'due'
+  toDue: string | null
+  planDate?: string | null
+  reason: string | null
+  note: string
+}
+
+/** 延期确认的乐观补丁——和 core domain 的 delay 同一份规则
+ *  （截止日、plan 支路的安排日与提醒平移）。延期记录本身等权威返回——
+ *  `items.delays` 那一路会随后刷新。 */
+export function delayPatch(item: Item, args: DelayInput): Item {
+  const next: Partial<Item> = { dueAt: args.toDue ?? undefined, updatedAtMs: Date.now() }
+  if (args.trigger === 'plan' && args.planDate) {
+    next.myDayDate = args.planDate
+    const day = reminderDay(item)
+    if (day && day === item.myDayDate && item.remindAt) {
+      const inst = parseReminderInstant(item.remindAt)
+      if (inst !== null) {
+        const at = businessDateTimeParts(inst)
+        next.remindAt = businessReminderInstant(args.planDate, at.hour, at.minute)
+      }
+    }
+  }
+  const content = JSON.stringify({
+    fromDue: item.dueAt ?? null, toDue: args.toDue,
+    reason: args.reason, note: args.note.trim(), trigger: args.trigger,
+  })
+  return { ...item, ...next, timeline: push(item, 'delay', content) }
+}
+
+/** 「要做」的排序：重要且紧急 → 重要 → 紧急 → 其他。
+ *  紧急 = 截止日不晚于明天（含已逾期）；重要 = 高优先级。
+ *  组内先按截止日（无截止排最后），再按创建时间。 */
+export function myDaySort(list: Item[], t = today()): Item[] {
+  const urgentEdge = addDays(t, 1)
+  const rank = (it: Item): number => {
+    const important = it.priority === 'high'
+    const urgent = !!it.dueAt && it.dueAt <= urgentEdge
+    return important && urgent ? 0 : important ? 1 : urgent ? 2 : 3
+  }
+  return [...list].sort((a, b) =>
+    rank(a) - rank(b)
+    || (a.dueAt ?? '9999-12-31').localeCompare(b.dueAt ?? '9999-12-31')
+    || a.createdAtMs - b.createdAtMs)
+}
+
+/** 归属标签（眉题、分段选择共用）。`all` 是「两边一起看」，不是库里的第三值。 */
+export const DOMAIN_LABEL: Record<'work' | 'daily' | 'all', string> = {
+  work: '工程', daily: '日常', all: '全部',
+}
+export type DomainSel = keyof typeof DOMAIN_LABEL
 
 export function newItem(type: Item['type'], text: string): Item {
   const now = Date.now()

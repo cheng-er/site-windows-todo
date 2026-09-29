@@ -9,11 +9,11 @@
  */
 
 import type { Db } from '../db.ts'
-import type { Item, TimelineEntry, CanonicalStatus, BatchOp, Priority } from '../types.ts'
+import type { Item, TimelineEntry, CanonicalStatus, BatchOp, ItemDomain, Priority } from '../types.ts'
 import type { Env, ItemChange } from '../domain/item.ts'
 import {
-  DomainError, toggleDone, setStatus, toggleMyDay,
-  patchItem, newItem, deleteItem, type ItemPatch,
+  DomainError, toggleDone, setStatus, toggleMyDay, setPlanDate, setDomain,
+  patchItem, newItem, deleteItem, delay, type DelayArgs, type ItemPatch,
 } from '../domain/item.ts'
 import { rowToItem, FIELD_TO_COLUMN, toSqlValue, toLogValue, type ItemRow } from './mapper.ts'
 
@@ -131,8 +131,32 @@ export class ItemService {
     return this.#apply(id, (item, env) => toggleMyDay(item, env))
   }
 
+  /** 安排日：设成任何一天，或 null = 不安排。提醒跟随的规则在 domain。 */
+  setPlanDate(id: string, date: string | null): WriteResult {
+    return this.#apply(id, (item, env) => setPlanDate(item, date, env))
+  }
+
+  /** 归属：工程 / 日常。纯本地字段，问题强制工程。 */
+  setDomain(id: string, domain: ItemDomain): WriteResult {
+    return this.#apply(id, (item, env) => setDomain(item, domain, env))
+  }
+
   patch(id: string, p: ItemPatch): WriteResult {
     return this.#apply(id, (item, env) => patchItem(item, p, env))
+  }
+
+  /** 延期（阶段 B）。四条事务落笔见 domain.delay 的注释。 */
+  delay(id: string, args: DelayArgs): WriteResult {
+    return this.#apply(id, (item, env) => delay(item, args, env))
+  }
+
+  /** 本地延期记录（详情页「延期记录」节、统计页「延期原因」用）。
+   *  timeline 里 action='delay' 的行，content 是结构化 JSON——
+   *  只读，不组成 Item.timeline 返回，免得列表载荷翻几番。 */
+  delays(): { itemId: string; atMs: number; content: string }[] {
+    return this.#db.all<{ item_id: string; at_ms: number; content: string }>(
+      `SELECT item_id, at_ms, content FROM timeline WHERE action = 'delay' ORDER BY at_ms, id`,
+    ).map(r => ({ itemId: r.item_id, atMs: r.at_ms, content: r.content }))
   }
 
   /**
@@ -241,16 +265,11 @@ export class ItemService {
     return { done, failed, revision: this.#revision }
   }
 
-  /** 加进「我的一天」。**幂等的 set**，已经在里面的不会被移出去。 */
+  /** 加进「我的一天」= 安排日设为今天（P1 批次 4）。走 setPlanDate，
+   *  提醒平移、时间线、发件箱规则都和单条改日一致——幂等的 set，
+   *  已经排在今天的照旧 NO_CHANGE。 */
   #setMyDay(id: string): WriteResult {
-    return this.#apply(id, (item, env) => {
-      if (item.myDayDate === env.today) throw new DomainError('NO_CHANGE', '已经在我的一天里')
-      return {
-        patch: { myDayDate: env.today, updatedAtMs: env.nowMs },
-        timeline: { action: 'note', content: '加入我的一天' },
-        outbox: [],
-      }
-    })
+    return this.#apply(id, (item, env) => setPlanDate(item, env.today, env))
   }
 
   /* `domain` **显式写入** `newItem` 给的值，不靠列默认值：
@@ -289,8 +308,12 @@ export class ItemService {
       const before = this.get(id)          // 事务内读，避免读到一半被改
       const change = compute(before, env)
 
-      this.#writePatch(id, before, change, env)
-      this.#writeTimeline(id, change, env)
+      /* linkBatch：延期记录要和这次字段改动共用同一个批次号。
+       * timeline 没有 batch 列，把批次号写进它的 event_id，
+       * 审计时和 edit_log.batch_id 对得上（任务单 §3.5）。 */
+      const batch = change.timeline.linkBatch ? this.#ids.batch() : undefined
+      this.#writePatch(id, before, change, env, batch)
+      this.#writeTimeline(id, change, env, batch)
       this.#writeOutbox(id, change, env)
 
       return this.get(id)                  // 返回**权威**版本，不是计算出来的猜测
@@ -300,13 +323,13 @@ export class ItemService {
     return { item, revision: this.#revision }
   }
 
-  #writePatch(id: string, before: Item, change: ItemChange, env: Env): void {
+  #writePatch(id: string, before: Item, change: ItemChange, env: Env, sharedBatch?: string): void {
     const entries = Object.entries(change.patch)
     if (entries.length === 0) return
 
     const sets: string[] = []
     const args: (string | number | null)[] = []
-    const batch = this.#ids.batch()
+    const batch = sharedBatch ?? this.#ids.batch()
 
     for (const [field, value] of entries) {
       const col = FIELD_TO_COLUMN[field]
@@ -327,10 +350,10 @@ export class ItemService {
     this.#db.run(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`, ...args)
   }
 
-  #writeTimeline(id: string, change: ItemChange, env: Env): void {
+  #writeTimeline(id: string, change: ItemChange, env: Env, sharedBatch?: string): void {
     this.#db.run(
       'INSERT INTO timeline (item_id, at_ms, action, content, event_id) VALUES (?, ?, ?, ?, ?)',
-      id, env.nowMs, change.timeline.action, change.timeline.content, this.#ids.timeline(),
+      id, env.nowMs, change.timeline.action, change.timeline.content, sharedBatch ?? this.#ids.timeline(),
     )
   }
 

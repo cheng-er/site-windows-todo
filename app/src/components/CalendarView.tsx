@@ -10,9 +10,11 @@ const MAX_CHIPS = 3
  *  问题/待办按截止日落格，记录按业务日落格——没有截止的待办不出现在日历里，
  *  这跟「计划内」那个智能列表是同一条规则，免得两处口径不一致。 */
 export function CalendarView({
-  items, selectedId, onSelect,
+  items, selectedId, onSelect, domainLabel,
 }: {
   items: Item[]
+  /** 当前归属的中文名——进眉题副行，如「工程 · 本月 7 条」 */
+  domainLabel?: string
   selectedId: string | null
   onSelect: (id: string) => void
 }) {
@@ -62,7 +64,7 @@ export function CalendarView({
         <div className="listpane-head-top">
           <div>
             <h1 className="num">{cursor.slice(0, 4)} 年 {Number(cursor.slice(5, 7))} 月</h1>
-            <div className="sub">本月 {total} 条 · 问题与待办按截止日，记录按业务日</div>
+            <div className="sub">{domainLabel ? `${domainLabel} · ` : ''}本月 {total} 条 · 问题与待办按截止日，记录按业务日</div>
           </div>
           <div className="head-tools">
             <button className="tool" onClick={() => setCursor(addMonths(cursor, -1))} aria-label="上个月">‹</button>

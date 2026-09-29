@@ -163,7 +163,8 @@ describe('图标栏：每个页面', () => {
     await ready()
     expect(railBtn('我的一天')).toHaveAttribute('aria-current', 'page')
     expect(h1()).toHaveTextContent(dayTitle(today()))
-    expect(screen.getByText(`第 ${isoWeek(today())} 周`)).toBeInTheDocument()
+    /* 眉题带当前归属：「工程 · 第 N 周」 */
+    expect(screen.getByText(new RegExp(`工程 · 第 ${isoWeek(today())} 周`))).toBeInTheDocument()
     const heading = screen.getByRole('heading', { level: 2, name: /要做/ })
     expect(heading).toBeInTheDocument()
     expect(heading).toHaveClass('h2row')
@@ -199,7 +200,8 @@ describe('图标栏：每个页面', () => {
 
   test('没有索引内容的页面整列不显示，也没有收起按钮', async () => {
     await ready()
-    for (const name of ['我的一天', '日历', '统计', '找回']) {
+    /* 我的一天现在有索引（月历+日志），不在这份名单里 */
+    for (const name of ['日历', '统计', '找回']) {
       fireEvent.click(railBtn(name))
       await waitFor(() => expect(railBtn(name)).toHaveAttribute('aria-current', 'page'))
       expect(document.querySelector('.idx')).toBeNull()
@@ -217,7 +219,6 @@ describe('索引栏：全部事项的每一项', () => {
     ['待办', '待办', 'WORK_TASK'],
     ['问题', '问题', 'SITE_ISSUE'],
     ['记录', '记录', 'WORK_NOTE'],
-    ['今天', '今天', 'today'],
     ['计划内', '计划内', 'plan'],
   ] as const)('点「%s」：标题换成「%s」、带 aria-current、记进偏好', async (label, title, view) => {
     await ready({ page: 'all', view: label === '全部' ? 'WORK_TASK' : 'all' })
@@ -278,11 +279,16 @@ describe('旧的界面偏好落到新页面', () => {
     expect(h1()).toHaveTextContent(dayTitle(today()))
   })
 
+  test('旧的「列表 + today」→ 我的一天', async () => {
+    await ready({ page: 'list', view: 'today' })
+    expect(railBtn('我的一天')).toHaveAttribute('aria-current', 'page')
+    expect(h1()).toHaveTextContent(dayTitle(today()))
+  })
+
   test.each([
     ['SITE_ISSUE', '问题'],
     ['WORK_TASK', '待办'],
     ['WORK_NOTE', '记录'],
-    ['today', '今天'],
     ['plan', '计划内'],
     ['all', '全部'],
   ] as const)('旧的「列表 + %s」→ 全部事项下的「%s」', async (view, label) => {

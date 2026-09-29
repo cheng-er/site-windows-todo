@@ -78,7 +78,7 @@ CREATE TABLE items (
   tags                  TEXT NOT NULL DEFAULT '[]',  -- JSON 数组
   next_steps            TEXT NOT NULL DEFAULT '[]',  -- JSON [{id,text,done}]
   note                  TEXT,                        -- 备注
-  my_day_date           TEXT,                        -- 加进「我的一天」的那天，次日自动失效
+  my_day_date           TEXT,                        -- 安排日（哪天做这件事）；普通日期，不自动失效
   repeat_rule           TEXT,                        -- JSON，如 {"kind":"weekly"}；不同步
   -- 归属（v2 新增）：'work' 工程 / 'daily' 日常，界面再显示成中文。问题一律归工程。
   domain                TEXT NOT NULL DEFAULT 'work' CHECK (domain IN ('work','daily') AND (canonical_type <> 'SITE_ISSUE' OR domain = 'work'))
@@ -95,7 +95,7 @@ CREATE TABLE timeline (
   id        INTEGER PRIMARY KEY AUTOINCREMENT,
   item_id   TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
   at_ms     INTEGER NOT NULL,
-  action    TEXT NOT NULL,      -- create | status | note | append_photo | due | remind
+  action    TEXT NOT NULL,      -- create | status | note | append_photo | due | remind | delay
   content   TEXT NOT NULL DEFAULT '',
   event_id  TEXT                -- 同步事件去重用
 );

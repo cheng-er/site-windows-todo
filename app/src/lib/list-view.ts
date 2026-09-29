@@ -1,7 +1,7 @@
 import type { CanonicalType, ViewKey } from '../types'
 
 export const VIEW_TITLE: Record<ViewKey, string> = {
-  myday: '我的一天', today: '今天', plan: '计划内', all: '全部',
+  myday: '我的一天', plan: '计划内', all: '全部',
   SITE_ISSUE: '问题', WORK_TASK: '待办', WORK_NOTE: '记录',
 }
 

@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import type { Item, Severity } from '../types'
 import { ISSUE_CATEGORIES, SEVERITY_LABEL, closable } from '../types'
 import { parse, today } from '../lib/date'
+import { delayOf } from '../lib/item'
+import type { DelayRow } from '../lib/queries'
 
 /* 图表决策记录（改之前先读）：
  *
@@ -22,14 +24,16 @@ const MS_DAY = 864e5
 
 type Bar = { key: string; label: string; value: number; sub?: string; dot?: Severity }
 
-function HBars({ title, bars, note }: { title: string; bars: Bar[]; note?: string }) {
+function HBars({ title, bars, note, emptyText = '还没有数据' }: {
+  title: string; bars: Bar[]; note?: string; emptyText?: string
+}) {
   const max = Math.max(1, ...bars.map(b => b.value))
   const empty = bars.every(b => b.value === 0)
   return (
     <section className="chart-card">
       <h2 className="chart-title">{title}</h2>
       {empty ? (
-        <div className="chart-empty">还没有数据</div>
+        <div className="chart-empty">{emptyText}</div>
       ) : (
         <div className="hbars">
           {bars.map(b => (
@@ -51,7 +55,12 @@ function HBars({ title, bars, note }: { title: string; bars: Bar[]; note?: strin
   )
 }
 
-export function StatsView({ items }: { items: Item[] }) {
+export function StatsView({ items, domainLabel, delays = [] }: {
+  items: Item[]
+  domainLabel?: string
+  /** 本地延期记录（`items.delays`）。远程页没有这一路，传空即可。 */
+  delays?: DelayRow[]
+}) {
   const [tableView, setTableView] = useState(false)
   const t = today()
 
@@ -100,8 +109,25 @@ export function StatsView({ items }: { items: Item[] }) {
       })) as Bar[],
       weeks,
       issuesTotal: issues.length,
+      /* 延期原因（近 30 天）：只数当前归属池里的事。
+       * 「其他」和只写了说明没选原因的，都归进「其他」（§3.5）。 */
+      ...(() => {
+        const since = parse(t).getTime() - 30 * MS_DAY
+        const ids = new Set(items.map(i => i.id))
+        const recent = delays.filter(d => ids.has(d.itemId) && d.atMs >= since)
+        const byReason = new Map<string, number>()
+        for (const d of recent) {
+          const r = delayOf(d.content)
+          const key = r?.reason && r.reason !== '其他' ? r.reason : '其他'
+          byReason.set(key, (byReason.get(key) ?? 0) + 1)
+        }
+        const bars = [...byReason.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .map(([key, value]) => ({ key, label: key, value }))
+        return { delayTotal: recent.length, byDelayReason: bars as Bar[] }
+      })(),
     }
-  }, [items, t])
+  }, [items, t, delays])
 
   const wMax = Math.max(1, ...s.weeks.flatMap(w => [w.created, w.closed]))
   const lastIdx = s.weeks.length - 1
@@ -112,7 +138,7 @@ export function StatsView({ items }: { items: Item[] }) {
         <div className="listpane-head-top">
           <div>
             <h1>统计</h1>
-            <div className="sub">全部事项概览</div>
+            <div className="sub">{domainLabel ? `${domainLabel} · ` : ''}全部事项概览</div>
           </div>
           <div className="head-tools">
             <button className="tool" aria-pressed={tableView} onClick={() => setTableView(v => !v)}>
@@ -175,6 +201,10 @@ export function StatsView({ items }: { items: Item[] }) {
               note={`共 ${s.issuesTotal} 条问题。分类是必填项，会同步到手机。`} />
             <HBars title="问题按严重度" bars={s.bySeverity}
               note="严重度只存在这台电脑上，不同步到手机。" />
+            {/* 延期原因（§3.5）：本地审计口径——记录不同步，所以这里明说在哪台机器上 */}
+            <HBars title={`延期原因（近 30 天 ${s.delayTotal} 次）`} bars={s.byDelayReason}
+              emptyText="近 30 天没有延期"
+              note="只写了说明、没选快捷项的算进「其他」。延期记录只存在这台电脑上。" />
 
             {/* ── 两序列：图例常驻 + 固定左右顺序 + hover 读数，不靠颜色单打 ── */}
             <section className="chart-card">

@@ -15,11 +15,17 @@ const WEEK = ['一', '二', '三', '四', '五', '六', '日']
  * 日期选择器
  * ============================================================ */
 export function DatePicker({
-  value, onPick, onClear,
+  value, onPick, onClear, clearLabel = '清除截止日期', min, lateAfter,
 }: {
   value?: string
   onPick: (d: string) => void
-  onClear: () => void
+  /** 不传 = 不提供清除入口（延期弹窗的 plan 支路必须留一个日子） */
+  onClear?: () => void
+  clearLabel?: string
+  /** 早于它的日子不可选（延期弹窗里新截止日的下限） */
+  min?: string
+  /** 安排日语境：晚于这个截止日的日子在格子上标「算延期」 */
+  lateAfter?: string
 }) {
   const t = today()
   const [cursor, setCursor] = useState(() => (value ?? t).slice(0, 7) + '-01')
@@ -67,16 +73,18 @@ export function DatePicker({
           : (
             <button
               key={d}
-              className={`cal-day${d === value ? ' picked' : ''}${d === t ? ' today' : ''}${d < t ? ' past' : ''}`}
+              className={`cal-day${d === value ? ' picked' : ''}${d === t ? ' today' : ''}${d < t ? ' past' : ''}${lateAfter && d > lateAfter ? ' late' : ''}`}
               onClick={() => onPick(d)}
+              disabled={!!min && d < min}
+              title={lateAfter && d > lateAfter ? '挪到这天算延期' : undefined}
               aria-pressed={d === value}
             >{Number(d.slice(8, 10))}</button>
           ))}
       </div>
 
-      {value && (
+      {value && onClear && (
         <div className="picker-foot">
-          <button className="linkish" onClick={onClear}>清除截止日期</button>
+          <button className="linkish" onClick={onClear}>{clearLabel}</button>
         </div>
       )}
     </div>
@@ -84,8 +92,80 @@ export function DatePicker({
 }
 
 /* ============================================================
- * 重复
+ * 安排日（我的一天）
  * ============================================================ */
+/** 安排日选择器：快捷日 + 「选日期…」换到日历 + 「不安排」。
+ *
+ *  P1-4 起「安排日」是个普通的日期字段（my_day_date），不再是
+ *  「今天 = 今晚过期的成员标记」。过去的日子也能选——写在纸上时，
+ *  「把它排回某个过去的某一天」并不需要被拦住。 */
+export function PlanPicker({
+  value, onPick, dueAt,
+}: {
+  /** 当前安排日（YYYY-MM-DD）；undefined = 没安排 */
+  value?: string
+  onPick: (d: string | null) => void
+  /** 事项当前截止日：晚于它的安排日算延期，选项带「算延期」标注（§3.5） */
+  dueAt?: string
+}) {
+  const t = today()
+  const [cal, setCal] = useState(false)
+  const late = (d: string) => !!dueAt && d > dueAt
+
+  if (cal) {
+    return (
+      <DatePicker
+        value={value}
+        onPick={d => onPick(d)}
+        onClear={() => onPick(null)}
+        clearLabel="不安排"
+        lateAfter={dueAt}
+      />
+    )
+  }
+
+  const nextMonday = addDays(t, ((8 - parse(t).getDay()) % 7) || 7)
+  const quick = [
+    { label: '今天', d: t },
+    { label: '明天', d: addDays(t, 1) },
+    { label: '后天', d: addDays(t, 2) },
+    { label: '下周一', d: nextMonday },
+  ]
+  const quickDays = new Set(quick.map(q => q.d))
+
+  return (
+    <div className="picker">
+      <div className="picker-list">
+        {value && !quickDays.has(value) && (
+          <button aria-pressed="true" onClick={() => onPick(value)}>
+            <span>已安排</span>
+            <span className="hint num">{Number(value.slice(5, 7))}/{Number(value.slice(8, 10))}</span>
+            <span className="tick">✓</span>
+          </button>
+        )}
+        {quick.map(q => (
+          <button key={q.label} onClick={() => onPick(q.d)} aria-pressed={value === q.d}>
+            <span>{q.label}</span>
+            <span className="hint num">{Number(q.d.slice(5, 7))}/{Number(q.d.slice(8, 10))}</span>
+            {late(q.d) && <span className="late">算延期</span>}
+            {value === q.d && <span className="tick">✓</span>}
+          </button>
+        ))}
+        <button onClick={() => setCal(true)}>
+          <span>选日期…</span>
+        </button>
+        <button onClick={() => onPick(null)} aria-pressed={!value}>
+          <span>不安排</span>
+          {!value && <span className="tick">✓</span>}
+        </button>
+      </div>
+      <div className="picker-note">
+        提醒跟着安排日走：在同一天的会平移过去，在别的不动。
+        {dueAt && '晚于截止日的安排日算延期，要留说明。'}
+      </div>
+    </div>
+  )
+}
 const PRESETS: { label: string; rule?: RepeatRule }[] = [
   { label: '不重复' },
   { label: '每天', rule: { kind: 'daily' } },

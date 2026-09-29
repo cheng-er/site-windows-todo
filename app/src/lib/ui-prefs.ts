@@ -17,8 +17,11 @@ import { hasBridge } from './ipc-transport'
 export interface UiPrefs {
   theme?: 'light' | 'dark' | 'system'
   page?: 'myday' | 'calendar' | 'all' | 'stats' | 'find' | 'settings' | 'list'
+  /** `today` 只读不写：旧文件里读得出，由 resolveNav 落到「我的一天」 */
   view?: 'myday' | 'today' | 'plan' | 'all' | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'
   indexCollapsed?: boolean
+  /** 当前看着哪一边。没存过 = 工程。 */
+  domain?: 'work' | 'daily' | 'all'
 }
 
 export interface UiPrefsSnapshot {
@@ -44,12 +47,13 @@ export async function loadUiPrefs(): Promise<UiPrefsSnapshot> {
   }
 }
 
-type StringKey = 'theme' | 'page' | 'view'
+type StringKey = 'theme' | 'page' | 'view' | 'domain'
 
 const VALID: Record<StringKey, ReadonlySet<string>> = {
   theme: new Set(['light', 'dark', 'system']),
   page: new Set(['myday', 'calendar', 'all', 'stats', 'find', 'settings', 'list']),
   view: new Set(['myday', 'today', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE']),
+  domain: new Set(['work', 'daily', 'all']),
 }
 
 /* main 已经校验过一遍，但 renderer 拿它来驱动状态，自己再滤一层：
@@ -76,8 +80,9 @@ let failWarned = false
  *  main 侧是同步落盘：返回 ok:false 就是真的没写进去。 */
 export function saveUiPrefs(patch: UiPrefs, fail: (message: string) => void): void {
   const clean = sanitizePrefs(patch)
-  /* 旧值 list 只读不写：新界面不会产生它，万一混进来也不往 main 送 */
+  /* 旧值只读不写：新界面不会产生它们，万一混进来也不往 main 送 */
   if (clean.page === 'list') delete clean.page
+  if (clean.view === 'today') delete clean.view
   if (Object.keys(clean).length === 0) return
   if (!hasBridge() || !window.api) return
   void (async () => {

@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import type { CanonicalStatus, Item, IssueCategory, Severity } from '../types'
+import type { CanonicalStatus, Item, IssueCategory, ItemDomain, Severity } from '../types'
 import type { ItemPatch } from '@core/domain/item.ts'
-import { formatBusinessDateTime } from '@core/domain/date.ts'
+import { businessDateTimeParts, formatBusinessDateTime } from '@core/domain/date.ts'
 import { ISSUE_CATEGORIES, SEVERITY_LABEL, STATUS_LABEL, TYPE_LABEL, closable } from '../types'
-import { isInMyDay, repeatLabel } from '../lib/item'
+import { DOMAIN_LABEL, delayOf, isDelayDue, md, planLabel, repeatLabel, type DelayRecord } from '../lib/item'
+import { addDays, today } from '../lib/date'
 import { IconCheck } from './icons'
 import { CompletionButton, type CompletionHandle } from './CompletionButton'
 import { Popover, ConfirmDialog } from './Popover'
-import { DatePicker, RepeatPicker, RemindPicker, dueLabel, remindLabel } from './pickers'
+import { DatePicker, PlanPicker, RepeatPicker, RemindPicker, dueLabel, remindLabel } from './pickers'
 import { PhotoThumb } from './PhotoImage'
 import { isComposing } from '../lib/ime'
 
-type PickerKind = 'due' | 'repeat' | 'remind'
+type PickerKind = 'due' | 'repeat' | 'remind' | 'plan'
 
 const stamp = formatBusinessDateTime
 
@@ -150,19 +151,25 @@ function useDraft(
 }
 
 export function DetailPane({
-  item, onPatch, onToggle, onStatus, onToggleMyDay, onDelete, onOpenPhoto, onClose, drafts,
+  item, onPatch, onToggle, onStatus, onPlanDate, onDomain, onDelay, onDelete, onOpenPhoto, onClose, drafts, delays = [],
 }: {
   item: Item | null
   onPatch: (patch: ItemPatch, label: string) => Promise<boolean>
   onToggle: () => void
   onStatus: (s: CanonicalStatus) => void
-  onToggleMyDay: () => void
+  /** 改安排日；null = 不安排 */
+  onPlanDate: (d: string | null) => void
+  onDomain: (d: ItemDomain) => void
+  /** 截止日往后改或清空 → 走延期弹窗（§3.5）。不传 = 本地不拦（远程页没有延期记录）。 */
+  onDelay?: (newDue: string | null) => void
   onDelete: () => void
   onOpenPhoto: (i: number) => void
   onClose: () => void
   /** 失败草稿存档（会话级，按 `id:字段` 隔离）。归 App 持有——
    *  关掉详情、切条目都不该把它弄丢。 */
   drafts: DraftStore
+  /** 这条的延期记录（新→旧序），来自 `items.delays` */
+  delays?: { atMs: number; rec: DelayRecord }[]
 }) {
   /* 无选中时整块不渲染——M1 之后详情栏跟随选中态，不再常驻占位。 */
   if (!item) return null
@@ -182,27 +189,50 @@ export function DetailPane({
         onPatch={onPatch}
         onToggle={onToggle}
         onStatus={onStatus}
-        onToggleMyDay={onToggleMyDay}
+        onPlanDate={onPlanDate}
+        onDomain={onDomain}
+        onDelay={onDelay}
         onDelete={onDelete}
         onOpenPhoto={onOpenPhoto}
         drafts={drafts}
+        delays={delays}
       />
     </section>
   )
 }
 
+/** 延期记录的时间尾巴：`今天 17:40 写的`。 */
+function delayWhen(atMs: number): string {
+  const p = businessDateTimeParts(atMs)
+  const hm = `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`
+  const t = today()
+  const day = p.date === t ? '今天' : p.date === addDays(t, -1) ? '昨天' : md(p.date)
+  return `${day} ${hm} 写的`
+}
+
+/** 操作记录里 delay 条目的人话——content 是结构化 JSON，不原样摆。 */
+function timelineText(action: string, content: string): string {
+  if (action !== 'delay') return content
+  const r = delayOf(content)
+  if (!r) return '延期'
+  return `延期：截止 ${md(r.fromDue)} → ${r.toDue ? md(r.toDue) : '不设截止'}`
+}
+
 /** 详情主体：标题、细线属性行、无框小节、底栏。 */
 function DetailItem({
-  item, onPatch, onToggle, onStatus, onToggleMyDay, onDelete, onOpenPhoto, drafts,
+  item, onPatch, onToggle, onStatus, onPlanDate, onDomain, onDelay, onDelete, onOpenPhoto, drafts, delays,
 }: {
   item: Item
   onPatch: (patch: ItemPatch, label: string) => Promise<boolean>
   onToggle: () => void
   onStatus: (s: CanonicalStatus) => void
-  onToggleMyDay: () => void
+  onPlanDate: (d: string | null) => void
+  onDomain: (d: ItemDomain) => void
+  onDelay?: (newDue: string | null) => void
   onDelete: () => void
   onOpenPhoto: (i: number) => void
   drafts: DraftStore
+  delays: { atMs: number; rec: DelayRecord }[]
 }) {
   const [picker, setPicker] = useState<{ kind: PickerKind; rect: DOMRect } | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -263,6 +293,25 @@ function DetailItem({
         </div>
         {/* ── 属性：原有字段与操作均保留，按 v3 细线分行 ── */}
         <div className="props">
+          {/* 归属：问题锁死在工程——`items.setDomain` 在 domain 层就拒掉，
+              界面上不给假入口，旁边写明为什么 */}
+          {item.type === 'SITE_ISSUE' ? (
+            <div className="pr">
+              <span className="k">归属</span>
+              <span className="v">工程<span className="hint"> · 问题一律归工程</span></span>
+            </div>
+          ) : (
+            <div className="pr">
+              <span className="k">归属</span>
+              <span className="v segment">
+                {(['work', 'daily'] as ItemDomain[]).map(d => (
+                  <button key={d} aria-pressed={(item.domain ?? 'work') === d}
+                    onClick={() => onDomain(d)}>{DOMAIN_LABEL[d]}</button>
+                ))}
+              </span>
+            </div>
+          )}
+
           {!isNote && (
             <div className="pr">
               <span className="k">状态</span>
@@ -314,10 +363,10 @@ function DetailItem({
                 <span className={`v${item.remindAt ? '' : ' placeholder'}`}>{remindLabel(item.remindAt)}</span>
               </button>
 
-              <button className="pr" onClick={onToggleMyDay}>
-                <span className="k">我的一天</span>
-                <span className={`v${isInMyDay(item) ? '' : ' placeholder'}`}>
-                  {isInMyDay(item) ? '已加入 · 点此移出' : '加到我的一天'}
+              <button className="pr" onClick={open('plan')}>
+                <span className="k">安排日</span>
+                <span className={`v${item.myDayDate ? '' : ' placeholder'}`}>
+                  {planLabel(item.myDayDate) ?? '没安排'}
                 </span>
               </button>
             </>
@@ -417,6 +466,21 @@ function DetailItem({
           </section>
         )}
 
+        {/* ── 延期记录（§3.5）：延期说明只在这台电脑上，手机只看到新截止日。 ── */}
+        {!isNote && delays.length > 0 && (
+          <section className="dsec">
+            <h4>延期记录<small className="num">{delays.length} 次</small></h4>
+            {delays.map(d => (
+              <div className="dly" key={d.atMs}>
+                <b>截止 {md(d.rec.fromDue)} → {d.rec.toDue ? md(d.rec.toDue) : '不设截止'}</b>
+                <span>{d.rec.reason}{d.rec.reason && d.rec.note ? '：' : ''}{d.rec.note}</span>
+                <span />
+                <span className="dly-at num">{delayWhen(d.atMs)}</span>
+              </div>
+            ))}
+          </section>
+        )}
+
         {/* ── 操作记录：默认收拢，审计信息不该日常占位。
              原生 details/summary 自带键盘开关与展开态，不必再造一套。 ── */}
         <details className="dsec detail-log">
@@ -424,7 +488,7 @@ function DetailItem({
           {[...item.timeline].reverse().slice(0, 6).map(t => (
             <div key={t.id} className="timeline-entry">
               <time>{stamp(t.atMs)}</time>
-              <span>{t.content}</span>
+              <span>{timelineText(t.action, t.content)}</span>
             </div>
           ))}
         </details>
@@ -440,8 +504,17 @@ function DetailItem({
         <Popover anchor={picker.rect} onClose={close}>
           <DatePicker
             value={item.dueAt}
-            onPick={d => { onPatch({ dueAt: d }, '修改截止'); close() }}
-            onClear={() => { onPatch({ dueAt: null }, '清除截止'); close() }}
+            /* 往后改或清空都算延期——进延期弹窗写说明；提前、不变走普通 patch */
+            onPick={d => {
+              close()
+              if (onDelay && isDelayDue(item, d)) onDelay(d)
+              else void onPatch({ dueAt: d }, '修改截止')
+            }}
+            onClear={() => {
+              close()
+              if (onDelay && item.dueAt) onDelay(null)
+              else void onPatch({ dueAt: null }, '清除截止')
+            }}
           />
         </Popover>
       )}
@@ -461,6 +534,16 @@ function DetailItem({
             value={item.remindAt}
             onPick={iso => { onPatch({ remindAt: iso }, '修改提醒'); close() }}
             onClear={() => { onPatch({ remindAt: null }, '清除提醒'); close() }}
+          />
+        </Popover>
+      )}
+
+      {picker?.kind === 'plan' && (
+        <Popover anchor={picker.rect} onClose={close}>
+          <PlanPicker
+            value={item.myDayDate}
+            dueAt={item.dueAt}
+            onPick={d => { onPlanDate(d); close() }}
           />
         </Popover>
       )}

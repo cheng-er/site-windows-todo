@@ -14,7 +14,7 @@
 export type {
   CanonicalType, CanonicalStatus, IssueCategory, Severity, Priority,
   RepeatRule, Step, TimelineAction, TimelineEntry, SyncEvent, Item,
-  Template, TemplateRow,
+  ItemDomain, Template, TemplateRow,
 } from '@core/types.ts'
 
 export {
@@ -22,7 +22,8 @@ export {
   ISSUE_CATEGORIES, CANONICAL_TYPES, CANONICAL_STATUSES, closable,
 } from '@core/types.ts'
 
-/** 左栏视图。**这个是纯界面概念，不进契约**，所以留在 app 侧。 */
+/** 左栏视图。**这个是纯界面概念，不进契约**，所以留在 app 侧。
+ *  `today` 随 P1 批次 4 撤除——旧偏好文件里的它由 resolveNav 落到「我的一天」。 */
 export type ViewKey =
-  | 'myday' | 'today' | 'plan' | 'all'
+  | 'myday' | 'plan' | 'all'
   | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'

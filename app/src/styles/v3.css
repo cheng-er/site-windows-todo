@@ -197,3 +197,180 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
   .sheet { padding-left: 20px; padding-right: 20px; }
   .sheet .row-meta .c:nth-child(n+3) { display: none; }
 }
+
+/* ── P1 批次 4：归属切换、我的一天页、月历/日志索引 ───────────────── */
+
+/* 右上角归属切换（v3 .seg）：主题按钮左边；设置页不出这组。 */
+.top-controls .seg {
+  position: fixed; top: 24px; right: 68px; z-index: 8;
+  display: flex; padding: 3px; border-radius: 999px;
+  border: 1px solid var(--rule); background: var(--canvas);
+}
+.top-controls .seg button {
+  height: 28px; padding: 0 12px; border-radius: 999px;
+  font-size: 13.5px; color: var(--ink2);
+  display: inline-flex; align-items: baseline; gap: 4px;
+}
+.top-controls .seg button[aria-pressed="true"] {
+  background: var(--onbg); color: var(--ink); box-shadow: var(--lift);
+}
+.top-controls .seg .ct { font-weight: 400; font-size: 12px; color: var(--ink3); }
+
+/* 「回到今天」压在纸页右上角（page-head 是页头块，右上即纸页右上）。 */
+.sheet .page-head { position: relative; }
+.sheet .page-head .back-today {
+  position: absolute; top: 4px; right: 0;
+  font-size: 13px; color: var(--ink3); text-decoration: none;
+}
+.sheet .page-head .back-today:hover { color: var(--ink); }
+
+/* 导语 */
+.sheet .lede { margin-top: 8px; font-size: 16px; color: var(--ink2); }
+.sheet .lede em { font-style: normal; color: var(--red); }
+
+/* 之前安排没做完的便签：纸页里、「要做」上面（v3 .sticky，移进纸页）。 */
+.sheet .sticky {
+  margin-top: 18px; padding: 14px 16px 12px; border-radius: 3px;
+  background: var(--note); color: var(--notefg); border: 1px solid var(--noteline);
+  box-shadow: 0 1px 1px rgba(90, 70, 20, .08), 0 12px 26px -12px rgba(60, 40, 10, .35);
+}
+.sheet .sticky h4 { font: 700 14.5px/1.5 var(--serif); }
+.sheet .si { display: flex; align-items: baseline; gap: 9px; margin-top: 7px; font-size: 13.5px; line-height: 1.55; }
+.sheet .si .bx {
+  width: 15px; height: 15px; flex: none; align-self: center;
+  border: 1.5px solid var(--box); border-radius: 5px;
+}
+.sheet .si .si-t { min-width: 0; flex: 1; }
+.sheet .si .si-note { flex: none; font-size: 12.5px; color: var(--ink3); }
+.sheet .sticky .linkish { display: inline-block; margin-top: 10px; font-size: 13px; color: var(--amber); text-decoration: none; }
+
+/* 「做完了」一行：勾 + 删除线、顿号连排（v3 .dn）。 */
+.sheet .dn { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13.5px; color: var(--ink3); }
+.sheet .dn svg { width: 14px; height: 14px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.6; }
+.sheet .dn s { text-decoration-color: var(--box); }
+
+/* 「记录」小节标题：和「要做」同一级 */
+.sheet .listpane-myday > h2 {
+  display: flex; align-items: baseline; gap: 10px; margin-top: 24px;
+  padding-bottom: 7px; border-bottom: 1px solid var(--rule);
+  font: 700 19px/1.5 var(--serif); color: var(--ink);
+}
+.sheet .listpane-myday > h2 small { font: 400 13px/1 var(--sans); color: var(--ink3); }
+
+/* 当天的流水记录：左宋体时间、右正文（v3 .log），整行可点开详情。 */
+.sheet .logs { margin-top: 4px; }
+.sheet .log {
+  display: grid; grid-template-columns: 48px 1fr; column-gap: 14px;
+  width: 100%; padding: 7px 0; text-align: left;
+  font-size: 15.5px; line-height: 1.75; color: var(--ink); border-radius: 8px;
+}
+.sheet .log:hover { background: var(--hover); }
+.sheet .log .at { font: 14px/1.95 var(--serif); color: var(--ink3); font-variant-numeric: tabular-nums; }
+.sheet .log .lg-text { min-width: 0; }
+.sheet .tag { margin-left: 8px; padding: 1px 7px; border-radius: 5px; font-size: 12.5px; color: var(--red); background: var(--redbg); }
+.sheet .ph-n { margin-left: 8px; display: inline-flex; align-items: center; gap: 3px; color: var(--ink3); font-size: 12.5px; vertical-align: -2px; }
+.sheet .ph-n svg.i { width: 14px; height: 14px; }
+
+/* 「我的一天」索引栏：月历 + 日志（v3 idxJournal）。 */
+.idx .mh { display: flex; align-items: center; padding: 6px 4px 8px; font: 600 15px/1.4 var(--serif); }
+.idx .mh span { margin-left: auto; display: flex; gap: 6px; color: var(--ink3); }
+.idx .mh .chev { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; color: var(--ink3); }
+.idx .mh .chev:hover { background: var(--hover); color: var(--ink); }
+.idx .mg { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 1px; text-align: center; font-size: 12.5px; }
+.idx .mg .w { height: 22px; font-size: 11.5px; font-style: normal; color: var(--ink3); display: grid; place-items: center; }
+.idx .mg .d {
+  position: relative; height: 28px; padding: 0;
+  display: grid; place-items: center; color: var(--ink2);
+  font-variant-numeric: tabular-nums; border-radius: 8px;
+}
+.idx .mg .d:hover { background: var(--hover); }
+.idx .mg .d.o { color: var(--dim); }
+.idx .mg .d span { display: grid; place-items: center; }
+.idx .mg .d.t span {
+  width: 26px; height: 26px; border-radius: 50%;
+  background: var(--btn); color: var(--btnfg); font-weight: 600;
+}
+/* 正在看的那天描一圈琥珀线；和今天的实心点能叠用 */
+.idx .mg .d.on span { outline: 1.5px solid var(--amber); outline-offset: 2px; border-radius: 50%; }
+/* 有安排或有记录的日子底下压墨点 */
+.idx .mg .d.r::after {
+  content: ''; position: absolute; bottom: 0; left: 50%; margin-left: -2px;
+  width: 4px; height: 4px; border-radius: 50%; background: var(--dot);
+}
+.idx .je { display: block; width: 100%; text-align: left; padding: 8px 10px; border-radius: 10px; }
+.idx .je:hover { background: var(--hover); }
+.idx .je.on { background: var(--onbg); box-shadow: var(--lift); }
+.idx .je b { display: block; font: 600 14.5px/1.5 var(--serif); color: var(--ink); }
+.idx .je span {
+  display: block; font-size: 13px; color: var(--ink2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ── P1 批次 4 阶段 B：延期弹窗、延期记录；初验 4 处修 ─────────── */
+
+/* 索引栏滚动条：细的、跟主题配色，平时不显眼（初验 #2）。 */
+.idx-body { scrollbar-width: thin; scrollbar-color: var(--dim) transparent; }
+.idx-body::-webkit-scrollbar { width: 6px; }
+.idx-body::-webkit-scrollbar-track { background: transparent; }
+.idx-body::-webkit-scrollbar-thumb { background: var(--dim); border-radius: 3px; }
+
+/* 右上角控件不压纸页（初验 #3 + 返工 r1）：控件固定在右上、占约 60px 高。
+ * 宽纸页（统计等）在大窗口下也会伸到控件底下，所以纸页一律从控件下方起排。 */
+.mainwrap { padding-top: 72px; }
+
+/* 改日弹层里「算延期」的标注（§3.5）。 */
+.picker-list .late { margin-left: 6px; font-size: 12px; color: var(--amber); }
+/* 月历里晚于截止日的安排日也标出来（tooltip 写全句，色点做记号）。 */
+.cal-day.late { color: var(--amber); font-weight: 600; }
+
+/* 延期弹窗（v3 .dim/.dlg）：整窗遮罩居中，不压进纸页流。 */
+.dim { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(40, 30, 15, .28); }
+:root[data-theme="dark"] .dim { background: rgba(0, 0, 0, .55); }
+.dlg {
+  width: min(600px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow-y: auto;
+  padding: 28px 32px 24px; border-radius: 18px; background: var(--sheet); box-shadow: var(--pop);
+}
+.dlg h3 { font: 700 22px/1.4 var(--serif); }
+.dlg h3 small { font: 400 13px/1 var(--sans); color: var(--ink3); }
+.dlg .sub { margin-top: 6px; color: var(--ink2); font-size: 14.5px; }
+.dlg .fl { display: flex; align-items: baseline; gap: 10px; margin-top: 20px; font-size: 13px; color: var(--ink3); }
+.dlg .fl b { font-size: 15px; font-weight: 600; color: var(--ink); }
+.dlg .fl.dis, .dlg .dis { opacity: .42; }
+.dlg .dis { pointer-events: none; }
+.dlg .chs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.dlg .ch {
+  height: 32px; display: inline-flex; align-items: center; gap: 6px;
+  padding: 0 14px; border-radius: 999px; border: 1px solid var(--rule);
+  font-size: 14px; color: var(--ink2); background: transparent;
+}
+.dlg .ch:hover { color: var(--ink); border-color: var(--dim); }
+.dlg .ch.on { background: var(--btn); color: var(--btnfg); border-color: transparent; }
+.dlg .ta {
+  display: block; width: 100%; margin-top: 10px; min-height: 60px;
+  padding: 10px 14px; border-radius: 12px; border: 1px solid var(--fline);
+  background: var(--field); font-size: 14.5px; color: var(--ink); resize: vertical;
+}
+.dlg .dl-date { margin-top: 10px; font-size: 14.5px; color: var(--ink); }
+.dlg .dl-date s { color: var(--ink3); }
+.dlg .cal-grid { margin-top: 10px; }
+.dlg .note { margin-top: 16px; font-size: 13px; color: var(--ink3); }
+.dlg .acts { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.dlg .b {
+  height: 32px; display: inline-flex; align-items: center; justify-content: center;
+  gap: 6px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--rule);
+  background: var(--sheet); font-size: 13.5px; color: var(--ink); white-space: nowrap;
+}
+.dlg .b.pri { background: var(--btn); color: var(--btnfg); border-color: transparent; }
+.dlg .b.ghost { background: none; border-color: transparent; color: var(--ink2); }
+.dlg .b.lg { height: 38px; padding: 0 18px; font-size: 14.5px; }
+.dlg .b:disabled { opacity: .45; }
+
+/* 详情里的延期记录（v3 .dly）：宋体「截止 M/D → M/D」，下面是原因和说明。 */
+.detail-host .dly {
+  display: grid; grid-template-columns: auto 1fr; gap: 2px 12px;
+  margin-top: 6px; padding: 9px 12px; border-radius: 10px;
+  background: var(--amberbg); font-size: 13.5px;
+}
+.detail-host .dly b { font: 600 13.5px/1.6 var(--serif); color: var(--amber); }
+.detail-host .dly span { color: var(--ink2); }
+.detail-host .dly .dly-at { color: var(--ink3); font-size: 12.5px; }

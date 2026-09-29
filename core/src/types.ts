@@ -41,8 +41,9 @@ export interface Step {
 }
 
 /** 时间线动作。**必须与 `core/schema/001-init.sql` 的 timeline.action 注释一致。**
- *  原型漏了 'remind'（schema 认这个值），2026-08-22 补上。 */
-export type TimelineAction = 'create' | 'status' | 'note' | 'append_photo' | 'due' | 'remind'
+ *  原型漏了 'remind'（schema 认这个值），2026-08-22 补上；
+ *  'delay' 是 P1 批次 4 阶段 B 的延期记录（本地审计，不同步）。 */
+export type TimelineAction = 'create' | 'status' | 'note' | 'append_photo' | 'due' | 'remind' | 'delay'
 
 export interface TimelineEntry {
   id: string

@@ -17,13 +17,15 @@ function toggle<T>(list: T[] | undefined, v: T): T[] | undefined {
 }
 
 export function FilterPopover({
-  filter, tags, onChange, onSave, onClear,
+  filter, tags, onChange, onSave, onClear, hideIssue = false,
 }: {
   filter: Filter
   tags: string[]
   onChange: (f: Filter) => void
   onSave: (name: string) => void
   onClear: () => void
+  /** 日常归属下问题不出现——类型选项和问题专属条件都不摆出来 */
+  hideIssue?: boolean
 }) {
   const [naming, setNaming] = useState(false)
   const [name, setName] = useState('')
@@ -36,7 +38,7 @@ export function FilterPopover({
       <div className="filter-group">
         <div className="filter-label">类型</div>
         <div className="segment">
-          {TYPES.map(t => (
+          {TYPES.filter(t => !(hideIssue && t === 'SITE_ISSUE')).map(t => (
             <button key={t} {...seg(!!filter.types?.includes(t))}
               onClick={() => set({ types: toggle(filter.types, t) })}>{TYPE_LABEL[t]}</button>
           ))}
@@ -53,28 +55,32 @@ export function FilterPopover({
         </div>
       </div>
 
-      <div className="filter-group">
-        <div className="filter-label">问题分类</div>
-        <div className="segment">
-          {ISSUE_CATEGORIES.map(c => (
-            <button key={c} {...seg(!!filter.categories?.includes(c))}
-              onClick={() => set({ categories: toggle(filter.categories, c as IssueCategory) })}>{c}</button>
-          ))}
+      {!hideIssue && (
+        <div className="filter-group">
+          <div className="filter-label">问题分类</div>
+          <div className="segment">
+            {ISSUE_CATEGORIES.map(c => (
+              <button key={c} {...seg(!!filter.categories?.includes(c))}
+                onClick={() => set({ categories: toggle(filter.categories, c as IssueCategory) })}>{c}</button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
-      <div className="filter-group">
-        <div className="filter-label">严重度</div>
-        <div className="segment">
-          {SEVS.map(s => (
-            <button key={s} {...seg(!!filter.severities?.includes(s))}
-              onClick={() => set({ severities: toggle(filter.severities, s) })}>
-              <span className={`sev-dot ${s}`} style={{ display: 'inline-block', marginRight: 5 }} />
-              {SEVERITY_LABEL[s]}
-            </button>
-          ))}
+      {!hideIssue && (
+        <div className="filter-group">
+          <div className="filter-label">严重度</div>
+          <div className="segment">
+            {SEVS.map(s => (
+              <button key={s} {...seg(!!filter.severities?.includes(s))}
+                onClick={() => set({ severities: toggle(filter.severities, s) })}>
+                <span className={`sev-dot ${s}`} style={{ display: 'inline-block', marginRight: 5 }} />
+                {SEVERITY_LABEL[s]}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="filter-group">
         <div className="filter-label">截止</div>

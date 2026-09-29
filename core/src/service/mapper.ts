@@ -104,6 +104,7 @@ export const FIELD_TO_COLUMN: Record<string, string> = {
   note: 'note',
   myDayDate: 'my_day_date',
   repeat: 'repeat_rule',
+  domain: 'domain',
 }
 
 /** 这几个字段在库里是 JSON 文本 */

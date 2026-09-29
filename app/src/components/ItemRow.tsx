@@ -2,7 +2,7 @@ import { memo } from 'react'
 import type { Item, ViewKey } from '../types'
 import { SEVERITY_LABEL, closable } from '../types'
 import { dueText, today, type Bucket } from '../lib/date'
-import { repeatLabel } from '../lib/item'
+import { remindChip, repeatLabel } from '../lib/item'
 import { CompletionButton } from './CompletionButton'
 import { Icon, IconCheck } from './icons'
 import { PhotoThumb } from './PhotoImage'
@@ -15,7 +15,7 @@ export interface MenuAt { x: number; y: number }
 
 /** 智能列表里才标类型——在「问题」列表里每行都挂个问题图标是噪声 */
 const showsTypeTag = (v: RowView) =>
-  v === 'myday' || v === 'today' || v === 'plan' || v === 'all'
+  v === 'myday' || v === 'plan' || v === 'all'
   || v === 'search' || v === 'filter'
 
 /* 事项行（v3 .ti）：高 38、圆角 10；悬停 --hover，选中 --selbg。
@@ -125,7 +125,8 @@ export const ItemRow = memo(function ItemRow({
     }
     if (item.steps?.length) chips.push(<span key="stp" className="c num">{item.steps.length - openSteps}/{item.steps.length} 步骤</span>)
     if (item.repeat) chips.push(<span key="rp" className="c"><Icon name="repeat" size="xs" />{repeatLabel(item.repeat)}</span>)
-    if (item.remindAt) chips.push(<span key="rm" className="c"><Icon name="bell" size="xs" />已设提醒</span>)
+    const rm = remindChip(item)
+    if (rm) chips.push(<span key="rm" className="c num"><Icon name="bell" size="xs" />{rm}</span>)
     if (item.tags.length) chips.push(<span key="tg" className="c">{item.tags.map(t => `#${t}`).join(' ')}</span>)
   }
 

@@ -17,6 +17,11 @@
  *     旧文件里的 `list` 还读得出来，由界面按 view 落到「我的一天」或「全部事项」下的对应项；
  *     新界面不再写 `list`，写了就报错
  *   · indexCollapsed：索引栏收起，和主题存在同一处
+ *
+ * P1 批次 4 起：
+ *   · domain 是「当前看着哪一边」：work / daily / all，没存过由界面当 work
+ *   · view 里的 `today` 随「今天」视图一起撤了——**旧文件里还读得出来**，
+ *     由界面落到「我的一天」；新界面不再写，写了就报错（和 `list` 同一条规矩）
  */
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -29,19 +34,26 @@ const THEMES = new Set(['light', 'dark', 'system'])
 const PAGES = new Set(['myday', 'calendar', 'all', 'stats', 'find', 'settings'])
 /** 只在读旧文件时认；界面拿到后自己换算成新页面，不会再写回来。 */
 const LEGACY_PAGES = new Set(['list'])
-const VIEWS = new Set(['myday', 'today', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE'])
+const VIEWS = new Set(['myday', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE'])
+/** 撤掉的「今天」视图：旧文件里还读得出来，界面落到「我的一天」；写入不收。 */
+const LEGACY_VIEWS = new Set(['today'])
+const DOMAINS = new Set(['work', 'daily', 'all'])
 
 export type UiTheme = 'light' | 'dark' | 'system'
 export type UiPage = 'myday' | 'calendar' | 'all' | 'stats' | 'find' | 'settings'
 export type UiView = 'myday' | 'today' | 'plan' | 'all' | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'
+export type UiDomain = 'work' | 'daily' | 'all'
 
 /** renderer 允许提交的字段就这几个。窗口几何永远由 main 自己写。 */
 export interface UiPrefs {
   theme?: UiTheme
   /** 读出来时可能是旧值 `list`；写入只收新页面 */
   page?: UiPage | 'list'
+  /** 读出来时可能是旧值 `today`；写入只收还在的视图 */
   view?: UiView
   indexCollapsed?: boolean
+  /** 当前看着哪一边：工程 / 日常 / 全部。没存过 = 工程。 */
+  domain?: UiDomain
 }
 
 export interface WindowState {
@@ -100,6 +112,12 @@ export function parsePrefsPatch(raw: unknown): UiPrefs {
     }
     out.indexCollapsed = src['indexCollapsed']
   }
+  if ('domain' in src) {
+    if (typeof src['domain'] !== 'string' || !DOMAINS.has(src['domain'])) {
+      throw new RpcError('BAD_PARAMS', 'domain 只认 work / daily / all')
+    }
+    out.domain = src['domain'] as UiDomain
+  }
   return out
 }
 
@@ -131,8 +149,11 @@ export function sanitizeState(raw: unknown): UiState {
     if (typeof prefs['page'] === 'string' && (PAGES.has(prefs['page']) || LEGACY_PAGES.has(prefs['page']))) {
       st.prefs.page = prefs['page'] as UiPage | 'list'
     }
-    if (typeof prefs['view'] === 'string' && VIEWS.has(prefs['view'])) st.prefs.view = prefs['view'] as UiView
+    if (typeof prefs['view'] === 'string' && (VIEWS.has(prefs['view']) || LEGACY_VIEWS.has(prefs['view']))) {
+      st.prefs.view = prefs['view'] as UiView
+    }
     if (typeof prefs['indexCollapsed'] === 'boolean') st.prefs.indexCollapsed = prefs['indexCollapsed']
+    if (typeof prefs['domain'] === 'string' && DOMAINS.has(prefs['domain'])) st.prefs.domain = prefs['domain'] as UiDomain
   }
   return st
 }

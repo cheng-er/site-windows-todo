@@ -2,8 +2,9 @@
  *
  * 图标栏上是「页面」：我的一天、日历、全部事项、统计、找回，设置钉在底部。
  * 「全部事项」页里再分「视图」：索引栏第一组（全部 / 待办 / 问题 / 记录）
- * 和「按日期」一组（今天 / 计划内）；保存的筛选另记 savedId，不算视图。
+ * 和「按日期」一组（计划内）；保存的筛选另记 savedId，不算视图。
  * 我的一天是独立页面，不再是列表里的一个视图。
+ * 「今天」视图随批次 4 撤除——功能并进了「我的一天」页。
  */
 
 import type { ViewKey } from '../types'
@@ -23,7 +24,7 @@ export const PAGE_LABEL: Record<Page, string> = {
   settings: '设置',
 }
 
-const ALL_VIEWS: ReadonlySet<string> = new Set<AllView>(['all', 'today', 'plan', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE'])
+const ALL_VIEWS: ReadonlySet<string> = new Set<AllView>(['all', 'plan', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE'])
 const PAGES: ReadonlySet<string> = new Set<Page>(['myday', 'calendar', 'all', 'stats', 'find', 'settings'])
 
 export const isAllView = (v: unknown): v is AllView => typeof v === 'string' && ALL_VIEWS.has(v)
@@ -34,6 +35,7 @@ export const isAllView = (v: unknown): v is AllView => typeof v === 'string' && 
  *   · list + 我的一天        → 我的一天
  *   · list + 其他视图        → 全部事项下的对应项
  *   · 日历、统计、设置        → 照旧
+ *  批次 4：`view = today` 只从旧文件里读得出来——它对应的就是「我的一天」页。
  *  没存过、或者不认识的值    → 我的一天（默认页） */
 export function resolveNav(prefs: UiPrefs): { page: Page; view: AllView } {
   const view: AllView = isAllView(prefs.view) ? prefs.view : 'all'
@@ -41,12 +43,16 @@ export function resolveNav(prefs: UiPrefs): { page: Page; view: AllView } {
   if (page === 'list') {
     return isAllView(prefs.view) ? { page: 'all', view: prefs.view } : { page: 'myday', view: 'all' }
   }
-  if (typeof page === 'string' && PAGES.has(page)) return { page: page as Page, view }
-  return { page: 'myday', view }
+  const resolved: Page = typeof page === 'string' && PAGES.has(page) ? page as Page : 'myday'
+  /* 旧偏好 view=today + 列表页 → 我的一天；calendar/stats 等不受牵连 */
+  if (prefs.view === 'today' && (resolved === 'all' || resolved === 'myday')) {
+    return { page: 'myday', view: 'all' }
+  }
+  return { page: resolved, view }
 }
 
-/** 有索引栏的页面。其余页面本批没有索引内容，整列不显示，也没有收起按钮。 */
-export const hasIndex = (p: Page): boolean => p === 'all' || p === 'settings'
+/** 有索引栏的页面。我的一天是月历＋日志，全部是视图清单，设置是分节目录。 */
+export const hasIndex = (p: Page): boolean => p === 'all' || p === 'settings' || p === 'myday'
 
 /** 会打开详情的页面 */
 export const showsDetail = (p: Page): boolean =>

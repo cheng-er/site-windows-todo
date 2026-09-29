@@ -292,6 +292,46 @@ export const METHODS: Record<string, MethodDef> = {
       svc.items.batch(p.ids, p.op, { status: p.status, priority: p.priority }),
   },
 
+  /* 安排日 / 归属都是**电脑本地**概念（P1 批次 4）：手机没有，同步不带。
+   * 放进 patch 会让 remote-allowed 的方法够得着——所以不能进 patch，单开 local-only 方法。 */
+  'items.setPlanDate': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({ id: str({ min: 1, max: 128 }), date: nullable(dateKey) }),
+    run: (svc, p: { id: string; date: string | null }) => svc.items.setPlanDate(p.id, p.date),
+  },
+
+  'items.setDomain': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({ id: str({ min: 1, max: 128 }), domain: oneOf(['work', 'daily'] as const) }),
+    run: (svc, p: { id: string; domain: 'work' | 'daily' }) => svc.items.setDomain(p.id, p.domain),
+  },
+
+  /* 延期（阶段 B）。延期**记录**是本地审计，手机只看到新截止日——
+   * 所以这两条线都是 local-only；同步照常走 due 字段本身。
+   * `toDue` 允许 null：清空截止日也算延期。planDate 只在 trigger='plan' 时有意义。 */
+  'items.delay': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({
+      id: str({ min: 1, max: 128 }),
+      trigger: oneOf(['plan', 'due'] as const),
+      toDue: nullable(dateKey),
+      planDate: optional(nullable(dateKey)),
+      reason: nullable(str({ max: 40 })),
+      note: str({ max: 2000 }),
+    }),
+    run: (svc, p: { id: string } & Parameters<ItemService['delay']>[1]) => svc.items.delay(p.id, p),
+  },
+
+  'items.delays': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => svc.items.delays(),
+  },
+
   'filters.list': {
     permission: 'remote-allowed',
     kind: 'read',

@@ -17,7 +17,10 @@
 import type { Transport } from '@core/client.ts'
 import { ClientError } from '@core/client.ts'
 import type { Item } from '@core/types.ts'
-import { setStatus, toggleDone, toggleMyDay, DomainError } from '@core/domain/item.ts'
+import {
+  setStatus, toggleDone, toggleMyDay, setPlanDate, setDomain, delay as delayItem,
+  DomainError, type DelayArgs, type ItemChange,
+} from '@core/domain/item.ts'
 import { seed, type Scenario } from '../mock/data'
 
 export type NetMode = 'instant' | 'slow' | 'fail'
@@ -55,8 +58,9 @@ export function createMockTransport(opts: MockOptions): Transport {
     return it
   }
 
-  /** 把 domain 算出的 patch 落到内存数组上。真实现落的是 SQLite，规则是同一份。 */
-  const apply = (id: string, compute: (it: Item, env: { nowMs: number; today: string }) => { patch: Partial<Item> }) => {
+  /** 把 domain 算出的 patch 落到内存数组上。真实现落的是 SQLite，规则是同一份——
+   *  timeline 一条也照推（延期记录就靠它出现在 items.delays 里）。 */
+  const apply = (id: string, compute: (it: Item, env: { nowMs: number; today: string }) => ItemChange) => {
     const before = find(id)
     // 时钟往前走一点，好让版本戳像真的一样单调
     nowMs += 1
@@ -69,6 +73,8 @@ export function createMockTransport(opts: MockOptions): Transport {
       throw e
     }
     const after = { ...before, ...change.patch } as Item
+    after.timeline = [...before.timeline,
+      { id: `tl-mock-${++mockSeq}`, atMs: env.nowMs, action: change.timeline.action, content: change.timeline.content }]
     items = items.map(x => (x.id === id ? after : x))
     return { item: after, revision: ++revision }
   }
@@ -107,6 +113,20 @@ export function createMockTransport(opts: MockOptions): Transport {
           return notify(apply(p['id']!, (it, env) => setStatus(it, p['status'] as never, env)))
         case 'items.toggleMyDay':
           return notify(apply(p['id']!, toggleMyDay))
+        case 'items.setPlanDate':
+          return notify(apply(p['id']!, (it, env) => setPlanDate(it, p['date'] ?? null, env)))
+        case 'items.setDomain':
+          return notify(apply(p['id']!, (it, env) => setDomain(it, p['domain'] as 'work' | 'daily', env)))
+        /* 延期（阶段 B）：和真服务同一条 domain 路径——校验、记录、提醒平移都吃到 */
+        case 'items.delay':
+          return notify(apply(p['id']!, (it, env) => delayItem(it, {
+            trigger: p['trigger'], toDue: p['toDue'] ?? null,
+            planDate: p['planDate'], reason: p['reason'] ?? null, note: p['note'] ?? '',
+          } as DelayArgs, env)))
+        case 'items.delays':
+          return items.flatMap(it => it.timeline
+            .filter(t => t.action === 'delay')
+            .map(t => ({ itemId: it.id, atMs: t.atMs, content: t.content })))
         /* 阶段 2 新增的几个。假后端只做到「不炸、语义对」，
          * 不复刻墓碑与发件箱——那些是真库的事，DevPanel 场景验的是界面。 */
         case 'items.create': {
@@ -155,9 +175,8 @@ export function createMockTransport(opts: MockOptions): Transport {
                 find(id)
                 items = items.map(x => (x.id === id ? { ...x, priority } as Item : x))
               } else if (op === 'myDay') {
-                const b = find(id)
-                if (b.myDayDate === opts.today()) throw new ClientError('NO_CHANGE', '已在')
-                items = items.map(x => (x.id === id ? { ...x, myDayDate: opts.today() } as Item : x))
+                /* 加到今天＝setPlanDate(今天)：提醒平移、NO_CHANGE 语义跟真服务同一份 */
+                apply(id, (it, env) => setPlanDate(it, opts.today(), env))
               }
               done.push(id)
             } catch (e) {
