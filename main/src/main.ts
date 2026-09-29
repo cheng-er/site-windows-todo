@@ -27,7 +27,7 @@ import { SyncScheduler } from './sync-scheduler.ts'
 import { createWebdavClient, davFor } from '@core/sync/webdav.ts'
 import { summarize } from '@core/sync/engine.ts'
 import { cleanProbeTraces } from '@core/sync/probe-cleanup.ts'
-import { AppTray, startedHidden } from './tray.ts'
+import { AppTray, hookSettingChange, startedHidden } from './tray.ts'
 import { RemoteServer } from '@core/remote/server.ts'
 import { canEnable, loadRemote, saveRemote, setRemotePassword } from '@core/remote/settings.ts'
 import { installPhotoProtocol, registerPhotoScheme } from './photo-protocol.ts'
@@ -647,6 +647,11 @@ function createWindow(): BrowserWindow {
     show: false,
     backgroundColor: '#fafafa',   // 与 tokens.css 的 --bg-app 一致，避免白闪
     title: '工程记录',
+    /* 窗口图标只在开发态显式给：开发态跑的是 node_modules 里的 electron.exe，
+     * 不给就顶着 Electron 的原子图标。打包态不给——exe 里已经由 electron-builder
+     * 写进了 `build/resources/icon.ico`（10 个手调尺寸），窗口和任务栏直接取它；
+     * 而 build/resources 不进安装包，打包态也没有这个路径可指。 */
+    ...(app.isPackaged ? {} : { icon: join(__dirname, '..', '..', 'build', 'resources', 'icon.ico') }),
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       /* 三条安全设置写死，不许在任何窗口上放宽（`01-架构` §3.2） */
@@ -661,6 +666,10 @@ function createWindow(): BrowserWindow {
    * 最大化要在首次可见之前补——细节与「为什么 ready-to-show 不够」
    * 写在 window-restore.ts（R9），那里把顺序做成了可测的调用链。 */
   const reveal = installWindowReveal(win, { maximized: bounds.maximized, startedHidden })
+
+  /* 系统设置变了（其中包括切换任务栏深浅）叫托盘重读任务栏深浅。
+   * 托盘比窗口晚建，所以回调里现取 `tray`。窗口关掉是隐藏不是销毁，钩子一直有效。 */
+  hookSettingChange(win, () => tray?.recheckTaskbar('WM_SETTINGCHANGE'))
 
   /* ── 窗口几何保存 ─────────────────────────────────────────
    * move/resize 拖动时会连发，这里合进 UiStateStore 的防抖写。

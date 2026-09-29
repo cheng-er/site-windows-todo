@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <defs>
+    <mask id="t16ds-m" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><rect width="16" height="16" fill="#fff"/><circle cx="12.013" cy="4.387" r="2.8" fill="#000"/></mask>
+  </defs>
+
+  <g mask="url(#t16ds-m)"><path fill="none" stroke="#E3E9FF" stroke-width="1.6" stroke-linecap="round" d="M10.023 13.007A5.4 5.4 0 0 1 5.89 3.029A5.4 5.4 0 0 1 12.013 4.387"/></g>
+  <circle cx="12.013" cy="4.387" r="1.9" fill="#FFFFFF"/>
+</svg>

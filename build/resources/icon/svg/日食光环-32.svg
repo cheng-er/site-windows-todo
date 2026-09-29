@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="s32-pl" gradientUnits="userSpaceOnUse" x1="0" y1="1" x2="0" y2="31"><stop offset="0" stop-color="#1D2040"/><stop offset="0.55" stop-color="#0E1026"/><stop offset="1" stop-color="#06070E"/></linearGradient>
+    <linearGradient id="s32-rim" gradientUnits="userSpaceOnUse" x1="0" y1="1" x2="0" y2="31"><stop offset="0" stop-color="#fff" stop-opacity="0.22"/><stop offset="1" stop-color="#fff" stop-opacity="0.06"/></linearGradient>
+    <linearGradient id="s32-ring" gradientUnits="userSpaceOnUse" x1="22.317" y1="10.312" x2="9.683" y2="21.688"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.45" stop-color="#D3DDFF"/><stop offset="1" stop-color="#8C9EFF"/></linearGradient>
+  </defs>
+
+  <rect x="1" y="1" width="30" height="30" rx="7" fill="url(#s32-pl)"/>
+  <rect x="1.5" y="1.5" width="29" height="29" rx="6.5" fill="none" stroke="url(#s32-rim)"/>
+  <circle cx="16" cy="16" r="8.5" fill="none" stroke="#4C5FFF" stroke-width="6.5" opacity="0.3"/>
+  <circle cx="16" cy="16" r="8.5" fill="none" stroke="#4C5FFF" stroke-width="11" opacity="0.1"/>
+  <circle cx="16" cy="16" r="7.3" fill="#04050A"/>
+  <circle cx="16" cy="16" r="8.5" fill="none" stroke="url(#s32-ring)" stroke-width="2.4"/>
+  <circle cx="22.317" cy="10.312" r="5" fill="#fff" opacity="0.22"/>
+  <circle cx="22.317" cy="10.312" r="3.8" fill="#fff" opacity="0.3"/>
+  <circle cx="22.317" cy="10.312" r="2.8" fill="#fff"/>
+</svg>

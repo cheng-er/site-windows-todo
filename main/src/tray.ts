@@ -8,10 +8,16 @@
  *   · **同步失败不弹通知**，只在托盘上标
  *
  * 最后一条最容易被「顺手加个通知」破坏，理由写在 `updateSync` 上。
+ *
+ * 图标另有两套：浅色任务栏一套、深色任务栏一套，**跟着 Windows 任务栏的深浅换**，
+ * 不跟应用自己的主题。怎么判断任务栏深浅、为什么不用 nativeTheme，写在
+ * 「任务栏深浅」那一节（`readTaskbarToneSync` 上方）。
  */
 
-import { app, Menu, nativeImage, Tray, type BrowserWindow, type NativeImage } from 'electron'
-import { TRAY_ICON_PNG_BASE64 } from './tray-icons.ts'
+import { execFile, execFileSync } from 'node:child_process'
+import { join } from 'node:path'
+import { app, Menu, nativeImage, nativeTheme, Tray, type BrowserWindow, type NativeImage } from 'electron'
+import { TRAY_ICON_PNG_BASE64, type TrayIconState, type TrayTaskbar } from './tray-icons.ts'
 import type { Db } from '@core/db.ts'
 import type { SyncStatus } from './sync-scheduler.ts'
 import type { RemoteStatus } from '@core/remote/server.ts'
@@ -24,21 +30,40 @@ export interface TrayDeps {
   quit: () => void
   /** 一键关远程。**开着的端口必须能立刻关掉**，不用先找到设置页。 */
   stopRemote?: () => void
+  /** 任务栏深浅从哪读。不给就读注册表（`REGISTRY_TASKBAR_TONE`）；测试注入假的。 */
+  taskbarTone?: TaskbarToneSource
 }
 
-type IconState = 'idle' | 'syncing' | 'failed'
+type IconState = TrayIconState
 
 export class AppTray {
   readonly #deps: TrayDeps
+  readonly #tone: TaskbarToneSource
   #tray: Tray | null = null
   #sync: SyncStatus | null = null
   #remote: RemoteStatus | null = null
+  /** 当前用的是哪一套。只在「重读结果和它不一样」时才改、才换图。 */
+  #taskbar: TrayTaskbar = 'dark'
+  #recheckTimer: ReturnType<typeof setTimeout> | null = null
+  /** 防抖窗口里攒下的触发原因，只用来打日志。 */
+  readonly #recheckReasons = new Set<string>()
+  /** 异步读的序号：先发后到的旧结果不许盖掉新结果。 */
+  #recheckSeq = 0
+  readonly #onThemeUpdated = (): void => { this.recheckTaskbar("nativeTheme 'updated'") }
 
-  constructor(deps: TrayDeps) { this.#deps = deps }
+  constructor(deps: TrayDeps) {
+    this.#deps = deps
+    this.#tone = deps.taskbarTone ?? REGISTRY_TASKBAR_TONE
+  }
 
   create(): void {
-    this.#tray = new Tray(icon('idle'))
+    /* 建托盘之前同步读一次（带超时），第一眼就是对的那套，不先闪一下别的。 */
+    this.#taskbar = this.#tone.readSync()
+    console.log(`  托盘：任务栏深浅（启动时读注册表）→ ${this.#taskbar}`)
+    this.#tray = new Tray(icon(this.#taskbar, 'idle'))
     this.#tray.setToolTip('工程记录')
+    /* 触发重读的两个来源之一；另一个是主窗口的 WM_SETTINGCHANGE，见 hookSettingChange。 */
+    nativeTheme.on('updated', this.#onThemeUpdated)
 
     /* 左键单击：**已显示就收起**。
      * 形态稿专门写了这条——反复点托盘图标却只是「重复置顶」，
@@ -53,8 +78,38 @@ export class AppTray {
   }
 
   destroy(): void {
+    nativeTheme.off('updated', this.#onThemeUpdated)
+    if (this.#recheckTimer) clearTimeout(this.#recheckTimer)
+    this.#recheckTimer = null
+    this.#recheckSeq++          // 还在路上的读取结果作废
     this.#tray?.destroy()
     this.#tray = null
+  }
+
+  /**
+   * 重读任务栏深浅。`nativeTheme` 'updated' 与主窗口 WM_SETTINGCHANGE 都调这里。
+   *
+   * 挨得很近的几次触发合并成一次（切一次深浅，系统往往连发好几条通知）；
+   * 读是异步的，不卡主线程；**结果和当前一样就不换图**。
+   */
+  recheckTaskbar(reason: string): void {
+    if (!this.#tray) return
+    this.#recheckReasons.add(reason)
+    if (this.#recheckTimer) clearTimeout(this.#recheckTimer)
+    this.#recheckTimer = setTimeout(() => {
+      this.#recheckTimer = null
+      const reasons = [...this.#recheckReasons].join(' + ')
+      this.#recheckReasons.clear()
+      const seq = ++this.#recheckSeq
+      void this.#tone.read().then((tone) => {
+        if (seq !== this.#recheckSeq || !this.#tray) return
+        const changed = tone !== this.#taskbar
+        console.log(`  托盘：任务栏深浅重读（${reasons}）→ ${tone}，${changed ? '换图' : '没变，不换图'}`)
+        if (!changed) return
+        this.#taskbar = tone
+        this.#applyIcon()
+      })
+    }, this.#tone.debounceMs)
   }
 
   /** 同步状态变了就刷图标与菜单。 */
@@ -79,9 +134,8 @@ export class AppTray {
   refresh(): void {
     if (!this.#tray) return
     const s = this.#sync
-    const state: IconState =
-      s?.running ? 'syncing' : s?.lastOutcome === 'FAILURE' ? 'failed' : 'idle'
-    this.#tray.setImage(icon(state))
+    const state = this.#iconState()
+    this.#applyIcon()
 
     const counts = this.#counts()
     const failed = state === 'failed'
@@ -163,6 +217,16 @@ export class AppTray {
     this.#tray.setToolTip(failed ? '工程记录 · 同步失败' : '工程记录')
   }
 
+  #iconState(): IconState {
+    const s = this.#sync
+    return s?.running ? 'syncing' : s?.lastOutcome === 'FAILURE' ? 'failed' : 'idle'
+  }
+
+  /** 按「当前任务栏深浅 × 当前同步状态」换图。同步状态变了、任务栏深浅变了都走这里。 */
+  #applyIcon(): void {
+    this.#tray?.setImage(icon(this.#taskbar, this.#iconState()))
+  }
+
   #counts(): { today: number; overdue: number } {
     try {
       const t = todayKey()
@@ -187,24 +251,126 @@ function todayKey(): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
 
-/**
- * 图标。
+/* ── 任务栏深浅 ──────────────────────────────────────────────────
  *
- * 三态的 PNG 由 `node build/make-icons.mjs` 生成、内联在 `tray-icons.ts` 里。
- * 改颜色改那个脚本里的 `STATES`，重跑一次即可。
+ * **看 Windows 任务栏（设置里的「Windows 模式」），不看应用主题。**
+ * 事实源是注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
+ * 的 `SystemUsesLightTheme`：1 = 浅色任务栏，0 = 深色任务栏。用系统自带的 reg.exe 读，不装依赖。
+ *
+ * 什么时候读：
+ *   · 建托盘之前同步读一次，超时 1 秒；
+ *   · `nativeTheme` 'updated'，以及主窗口收到 WM_SETTINGCHANGE（见 `hookSettingChange`）时，
+ *     防抖后异步重读；结果和当前一样就不换图。
+ * 读不到（reg.exe 失败、超时、没有这个值、输出解析不了）一律按**深色任务栏**：
+ * 旧版 Windows 没有这个值，它的任务栏本来就是深色。
+ *
+ * **为什么不用 `nativeTheme.shouldUseDarkColorsForSystemIntegratedUI`**（查证过，别改回去）：
+ *   · Electron 43.4.1 源码里它是 `should_use_dark_colors_for_system_integrated_ui_.value_or(ShouldUseDarkColors())`，
+ *     收到第一次 'updated' 之前返回的是**应用**深浅，不是任务栏；本机用 themeSource 实测也是如此；
+ *   · Chromium 只在应用深浅 / 透明度变化时才发通知，只改任务栏深浅可能根本收不到 'updated'；
+ *   · 上游还有未关闭的 bug：https://github.com/electron/electron/issues/52308
+ *     （41–43 上 'updated' 之后值反了）。需求出处：https://github.com/electron/electron/issues/46429
+ * 详细证据见 `设计/图标替换-日食光环-交付说明.md` 第 2 节。
+ */
+
+export interface TaskbarToneSource {
+  /** 启动时用。同步，自带超时；读不到返回 'dark'。 */
+  readSync: () => TrayTaskbar
+  /** 重读时用。异步；读不到给 'dark'，不 reject。 */
+  read: () => Promise<TrayTaskbar>
+  /** 多次触发合并成一次的等待时间。 */
+  debounceMs: number
+}
+
+const REG_EXE = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'reg.exe')
+const REG_ARGS = [
+  'query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize',
+  '/v', 'SystemUsesLightTheme',
+]
+const REG_TIMEOUT_MS = 1000
+
+/**
+ * 解析 `reg.exe query ... /v SystemUsesLightTheme` 的输出。
+ * 0 → 'dark'，1 → 'light'；没有这一行、别的值、乱码、空输出 → null（调用方按深色）。
+ */
+export function parseSystemUsesLightTheme(out: string): TrayTaskbar | null {
+  const m = /^\s*SystemUsesLightTheme\s+REG_DWORD\s+0x([0-9a-f]+)\s*$/im.exec(out)
+  if (!m) return null
+  const v = parseInt(m[1]!, 16)
+  return v === 0 ? 'dark' : v === 1 ? 'light' : null
+}
+
+/* reg.exe 的输出用控制台代码页（中文系统是 GBK）；我们要的那一行全是 ASCII，按 latin1 读就够，
+ * 出错时的本地化提示不看内容，只认退出码。 */
+export function readTaskbarToneSync(): TrayTaskbar {
+  try {
+    const out = execFileSync(REG_EXE, REG_ARGS, {
+      encoding: 'latin1', timeout: REG_TIMEOUT_MS, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    return parseSystemUsesLightTheme(out) ?? 'dark'
+  } catch {
+    return 'dark'
+  }
+}
+
+export function readTaskbarTone(): Promise<TrayTaskbar> {
+  return new Promise((resolve) => {
+    execFile(REG_EXE, REG_ARGS, { encoding: 'latin1', timeout: REG_TIMEOUT_MS, windowsHide: true },
+      (err, stdout) => { resolve(err ? 'dark' : parseSystemUsesLightTheme(stdout) ?? 'dark') })
+  })
+}
+
+export const REGISTRY_TASKBAR_TONE: TaskbarToneSource = {
+  readSync: readTaskbarToneSync,
+  read: readTaskbarTone,
+  debounceMs: 300,
+}
+
+export const WM_SETTINGCHANGE = 0x001a
+
+/**
+ * 主窗口收到 WM_SETTINGCHANGE 时叫托盘重读——**不管参数是什么，所有设置变化都重读**。
+ *
+ * 切换深浅时系统广播的是 `WM_SETTINGCHANGE(lParam="ImmersiveColorSet")`，
+ * 但 **JS 读不到 lParam 指向的字符串**：`hookWindowMessage` 给的 lParam 只是一个指针的数值
+ * （8 字节 Buffer），要解引用得有原生代码，而这里不装依赖。
+ * wParam 也不拿来过滤：真实切换深浅时它是不是 0 没有实测，过滤错了就漏换图。
+ *
+ * 所以一律重读（设计方定的，返工 r1 补充）。代价只是偶尔多跑一次 reg.exe（约 20 ms）：
+ * 前面有 300 ms 防抖，值没变不换图，用户感觉不到；漏换图却是看得见的错。
+ *
+ * 主窗口关掉时是隐藏不是销毁（main.ts 的 close 处理，有托盘就 `preventDefault + hide`），
+ * 所以钩子在托盘存活期间一直有效。
+ */
+export function hookSettingChange(
+  win: Pick<BrowserWindow, 'hookWindowMessage'>,
+  onChange: () => void,
+): void {
+  if (process.platform !== 'win32') return
+  win.hookWindowMessage(WM_SETTINGCHANGE, () => { onChange() })
+}
+
+/**
+ * 图标：某一套任务栏 × 某一态，16 与 32 拼成一个多倍率图。
+ *
+ * PNG 由 `node build/make-icons.mjs` 从定稿原样内联进 `tray-icons.ts`，这里不缩放。
+ * 16 登记为 1x、32 登记为 2x，按显示缩放取；150% 这类中间倍率由 Chromium
+ * 从这两张里挑一张再缩放（挑哪张没有实测过）。
  *
  * **这里原先用 SVG 现画，而那是无效的**——Electron 的 `nativeImage`
  * 只解 PNG 与 JPEG。SVG 的 data URL 进去，出来是 `isEmpty=true`、尺寸 `0×0`，
  * 托盘于是一片空白。**空白图标在任何机器上都一样**，不是某台电脑的问题；
  * 它安静地坏了整整一个阶段，因为没人会为「图标没显示」去查 API 支持哪些格式。
  *
- * 所以这里加了一条断言：解不出来就当场炸，不要再让它静默变空。
+ * 所以这里加了一条断言：解不出来（或少了一个倍率）就当场炸，不要再让它静默变空。
  */
-function icon(state: IconState): NativeImage {
-  const img = nativeImage.createFromDataURL(
-    'data:image/png;base64,' + TRAY_ICON_PNG_BASE64[state])
-  if (img.isEmpty()) {
-    throw new Error(`托盘图标 ${state} 解不出来 —— tray-icons.ts 坏了或格式不被支持`)
+export function icon(taskbar: TrayTaskbar, state: IconState): NativeImage {
+  const png = TRAY_ICON_PNG_BASE64[taskbar][state]
+  const img = nativeImage.createEmpty()
+  img.addRepresentation({ scaleFactor: 1, dataURL: 'data:image/png;base64,' + png[16] })
+  img.addRepresentation({ scaleFactor: 2, dataURL: 'data:image/png;base64,' + png[32] })
+  if (img.isEmpty() || img.getScaleFactors().length !== 2) {
+    throw new Error(`托盘图标 ${taskbar}/${state} 解不出来 —— tray-icons.ts 坏了或格式不被支持`)
   }
   img.setTemplateImage(false)
   return img
