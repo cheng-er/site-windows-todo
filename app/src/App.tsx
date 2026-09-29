@@ -519,6 +519,29 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const showsDetail = page === 'list' || page === 'calendar'
   const detailOpen = showsDetail && selected !== null && !selecting
 
+  /* 对账关掉详情后的替代焦点（M4）。
+   * 焦点若原本在详情里（标题框、日期弹层……），会随详情一起卸掉、掉到 body——
+   * 不只通知落空（第三轮复检 C1），数据变化让条目流出结果集
+   * （同步改了状态、被删掉）也一样（P1 批次 1）。
+   * **不在对账那一刻判**：条目只是改了状态时，那一刻详情还挂着、焦点还在标题框里；
+   * setSelectedId(null) 引起的卸载要到后面那次提交才发生，跟下一帧谁先到没有保证。
+   * 所以对账只记下 id，等 selectedId 真变成 null 的那次提交（详情已卸载）之后，
+   * 下一帧再看：焦点确实丢了才接手，按 focusRowOrList 的约定落回列表（日历页落日历）；
+   * 焦点在搜索框、筛选按钮这类还能用的控件上就不动。
+   * 切到统计/设置页的关闭不记 id，焦点归新页面管。
+   * **必须声明在对账 effect 之前**：同一次提交里 effect 按声明顺序跑——
+   * 放在后面，会在「选中刚变成通知目标」那次提交里把对账刚记下的 id 当场吃掉。 */
+  const closedByReconcile = useRef<string | null>(null)
+  useEffect(() => {
+    const lost = closedByReconcile.current
+    closedByReconcile.current = null
+    if (lost === null || selectedId !== null) return
+    requestAnimationFrame(() => {
+      const a = document.activeElement
+      if (!a || a === document.body) focusRowOrList(lost)
+    })
+  }, [selectedId])
+
   /* ── 选中与结果集对账（M4）───────────────────────────────
    * 详情面板必须属于当前结果集合：切页/换视图/改筛选/条目流出集合，
    * 都按这张表结算——还在就保留（含收进已闭环分组的），不在了才关掉。
@@ -534,18 +557,12 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     if (deferredQuery !== query) return
     const scope = page === 'calendar' ? items : visible
     if (!scope.some(i => i.id === selectedId)) {
+      /* 通知定位落空：只多这一句提示。焦点处理与其它原因共用——见上面的替代焦点 effect。 */
       if (noticeId.current === selectedId) {
         noticeId.current = null
         toast('这条事项已不在列表中（可能已删除）')
-        /* 定位落空时，通知前开着的弹层已收掉；它的触发控件若长在原详情里，
-         * 也随详情一起卸掉了，弹层没处还焦点，会掉到 body（第三轮复检 C1）。
-         * M4：触发控件不在了就用明确的替代焦点——落回列表。
-         * 只在焦点确实丢了时接手，不抢用户正在用的输入框。 */
-        requestAnimationFrame(() => {
-          const a = document.activeElement
-          if (!a || a === document.body) focusRowOrList(null)
-        })
       }
+      closedByReconcile.current = selectedId
       setSelectedId(null)
     }
   }, [page, selectedId, loading, visible, items, toast, deferredQuery, query])
