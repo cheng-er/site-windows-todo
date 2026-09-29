@@ -191,7 +191,7 @@ export function DetailPane({
   )
 }
 
-/** 详情主体。M2 的层次：标题与主操作 → 正文（备注/照片）→ 重要属性 → 次要属性 → 操作记录。 */
+/** 详情主体：标题、细线属性行、无框小节、底栏。 */
 function DetailItem({
   item, onPatch, onToggle, onStatus, onToggleMyDay, onDelete, onOpenPhoto, drafts,
 }: {
@@ -230,7 +230,7 @@ function DetailItem({
     onPatch({ steps: [...(item.steps ?? []), { id: `s${Date.now()}`, text: t, done: false }] }, '添加步骤')
   }
 
-  /* 「更多属性」有没有东西可放——没有就整张卡不渲染，不留一张只有一个字段的孤卡 */
+  /* 记录没有待办属性；其余事项保留原有的优先级、重复和日期操作。 */
   const hasMore = !isNote || item.type === 'WORK_TASK'
 
   return (
@@ -238,7 +238,7 @@ function DetailItem({
       <div className="detail-scroll motion-detail-enter">
 
         {/* ── 标题与主操作 ── */}
-        <div className="card detail-hero">
+        <div className="detail-hero">
           <div className={`detail-title${done ? ' done' : ''}`}>
             {!isNote && (
               <CompletionButton ref={completionRef} done={done} onToggle={onToggle} />
@@ -260,75 +260,11 @@ function DetailItem({
               aria-label="标题"
             />
           </div>
-
-          {item.type === 'WORK_TASK' && (
-            <>
-              {(item.steps ?? []).map(s => (
-                <div key={s.id} className={`step-row${s.done ? ' done' : ''}`}>
-                  <button className={`step-box${s.done ? ' on' : ''}`}
-                    onClick={() => setStep(s.id, { done: !s.done })}
-                    aria-label={s.done ? '取消完成' : '完成这一步'}>
-                    <IconCheck />
-                  </button>
-                  <span>{s.text}</span>
-                </div>
-              ))}
-              <div className="step-row">
-                <span className="step-box add" aria-hidden="true" />
-                <input
-                  placeholder="添加步骤"
-                  onKeyDown={e => {
-                    // 组词中的 Enter 是选字，不是「添加步骤」
-                    if (e.key === 'Enter' && !isComposing(e)) { addStep(e.currentTarget.value); e.currentTarget.value = '' }
-                  }}
-                  aria-label="添加步骤"
-                />
-              </div>
-            </>
-          )}
         </div>
-
-        {/* ── 正文：备注独立成区，不混进属性行 ── */}
-        <div className="card">
-          <div className="card-row card-note-head">
-            <span className="k">备注</span>
-            {note.pending && <span className="draft-pending">未保存</span>}
-          </div>
-          <textarea className="note-area" value={note.value}
-            placeholder="添加备注"
-            onFocus={note.onFocus}
-            onChange={e => note.onChange(e.target.value)}
-            /* Esc：放弃这次编辑并停在这一层——不穿透去关详情 */
-            onKeyDown={e => {
-              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); note.cancel(); e.currentTarget.blur() }
-            }}
-            onBlur={note.onBlur} />
-        </div>
-
-        {/* ── 照片：有就属于主内容区 ── */}
-        {item.photos.length > 0 && (
-          <div className="card">
-            <div className="card-row" style={{ borderBottom: 0, paddingBottom: 0 }}>
-              <span className="k">照片</span>
-              <span className="v num" style={{ color: 'var(--text-3)', fontSize: 'var(--fs-xs)' }}>
-                {item.photos.length} 张
-              </span>
-            </div>
-            <div className="photo-grid">
-              {item.photos.map((refPath, i) => (
-                <button key={i} className="thumb photo-thumb-button" aria-label={`查看第 ${i + 1} 张照片`}
-                  onClick={() => onOpenPhoto(i)}>
-                  <PhotoThumb key={`${item.id}:${refPath}:${i}`} itemId={item.id} refPath={refPath} index={i} alt={`第 ${i + 1} 张照片`} />
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* ── 重要属性：状态、截止、提醒这类每天都动的 ── */}
-        <div className="card">
+        {/* ── 属性：原有字段与操作均保留，按 v3 细线分行 ── */}
+        <div className="props">
           {!isNote && (
-            <div className="card-row">
+            <div className="pr">
               <span className="k">状态</span>
               <span className="v segment">
                 {(['OPEN', 'FOLLOW_UP', 'DONE'] as CanonicalStatus[]).map(s => (
@@ -342,7 +278,7 @@ function DetailItem({
 
           {item.type === 'SITE_ISSUE' && (
             <>
-              <div className="card-row">
+              <div className="pr">
                 <span className="k">分类</span>
                 <span className="v segment">
                   {ISSUE_CATEGORIES.map(c => (
@@ -351,7 +287,7 @@ function DetailItem({
                   ))}
                 </span>
               </div>
-              <div className="card-row">
+              <div className="pr">
                 <span className="k">严重度</span>
                 <span className="v segment">
                   {(['high', 'mid', 'low'] as Severity[]).map(s => (
@@ -368,17 +304,17 @@ function DetailItem({
 
           {!isNote && (
             <>
-              <button className="card-row" onClick={open('due')}>
+              <button className="pr" onClick={open('due')}>
                 <span className="k">截止</span>
                 <span className={`v${item.dueAt ? '' : ' placeholder'}`}>{dueLabel(item.dueAt)}</span>
               </button>
 
-              <button className="card-row" onClick={open('remind')}>
+              <button className="pr" onClick={open('remind')}>
                 <span className="k">提醒</span>
                 <span className={`v${item.remindAt ? '' : ' placeholder'}`}>{remindLabel(item.remindAt)}</span>
               </button>
 
-              <button className="card-row" onClick={onToggleMyDay}>
+              <button className="pr" onClick={onToggleMyDay}>
                 <span className="k">我的一天</span>
                 <span className={`v${isInMyDay(item) ? '' : ' placeholder'}`}>
                   {isInMyDay(item) ? '已加入 · 点此移出' : '加到我的一天'}
@@ -388,18 +324,16 @@ function DetailItem({
           )}
 
           {isNote && (
-            <div className="card-row">
+            <div className="pr">
               <span className="k">日期</span>
               <span className="v num">{item.businessDate.replace(/-/g, '/')}</span>
             </div>
           )}
-        </div>
-
-        {/* ── 更多属性：优先级、重复这类偶尔才动的，视觉退一档 ── */}
-        {hasMore && (
-          <div className="card card-more">
+          {/* ── 其余属性原样保留 ── */}
+          {hasMore && (
+            <>
             {!isNote && (
-              <div className="card-row">
+              <div className="pr">
                 <span className="k">优先级</span>
                 <span className="v segment">
                   <button aria-pressed={item.priority !== 'high'}
@@ -411,7 +345,7 @@ function DetailItem({
             )}
 
             {item.type === 'WORK_TASK' && (
-              <button className="card-row" onClick={open('repeat')}>
+              <button className="pr" onClick={open('repeat')}>
                 <span className="k">重复</span>
                 <span className={`v${item.repeat ? '' : ' placeholder'}`}>
                   {item.repeat ? repeatLabel(item.repeat) : '不重复'}
@@ -420,18 +354,73 @@ function DetailItem({
             )}
 
             {!isNote && (
-              <div className="card-row">
+              <div className="pr">
                 <span className="k">日期</span>
                 <span className="v num">{item.businessDate.replace(/-/g, '/')}</span>
               </div>
             )}
-          </div>
+            </>
+          )}
+        </div>
+
+        <section className="dsec">
+          <h4>备注{note.pending && <span className="draft-pending">未保存</span>}</h4>
+          <textarea className="note-area" value={note.value}
+            placeholder="添加备注"
+            onFocus={note.onFocus}
+            onChange={e => note.onChange(e.target.value)}
+            /* Esc：放弃这次编辑并停在这一层——不穿透去关详情 */
+            onKeyDown={e => {
+              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); note.cancel(); e.currentTarget.blur() }
+            }}
+            onBlur={note.onBlur} />
+        </section>
+
+        {item.type === 'WORK_TASK' && (
+          <section className="dsec">
+            <h4>步骤<small className="num">{(item.steps ?? []).filter(s => s.done).length}/{item.steps?.length ?? 0}</small></h4>
+            {(item.steps ?? []).map(s => (
+              <div key={s.id} className={`step-row${s.done ? ' done' : ''}`}>
+                <button className={`step-box${s.done ? ' on' : ''}`}
+                  onClick={() => setStep(s.id, { done: !s.done })}
+                  aria-label={s.done ? '取消完成' : '完成这一步'}>
+                  <IconCheck />
+                </button>
+                <span>{s.text}</span>
+              </div>
+            ))}
+            <div className="step-row">
+              <span className="step-box add" aria-hidden="true" />
+              <input
+                placeholder="添加步骤"
+                onKeyDown={e => {
+                  // 组词中的 Enter 是选字，不是「添加步骤」
+                  if (e.key === 'Enter' && !isComposing(e)) { addStep(e.currentTarget.value); e.currentTarget.value = '' }
+                }}
+                aria-label="添加步骤"
+              />
+            </div>
+          </section>
+        )}
+
+        {item.photos.length > 0 && (
+          <section className="dsec">
+            <h4>照片<small className="num">{item.photos.length} 张</small></h4>
+            <div className="photo-grid">
+              {item.photos.map((refPath, i) => (
+                <button key={i} className="thumb photo-thumb-button" aria-label={`查看第 ${i + 1} 张照片`}
+                  onClick={() => onOpenPhoto(i)}>
+                  <PhotoThumb key={`${item.id}:${refPath}:${i}`} itemId={item.id} refPath={refPath} index={i} alt={`第 ${i + 1} 张照片`} />
+                </button>
+              ))}
+            </div>
+          </section>
         )}
 
         {/* ── 操作记录：默认收拢，审计信息不该日常占位。
              原生 details/summary 自带键盘开关与展开态，不必再造一套。 ── */}
-        <details className="card card-log">
-          <summary className="card-log-head">操作记录</summary>
+        <details className="dsec detail-log">
+          <summary>操作记录</summary>
           {[...item.timeline].reverse().slice(0, 6).map(t => (
             <div key={t.id} className="timeline-entry">
               <time>{stamp(t.atMs)}</time>

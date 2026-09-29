@@ -5,7 +5,7 @@
  * （`build/check-boundaries.mjs` 会拦住 main 直接碰 node:sqlite。）
  */
 
-import { app, Menu, safeStorage, BrowserWindow, dialog, globalShortcut, screen, shell } from 'electron'
+import { app, Menu, safeStorage, BrowserWindow, dialog, globalShortcut, nativeTheme, screen, shell } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { dirname, extname, join } from 'node:path'
@@ -645,7 +645,12 @@ function createWindow(): BrowserWindow {
     minWidth,
     minHeight,
     show: false,
-    backgroundColor: '#fafafa',   // 与 tokens.css 的 --bg-app 一致，避免白闪
+    /* 与 tokens.css 的 --canvas 一致（纸色 #f3eee5 / 暖墨 #15120e），避免启动闪一下别的底色。
+     * 跟随系统（含没存过）按系统深浅取；这里只读 nativeTheme，不设 themeSource——托盘图标靠它读系统状态。 */
+    backgroundColor: (() => {
+      const theme = uiState?.state.prefs.theme ?? 'system'
+      return theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors) ? '#15120e' : '#f3eee5'
+    })(),
     title: '工程记录',
     /* 窗口图标只在开发态显式给：开发态跑的是 node_modules 里的 electron.exe，
      * 不给就顶着 Electron 的原子图标。打包态不给——exe 里已经由 electron-builder

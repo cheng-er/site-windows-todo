@@ -47,7 +47,7 @@
   display: inline-grid; place-items: center;
   min-width: 18px; height: 18px; padding: 0 4px;
   border-radius: var(--r-full);
-  background: var(--info); color: var(--text-on-fill); font-weight: 650;
+  background: var(--btn); color: var(--btnfg); font-weight: 650;
 }
 .cal-chip {
   display: flex; align-items: center; gap: 4px;
@@ -222,7 +222,7 @@
   position: relative;
   transition: background var(--t-fast);
 }
-.toggle.on { background: var(--info); }
+.toggle.on { background: var(--btn); }
 .toggle .knob {
   position: absolute; top: 3px; left: 3px;
   width: 16px; height: 16px;

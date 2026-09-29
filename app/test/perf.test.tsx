@@ -72,9 +72,9 @@ describe('大列表性能与动效边界', () => {
   test('搜索标题、命中数与列表使用同一份 query，口径一致', () => {
     const items = [makeItem('1', 'apple'), makeItem('2', 'banana'), makeItem('3', 'Apple pie')]
     const { container } = render(
-      <ListPane view="all" title="全部" items={items.filter(it => it.text.toLowerCase().includes('apple'))} query="apple" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onNavigate={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onSetSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onMenu={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
+      <ListPane variant="find" view="all" title="找回" items={items.filter(it => it.text.toLowerCase().includes('apple'))} query="apple" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onNavigate={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onSetSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onMenu={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
     )
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('搜索「apple」')
+    expect(screen.getByText(/搜索「apple」/)).toBeInTheDocument()
     expect(container.textContent).toContain('命中 2 条')
     expect(container.querySelectorAll('[data-item-id]').length).toBe(2)
   })

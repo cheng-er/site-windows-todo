@@ -15,5 +15,7 @@
     // TS 6.0 起 paths 不再需要 baseUrl，直接相对本文件所在目录解析
     "paths": { "@core/*": ["./src/*"] }
   },
-  "include": ["src"]
+  // migrate/ 是随仓库发的一次性迁移命令（npm run db:migrate），同样属于 core：
+  // 不进类型检查的话，它引用的 src 接口改了也没人知道（P1 批次 3 · 3.10）。
+  "include": ["src", "migrate"]
 }

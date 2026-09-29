@@ -22,48 +22,10 @@ body {
 button, input, textarea, select { font: inherit; color: inherit; }
 button { background: none; border: 0; cursor: pointer; }
 ul { list-style: none; }
-:focus-visible { outline: 0; box-shadow: var(--ring); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .num { font-variant-numeric: tabular-nums; }
 
-/* ---------- 外壳：三栏 ----------
- * 三栏 = 导航 + 阅读列表 + 详情。详情不再常驻：
- * 没选中就没有这一栏（detail-closed），列表把宽度吃回去。
- * 栏宽一律走 --col-* 令牌，窄窗断点也从令牌推。 */
-.app {
-  display: grid;
-  grid-template-columns: var(--col-side) minmax(0, 1fr) var(--col-detail);
-  height: 100%;
-  overflow: hidden;
-}
-.app.no-detail,
-.app.detail-closed { grid-template-columns: var(--col-side) minmax(0, 1fr); }
-
-/* 基础规则必须先于媒体查询——同优先级时后者（源码序）赢，
- * 「media 里 display:block / 下面 display:none」的顺序会让遮罩永远出不来。 */
-.detail-backdrop {
-  display: none;
-  position: fixed; inset: 0; left: var(--col-side);
-  z-index: 29; background: var(--overlay);
-}
-
-/* 窄窗（<1280）：详情不占栏，收成浮卡盖在列表右侧；
- * 背后的半透明层点一下就关。详情本体仍是 grid 子元素，
- * 只是这时被 fixed 拿出流——栅格必须收成两栏，否则右栏留个空列。 */
-@media (max-width: 1279px) {
-  .app,
-  .app.no-detail,
-  .app.detail-closed { grid-template-columns: var(--col-side) minmax(0, 1fr); }
-  .detail-backdrop { display: block; }
-  .detailpane {
-    position: fixed;
-    top: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3);
-    width: min(420px, calc(100vw - var(--col-side) - 48px));
-    z-index: 30;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-lg);
-    box-shadow: var(--shadow-3);
-  }
-}
+/* v3 外壳、遮罩与详情形态统一在 v3.css 按形态类定义。 */
 
 .startup-loading, .startup-failure {
   display: grid;
@@ -116,7 +78,7 @@ ul { list-style: none; }
   transition: box-shadow var(--t-fast), border-color var(--t-fast);
 }
 .sidebar-search input::placeholder { color: var(--text-3); }
-.sidebar-search input:focus { border-color: var(--info); box-shadow: var(--ring); }
+.sidebar-search input:focus { border-color: var(--ink); }
 .sidebar-search svg {
   position: absolute; left: 9px; top: 9px;
   width: 14px; height: 14px; stroke: var(--text-3); fill: none; stroke-width: 2;
@@ -297,7 +259,7 @@ ul { list-style: none; }
 
 /* 键盘焦点行：全局 :focus-visible 画 box-shadow 圈，行是圆角所以成立；
    但焦点在行内子控件（圆圈）上时也要能认出焦点在哪一行。 */
-.row:focus-visible { box-shadow: var(--ring); position: relative; z-index: 1; }
+.row:focus-visible { position: relative; z-index: 1; }
 .row:focus-within { background: var(--fill-hover); }
 
 /* 通知定位过来的行闪一下，告诉用户「跳的就是这条」 */
@@ -347,13 +309,13 @@ ul { list-style: none; }
   padding: 9px var(--sp-3);
   transition: box-shadow var(--t-fast), border-color var(--t-fast);
 }
-.composer-box:focus-within { border-color: var(--info); box-shadow: var(--ring); }
+.composer-box:focus-within { border-color: var(--ink); outline: 2px solid var(--ink); outline-offset: 2px; }
 .composer-box .plus { color: var(--text-2); font-size: var(--fs-lg); line-height: 1; }
 .composer-box input { flex: 1; border: 0; outline: 0; background: transparent; font-size: var(--fs-base); }
 .composer-box input::placeholder { color: var(--text-3); }
 
-/* 容器已经表达了焦点（边框变蓝 ＋ 柔光圈），里面的裸输入框就不要再画一圈。
-   不加这条会叠出两个蓝框：外层来自 .composer-box:focus-within，
+/* 容器已经表达了焦点（墨色边框和焦点圈），里面的裸输入框就不要再画一圈。
+   不加这条会叠出两圈：外层来自 .composer-box:focus-within，
    内层来自全局 :focus-visible —— 后者画在 <input> 自己身上，
    因为这些输入框是 border:0 / outline:0，那一圈就孤零零地贴着文字。
    **例外只开在这几个裸输入框上，全局那条是全应用的键盘可见性基线，不许动。**
@@ -529,7 +491,7 @@ button.card-row:hover { background: var(--fill-hover); }
 }
 .detail-foot .danger:hover { color: var(--sev-high); border-color: var(--sev-high); background: var(--fill-hover); }
 .detail-foot .danger:active { background: var(--fill-pressed); }
-.detail-foot .danger:focus-visible { box-shadow: var(--ring-danger); }
+.detail-foot .danger:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 /* 分段选择：分类 / 严重度 / 优先级 */
 .segment { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
@@ -683,7 +645,7 @@ button.card-row:hover { background: var(--fill-hover); }
 .btn:hover { background: var(--fill-hover); }
 .btn:active { background: var(--fill-pressed); }
 .btn.danger { color: var(--sev-high); border-color: var(--sev-high); }
-.btn.danger:focus-visible { box-shadow: var(--ring-danger); }
+.btn.danger:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 /* ============================================================
  * 选择器（日期 / 重复 / 提醒）共用外壳
@@ -700,7 +662,7 @@ button.card-row:hover { background: var(--fill-hover); }
 .picker-quick button:active, .picker-list button:active { background: var(--fill-pressed); }
 .picker-quick button > span:first-child, .picker-list button > span:first-child { flex: 1; }
 .picker-quick .hint { color: var(--text-3); font-size: var(--fs-xs); }
-.picker-list .tick { color: var(--info); }
+.picker-list .tick { color: var(--ink); }
 
 .cal-head {
   display: flex; align-items: center; justify-content: space-between;
@@ -731,7 +693,7 @@ button.card-row:hover { background: var(--fill-hover); }
 .cal-day:hover { background: var(--fill-hover); }
 .cal-day:active { background: var(--fill-pressed); }
 .cal-day.past { color: var(--text-3); }
-.cal-day.today { color: var(--info); font-weight: 700; }
+.cal-day.today { color: var(--ink); font-weight: 700; }
 .cal-day.picked { background: var(--fill-nav-selected); font-weight: 700; }
 
 .picker-custom {
@@ -748,7 +710,7 @@ button.card-row:hover { background: var(--fill-hover); }
 .picker-custom input[type="number"] { width: 56px; flex: none; }
 
 .picker-foot { padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--line); }
-.linkish { color: var(--info); font-size: var(--fs-xs); border-radius: var(--r-sm); padding: 2px var(--sp-1); }
+.linkish { color: var(--ink2); font-size: var(--fs-xs); border-radius: var(--r-sm); padding: 2px var(--sp-1); text-decoration: underline; }
 .linkish:hover { text-decoration: underline; }
 
 .picker-note {
@@ -777,7 +739,7 @@ button.card-row:hover { background: var(--fill-hover); }
 .tool[aria-pressed="true"] { background: var(--fill-nav-selected); color: var(--text-1); border-color: transparent; }
 .dot-badge {
   display: inline-block; width: 5px; height: 5px; border-radius: var(--r-full);
-  background: var(--info); margin-left: 5px; vertical-align: middle;
+  background: var(--ink); margin-left: 5px; vertical-align: middle;
 }
 
 .filter-chips, .select-all {
@@ -794,7 +756,7 @@ button.card-row:hover { background: var(--fill-hover); }
   transition: background var(--t-fast), border-color var(--t-fast);
 }
 .row-check svg { width: 16px; height: 16px; stroke: var(--text-on-fill); fill: none; stroke-width: 2.4; opacity: 0; }
-.row-check.on { background: var(--info); border-color: var(--info); }
+.row-check.on { background: var(--ink); border-color: var(--ink); }
 .row-check.on svg { opacity: 1; }
 .row.checked { background: var(--fill-nav-selected); }
 
@@ -806,7 +768,7 @@ button.card-row:hover { background: var(--fill-hover); }
   background: var(--text-2);
 }
 .row.done .row-circle.follow::after { display: none; }
-.tag-chip.follow { color: var(--info); background: var(--fill-nav-selected); }
+.tag-chip.follow { color: var(--ink2); background: var(--chip); }
 
 .batchbar {
   display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap;
@@ -959,7 +921,7 @@ button.card-row:hover { background: var(--fill-hover); }
    于是 `flex: 1` 的主图被挤成一条几十像素。**看照片的地方反而看不到照片。** */
 .strip-item .photo-image { width: 100%; height: 100%; }
 .strip-item:hover { border-color: var(--viewer-line-strong); }
-.strip-item.picked { border-color: var(--info); }
+.strip-item.picked { border-color: var(--viewer-pick); }
 .strip-item.current { box-shadow: 0 0 0 2px var(--viewer-ring); }
 
 .viewer-hint {
@@ -970,7 +932,7 @@ button.card-row:hover { background: var(--fill-hover); }
 .devpanel-link {
   display: block; width: 100%; text-align: left;
   padding: 5px var(--sp-2); border-radius: var(--r-sm);
-  font-size: 11.5px; color: var(--info);
+  font-size: 11.5px; color: var(--ink2);
   transition: background var(--t-fast);
 }
 .devpanel-link:hover { background: var(--fill-hover); }

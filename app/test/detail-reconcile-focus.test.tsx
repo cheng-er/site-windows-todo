@@ -75,9 +75,7 @@ const statusOf = async (id: string) =>
   (await transport.send('items.list', {}) as Item[]).find(i => i.id === id)!.status
 
 const titleBox = () => screen.getByLabelText('标题') as HTMLTextAreaElement
-const searchBox = () => screen.getByRole('textbox', { name: '搜索事项' }) as HTMLInputElement
-const navItem = (name: string) => [...document.querySelectorAll<HTMLElement>('.nav-item')]
-  .find(b => b.textContent?.includes(name))!
+const navItem = (name: string) => screen.getByRole('button', { name })
 
 /** 不经通知回调，直接让后端把状态改成「跟进中」——它就出了「未处理」的结果集 */
 const moveOutOfOpen = (id: string) => act(async () => {
@@ -143,7 +141,7 @@ describe('非通知原因让选中项离开结果集：对账关详情后的焦�
   })
 
   test.each([
-    ['侧栏搜索框', searchBox],
+    ['图标栏找回按钮', () => navItem('找回')],
     ['筛选按钮', () => screen.getByRole('button', { name: '筛选', exact: true })],
   ] as const)('(b) 焦点在详情之外的%s：不接手，焦点留在原处', async (_name, target) => {
     await ready()
@@ -215,7 +213,7 @@ describe('非通知原因让选中项离开结果集：对账关详情后的焦�
   })
 
   /* 范围之外：切到统计/设置页导致的关闭，焦点归新页面管。
-   * 统计页上 focusRowOrList 唯一能落的是侧栏搜索框——这里确认 App 没把焦点搬过去。 */
+   * 搜索改成独立页面后，这里确认 App 没把焦点搬到图标栏的找回按钮。 */
   test('切到统计页关掉详情：不在这条路径上抢焦点', async () => {
     await ready()
     await openFirstRow()
@@ -225,6 +223,6 @@ describe('非通知原因让选中项离开结果集：对账关详情后的焦�
     await waitFor(() => expect(document.querySelector('.detailpane')).toBeNull())
     await twoFrames()
 
-    expect(document.activeElement).not.toBe(searchBox())
+    expect(document.activeElement).not.toBe(navItem('找回'))
   })
 })

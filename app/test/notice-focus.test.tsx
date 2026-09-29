@@ -75,8 +75,7 @@ describe('通知定位', () => {
     const target = items.find(i => i.type === 'SITE_ISSUE' && i.status === 'OPEN')!
 
     act(() => {
-      const btn = [...document.querySelectorAll<HTMLElement>('.nav-item')]
-        .find(b => b.textContent?.includes('设置'))!
+      const btn = screen.getByRole('button', { name: '设置' })
       btn.click()
     })
     await waitFor(() => expect(document.querySelector('.set-scroll')).toBeTruthy())
@@ -114,7 +113,8 @@ describe('R3：搜索中的通知定位', () => {
     await noticeReady()
 
     /* 输入一个跟目标无关的搜索词——目标被挤出结果集 */
-    const search = document.querySelector<HTMLInputElement>('.sidebar-search input')!
+    fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true })
+    const search = await screen.findByRole('textbox', { name: '搜索事项' }) as HTMLInputElement
     act(() => {
       search.focus()
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
@@ -133,9 +133,10 @@ describe('R3：搜索中的通知定位', () => {
       expect(row, '清掉搜索后目标行没回来').toBeTruthy()
       expect(row).toHaveClass('notice-flash')
     })
-    expect(search.value).toBe('')
     await waitFor(() =>
       expect(document.querySelector('.detailpane')?.textContent).toContain(targetText))
+    fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true })
+    expect((await screen.findByRole('textbox', { name: '搜索事项' }) as HTMLInputElement).value).toBe('')
   })
 })
 
@@ -169,14 +170,15 @@ describe('R5/R6：快捷键让位与菜单范围', () => {
     act(() => { fireEvent.contextMenu(row) })
     await waitFor(() => expect(screen.getByRole('menu')).toBeTruthy())
 
-    const search = document.querySelector<HTMLInputElement>('.sidebar-search input')!
     fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true })
     await act(async () => { await Promise.resolve() })
-    expect(document.activeElement).not.toBe(search)
+    expect(screen.queryByRole('textbox', { name: '搜索事项' })).toBeNull()
+    expect(screen.getByRole('menu')).toBeTruthy()
 
     fireEvent.keyDown(document.body, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
     fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true })
+    const search = await screen.findByRole('textbox', { name: '搜索事项' })
     await waitFor(() => expect(document.activeElement).toBe(search))
   })
 
@@ -264,7 +266,8 @@ describe('Ctrl+Alt+N 快捷添加', () => {
     await waitFor(() => { if (!quickAddCb) throw new Error('onQuickAdd 未订阅') })
 
     /* 搜索中不渲染添加框——快捷键必须先退出这个状态再聚焦 */
-    const search = document.querySelector<HTMLInputElement>('.sidebar-search input')!
+    fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true })
+    const search = await screen.findByRole('textbox', { name: '搜索事项' }) as HTMLInputElement
     act(() => {
       search.focus()
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
@@ -280,6 +283,7 @@ describe('Ctrl+Alt+N 快捷添加', () => {
       expect(input, '添加框没有随快捷键回到视图').toBeTruthy()
       expect(document.activeElement).toBe(input)
     })
-    expect(search.value).toBe('')
+    fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true })
+    expect((await screen.findByRole('textbox', { name: '搜索事项' }) as HTMLInputElement).value).toBe('')
   })
 })

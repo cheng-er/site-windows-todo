@@ -4,12 +4,13 @@ import './styles/tokens.css'
 import './styles/app.css'
 import './styles/views.css'
 import './styles/shapes.css'
+import './styles/v3.css'
 
-import type { CanonicalStatus, Item, ViewKey } from './types'
+import type { CanonicalStatus, Item } from './types'
 import { closable } from './types'
 import { setToday, today as todayKey } from './lib/date'
 import { isInMyDay } from './lib/item'
-import { matches, type Filter } from './lib/filter'
+import { isEmptyFilter, matches, type Filter } from './lib/filter'
 import { type Scenario } from './mock/data'
 import { type NetMode } from './lib/mock-transport'
 import { createBackend } from './lib/backend'
@@ -22,11 +23,16 @@ import { checkSession, isRemotePage } from './lib/http-transport'
 import { loadUiPrefs, saveUiPrefs, type UiPrefsSnapshot } from './lib/ui-prefs'
 import { RemoteLogin } from './components/RemoteLogin'
 
-import { Sidebar, type Page } from './components/Sidebar'
+import { Rail } from './components/Rail'
+import { AllIndex, SettingsIndex, type SettingsSection } from './components/IndexPane'
+import { Icon } from './components/icons'
+import { detailLayout, hasIndex, resolveNav, SHEET_WIDTH, sheetGap, showsDetail, type AllView, type Page } from './lib/nav'
+import { applyTheme, resolveTheme, systemPrefersDark, useSystemDark, type ThemePref } from './lib/theme'
 import { CalendarView } from './components/CalendarView'
 import { StatsView } from './components/StatsView'
 import { SettingsView } from './components/SettingsView'
-import { ListPane, VIEW_TITLE, composeType } from './components/ListPane'
+import { ListPane } from './components/ListPane'
+import { VIEW_TITLE, composeType } from './lib/list-view'
 import { DetailPane, type DraftStore } from './components/DetailPane'
 import { dismissAllLayers, escDepth } from './lib/esc-stack'
 import { ItemMenu, SEP, type MenuAction } from './components/ItemMenu'
@@ -72,7 +78,7 @@ function focusRowOrList(id: string | null): void {
   }
   const el = document.querySelector<HTMLElement>('.listpane-rows')
     ?? document.querySelector<HTMLElement>('.calview')
-    ?? document.querySelector<HTMLElement>('.sidebar-search input')
+    ?? document.querySelector<HTMLElement>('.find-search input')
   el?.focus()
 }
 
@@ -127,10 +133,7 @@ function StartupGate() {
         return
       }
       /* 先铺主题再进业务树——少一帧浅色闪烁 */
-      const theme = uiSnap.prefs.theme
-      if (theme === 'dark' || theme === 'light') {
-        document.documentElement.setAttribute('data-theme', theme)
-      }
+      applyTheme(resolveTheme(uiSnap.prefs.theme ?? 'system', systemPrefersDark()))
       setUi(uiSnap)
       setStatus(env.value as StartupStatus)
     })
@@ -200,8 +203,14 @@ function RemoteGate({ children }: { children: React.ReactNode }) {
 function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   /* M6：主题/页面/内置列表从 ui-state.json 恢复。
    * 值在 StartupGate 已经校验过一遍，这里只管取默认。 */
-  const [view, setView] = useState<ViewKey>(initialUi.prefs.view ?? 'WORK_TASK')
-  const [page, setPage] = useState<Page>(initialUi.prefs.page ?? 'list')
+  const initialNav = resolveNav(initialUi.prefs)
+  const [view, setView] = useState<AllView>(initialNav.view)
+  const [page, setPage] = useState<Page>(initialNav.page)
+  const [indexCollapsed, setIndexCollapsed] = useState(initialUi.prefs.indexCollapsed ?? false)
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
+  const [mainWidth, setMainWidth] = useState(0)
+  const mainRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
@@ -233,10 +242,22 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   // ── DevPanel ──
   const [scenario, setScenario] = useState<Scenario>('normal')
   const [net, setNet] = useState<NetMode>('instant')
-  const [theme, setTheme] = useState<'light' | 'dark'>(initialUi.prefs.theme ?? 'light')
+  const [theme, setTheme] = useState<ThemePref>(initialUi.prefs.theme ?? 'system')
+  const systemDark = useSystemDark()
+  const shownTheme = resolveTheme(theme, systemDark)
   const [todayOverride, setTodayOverride] = useState(todayKey())
 
-  useEffect(() => { document.documentElement.setAttribute('data-theme', theme) }, [theme])
+  useEffect(() => { applyTheme(shownTheme) }, [shownTheme])
+  useEffect(() => {
+    const node = mainRef.current
+    if (!node) return
+    const measure = () => setMainWidth(node.clientWidth || window.innerWidth - 68 - (hasIndex(page) && !indexCollapsed ? 236 : 0))
+    measure()
+    window.addEventListener('resize', measure)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(node)
+    return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
+  }, [page, indexCollapsed])
 
   /* 后端在这里选。scenario / net 一变就换一个 —— 换的是 transport，
    * 组件一行不动，这是 §2.1 那个「renderer 只依赖一个接口」的直接好处。 */
@@ -302,13 +323,13 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
 
   /* 界面偏好落盘：防抖合并，写失败也要让用户知道「没记住」而不是假记住。
    * 启动值不写回——ref 里记的就是启动值，没变就不发。 */
-  const persistedRef = useRef({ theme, page, view })
+  const persistedRef = useRef({ theme, page, view, indexCollapsed })
   useEffect(() => {
     const prev = persistedRef.current
-    if (prev.theme === theme && prev.page === page && prev.view === view) return
-    persistedRef.current = { theme, page, view }
-    saveUiPrefs({ theme, page, view }, toast)
-  }, [theme, page, view, toast])
+    if (prev.theme === theme && prev.page === page && prev.view === view && prev.indexCollapsed === indexCollapsed) return
+    persistedRef.current = { theme, page, view, indexCollapsed }
+    saveUiPrefs({ theme, page, view, indexCollapsed }, toast)
+  }, [theme, page, view, indexCollapsed, toast])
 
   /* 偏好文件损坏/写不进磁盘：启动时提示一次，不重复刷。 */
   const warnedRef = useRef(false)
@@ -333,7 +354,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   useEffect(() => onFocusItem(id => {
     dismissAllLayers()
     noticeId.current = id
-    setPage('list')
+    setPage('all')
     setView('all')
     setSavedId(null)
     setQuery('')
@@ -354,7 +375,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
    * 根本没有添加框，只 bump 计数的话快捷键看着毫无反应——
    * 那比不做还糟，用户不会知道是视图的问题。 */
   useEffect(() => onQuickAdd(() => {
-    setPage('list')
+    setPage('all')
     setSelecting(false)
     setChecked(new Set())
     setQuery('')
@@ -384,7 +405,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     return () => document.removeEventListener('keydown', onKey)
   }, [selecting, selectedId, closeDetail])
 
-  /* Ctrl/⌘+F → 回列表页并把光标放进搜索框。全局可用，不抢输入框的正字。
+  /* Ctrl/⌘+F → 找回页并把光标放进搜索框。全局可用，不抢输入框的正字。
    * **模态开着时让位**：弹层/菜单/查看器在 esc-stack 里挂了号，
    * 这时全局抢焦点会把「框内搜索/菜单键盘流」打断。 */
   useEffect(() => {
@@ -392,9 +413,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       if (!(e.ctrlKey || e.metaKey) || (e.key !== 'f' && e.key !== 'F')) return
       if (escDepth() > 0) return
       e.preventDefault()
-      setPage('list')
+      setPage('find')
       requestAnimationFrame(() => {
-        const input = document.querySelector<HTMLInputElement>('.sidebar-search input')
+        const input = searchRef.current
         input?.focus()
         input?.select()
       })
@@ -425,12 +446,12 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const handleOpenPhoto = useCallback((item: Item, index: number) => setViewer({ itemId: item.id, index }), [])
   const handleCreate = useCallback((text: string) => {
     void actRef.current.create({
-      type: composeType(view),
+      type: composeType(page === 'myday' ? 'myday' : view),
       text,
-      ...(view === 'myday' ? { myDayDate: todayOverride } : {}),
-      ...(view === 'today' ? { dueAt: todayOverride } : {}),
+      ...(page === 'myday' ? { myDayDate: todayOverride } : {}),
+      ...(page === 'all' && view === 'today' ? { dueAt: todayOverride } : {}),
     })
-  }, [view, todayOverride])
+  }, [page, view, todayOverride])
   const handleFilter = useCallback((f: Filter) => { setFilter(f); setSavedId(null) }, [])
   const handleToggleSelecting = useCallback(() => { setSelecting(v => !v); setChecked(new Set()) }, [])
   const handleSaveFilter = useCallback((name: string) => {
@@ -467,24 +488,25 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     const q = deferredQuery.trim().toLowerCase()
     let pool: Item[]
 
-    if (q) {
+    if (page === 'find') {
       pool = items.filter(it =>
-        it.text.toLowerCase().includes(q) ||
+        !q || it.text.toLowerCase().includes(q) ||
         (it.note ?? '').toLowerCase().includes(q) ||
         it.tags.some(x => x.toLowerCase().includes(q)))
+    } else if (page === 'myday') {
+      pool = items.filter(isInMyDay)
     } else if (savedId) {
       pool = items
     } else {
       switch (view) {
-        case 'myday': pool = items.filter(isInMyDay); break
         case 'today': pool = items.filter(it => it.status !== 'DONE' && it.dueAt && it.dueAt <= t); break
         case 'plan':  pool = items.filter(it => it.status !== 'DONE' && !!it.dueAt); break
         case 'all':   pool = items; break
         default:      pool = items.filter(it => it.type === view)
       }
     }
-    return pool.filter(it => matches(it, activeFilter, t))
-  }, [items, view, deferredQuery, activeFilter, savedId, todayOverride])
+    return page === 'find' ? pool : pool.filter(it => matches(it, activeFilter, t))
+  }, [items, page, view, deferredQuery, activeFilter, savedId, todayOverride])
 
   const counts = useMemo(() => {
     const t = todayOverride
@@ -508,7 +530,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const viewerItem = viewer ? items.find(it => it.id === viewer.itemId) ?? null : null
   const checkedList = [...checkedIds]
 
-  const title = savedId ? (saved.find(f => f.id === savedId)?.name ?? '清单') : VIEW_TITLE[view]
+  const title = savedId ? (saved.find(f => f.id === savedId)?.name ?? '清单') : view === 'all' ? '全部事项' : VIEW_TITLE[view]
 
   /* 多选态没有详情：进入多选统一收掉选中项，退出也不自动重开——
    * 「多选+详情」是个二义性界面（批量操作对着哪一条？），不收会留脏关联。 */
@@ -516,8 +538,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     if (selecting) setSelectedId(null)
   }, [selecting])
 
-  const showsDetail = page === 'list' || page === 'calendar'
-  const detailOpen = showsDetail && selected !== null && !selecting
+  const canShowDetail = showsDetail(page)
+  const detailOpen = canShowDetail && selected !== null && !selecting
+  const layout = detailLayout(mainWidth, SHEET_WIDTH[page], sheetGap(page), indexCollapsed && hasIndex(page) ? 48 : 0)
 
   /* 对账关掉详情后的替代焦点（M4）。
    * 焦点若原本在详情里（标题框、日期弹层……），会随详情一起卸掉、掉到 body——
@@ -548,7 +571,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
    * **加载中不结算**：旧结果集先亮着，等数据到了再判，免得闪一下空。 */
   useEffect(() => {
     if (!selectedId) return
-    if (page !== 'list' && page !== 'calendar') { setSelectedId(null); return }
+    if (!showsDetail(page)) { setSelectedId(null); return }
     if (loading) return
     /* query 走 deferredQuery——通知定位「清搜索→选中」与
      * 旧 deferredQuery 还在用的那一帧会撞车：对账若抢在
@@ -651,30 +674,33 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   }, [])
 
   return (
-    <div className={`app${showsDetail ? '' : ' no-detail'}${detailOpen ? '' : ' detail-closed'}`}>
-      <Sidebar
-        view={view}
-        savedId={savedId}
-        page={page}
-        onPage={p => { setPage(p); setQuery(''); clearInteraction() }}
-        onView={v => { setPage('list'); setView(v); setSavedId(null); setQuery(''); clearInteraction() }}
-        onSaved={id => { setPage('list'); setSavedId(id); setQuery(''); clearInteraction() }}
-        counts={counts}
-        query={query}
-        onQuery={setQuery}
-        saved={saved}
-        onDeleteSaved={id => {
-          act.deleteFilter(id)
-          if (savedId === id) setSavedId(null)
-        }}
-      />
-
-      {page === 'calendar' && (
-        <CalendarView items={items} selectedId={selectedId} onSelect={setSelectedId} />
-      )}
-
+    <div className={`app app-shell page-${page}${hasIndex(page) && !indexCollapsed ? ' with-index' : ''}`}>
+      <Rail page={page} onPage={p => { setPage(p); setQuery(''); clearInteraction() }} />
+      {hasIndex(page) && !indexCollapsed && (page === 'all' ?
+        <AllIndex view={view} savedId={savedId} counts={counts} saved={saved}
+          onView={v => { setView(v); setSavedId(null); setQuery(''); clearInteraction() }}
+          onSaved={id => { setSavedId(id); setQuery(''); clearInteraction() }}
+          onDeleteSaved={id => { act.deleteFilter(id); if (savedId === id) setSavedId(null) }}
+          canSaveFilter={!isEmptyFilter(filter)} suggestedName={title}
+          onSaveFilter={handleSaveFilter} onCollapse={() => setIndexCollapsed(true)} /> :
+        <SettingsIndex current={settingsSection} onCollapse={() => setIndexCollapsed(true)}
+          onPick={s => {
+            setSettingsSection(s)
+            document.getElementById(`set-${s}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+          }} />)}
+      <div className="mainwrap" ref={mainRef}>
+        <div className="top-controls">
+          {hasIndex(page) && indexCollapsed && <button type="button" className="expand-index" aria-label="展开这一栏"
+            title="展开这一栏" onClick={() => setIndexCollapsed(false)}><Icon name="layout" /></button>}
+          <button type="button" className="tbtn" aria-label={shownTheme === 'dark' ? '换成纸色' : '换成暖墨'}
+            title={shownTheme === 'dark' ? '换成纸色' : '换成暖墨'}
+            onClick={() => setTheme(shownTheme === 'dark' ? 'light' : 'dark')}>
+            <Icon name={shownTheme === 'dark' ? 'sun' : 'moon'} />
+          </button>
+        </div>
+        <div className={`sheet${page === 'calendar' || page === 'stats' ? ' wide' : ''}${page === 'all' ? ' all-sheet' : ''}`}>
+      {page === 'calendar' && <CalendarView items={items} selectedId={selectedId} onSelect={setSelectedId} />}
       {page === 'stats' && <StatsView items={items} />}
-
       {page === 'settings' && <SettingsView
         templates={templates.data ?? []}
         onTemplateApply={act.applyTemplate}
@@ -691,12 +717,22 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onOpenBackupDirectory={openBackupDirectory}
       />}
 
-      {page === 'list' && <ListPane
-        view={view}
-        title={title}
+      {page === 'find' && <div className="find-head"><div className="eye">全部事项 · 搜索</div><h1>找回</h1>
+        <label className="find-search"><Icon name="search" size="s" />
+          <input ref={searchRef} value={query} onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => {
+              if (e.key !== 'Escape') return
+              e.stopPropagation()
+              if (query) setQuery(''); else e.currentTarget.blur()
+            }} aria-label="搜索事项" placeholder="搜索全部事项" />
+        </label></div>}
+      {(page === 'myday' || page === 'all' || page === 'find') && <ListPane
+        variant={page}
+        view={page === 'myday' ? 'myday' : page === 'find' ? 'all' : view}
+        title={page === 'find' ? '找回' : page === 'myday' ? '我的一天' : title}
         items={visible}
         query={deferredQuery}
-        filter={savedId ? {} : filter}
+        filter={page === 'find' || savedId ? {} : filter}
         tags={tags}
         selectedId={selectedId}
         pendingIds={pendingIds}
@@ -730,14 +766,13 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         }}
         quickAddNonce={quickAddNonce}
       />}
-
-      {/* 详情跟随选中态：没选中就没有这一栏（M1）。
-          窄窗（<1280）时它是浮卡，backdrop 点一下就收。 */}
-      {detailOpen && (
+        </div>
+      {/* 详情按主区宽度决定并排卡片或贴右抽屉。 */}
+      {detailOpen && layout === 'drawer' && (
         <div className="detail-backdrop" onClick={closeDetail} aria-hidden="true" />
       )}
       {detailOpen && selected && (
-        <DetailPane
+        <div className={`detail-host ${layout}`}><DetailPane
           item={selected}
           onPatch={(patch, label) => act.patch(selected.id, patch, label)}
           onToggle={() => act.toggleDone([selected.id])}
@@ -747,8 +782,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           onOpenPhoto={i => setViewer({ itemId: selected.id, index: i })}
           onClose={closeDetail}
           drafts={draftStore}
-        />
+        /></div>
       )}
+      </div>
 
       {viewerItem && (
         <PhotoViewer
@@ -798,7 +834,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           <DevPanel
             scenario={scenario} onScenario={setScenario}
             net={net} onNet={setNet}
-            theme={theme} onTheme={setTheme}
+            theme={shownTheme} onTheme={setTheme}
             today={todayOverride} onToday={setTodayOverride}
             onShapes={() => setShapes(true)}
           />

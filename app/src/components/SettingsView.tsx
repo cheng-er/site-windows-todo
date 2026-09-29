@@ -85,6 +85,7 @@ export interface SyncSettingsView {
 }
 
 import type { Template } from '../types'
+import type { ThemePref } from '../lib/theme'
 import type { RemoteStatusView } from '../lib/remote-ui'
 import { formatBacklog } from '../lib/sync-ui'
 
@@ -117,8 +118,8 @@ export function SettingsView({
   templates, onTemplateApply, onTemplateDelete, remote, onRemoteConfigure,
   backup, onBackup, onOpenBackupDirectory, onAbandonPendingDelivery,
 }: {
-  theme: 'light' | 'dark'
-  onTheme: (t: 'light' | 'dark') => void
+  theme: ThemePref
+  onTheme: (t: ThemePref) => void
   sync: SyncSettingsView | null
   syncStatus: SyncStatusView | null
   onSyncConfigure: (patch: Record<string, unknown>) => void
@@ -167,8 +168,20 @@ export function SettingsView({
 
       <div className="set-scroll">
 
+        <section className="set-group" id="set-general">
+          <h2>常规</h2>
+          <h3>外观</h3>
+          <Row label="主题" hint="纸色、暖墨，或跟随 Windows 外观">
+            <span className="segment" role="group" aria-label="主题">
+              <button aria-pressed={theme === 'light'} onClick={() => onTheme('light')}>纸色</button>
+              <button aria-pressed={theme === 'dark'} onClick={() => onTheme('dark')}>暖墨</button>
+              <button aria-pressed={theme === 'system'} onClick={() => onTheme('system')}>跟随系统</button>
+            </span>
+          </Row>
+        </section>
+
         {/* ── 同步：最常动的一组，放最前 ────────────────────── */}
-        <section className="set-group">
+        <section className="set-group" id="set-sync">
           <h2>与手机同步</h2>
 
           <Row label="与手机同步" hint="通过 123 云盘中转，两边各自读写自己的那份文件">
@@ -273,7 +286,7 @@ export function SettingsView({
         </section>
 
         {/* ── 备份与导出 ──────────────────────────────────── */}
-        <section className="set-group">
+        <section className="set-group" id="set-backup">
           <h2>备份与导出</h2>
           <Row label="立即备份" hint="每天也会自动备一份，保留最近 14 份">
             <button className="btn" disabled={!backup || backup.running} onClick={onBackup}>
@@ -293,7 +306,7 @@ export function SettingsView({
         </section>
 
         {/* ── 模板 ────────────────────────────────────────── */}
-        <section className="set-group">
+        <section className="set-group" id="set-templates">
           <h2>常用清单</h2>
           <Row label="存好的清单模板"
             hint="在列表里多选几条 →「存为模板」。以后一键按今天的日期建出来">
@@ -316,7 +329,7 @@ export function SettingsView({
         {/* ── 提醒与系统：这三项是固定的产品行为，不是设置。
              * 以前摆着三个假开关——点了只动 React state，实际行为没变。
              * 「能开关」不能是假相：只读说明，是什么样就写什么。 ── */}
-        <section className="set-group">
+        <section className="set-group" id="set-remind">
           <h2>提醒与系统</h2>
           <Row label="到期提醒" hint="设了提醒时间的事项，到点会弹 Windows 通知，点通知直接跳到那条">
             <span className="set-value">已开启</span>
@@ -327,16 +340,10 @@ export function SettingsView({
           <Row label="开机自动启动" hint="暂不支持在应用内开关；如需可在 Windows「设置 → 应用 → 启动」里管理">
             <span className="set-value set-muted">未开启</span>
           </Row>
-          <Row label="主题" hint="记住在这台电脑上">
-            <span className="segment">
-              <button aria-pressed={theme === 'light'} onClick={() => onTheme('light')}>浅色</button>
-              <button aria-pressed={theme === 'dark'} onClick={() => onTheme('dark')}>深色</button>
-            </span>
-          </Row>
         </section>
 
         {/* ── 远程访问 ────────────────────────────────────── */}
-        <section className="set-group">
+        <section className="set-group" id="set-remote">
           <h2>用手机浏览器打开</h2>
           <Row label="允许其他设备访问" hint="同一个 Wi-Fi 下，别的设备用浏览器就能打开这台电脑上的界面。默认关闭">
             <Toggle on={remote?.running ?? false}
@@ -406,7 +413,7 @@ export function SettingsView({
         </section>
 
         {/* ── 运行状态与诊断：不是设置，全部折起 ──────────────── */}
-        <section className="set-group">
+        <section className="set-group" id="set-status">
           <h2>运行状态</h2>
           <Fold summary={<>出问题时看这里　<span className="set-muted">
             {syncStatus?.running ? '同步中…' : (syncStatus?.lastSummary || '尚未同步')}
@@ -454,7 +461,7 @@ export function SettingsView({
         </section>
 
         {/* ── 危险操作 ────────────────────────────────────── */}
-        <section className="set-group danger-group">
+        <section className="set-group danger-group" id="set-danger">
           <h2>危险操作</h2>
           <div className="set-callout warn">
             下面两项会动生产数据。<b>任何时刻只能有一个程序写这个库</b>——

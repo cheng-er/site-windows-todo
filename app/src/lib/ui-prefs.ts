@@ -2,19 +2,23 @@
  *
  * main 是唯一写者，这里只是提交方：
  *   · 启动时 `loadUiPrefs` 拿一次（含一次性诊断，比如文件损坏提示）
- *   · 之后 `saveUiPrefs` **立即提交** theme/page/view 三个白名单字段——
+ *   · 之后 `saveUiPrefs` **立即提交** theme/page/view/indexCollapsed 几个白名单字段——
  *     防抖窗口内退出 = 静默丢偏好而界面已显示新值，那是假持久化
  *
  * 不在 Electron 里跑（浏览器预览、单测）时全部静默降级成空偏好——
  * 有没有桥不该影响业务界面能不能用。
+ *
+ * v3（P1 批次 3）：theme 多了 `system`；page 换成新页面，旧文件里的 `list`
+ * 只读不写，由 lib/nav.ts 的 resolveNav 落到新页面；indexCollapsed 是索引栏收起。
  */
 
 import { hasBridge } from './ipc-transport'
 
 export interface UiPrefs {
-  theme?: 'light' | 'dark'
-  page?: 'list' | 'calendar' | 'stats' | 'settings'
+  theme?: 'light' | 'dark' | 'system'
+  page?: 'myday' | 'calendar' | 'all' | 'stats' | 'find' | 'settings' | 'list'
   view?: 'myday' | 'today' | 'plan' | 'all' | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'
+  indexCollapsed?: boolean
 }
 
 export interface UiPrefsSnapshot {
@@ -40,9 +44,11 @@ export async function loadUiPrefs(): Promise<UiPrefsSnapshot> {
   }
 }
 
-const VALID: Record<keyof UiPrefs, ReadonlySet<string>> = {
-  theme: new Set(['light', 'dark']),
-  page: new Set(['list', 'calendar', 'stats', 'settings']),
+type StringKey = 'theme' | 'page' | 'view'
+
+const VALID: Record<StringKey, ReadonlySet<string>> = {
+  theme: new Set(['light', 'dark', 'system']),
+  page: new Set(['myday', 'calendar', 'all', 'stats', 'find', 'settings', 'list']),
   view: new Set(['myday', 'today', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE']),
 }
 
@@ -52,12 +58,13 @@ function sanitizePrefs(raw: unknown): UiPrefs {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const src = raw as Record<string, unknown>
   const out: UiPrefs = {}
-  for (const key of Object.keys(VALID) as (keyof UiPrefs)[]) {
+  for (const key of Object.keys(VALID) as StringKey[]) {
     const v = src[key]
     if (typeof v === 'string' && VALID[key].has(v)) {
       ;(out as Record<string, string>)[key] = v
     }
   }
+  if (typeof src['indexCollapsed'] === 'boolean') out.indexCollapsed = src['indexCollapsed']
   return out
 }
 
@@ -69,6 +76,8 @@ let failWarned = false
  *  main 侧是同步落盘：返回 ok:false 就是真的没写进去。 */
 export function saveUiPrefs(patch: UiPrefs, fail: (message: string) => void): void {
   const clean = sanitizePrefs(patch)
+  /* 旧值 list 只读不写：新界面不会产生它，万一混进来也不往 main 送 */
+  if (clean.page === 'list') delete clean.page
   if (Object.keys(clean).length === 0) return
   if (!hasBridge() || !window.api) return
   void (async () => {
