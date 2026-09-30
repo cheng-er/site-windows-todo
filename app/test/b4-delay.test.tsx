@@ -11,7 +11,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import App from '../src/App'
-import { addDays, today } from '../src/lib/date'
+import { addDays, setToday, today } from '../src/lib/date'
 import { businessDateTimeParts, businessReminderInstant, parseReminderInstant } from '@core/domain/date.ts'
 import type { Transport } from '@core/client.ts'
 import { createMockTransport } from '../src/lib/mock-transport'
@@ -441,19 +441,27 @@ describe('延期记录与统计', () => {
 
 describe('日志只看回顾', () => {
   test('索引栏日志不列将来的日子（将来的只在月历打点）', async () => {
-    await mydayReady()
-    const idx = within(screen.getByRole('navigation', { name: '我的一天' }))
-    const entries = [...document.querySelectorAll<HTMLElement>('.idx .je')]
-    expect(entries.length).toBeGreaterThan(0)
-    /* 明天有安排（报下周劳务实名制人数）——打点可以，日志行不能有它 */
-    const tomorrow = addDays(today(), 1)
-    const tm = `${Number(tomorrow.slice(5, 7))}/${Number(tomorrow.slice(8, 10))}`
-    expect(entries.every(e => !e.querySelector('b')!.textContent!.includes(tm))).toBe(true)
-    /* 但月历上明天的点还在 */
-    const cells = [...document.querySelectorAll<HTMLElement>('.idx .mg .d')]
-    const tomorrowCell = cells.find(c =>
-      !c.classList.contains('o') && c.querySelector('.num')?.textContent === String(Number(tomorrow.slice(8, 10))))
-    expect(tomorrowCell?.classList.contains('r')).toBe(true)
-    void idx
+    /* 返工 r2-(b)：钉固定业务日。真实日期在月末（28～31 号）时明天跨月，
+     * 月历网格里「明天」落在次月补位格（class o）上，断言找错格子 → 假失败。
+     * 钉在月中，明天必在同月。断言本身不放宽。 */
+    setToday('2026-02-10')
+    try {
+      await mydayReady()
+      const idx = within(screen.getByRole('navigation', { name: '我的一天' }))
+      const entries = [...document.querySelectorAll<HTMLElement>('.idx .je')]
+      expect(entries.length).toBeGreaterThan(0)
+      /* 明天有安排（报下周劳务实名制人数）——打点可以，日志行不能有它 */
+      const tomorrow = addDays(today(), 1)
+      const tm = `${Number(tomorrow.slice(5, 7))}/${Number(tomorrow.slice(8, 10))}`
+      expect(entries.every(e => !e.querySelector('b')!.textContent!.includes(tm))).toBe(true)
+      /* 但月历上明天的点还在 */
+      const cells = [...document.querySelectorAll<HTMLElement>('.idx .mg .d')]
+      const tomorrowCell = cells.find(c =>
+        !c.classList.contains('o') && c.querySelector('.num')?.textContent === String(Number(tomorrow.slice(8, 10))))
+      expect(tomorrowCell?.classList.contains('r')).toBe(true)
+      void idx
+    } finally {
+      setToday(null)
+    }
   })
 })

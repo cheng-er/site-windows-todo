@@ -142,7 +142,7 @@ export function ListPane({
   onSelect, onNavigate, onToggle, onCreate, onFilter, onSaveFilter,
   onToggleSelecting, onSetSelecting, onCheck, onCheckAll, onOpenPhoto, onMenu,
   onBatchStatus, onBatchPriority, onBatchMyDay, onBatchDelete, onBatchSaveTemplate,
-  quickAddNonce, myday, domainLabel, hideIssue = false,
+  quickAddNonce, myday, domainLabel, hideIssue = false, unansweredIds,
 }: {
   /** 不传就按 query / view 推：有搜索词是找回结果，我的一天是我的一天，其余是全部事项 */
   variant?: ListVariant
@@ -165,6 +165,8 @@ export function ListPane({
   checkedIds: Set<string>
   /** 通知定位来的那条，行上闪一下提示「跳的就是它」 */
   flashId?: string | null
+  /** 「提醒没回应」标记集（批次 6）。App 拉一次透下来，行上挂琥珀小标。 */
+  unansweredIds?: Set<string>
   onSelect: (id: string) => void
   /** 键盘路径的幂等选中：方向键/Enter/Space 不会把已选行反手关掉 */
   onNavigate: (id: string) => void
@@ -374,6 +376,7 @@ export function ListPane({
       checked={checkedIds.has(it.id)}
       focusable={focusableId === it.id}
       flashed={flashId === it.id}
+      unanswered={unansweredIds?.has(it.id) ?? false}
       onSelect={handleRowSelect}
       onNavigate={onNavigate}
       onToggle={onToggle}

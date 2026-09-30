@@ -58,6 +58,27 @@ export interface Services {
   backup?: BackupFacade | null
   /** 本机照片导出；只接 itemId + indices，不让 renderer 传路径。 */
   photos?: PhotoFacade | null
+  /**
+   * 提醒卡片门面。**由 main 注入**——卡片窗口、队列、通知都是 Electron 的事。
+   * 设置与「没回应」标记的读写它内部走 db；动作语义（关卡、再响）在服务里。
+   */
+  reminders?: ReminderFacade | null
+}
+
+/** 提醒卡片与设置的门面。**全是 local-only**：账本在本机，不该被远程碰到。 */
+export interface ReminderFacade {
+  /** 卡片窗启动时主动拉当前该渲染的卡（服务重启后窗口重载的情况）。 */
+  state(): unknown
+  /** 卡片动作：done / ack / snooze / open / ackAll / openMyDay / close。 */
+  act(input: { cardId: string; action: string; itemId?: string; option?: number }): unknown
+  /** 提醒设置视图（含「稍后」选项的可编辑预设）。 */
+  settings(): unknown
+  /** 合并写设置。 */
+  configure(patch: Record<string, unknown>): unknown
+  /** 现在还挂着「没回应」标记的事项 id。 */
+  unanswered(): unknown
+  /** 清标记：打开这条 / 托盘「看没回应的提醒」两条路共用。 */
+  clearUnanswered(input: { ids?: string[] }): unknown
 }
 
 /** main 侧实现。core 只认这个形状。 */
@@ -597,6 +618,83 @@ export const METHODS: Record<string, MethodDef> = {
     run: (svc) => {
       if (!svc.sync) throw new RpcError('INTERNAL', '同步未接入')
       return svc.sync.abandonPendingDelivery()
+    },
+  },
+
+  /* ── 提醒卡片（P1 批次 6）────────────────────────────────────────
+   * **全部 local-only**：账本在 meta 里、动作要动窗口，
+   * 远程页连「稍后」的语义都没有，一条都不开放。
+   *
+   * `reminders.act` 标 write：它会写账本（稍后/没回应），
+   * 「完成」更是真的动事项——写后广播让别的窗口跟着刷。 */
+  'reminders.state': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => svc.reminders?.state() ?? { kind: 'none' },
+  },
+
+  'reminders.act': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({
+      cardId: str({ min: 1, max: 64 }),
+      action: oneOf(['done', 'ack', 'snooze', 'open', 'ackAll', 'openMyDay', 'close'] as const),
+      itemId: optional(str({ min: 1, max: 128 })),
+      option: optional(int({ min: 0, max: 8 })),
+    }),
+    run: (svc, p: { cardId: string; action: string; itemId?: string; option?: number }) => {
+      if (!svc.reminders) throw new RpcError('INTERNAL', '提醒未接入')
+      return svc.reminders.act(p)
+    },
+  },
+
+  'reminders.settings': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => {
+      if (!svc.reminders) throw new RpcError('INTERNAL', '提醒未接入')
+      return svc.reminders.settings()
+    },
+  },
+
+  'reminders.configure': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({
+      renotifyEveryMin: optional(int({ min: 1, max: 1440 })),
+      renotifyMax: optional(int({ min: 1, max: 10 })),
+      snooze: optional(arrayOf(object({
+        kind: oneOf(['minutes', 'todayAt', 'tomorrowAt'] as const),
+        minutes: optional(int({ min: 1, max: 43200 })),
+        hour: optional(int({ min: 0, max: 23 })),
+        minute: optional(int({ min: 0, max: 59 })),
+      }), { max: 8 })),
+      morningOn: optional(bool()),
+      morningAt: optional(str({ min: 5, max: 5, pattern: /^([01]\d|2[0-3]):[0-5]\d$/ })),
+      osNotify: optional(bool()),
+    }),
+    run: (svc, p: Record<string, unknown>) => {
+      if (!svc.reminders) throw new RpcError('INTERNAL', '提醒未接入')
+      return svc.reminders.configure(p)
+    },
+  },
+
+  'reminders.unanswered': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => svc.reminders?.unanswered() ?? [],
+  },
+
+  'reminders.clearUnanswered': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({ ids: optional(arrayOf(str({ min: 1, max: 128 }), { max: 500 })) }),
+    run: (svc, p: { ids?: string[] }) => {
+      if (!svc.reminders) throw new RpcError('INTERNAL', '提醒未接入')
+      return svc.reminders.clearUnanswered(p)
     },
   },
 }

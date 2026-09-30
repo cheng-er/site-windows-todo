@@ -24,7 +24,7 @@ const showsTypeTag = (v: RowView) =>
  * 带照片的行在标题下面多一排缩略图——点缩略图直接开照片查看器。 */
 export const ItemRow = memo(function ItemRow({
   item, view, group, dateGrouped = false, selected, pending, selecting, checked,
-  focusable, flashed,
+  focusable, flashed, unanswered = false,
   onSelect, onNavigate, onToggle, onCheck, onCheckRange, onEnterMulti, onMenu, onFocusRow, onOpenPhoto,
 }: {
   item: Item
@@ -40,6 +40,8 @@ export const ItemRow = memo(function ItemRow({
   focusable: boolean
   /** 通知定位过来的行闪一下——让用户知道「跳过来的就是这条」 */
   flashed?: boolean
+  /** 提醒响满次数还没理会（批次 6）——行尾挂琥珀小标，打开这条或点托盘入口才清 */
+  unanswered?: boolean
   onSelect: (id: string) => void
   /** 键盘激活/方向键：幂等选中（再按一次还是选中，不会反手关掉）。
    *  与 onSelect 分开——点击同一行「开关详情」是鼠标语义，键盘不该继承。 */
@@ -127,6 +129,9 @@ export const ItemRow = memo(function ItemRow({
     if (item.repeat) chips.push(<span key="rp" className="c"><Icon name="repeat" size="xs" />{repeatLabel(item.repeat)}</span>)
     const rm = remindChip(item)
     if (rm) chips.push(<span key="rm" className="c num"><Icon name="bell" size="xs" />{rm}</span>)
+    /* 「提醒没回应」跟在提醒小标后面：没有它的话单看这个标看不出是没回应 */
+    if (unanswered) chips.push(
+      <span key="unans" className="c amber"><Icon name="bell" size="xs" />没回应</span>)
     if (item.tags.length) chips.push(<span key="tg" className="c">{item.tags.map(t => `#${t}`).join(' ')}</span>)
   }
 

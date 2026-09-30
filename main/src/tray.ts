@@ -30,6 +30,8 @@ export interface TrayDeps {
   quit: () => void
   /** 一键关远程。**开着的端口必须能立刻关掉**，不用先找到设置页。 */
   stopRemote?: () => void
+  /** 「看没回应的提醒」：打开主窗并清掉全部「没回应」标记（任务单 §3.2）。 */
+  openUnanswered?: () => void
   /** 任务栏深浅从哪读。不给就读注册表（`REGISTRY_TASKBAR_TONE`）；测试注入假的。 */
   taskbarTone?: TaskbarToneSource
 }
@@ -42,6 +44,8 @@ export class AppTray {
   #tray: Tray | null = null
   #sync: SyncStatus | null = null
   #remote: RemoteStatus | null = null
+  /** 「没回应」标记数。>0 时图标用红点态、菜单多一条「看没回应的提醒」。 */
+  #unanswered = 0
   /** 当前用的是哪一套。只在「重读结果和它不一样」时才改、才换图。 */
   #taskbar: TrayTaskbar = 'dark'
   #recheckTimer: ReturnType<typeof setTimeout> | null = null
@@ -112,6 +116,18 @@ export class AppTray {
     }, this.#tone.debounceMs)
   }
 
+  /** 「没回应」小点（批次 6）：>0 就标，0 就撤，菜单同步。
+   *
+   *  **图标复用 `failed` 红点态**——素材清单不许新增点状图标（任务单 §5
+   *  禁改「托盘和图标素材」），`failed` 是现有三态里唯一带红点的。
+   *  语义上的歧义用菜单行和 tooltip 化解：那里写明了是「没回应的提醒」。 */
+  setReminderDot(count: number): void {
+    const n = Math.max(0, Math.floor(count))
+    if (n === this.#unanswered) return
+    this.#unanswered = n
+    this.refresh()
+  }
+
   /** 同步状态变了就刷图标与菜单。 */
   /** 远程状态变了刷托盘。**开着的端口必须一眼看得见。** */
   updateRemote(r: RemoteStatus | null): void {
@@ -134,11 +150,13 @@ export class AppTray {
   refresh(): void {
     if (!this.#tray) return
     const s = this.#sync
-    const state = this.#iconState()
     this.#applyIcon()
 
     const counts = this.#counts()
-    const failed = state === 'failed'
+    /* r2-D7：同步失败与「没回应」是两套独立状态——图标像素可以复用红点
+     * （素材清单不许新增点状图标），但业务判断互不借用：
+     * 这里只看真实同步结果，不看图标当前是什么态。 */
+    const failed = s?.lastOutcome === 'FAILURE'
     const remote = this.#remote
 
     const items: Electron.MenuItemConstructorOptions[] = [
@@ -207,6 +225,16 @@ export class AppTray {
             { label: '关闭远程访问', click: () => this.#deps.stopRemote?.() } as const,
           ]
         : []),
+      /* 「没回应的提醒」行：点它 = 看到了 → 打开主窗并清标记（§3.2 第三条清除路径）。 */
+      ...(this.#unanswered > 0
+        ? [
+            { type: 'separator' } as const,
+            {
+              label: `⏰ 看没回应的提醒（${this.#unanswered}）`,
+              click: () => this.#deps.openUnanswered?.(),
+            } as const,
+          ]
+        : []),
       { type: 'separator' },
       { label: '显示主窗口', click: () => this.#deps.showWindow() },
       { type: 'separator' },
@@ -214,12 +242,22 @@ export class AppTray {
     ]
 
     this.#tray.setContextMenu(Menu.buildFromTemplate(items))
-    this.#tray.setToolTip(failed ? '工程记录 · 同步失败' : '工程记录')
+    /* tooltip 两态都写：同步失败与没回应互不覆盖（r2-D7「两者都要显示」） */
+    const tip = [
+      '工程记录',
+      ...(failed ? ['同步失败'] : []),
+      ...(this.#unanswered > 0 ? [`${this.#unanswered} 条提醒没回应`] : []),
+    ].join(' · ')
+    this.#tray.setToolTip(tip)
   }
 
   #iconState(): IconState {
     const s = this.#sync
-    return s?.running ? 'syncing' : s?.lastOutcome === 'FAILURE' ? 'failed' : 'idle'
+    if (s?.running) return 'syncing'
+    /* 同步失败或挂着「没回应」都画红点——图标像素是复用同一套素材，
+     * 但这里的条件与 refresh() 里的业务文案是两条独立的判断。 */
+    if (s?.lastOutcome === 'FAILURE' || this.#unanswered > 0) return 'failed'
+    return 'idle'
   }
 
   /** 按「当前任务栏深浅 × 当前同步状态」换图。同步状态变了、任务栏深浅变了都走这里。 */

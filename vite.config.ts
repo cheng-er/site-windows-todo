@@ -54,6 +54,14 @@ export default defineConfig(({ command }) => ({
   },
   build: {
     outDir: at('./dist/renderer'),
+    /* 提醒卡片窗是第二个页面（批次 6）：main 在 dev 态载 `${DEV_URL}/reminder.html`，
+     * 打包态载 dist/renderer/reminder.html。两个入口共用一份依赖。 */
+    rollupOptions: {
+      input: {
+        main: at('./app/index.html'),
+        reminder: at('./app/reminder.html'),
+      },
+    },
     emptyOutDir: true,
     /* **生成 sourcemap，但不打进安装包。**
      * `electron-builder.yml` 里排除了 `*.map`（asar 因此小了一大截）。

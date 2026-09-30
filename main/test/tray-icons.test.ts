@@ -33,11 +33,13 @@ const h = vi.hoisted(() => {
   const trays: FakeTray[] = []
   class FakeTray {
     images: FakeImage[] = []
+    tips: string[] = []
+    menus: { label?: string }[][] = []
     constructor(img: FakeImage) { this.images.push(img); trays.push(this) }
     setImage(img: FakeImage): void { this.images.push(img) }
-    setToolTip(): void {}
+    setToolTip(t: string): void { this.tips.push(t) }
     on(): void {}
-    setContextMenu(): void {}
+    setContextMenu(m: { label?: string }[]): void { this.menus.push(m) }
     destroy(): void {}
     get current(): FakeImage { return this.images[this.images.length - 1]! }
   }
@@ -454,5 +456,66 @@ describe('AppTray：什么时候重读、什么时候换图', () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(tone.read).not.toHaveBeenCalled()
     expect(fake.images.length).toBe(n)
+  })
+})
+
+/* ── 返工 r2-D7：「没回应」小点是独立状态，不借用「同步失败」 ──
+ * 复现：同步 NEVER/SKIPPED、连续失败 0，只挂一条没回应提醒时，
+ * tooltip 不许说「同步失败」，菜单不许冒「重试同步」。 */
+const menuLabels = (fake: InstanceType<typeof h.FakeTray>): string[] =>
+  (fake.menus.at(-1) ?? []).flatMap(i => (typeof i.label === 'string' ? [i.label] : []))
+const lastTip = (fake: InstanceType<typeof h.FakeTray>): string => fake.tips.at(-1) ?? ''
+
+describe('r2-D7：没回应标记与同步失败是两套状态', () => {
+  test('只有没回应（同步 SKIPPED、0 失败）→ 提醒文案，没有「重试同步」', () => {
+    const { tray, fake } = makeTray(fakeTone('light'))
+    tray.updateSync(sync({ lastOutcome: 'SKIPPED', consecutiveFailures: 0 }))
+    tray.setReminderDot(1)
+    expect(lastTip(fake)).not.toContain('同步失败')
+    expect(lastTip(fake)).toContain('没回应')
+    expect(menuLabels(fake).some(l => l.includes('看没回应的提醒'))).toBe(true)
+    expect(menuLabels(fake).some(l => l.includes('重试同步'))).toBe(false)
+  })
+
+  test('只有同步失败 → 「重试同步」和同步失败 tooltip，没有提醒行', () => {
+    const { tray, fake } = makeTray(fakeTone('light'))
+    tray.updateSync(sync({ lastOutcome: 'FAILURE', consecutiveFailures: 3 }))
+    expect(lastTip(fake)).toContain('同步失败')
+    expect(menuLabels(fake).some(l => l.includes('重试同步'))).toBe(true)
+    expect(menuLabels(fake).some(l => l.includes('看没回应的提醒'))).toBe(false)
+  })
+
+  test('两者同时在 → 菜单两态都显示，tooltip 两态都写', () => {
+    const { tray, fake } = makeTray(fakeTone('light'))
+    tray.updateSync(sync({ lastOutcome: 'FAILURE', consecutiveFailures: 2 }))
+    tray.setReminderDot(2)
+    expect(menuLabels(fake).some(l => l.includes('重试同步'))).toBe(true)
+    expect(menuLabels(fake).some(l => l.includes('看没回应的提醒'))).toBe(true)
+    expect(lastTip(fake)).toContain('同步失败')
+    expect(lastTip(fake)).toContain('没回应')
+  })
+
+  test('同步中 + 没回应 → 「同步中…」与提醒行共存', () => {
+    const { tray, fake } = makeTray(fakeTone('light'))
+    tray.updateSync(sync({ running: true }))
+    tray.setReminderDot(1)
+    expect(menuLabels(fake).some(l => l.includes('同步中'))).toBe(true)
+    expect(menuLabels(fake).some(l => l.includes('看没回应的提醒'))).toBe(true)
+    expect(menuLabels(fake).some(l => l.includes('重试同步'))).toBe(false)
+  })
+
+  test('清掉提醒标记不动同步失败的表达；清了同步失败不动提醒行', () => {
+    const { tray, fake } = makeTray(fakeTone('light'))
+    tray.updateSync(sync({ lastOutcome: 'FAILURE', consecutiveFailures: 1 }))
+    tray.setReminderDot(1)
+    tray.setReminderDot(0)
+    expect(lastTip(fake)).toContain('同步失败')
+    expect(menuLabels(fake).some(l => l.includes('看没回应的提醒'))).toBe(false)
+    expect(menuLabels(fake).some(l => l.includes('重试同步'))).toBe(true)
+    tray.setReminderDot(2)
+    tray.updateSync(sync({ lastOutcome: 'SUCCESS' }))
+    expect(lastTip(fake)).not.toContain('同步失败')
+    expect(menuLabels(fake).some(l => l.includes('看没回应的提醒'))).toBe(true)
+    expect(menuLabels(fake).some(l => l.includes('重试同步'))).toBe(false)
   })
 })

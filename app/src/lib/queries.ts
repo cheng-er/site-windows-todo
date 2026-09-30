@@ -26,6 +26,9 @@ export const ITEMS_KEY = ['items'] as const
 export const FILTERS_KEY = ['filters'] as const
 export const TEMPLATES_KEY = ['templates'] as const
 export const DELAYS_KEY = ['delays'] as const
+/** 提醒账本（批次 6）：设置视图与「没回应」标记。local-only——远程页调了必 FORBIDDEN。 */
+export const REMINDER_SETTINGS_KEY = ['reminder-settings'] as const
+export const REMINDER_UNANSWERED_KEY = ['reminder-unanswered'] as const
 
 /** 本地延期记录的一条（`items.delays` 返回的原始形状；content 是 JSON，用 `delayOf` 解）。 */
 export interface DelayRow { itemId: string; atMs: number; content: string }
@@ -67,6 +70,9 @@ export function useChangeSubscription(client: AppClient, qc: QueryClient): void 
       void qc.invalidateQueries({ queryKey: ITEMS_KEY })
       /* 写操作可能顺手写了延期记录——一起失效，这条查询便宜 */
       void qc.invalidateQueries({ queryKey: DELAYS_KEY })
+      /* 提醒账本变更（卡片动作/再响转没回应）也走同一条广播——两个本地键一起刷 */
+      void qc.invalidateQueries({ queryKey: REMINDER_UNANSWERED_KEY })
+      void qc.invalidateQueries({ queryKey: REMINDER_SETTINGS_KEY })
     })
   }, [client, qc])
 
@@ -109,6 +115,43 @@ export function useDelays(client: AppClient) {
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   })
+}
+
+/* ── 提醒（P1 批次 6）：全部 local-only ──────────────────────────
+ * 远程页没有卡片窗，也没有托盘——这两个查询对它一律 FORBIDDEN，
+ * `enabled` 直接挡住，而不是让它失败一次再退化。 */
+
+/** 提醒设置视图（含「稍后」预设标签）。只在打开设置页时拉——别的页面用不到。 */
+export function useReminderSettings(client: AppClient, enabled: boolean) {
+  return useQuery({
+    queryKey: REMINDER_SETTINGS_KEY,
+    queryFn: () => client.request<ReminderSettingsView>('reminders.settings', {}),
+    enabled: enabled && !isRemotePage(),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** 现在挂着「提醒没回应」标记的事项 id。小标跟着它走。 */
+export function useUnansweredReminders(client: AppClient, enabled: boolean) {
+  return useQuery({
+    queryKey: REMINDER_UNANSWERED_KEY,
+    queryFn: () => client.request<string[]>('reminders.unanswered', {}),
+    enabled: enabled && !isRemotePage(),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** reminders.settings 返回的形状（main 端 ReminderService.settings()）。 */
+export interface ReminderSettingsView {
+  renotifyEveryMin: number
+  renotifyMax: number
+  snooze: { kind: 'minutes' | 'todayAt' | 'tomorrowAt'; minutes?: number; hour?: number; minute?: number }[]
+  snoozeLabels: string[]
+  morningOn: boolean
+  morningAt: string
+  osNotify: boolean
 }
 
 /* ── 写 ──────────────────────────────────────────────────────── */

@@ -208,6 +208,29 @@
   font-size: var(--fs-xs); color: var(--text-2); line-height: 1.6;
   margin-bottom: var(--sp-2);
 }
+/* 「稍后」预设：小标排 + 编辑块（P1 批次 6 提醒节）。
+   小标是只读陈列；编辑块顶着 .set-row 的卡片边，行内竖排。 */
+.set-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.set-chips .ch {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 24px; padding: 0 9px; border-radius: 999px;
+  background: var(--bg-inset); font-size: var(--fs-xs); color: var(--text-2);
+  white-space: nowrap;
+}
+.set-chips kbd, .set-edit kbd {
+  min-width: 16px; height: 16px; padding: 0 4px; border-radius: 4px;
+  border: 1px solid var(--line-strong); border-bottom-width: 2px;
+  background: var(--bg-base); color: var(--text-3);
+  font-size: 10px; display: inline-grid; place-items: center;
+}
+.set-edit {
+  background: var(--bg-base); border: 1px solid var(--line); border-bottom: 0;
+  padding: var(--sp-2) var(--sp-4) var(--sp-3);
+}
+.set-edit .snz {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: 6px 0; font-size: var(--fs-sm); color: var(--text-2);
+}
 .set-callout.warn { border-color: var(--sev-high); }
 .set-row.danger .set-label { color: var(--sev-high); }
 .set-group .segment button {

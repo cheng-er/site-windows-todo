@@ -87,6 +87,7 @@ export interface SyncSettingsView {
 import type { Template } from '../types'
 import type { ThemePref } from '../lib/theme'
 import type { RemoteStatusView } from '../lib/remote-ui'
+import type { ReminderSettingsView } from '../lib/queries'
 import { formatBacklog } from '../lib/sync-ui'
 
 /** 构建期由 vite 注入（见 vite.config.ts 的 define）。 */
@@ -117,6 +118,7 @@ export function SettingsView({
   theme, onTheme, sync, syncStatus, onSyncConfigure, onSyncNow, onExport,
   templates, onTemplateApply, onTemplateDelete, remote, onRemoteConfigure,
   backup, onBackup, onOpenBackupDirectory, onAbandonPendingDelivery,
+  reminder, onReminderConfigure,
 }: {
   theme: ThemePref
   onTheme: (t: ThemePref) => void
@@ -134,6 +136,9 @@ export function SettingsView({
   backup?: BackupStatusView | null
   onBackup?: () => void
   onOpenBackupDirectory?: () => void
+  /** 提醒设置（批次 6）。null = 还没拉回来 / 不是本机窗口（远程页没有提醒）。 */
+  reminder?: ReminderSettingsView | null
+  onReminderConfigure?: (patch: Record<string, unknown>) => void
 }) {
   const syncOn = sync?.enabled ?? false
   /* 默认按「闸是关着的」渲染：设置还没拉回来的那一帧，
@@ -147,6 +152,18 @@ export function SettingsView({
   /* 远程的开关与状态**全部来自 main**（`remote` 这个 prop），
    * 这里只留输入框的本地草稿。 */
   const [remotePwd, setRemotePwd] = useState('')
+  /* 「稍后」预设的编辑区：平时只显示一排小标，点「改」展开。
+   * 编辑结果整组提交——预设之间的顺序就是数字键位，不能单条乱换。 */
+  const [editSnooze, setEditSnooze] = useState(false)
+
+  const commitSnooze = (i: number, patch: { minutes?: number; hour?: number; minute?: number }): void => {
+    if (!reminder) return
+    onReminderConfigure?.({ snooze: reminder.snooze.map((o, k) => (k === i ? { ...o, ...patch } : o)) })
+  }
+  const commitSnoozeTime = (i: number, v: string): void => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(v)
+    if (m) commitSnooze(i, { hour: Number(m[1]), minute: Number(m[2]) })
+  }
 
   /** 云盘那一行的结论。折叠起来时只显示这句。 */
   const cloudSummary = !syncOn
@@ -326,13 +343,83 @@ export function SettingsView({
           ))}
         </section>
 
-        {/* ── 提醒与系统：这三项是固定的产品行为，不是设置。
-             * 以前摆着三个假开关——点了只动 React state，实际行为没变。
-             * 「能开关」不能是假相：只读说明，是什么样就写什么。 ── */}
+        {/* ── 提醒（批次 6）：真设置，存 meta、只在本机、不同步。
+             * reminder 为 null（远程页/还没拉回来）时整节禁用——
+             * 不留「点了没反应」的假开关。 ── */}
         <section className="set-group" id="set-remind">
-          <h2>提醒与系统</h2>
-          <Row label="到期提醒" hint="设了提醒时间的事项，到点会弹 Windows 通知，点通知直接跳到那条">
-            <span className="set-value">已开启</span>
+          <h2>提醒</h2>
+          <div className="set-callout">
+            这些设置只存在这台电脑上，不同步到手机；手机和电脑的提醒各响各的。
+          </div>
+          <Row label="没理会时再响"
+            hint="提醒卡片弹出后没理会，就隔一会儿再弹一次；弹满次数还没理会就标「提醒没回应」，托盘上挂小点">
+            {reminder ? (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs-sm)', color: 'var(--text-2)' }}>
+                每
+                <input className="set-input" type="number" min={1} max={1440} style={{ width: 64 }}
+                  defaultValue={reminder.renotifyEveryMin} key={`e${reminder.renotifyEveryMin}`}
+                  onBlur={e => onReminderConfigure?.({ renotifyEveryMin: Number(e.target.value) })} />
+                分钟，最多
+                <input className="set-input" type="number" min={1} max={10} style={{ width: 56 }}
+                  defaultValue={reminder.renotifyMax} key={`m${reminder.renotifyMax}`}
+                  onBlur={e => onReminderConfigure?.({ renotifyMax: Number(e.target.value) })} />
+                次
+              </span>
+            ) : <span className="set-value set-muted">只在本机窗口可调</span>}
+          </Row>
+          <Row label="“稍后”的选项" hint="提醒卡片上按 1～5 选；改完立即生效">
+            {reminder ? (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="set-chips">
+                  {reminder.snoozeLabels.map((l, i) => (
+                    <span className="ch" key={`${i}:${l}`}><kbd>{i + 1}</kbd>{l}</span>
+                  ))}
+                </span>
+                <button className="btn" onClick={() => setEditSnooze(v => !v)}>
+                  {editSnooze ? '收起来' : '改'}
+                </button>
+              </span>
+            ) : <span className="set-value set-muted">只在本机窗口可调</span>}
+          </Row>
+          {editSnooze && reminder && (
+            <div className="set-edit">
+              {reminder.snooze.map((o, i) => (
+                <div className="snz" key={i}>
+                  <kbd>{i + 1}</kbd>
+                  {o.kind === 'minutes' ? (
+                    <>再过
+                      <input className="set-input" type="number" min={1} max={43200} style={{ width: 70 }}
+                        defaultValue={o.minutes} key={`${i}-m${o.minutes}`}
+                        onBlur={e => commitSnooze(i, { minutes: Number(e.target.value) })} />
+                      分钟</>
+                  ) : (
+                    <>{o.kind === 'todayAt' ? '今天' : '明天'}
+                      <input className="set-input" type="time" style={{ width: 96 }}
+                        defaultValue={`${String(o.hour ?? 0).padStart(2, '0')}:${String(o.minute ?? 0).padStart(2, '0')}`}
+                        key={`${i}-t${o.hour}:${o.minute}`}
+                        onBlur={e => commitSnoozeTime(i, e.target.value)} /></>
+                  )}
+                  <span className="set-muted">卡片上显示「{reminder.snoozeLabels[i]}」</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <Row label="早上汇总" hint="每天到点弹一条汇总卡：今天的事、今天的提醒、之前没做完的">
+            {reminder ? (
+              <>
+                <input className="set-input" type="time" style={{ width: 96 }}
+                  defaultValue={reminder.morningAt} key={`a${reminder.morningAt}`}
+                  onBlur={e => { if (e.target.value) onReminderConfigure?.({ morningAt: e.target.value }) }} />
+                <Toggle on={reminder.morningOn} label="早上汇总"
+                  onChange={v => onReminderConfigure?.({ morningOn: v })} />
+              </>
+            ) : <span className="set-value set-muted">只在本机窗口可调</span>}
+          </Row>
+          <Row label="系统通知" hint="弹提醒卡片的同时发一条 Windows 通知；点通知会把卡片叫到最前。关了它只弹卡片">
+            {reminder
+              ? <Toggle on={reminder.osNotify} label="系统通知"
+                  onChange={v => onReminderConfigure?.({ osNotify: v })} />
+              : <span className="set-value set-muted">只在本机窗口可调</span>}
           </Row>
           <Row label="点 ✕ 时收进托盘" hint="窗口关了应用不退；从托盘图标右键菜单里选「退出」才是真的退出">
             <span className="set-value">已开启</span>

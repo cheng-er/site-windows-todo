@@ -152,6 +152,7 @@ function useDraft(
 
 export function DetailPane({
   item, onPatch, onToggle, onStatus, onPlanDate, onDomain, onDelay, onDelete, onOpenPhoto, onClose, drafts, delays = [],
+  unanswered = false,
 }: {
   item: Item | null
   onPatch: (patch: ItemPatch, label: string) => Promise<boolean>
@@ -170,6 +171,8 @@ export function DetailPane({
   drafts: DraftStore
   /** 这条的延期记录（新→旧序），来自 `items.delays` */
   delays?: { atMs: number; rec: DelayRecord }[]
+  /** 「提醒没回应」标记（批次 6）：提醒行尾挂琥珀小字 */
+  unanswered?: boolean
 }) {
   /* 无选中时整块不渲染——M1 之后详情栏跟随选中态，不再常驻占位。 */
   if (!item) return null
@@ -196,6 +199,7 @@ export function DetailPane({
         onOpenPhoto={onOpenPhoto}
         drafts={drafts}
         delays={delays}
+        unanswered={unanswered}
       />
     </section>
   )
@@ -221,6 +225,7 @@ function timelineText(action: string, content: string): string {
 /** 详情主体：标题、细线属性行、无框小节、底栏。 */
 function DetailItem({
   item, onPatch, onToggle, onStatus, onPlanDate, onDomain, onDelay, onDelete, onOpenPhoto, drafts, delays,
+  unanswered = false,
 }: {
   item: Item
   onPatch: (patch: ItemPatch, label: string) => Promise<boolean>
@@ -233,6 +238,8 @@ function DetailItem({
   onOpenPhoto: (i: number) => void
   drafts: DraftStore
   delays: { atMs: number; rec: DelayRecord }[]
+  /** 「提醒没回应」标记（批次 6）：提醒行尾挂琥珀小字 */
+  unanswered?: boolean
 }) {
   const [picker, setPicker] = useState<{ kind: PickerKind; rect: DOMRect } | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -360,7 +367,10 @@ function DetailItem({
 
               <button className="pr" onClick={open('remind')}>
                 <span className="k">提醒</span>
-                <span className={`v${item.remindAt ? '' : ' placeholder'}`}>{remindLabel(item.remindAt)}</span>
+                <span className={`v${item.remindAt ? '' : ' placeholder'}`}>
+                  {remindLabel(item.remindAt)}
+                  {unanswered && <span className="mark-unans">提醒没回应</span>}
+                </span>
               </button>
 
               <button className="pr" onClick={open('plan')}>

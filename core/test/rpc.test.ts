@@ -222,6 +222,10 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
       /* `items.search` 搜时间线——时间线是本地审计数据，不对远程开放（批次 5）。 */
       'items.search', 'items.setDomain', 'items.setPlanDate',
       'photos.export',
+      /* 提醒（P1 批次 6）整套 local-only：设置是本机的、卡片动作是本机的、
+       * 「没回应」标记也是本机的——手机上没有这套东西，同步协议里也没有。 */
+      'reminders.act', 'reminders.clearUnanswered', 'reminders.configure',
+      'reminders.settings', 'reminders.state', 'reminders.unanswered',
       /* 远程开关与口令。比 sync 三件套更硬：
        * 让远程能调它，等于让拿到一个会话的人把端口永久打开。 */
       'remote.configure', 'remote.status',

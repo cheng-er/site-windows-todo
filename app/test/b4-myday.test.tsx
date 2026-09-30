@@ -11,7 +11,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import App from '../src/App'
-import { addDays, today } from '../src/lib/date'
+import { addDays, setToday, today } from '../src/lib/date'
 import { businessDateTimeParts, businessReminderInstant, parseReminderInstant } from '@core/domain/date.ts'
 import type { Transport } from '@core/client.ts'
 import { createMockTransport } from '../src/lib/mock-transport'
@@ -296,23 +296,30 @@ describe('我的一天索引栏', () => {
   })
 
   test('点月历上的明天 → 纸页换成那天；「回到今天」回来', async () => {
-    await mydayReady()
-    const tomorrow = addDays(today(), 1)
-    const cells = [...document.querySelectorAll<HTMLElement>('.idx .mg .d')]
-    const tcell = cells.find(c =>
-      !c.classList.contains('o') && c.querySelector('.num')!.textContent === String(Number(tomorrow.slice(8, 10))))!
-    fireEvent.click(tcell)
-    await waitFor(() => expect(h1()).toHaveTextContent(dayTitle(tomorrow)))
-    /* 那天的「要做」是劳务实名制 */
-    await waitFor(() => expect(rowTexts()).toEqual(['报下周劳务实名制人数']))
-    /* 导语只在当天出现 */
-    expect(document.querySelector('.lede')).toBeNull()
-    /* 「回到今天」出现，点它回到今天 */
-    const back = screen.getByRole('button', { name: '回到今天' })
-    fireEvent.click(back)
-    await waitFor(() => expect(h1()).toHaveTextContent(dayTitle(today())))
-    expect(screen.queryByRole('button', { name: '回到今天' })).toBeNull()
-    await waitFor(() => expect(rowTexts()).toContain(FIRST))
+    /* 返工 r2-(b) 同款：业务日一跨月，「明天」的号数（次月 1 号）会撞本月
+     * 同名格 → 点到 9/1 而不是 10/1。钉月中固定日，断言不放宽。 */
+    setToday('2026-02-10')
+    try {
+      await mydayReady()
+      const tomorrow = addDays(today(), 1)
+      const cells = [...document.querySelectorAll<HTMLElement>('.idx .mg .d')]
+      const tcell = cells.find(c =>
+        !c.classList.contains('o') && c.querySelector('.num')!.textContent === String(Number(tomorrow.slice(8, 10))))!
+      fireEvent.click(tcell)
+      await waitFor(() => expect(h1()).toHaveTextContent(dayTitle(tomorrow)))
+      /* 那天的「要做」是劳务实名制 */
+      await waitFor(() => expect(rowTexts()).toEqual(['报下周劳务实名制人数']))
+      /* 导语只在当天出现 */
+      expect(document.querySelector('.lede')).toBeNull()
+      /* 「回到今天」出现，点它回到今天 */
+      const back = screen.getByRole('button', { name: '回到今天' })
+      fireEvent.click(back)
+      await waitFor(() => expect(h1()).toHaveTextContent(dayTitle(today())))
+      expect(screen.queryByRole('button', { name: '回到今天' })).toBeNull()
+      await waitFor(() => expect(rowTexts()).toContain(FIRST))
+    } finally {
+      setToday(null)
+    }
   })
 
   test('日志最近 7 天、日期+标题顿号连排；点一条换纸页', async () => {

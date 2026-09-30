@@ -22,6 +22,14 @@ const QUICK_ADD_CHANNEL = 'app:quick-add'
 const SYNC_CHANNEL = 'app:sync-status'
 /** 界面偏好/窗口几何写盘失败。main 在 main.ts 里 send 这个。 */
 const UI_WARNING_CHANNEL = 'app:ui-warning'
+/** 提醒卡片：main 推视图下来（reminder-window.ts）。 */
+const REMINDER_CARD_CHANNEL = 'reminder:card'
+/** 提醒卡片：主窗主题偏好推下来（r2-D4，跟随偏好变更；system 再随系统实时切）。 */
+const REMINDER_THEME_CHANNEL = 'reminder:theme'
+/** 提醒卡片：renderer 报内容高度上去（reminder-service.setHeight）。 */
+const REMINDER_HEIGHT_CHANNEL = 'reminder:height'
+/** 早上汇总卡的「看看我的一天」：main 让主窗切到我的一天页。 */
+const OPEN_MYDAY_CHANNEL = 'app:open-myday'
 
 /** 桥上传的形状。与 main/src/ipc.ts 的 Envelope 一致。
  *  **必须是可结构化克隆的普通对象**：contextBridge 会丢掉 Error 的自定义属性，
@@ -103,5 +111,35 @@ contextBridge.exposeInMainWorld('api', {
     const handler = (_e: IpcRendererEvent, m: unknown): void => { if (typeof m === 'string') cb(m) }
     ipcRenderer.on(UI_WARNING_CHANNEL, handler)
     return () => { ipcRenderer.removeListener(UI_WARNING_CHANNEL, handler) }
+  },
+
+  /* ── 提醒卡片（批次 6）────────────────────────────────────────── */
+
+  /** main 推下来的卡片视图。只有提醒卡窗会收到（别的窗监听也没人发）。 */
+  onReminderCard(cb: (view: unknown) => void): () => void {
+    const handler = (_e: IpcRendererEvent, v: unknown): void => { cb(v) }
+    ipcRenderer.on(REMINDER_CARD_CHANNEL, handler)
+    return () => { ipcRenderer.removeListener(REMINDER_CARD_CHANNEL, handler) }
+  },
+
+  /** main 推下来的主题偏好。只有提醒卡窗会收到。 */
+  onReminderTheme(cb: (pref: unknown) => void): () => void {
+    const handler = (_e: IpcRendererEvent, v: unknown): void => { cb(v) }
+    ipcRenderer.on(REMINDER_THEME_CHANNEL, handler)
+    return () => { ipcRenderer.removeListener(REMINDER_THEME_CHANNEL, handler) }
+  },
+
+  /** 卡片报自己的内容高度——只发数字，不收任何东西。 */
+  reportReminderHeight(px: number): void {
+    if (typeof px === 'number' && Number.isFinite(px)) {
+      ipcRenderer.send(REMINDER_HEIGHT_CHANNEL, px)
+    }
+  },
+
+  /** 「看看我的一天」：main 让主窗切过去。 */
+  onOpenMyDay(cb: () => void): () => void {
+    const handler = (): void => { cb() }
+    ipcRenderer.on(OPEN_MYDAY_CHANNEL, handler)
+    return () => { ipcRenderer.removeListener(OPEN_MYDAY_CHANNEL, handler) }
   },
 })

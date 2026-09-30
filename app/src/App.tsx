@@ -10,14 +10,19 @@ import type { CanonicalStatus, Item } from './types'
 import { closable } from './types'
 import { setToday, today as todayKey } from './lib/date'
 import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
+import { ClientError } from '@core/client.ts'
 import { DOMAIN_LABEL, delayOf, isDelayPlan, isInMyDay, myDaySort, reminderDay, type DelayRecord, type DomainSel } from './lib/item'
 import { isEmptyFilter, matches, type Filter } from './lib/filter'
 import { type Scenario } from './mock/data'
 import { type NetMode } from './lib/mock-transport'
 import { createBackend } from './lib/backend'
-import { hasBridge, onFocusItem, onQuickAdd, onUiWarning } from './lib/ipc-transport'
+import { hasBridge, onFocusItem, onOpenMyDay, onQuickAdd, onUiWarning } from './lib/ipc-transport'
 
-import { useActions, useChangeSubscription, useDelays, useItems, useSavedFilters, useTemplates } from './lib/queries'
+import {
+  useActions, useChangeSubscription, useDelays, useItems, useSavedFilters, useTemplates,
+  useReminderSettings, useUnansweredReminders,
+  REMINDER_SETTINGS_KEY, type ReminderSettingsView,
+} from './lib/queries'
 import { useSyncUi } from './lib/sync-ui'
 import { useRemoteUi } from './lib/remote-ui'
 import { checkSession, isRemotePage } from './lib/http-transport'
@@ -316,6 +321,13 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const delaysQ = useDelays(backend.client!)
   const delays = useMemo(() => delaysQ.data ?? [], [delaysQ.data])
 
+  /* 提醒（批次 6）：「没回应」标记集与设置。reminders.* 全是 local-only——
+   * 只有本机 ipc 通道才有这两扇门；远程页/假数据下保持空集，小标不出现。 */
+  const unansweredQ = useUnansweredReminders(backend.client!, backend.kind === 'ipc')
+  const unansweredIds = useMemo(() => new Set(unansweredQ.data ?? []), [unansweredQ.data])
+  const reminderSettingsQ = useReminderSettings(
+    backend.client!, backend.kind === 'ipc' && page === 'settings')
+
   /* 归属池：我的一天/全部/日历/统计/找回都从它出（任务单 §3.3）。
    * `all` 是「两边一起看」；问题只能是工程，日常下天然没有它。
    * 放在 handle* 之前——新建、改安排日都要拿它。 */
@@ -428,6 +440,14 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 3200)
   }, [])
 
+  /* 提醒设置写入：mutate 直接把最新设置视图喂回缓存，省一次拉取；
+   * 本地门面不该败，败了就提示一声。 */
+  const onReminderConfigure = useCallback((patch: Record<string, unknown>) => {
+    void backend.client!.mutate<ReminderSettingsView>('reminders.configure', patch)
+      .then(v => qc.setQueryData(REMINDER_SETTINGS_KEY, v))
+      .catch(e => toast(e instanceof ClientError ? e.message : '提醒设置没能保存'))
+  }, [backend.client, qc, toast])
+
   /* 界面偏好落盘：防抖合并，写失败也要让用户知道「没记住」而不是假记住。
    * 启动值不写回——ref 里记的就是启动值，没变就不发。 */
   const persistedRef = useRef({ theme, page, view, indexCollapsed, domain })
@@ -495,6 +515,25 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     setQuery('')
     setQuickAdd(n => n + 1)
   }), [])
+
+  /* 早上汇总卡「打开我的一天」→ 切到我的一天页（批次 6）。
+   * 窗口要不要拉起归 main 管；这里只把视图摆对、把弹层清掉。 */
+  useEffect(() => onOpenMyDay(() => {
+    dismissAllLayers()
+    setPage('myday')
+    setMyDaySel(null)
+    setQuery('')
+    setSelecting(false)
+    setChecked(new Set())
+  }), [])
+
+  /* 「打开这条」是清除没回应标记的第一条路径（§3.2）：详情打开即算看到了，
+   * 标记当场清掉，托盘小点跟着退。清不掉不追——标记还在，下次打开再清。 */
+  useEffect(() => {
+    if (backend.kind !== 'ipc' || !selectedId || !unansweredIds.has(selectedId)) return
+    void backend.client!.mutate('reminders.clearUnanswered', { ids: [selectedId] })
+      .catch(() => undefined)
+  }, [backend.kind, backend.client, selectedId, unansweredIds])
 
   /** 通知定位的目标 id。选中集被结果集对账清掉时，只有它能换来一句提示。 */
   const noticeId = useRef<string | null>(null)
@@ -944,6 +983,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         backup={backupQuery.data ?? null}
         onBackup={runBackup}
         onOpenBackupDirectory={openBackupDirectory}
+        reminder={reminderSettingsQ.data ?? null}
+        onReminderConfigure={onReminderConfigure}
       />}
 
       {page === 'find' && <div className="find-head"><div className="eye">{DOMAIN_LABEL[domain]} · 全部事项 · 搜索</div><h1>找回</h1>
@@ -990,6 +1031,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         selecting={selecting}
         checkedIds={checkedIds}
         flashId={flashId}
+        unansweredIds={unansweredIds}
         onSelect={handleSelect}
         onNavigate={handleNavigate}
         onToggle={handleToggle}
@@ -1037,6 +1079,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           onClose={closeDetail}
           drafts={draftStore}
           delays={selectedDelays}
+          unanswered={unansweredIds.has(selected.id)}
         /></div>
       )}
       </div>
