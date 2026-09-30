@@ -83,7 +83,7 @@ button.ce:hover { background: var(--selbg); }
 /* 标题行带图例时，细线画在整行下面，不在标题下断开 */
 .chart-head { padding-bottom: 7px; border-bottom: 1px solid var(--rule); }
 .sheet .chart-head .chart-title { padding-bottom: 0; border-bottom: 0; }
-.chart-note { margin-top: var(--sp-3); font-size: 12.5px; color: var(--ink3); line-height: 1.5; }
+.chart-note { margin-top: var(--sp-3); font-size: 12.5px; color: var(--ink2); line-height: 1.5; }
 .chart-empty { padding: var(--sp-4) 0; font-size: var(--fs-sm); color: var(--text-3); }
 
 /* 两序列必有图例——身份不能只靠颜色 */
@@ -156,22 +156,36 @@ button.ce:hover { background: var(--selbg); }
  * 文字至少占四成，控件区可以收、小标自己换行 */
 .set-text { flex: 1; min-width: 40%; }
 .set-label { font-size: var(--fs-base); }
-.set-hint { font-size: var(--fs-xs); color: var(--text-3); margin-top: 2px; line-height: 1.5; }
+/* 说明是要读的句子：用 ink2（≥4.6:1），不用最弱一档的 ink3（打磨 G6） */
+.set-hint { font-size: var(--fs-xs); color: var(--text-2); margin-top: 2px; line-height: 1.5; }
 .set-control { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); }
 .set-value { font-size: var(--fs-sm); color: var(--text-2); }
-.set-muted { color: var(--text-3); font-size: var(--fs-xs); }
+.set-muted { color: var(--text-2); font-size: var(--fs-xs); }   /* 「未开启」「尚未实现…」是要读的句子（返工 r1 · A2） */
+/* 行内的一组按钮 / 输入框（原来各处写内联 flex，打磨 S6） */
+.set-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
+/* 「每 [5] 分钟，最多 [3] 次」这种句子里夹输入框 */
+.set-inline { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; }
+/* 输入框（打磨 S7）：和全站控件同一套——高 32、圆角 8、输入底色、聚焦墨色边；数字和时间按内容给宽 */
 .set-input {
-  border: 1px solid var(--line-strong); border-radius: var(--r-sm);
-  padding: 5px var(--sp-2); font-size: var(--fs-sm); width: 220px;
-  background: var(--bg-base);
+  height: 32px; width: 220px; padding: 0 10px;
+  border: 1px solid var(--fline); border-radius: 8px;
+  background: var(--field); color: var(--ink); font-size: var(--fs-sm);
+  transition: border-color var(--t-fast), background-color var(--t-fast);
 }
-.set-input:disabled { background: var(--bg-inset); color: var(--text-3); }
+.set-input:hover { border-color: var(--dim); }
+/* 聚焦（墨色框线、不叠外圈）在 controls.css 的「带框的输入框」约定里（返工 r1 · A1） */
+.set-input::placeholder { color: var(--text-3); }
+.set-input:disabled { background: var(--chip); color: var(--text-3); border-color: var(--rule); cursor: default; }
+.set-input[type="number"] { width: 72px; font-variant-numeric: tabular-nums; }
+.set-input[type="time"] { width: 108px; font-variant-numeric: tabular-nums; }
+.set-input.port { width: 96px; }
 .path {
   font-family: ui-monospace, Consolas, monospace;
   font-size: var(--fs-xs);
   background: var(--bg-inset); padding: 3px var(--sp-2);
   border-radius: var(--r-sm); color: var(--text-2);
 }
+.path.wrap { font-size: 11px; word-break: break-all; }
 .set-callout {
   background: var(--bg-inset); border: 1px solid var(--line);
   border-radius: var(--r-lg); padding: var(--sp-3) var(--sp-4);
@@ -202,25 +216,34 @@ button.ce:hover { background: var(--selbg); }
   padding: 6px 0; font-size: var(--fs-sm); color: var(--text-2);
 }
 .set-callout.warn { border-color: var(--sev-high); }
+.set-callout.err { color: var(--red); border-color: color-mix(in srgb, var(--red) 35%, var(--line)); }
 .set-row.danger .set-label { color: var(--sev-high); }
 
-.toggle {
-  width: 38px; height: 22px;
+/* 开关（打磨 S8）：设置页 .toggle（里面一个 .knob）与找回页 .tg（::after 画旋钮）原来是两份实现，
+ * 关着的底色、旋钮时长和曲线都不一样；现在同一套。关着用 --dim（令牌表里「关着的开关」那一格）。
+ * 禁用原来靠组件里的内联 opacity，现在走这里。 */
+.toggle, .tg {
+  width: 38px; height: 22px; flex: none; padding: 0; border: 0;
   border-radius: var(--r-full);
-  background: var(--line-strong);
+  background: var(--dim);
   position: relative;
-  transition: background var(--t-fast);
+  transition: background-color var(--t-fast);
 }
-.toggle.on { background: var(--btn); }
-.toggle .knob {
-  position: absolute; top: 3px; left: 3px;
+.toggle:hover, .tg:hover { background: color-mix(in srgb, var(--dim) 82%, var(--ink2)); }
+.toggle:active, .tg:active { background: color-mix(in srgb, var(--dim) 64%, var(--ink2)); }
+.toggle.on, .tg.on { background: var(--btn); }
+.toggle.on:hover, .tg.on:hover { background: color-mix(in srgb, var(--btn) 86%, var(--sheet)); }
+.toggle.on:active, .tg.on:active { background: color-mix(in srgb, var(--btn) 74%, var(--sheet)); }
+.toggle:disabled, .tg:disabled { opacity: .45; cursor: default; pointer-events: none; }
+.toggle .knob, .tg::after {
+  content: ''; position: absolute; top: 3px; left: 3px;
   width: 16px; height: 16px;
   border-radius: var(--r-full);
   background: var(--sheet);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, .25);
-  transition: transform var(--t-base);
+  box-shadow: var(--knob);
+  transition: transform var(--t-base), background-color var(--t-base);
 }
-.toggle.on .knob { transform: translateX(16px); background: var(--btnfg); }
+.toggle.on .knob, .tg.on::after { transform: translateX(16px); background: var(--btnfg); }
 
 /* 折叠段（设置页）—— 用原生 <details>，只补外观。
 
@@ -253,7 +276,7 @@ button.ce:hover { background: var(--selbg); }
   border-left: 5px solid var(--text-3);
   border-top: 4px solid transparent;
   border-bottom: 4px solid transparent;
-  transition: transform 120ms ease;
+  transition: transform var(--t-fast);
   flex: none;
 }
 .set-fold[open] > .set-fold-summary::before { transform: rotate(90deg); }

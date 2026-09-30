@@ -4,6 +4,7 @@ import { ISSUE_CATEGORIES, SEVERITY_LABEL, STATUS_LABEL, TYPE_LABEL } from '../t
 import type { Filter } from '../lib/filter'
 import { isEmptyFilter, suggestName } from '../lib/filter'
 import { isComposing } from '../lib/ime'
+import { Icon } from './icons'
 
 const TYPES: CanonicalType[] = ['SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE']
 const STATUSES: CanonicalStatus[] = ['OPEN', 'FOLLOW_UP', 'DONE']
@@ -74,7 +75,7 @@ export function FilterPopover({
             {SEVS.map(s => (
               <button key={s} {...seg(!!filter.severities?.includes(s))}
                 onClick={() => set({ severities: toggle(filter.severities, s) })}>
-                <span className={`sev-dot ${s}`} style={{ display: 'inline-block', marginRight: 5 }} />
+                <span className={`sev-dot ${s}`} />
                 {SEVERITY_LABEL[s]}
               </button>
             ))}
@@ -90,7 +91,7 @@ export function FilterPopover({
               onClick={() => set({ due: filter.due === k ? undefined : k })}>{label}</button>
           ))}
           <button {...seg(filter.priority === 'high')}
-            onClick={() => set({ priority: filter.priority === 'high' ? undefined : 'high' as Priority })}>⚑ 高优先级</button>
+            onClick={() => set({ priority: filter.priority === 'high' ? undefined : 'high' as Priority })}><Icon name="flagF" size="xs" />高优先级</button>
         </div>
       </div>
 

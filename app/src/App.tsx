@@ -180,10 +180,11 @@ function StartupFailureScreen({ status }: { status: StartupStatus }) {
         <p>{status.summary}</p>
         {status.dbPath && <p className="startup-path">数据文件：{status.dbPath}</p>}
         {status.reportPath && <p className="startup-path">诊断报告：{status.reportPath}</p>}
+        {/* 全站胶囊按钮（打磨 G11）。顺序、Tab 次序照旧，只换外观 */}
         <div className="startup-actions">
-          <button onClick={() => void call('app.openDataDirectory')}>打开数据目录</button>
-          <button onClick={() => void call('app.openStartupReport')}>打开诊断报告</button>
-          <button className="danger" onClick={() => void call('app.quit')}>退出应用</button>
+          <button className="b lg" onClick={() => void call('app.openDataDirectory')}>打开数据目录</button>
+          <button className="b lg" onClick={() => void call('app.openStartupReport')}>打开诊断报告</button>
+          <button className="b ghost lg" onClick={() => void call('app.quit')}>退出应用</button>
         </div>
         {message && <div className="startup-message">{message}</div>}
       </div>
@@ -984,6 +985,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           }} />)}
       <div className="mainwrap" ref={mainRef}>
         <div className="top-controls">
+          {/* 主区顶部的画布色渐隐带：滚动的内容从右上角控件底下穿过时淡出（打磨 G4，纯装饰） */}
+          <div className="top-fade" aria-hidden="true" />
           {hasIndex(page) && indexCollapsed && <button type="button" className="expand-index" aria-label="展开这一栏"
             title="展开这一栏" onClick={() => setIndexCollapsed(false)}><Icon name="layout" /></button>}
           {/* 归属切换（v3 .seg）：主题按钮左边；设置页不显示。

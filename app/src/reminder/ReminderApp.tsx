@@ -238,7 +238,7 @@ function DueCard({ view, act, focused, guarded }: {
       <div className="tm">{it.remindMs !== null ? hm(it.remindMs) : '--:--'}</div>
       <div className="tl">{it.text}</div>
       <div className="mt">{chips}</div>
-      <div className="acts" style={{ marginTop: 16 }}>
+      <div className="acts lead">
         {it.closable && (
           <button className="b pri lg" disabled={guarded} onClick={() => act('done')}>
             {/* 叫法（修复单 6-4，新页面补查 N-4）：待办说「完成」，问题说「闭环」 */}
@@ -279,13 +279,13 @@ function MissedCard({ view, act, focused, guarded }: {
       <Head icon="bell" text="错过的提醒" onClose={() => act('ackAll')} guarded={guarded} />
       <h3 className="big">错过了 {view.rows.length} 条提醒</h3>
       <p className="mnote">电脑关着或睡眠时到点的，合并成这一条，逐条处理。</p>
-      <div style={{ marginTop: 6 }}>
+      <div className="mrows">
         {view.rows.map(r => (
           <MissedRow key={`${r.itemId}@${r.remindAt}`} row={r} act={act} guarded={guarded} />
         ))}
       </div>
-      <div className="acts" style={{ justifyContent: 'flex-end', marginTop: 14 }}>
-        {!focused && <span className="focus-hint" style={{ marginRight: 'auto' }}>点一下卡片，就能用按键</span>}
+      <div className="acts end">
+        {!focused && <span className="focus-hint">点一下卡片，就能用按键</span>}
         <button className="b ghost" disabled={guarded} onClick={() => act('ackAll')}>剩下的都知道了</button>
       </div>
     </>
@@ -352,12 +352,12 @@ function MorningCard({ view, act, focused, guarded }: {
             </div>
           ))}
           {s.carried.length > 8 && (
-            <div className="nrow"><span className="tx" style={{ color: 'var(--ink3)' }}>…还有 {s.carried.length - 8} 条</span></div>
+            <div className="nrow"><span className="tx more">…还有 {s.carried.length - 8} 条</span></div>
           )}
         </div>
       )}
-      <div className="acts" style={{ justifyContent: 'flex-end', marginTop: 16 }}>
-        {!focused && <span className="focus-hint" style={{ marginRight: 'auto' }}>点一下卡片，就能用按键</span>}
+      <div className="acts end">
+        {!focused && <span className="focus-hint">点一下卡片，就能用按键</span>}
         <button className="b ghost" disabled={guarded} onClick={() => act('ack')}>知道了</button>
         <button className="b pri" disabled={guarded} onClick={() => act('openMyDay')}>打开我的一天</button>
       </div>

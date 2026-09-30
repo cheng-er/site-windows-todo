@@ -10,6 +10,7 @@
 
 import { useState } from 'react'
 import { login } from '../lib/http-transport'
+import logoUrl from '../assets/eclipse-ring-32.svg'
 
 export function RemoteLogin({ onDone }: { onDone: () => void }) {
   const [pwd, setPwd] = useState('')
@@ -32,15 +33,16 @@ export function RemoteLogin({ onDone }: { onDone: () => void }) {
     })
   }
 
+  /* 外观全在 v3.css 的 .remote-login / .remote-card（打磨 S12）：原来全是内联样式、错误色写死 */
   return (
-    <div style={{
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      minHeight: '100vh', padding: 24,
-    }}>
-      <div style={{ width: 320, maxWidth: '100%' }}>
-        <h1 style={{ fontSize: 20, marginBottom: 4 }}>工程记录</h1>
-        <div style={{ opacity: 0.65, fontSize: 13, marginBottom: 20 }}>
-          远程访问 —— 请输入访问口令
+    <div className="remote-login">
+      <div className="remote-card">
+        <div className="brand">
+          <img src={logoUrl} width={32} height={32} alt="" draggable={false} />
+          <div>
+            <h1>工程记录</h1>
+            <div className="sub">远程访问 —— 请输入访问口令</div>
+          </div>
         </div>
 
         <input
@@ -51,23 +53,22 @@ export function RemoteLogin({ onDone }: { onDone: () => void }) {
           disabled={busy}
           placeholder="访问口令"
           aria-label="访问口令"
-          style={{ width: '100%', marginBottom: 10 }}
           onChange={e => setPwd(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') submit() }}
         />
 
-        <button className="btn" style={{ width: '100%' }}
+        <button className="b pri lg"
           disabled={busy || !pwd} onClick={submit}>
           {busy ? '验证中…' : '进入'}
         </button>
 
         {err && (
-          <div role="alert" style={{ marginTop: 12, fontSize: 13, color: '#c0392b' }}>
+          <div role="alert" className="err">
             {err}
           </div>
         )}
 
-        <div style={{ marginTop: 24, fontSize: 12, opacity: 0.55, lineHeight: 1.7 }}>
+        <div className="note">
           浏览器提示「不安全」是自签证书的正常现象，点继续即可。
           <b>但如果以后又报一次警，说明证书变了</b>，那时该问一句为什么。
         </div>

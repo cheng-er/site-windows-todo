@@ -10,6 +10,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '../styles/tokens.css'
+import '../styles/controls.css'
 import './reminder.css'
 import { applyTheme, resolveTheme, systemPrefersDark } from '../lib/theme'
 import { loadUiPrefs } from '../lib/ui-prefs'

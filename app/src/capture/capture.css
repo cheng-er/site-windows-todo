@@ -25,49 +25,19 @@ body.capture-body {
   border-radius: 20px;
   background: var(--sheet);
   border: 1px solid var(--fline);
-  /* v3 的 --pop 投影伸出 80px，出血放不下会被窗口边裁成直角；这里收成出血装得下的一档 */
-  box-shadow: 0 10px 22px -8px rgba(50, 35, 10, .28), 0 2px 6px rgba(50, 35, 10, .1);
+  /* v3 的 --pop 投影伸出 80px，出血放不下会被窗口边裁成直角；用装得下出血的 --float（与提醒卡同一枚，打磨 G10） */
+  box-shadow: var(--float);
   color: var(--ink);
 }
-:root[data-theme="dark"] .qc { box-shadow: 0 10px 22px -8px rgba(0, 0, 0, .7), 0 2px 6px rgba(0, 0, 0, .35); }
 
-.qc button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+/* 按钮复位只取元素级优先级（:where 不计分）——公共的 .b / 分段（controls.css）要压得过它 */
+:where(.qc) button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 .qc button:disabled { cursor: default; }
 .qc :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .qc .grow { flex: 1; }
 
-.qc kbd {
-  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px;
-  border: 1px solid var(--rule); border-bottom-width: 2px; background: var(--sheet); color: var(--ink2);
-  font: 11.5px/1 var(--sans);
-}
-
-/* 分段选择（v3 .sg） */
-.qc .sg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--chip); }
-.qc .sg button {
-  height: 28px; padding: 0 12px; border-radius: 999px; display: flex; align-items: center; gap: 6px;
-  font-size: 13.5px; color: var(--ink2); white-space: nowrap;
-  transition: background var(--t-fast), color var(--t-fast);
-}
-.qc .sg button:hover { color: var(--ink); background: var(--hover); }
-.qc .sg button:active { background: var(--fill-pressed); }
-.qc .sg button.on { background: var(--onbg); color: var(--ink); box-shadow: 0 1px 2px rgba(60, 40, 10, .12); }
-
-/* 按钮（v3 .b） */
-.qc .b {
-  height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 14px;
-  border-radius: 999px; border: 1px solid var(--rule); background: var(--sheet); font-size: 13.5px;
-  white-space: nowrap; flex: none; transition: background var(--t-fast), filter var(--t-fast);
-}
-.qc .b:hover { background: var(--hover); }
-.qc .b:active { background: var(--fill-pressed); }
-.qc .b.pri { background: var(--btn); color: var(--btnfg); border-color: transparent; }
-.qc .b.pri:hover { filter: brightness(1.08); }
-.qc .b.pri:active { filter: brightness(.94); }
-.qc .b.pri:disabled { opacity: .45; filter: none; }
+/* 按键提示、分段选择（.sg）、按钮（.b）在 controls.css，与主窗口同一份（打磨 G8）；这里只留小窗里的用法 */
 .qc .b kbd { margin-left: 4px; background: transparent; color: inherit; border-color: currentColor; opacity: .7; }
-.qc .b.ghost { background: none; border-color: transparent; color: var(--ink2); }
-.qc .b.ghost:hover { color: var(--ink); background: var(--hover); }
 
 /* 小标（v3 .c） */
 .qc .c {
@@ -82,14 +52,16 @@ body.capture-body {
   display: grid; place-items: center; padding: 0;
 }
 .qc .bx:hover { border-color: var(--ink2); }
+.qc .bx:active { transform: scale(.9); }
+/* 减少动态效果时按下不缩放（返工 r1 · A3） */
+@media (prefers-reduced-motion: reduce) { .qc .bx:active { transform: none; } }
 .qc .bx.on { background: var(--btn); border-color: var(--btn); color: var(--btnfg); }
 
-/* 应用标（v3 .tapp.sm） */
+/* 应用标（v3 .tapp.sm）：原来两个主题各写死一组色值，取值恰好就是主按钮那一对令牌（打磨 G9） */
 .qc .tapp {
   width: 18px; height: 18px; flex: none; border-radius: 5px; display: grid; place-items: center;
-  background: #2b2621; color: #fffdf8;
+  background: var(--btn); color: var(--btnfg);
 }
-:root[data-theme="dark"] .qc .tapp { background: #ebe3d5; color: #15120e; }
 
 /* ── 顶栏 ── */
 .qc-h { height: 28px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink3); }
@@ -111,11 +83,13 @@ body.capture-body {
 .qc-bar { display: flex; align-items: center; gap: 8px; margin: 12px 0 0 -8px; }
 .qc .send {
   width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--btn); color: var(--btnfg); flex: none; transition: filter var(--t-fast), opacity var(--t-fast);
+  background: var(--btn); color: var(--btnfg); flex: none; transition: background-color var(--t-fast), opacity var(--t-fast);
 }
 .qc .send svg { transform: rotate(-90deg); }
-.qc .send:hover { filter: brightness(1.08); }
-.qc .send:disabled { opacity: .35; filter: none; }
+/* 悬停 / 按下与主按钮同一套混色（controls.css .b.pri），暖墨下也看得出 */
+.qc .send:hover { background: color-mix(in srgb, var(--btn) 86%, var(--sheet)); }
+.qc .send:active { background: color-mix(in srgb, var(--btn) 74%, var(--sheet)); }
+.qc .send:disabled { opacity: .45; }
 .qc-hint { display: flex; align-items: center; gap: 16px; margin-top: 10px; font-size: 12.5px; color: var(--ink3); }
 .qc-hint span { display: inline-flex; align-items: center; gap: 4px; }
 
@@ -142,12 +116,8 @@ body.capture-body {
 .qc .fg .fv:hover { background: var(--hover); }
 .qc .fg .fv:active { background: var(--fill-pressed); }
 .qc .fg .fv[aria-expanded="true"] { background: var(--chip); }
-.qc .fg-title {
-  flex: 1; min-width: 0; margin-left: -6px; padding: 4px 6px; border: 1px solid transparent; border-radius: 7px;
-  background: transparent; color: var(--ink); font: 15px/1.4 var(--sans);
-}
-.qc .fg-title:hover { border-color: var(--rule); }
-.qc .fg-title:focus { outline: none; border-color: var(--fline); background: var(--field); }
+/* 边框、内边距、聚焦走 controls.css 的「就地编辑框」约定（返工 r1 · M1）：原来聚焦只换成 --fline，暖墨下看不出来 */
+.qc .fg-title { flex: 1; min-width: 0; margin-right: 0; color: var(--ink); font: 15px/1.4 var(--sans); }   /* 右边不外扩：后面紧跟「由原话整理」 */
 
 /* 点开的那一格：就地展开，选择器复用主窗口的 .picker 系列 */
 .qc .fg-edit {

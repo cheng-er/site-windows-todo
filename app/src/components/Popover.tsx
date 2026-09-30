@@ -96,8 +96,9 @@ export function ConfirmDialog({
         <h3>{title}</h3>
         {body && <p className="sub">{body}</p>}
         <div className="acts">
-          <button type="button" className="b ghost" onClick={onCancel}>取消</button>
-          <button type="button" className="b warn" ref={ref} onClick={onConfirm}>{confirmText}</button>
+          {/* 对话框按钮统一大号，和延期弹窗一致（打磨 S11） */}
+          <button type="button" className="b ghost lg" onClick={onCancel}>取消</button>
+          <button type="button" className="b warn lg" ref={ref} onClick={onConfirm}>{confirmText}</button>
         </div>
       </div>
     </div>

@@ -27,28 +27,30 @@ ul { list-style: none; }
 
 /* v3 外壳、遮罩与详情形态统一在 v3.css 按形态类定义。 */
 
-.startup-loading, .startup-failure {
+/* 打磨 G11：两张启动页也挂着 .app，而 v3.css 后加载的 .app { display: flex } 会盖掉这里的 grid，
+ * 卡片和「正在检查本地数据…」都贴到了左上。加上 .app 把优先级抬一档。 */
+.app.startup-loading, .app.startup-failure {
   display: grid;
   place-items: center;
   padding: var(--sp-6);
-  background: var(--bg-sunken);
+  background: var(--canvas);
 }
+.startup-loading { color: var(--text-2); font-size: var(--fs-sm); }
 .startup-card {
   width: min(100%, 620px);
-  padding: var(--sp-6);
-  background: var(--bg-base);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-lg);
+  padding: var(--sp-8);
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
   box-shadow: var(--shadow-2);
 }
-.startup-code { color: var(--text-2); font-size: var(--fs-xs); letter-spacing: .08em; }
-.startup-card h1 { margin: var(--sp-2) 0; font-size: var(--fs-xl); }
+.startup-code { color: var(--text-3); font-size: var(--fs-xs); letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+.startup-card h1 { margin: var(--sp-2) 0 var(--sp-3); font: 700 var(--fs-xl-list)/var(--lh-tight) var(--serif); }
 .startup-card p { color: var(--text-2); }
 .startup-path { margin-top: var(--sp-2); font-size: var(--fs-xs); word-break: break-all; }
-.startup-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-5); }
-.startup-actions button { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line-strong); border-radius: var(--r-sm); }
-.startup-actions .danger { color: var(--text-1); }
-.startup-message { margin-top: var(--sp-3); color: var(--text-3); font-size: var(--fs-xs); }
+.startup-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-6); }
+.startup-message { margin-top: var(--sp-3); color: var(--text-2); font-size: var(--fs-xs); }
+/* 远程登录页的样式在 v3.css 末尾「打磨」一节 */
 
 /* ============================================================
  * 左栏 Sidebar
@@ -245,7 +247,8 @@ ul { list-style: none; }
 }
 
 .row-thumbs { display: flex; gap: var(--sp-1); margin: 4px 0 8px 29px; }
-.row:has(.ty) .row-thumbs { margin-left: 57px; }
+/* 带类型图标的行：勾选框 17 + 间距 12 + 图标净宽 8（16 宽、两边各收 4）+ 间距 12 = 49，对齐标题起点（打磨 S2；原来写 57，多缩进 8px） */
+.row:has(.ty) .row-thumbs { margin-left: 49px; }
 .thumb { width: 52px; height: 40px; border-radius: var(--r-sm); flex: none; overflow: hidden; }
 .photo-thumb-button { padding: 0; display: block; background: var(--bg-inset); }
 .thumb-more {
@@ -260,6 +263,9 @@ ul { list-style: none; }
   margin: var(--sp-4) var(--sp-3) var(--sp-1);
   font-size: var(--fs-xs); font-weight: 600; color: var(--text-2);
 }
+.done-fold { padding: 2px var(--sp-1); margin-left: calc(var(--sp-3) - var(--sp-1)); border-radius: var(--r-sm); transition: color var(--t-fast), background-color var(--t-fast); }
+.done-fold:hover { color: var(--text-1); background: var(--fill-hover); }
+.done-fold:active { background: var(--fill-selected); }
 .done-fold .caret { display: inline-block; transition: transform var(--t-base); }
 .done-fold[aria-expanded="true"] .caret { transform: rotate(90deg); }
 
@@ -292,11 +298,12 @@ ul { list-style: none; }
 .step-row input:focus-visible { box-shadow: none; }
 
 /* ---------- 空状态 / 骨架 ---------- */
+/* 空状态：标题墨色、说明次要色（打磨 G6：说明是要读的句子，不用最弱一档的 ink3） */
 .empty-state {
   padding: var(--sp-8) var(--sp-6);
-  text-align: center; color: var(--text-3); font-size: var(--fs-sm);
+  text-align: center; color: var(--text-2); font-size: var(--fs-sm);
 }
-.empty-state strong { display: block; color: var(--text-2); font-size: var(--fs-base); margin-bottom: var(--sp-2); font-weight: 600; }
+.empty-state strong { display: block; color: var(--text-1); font-size: var(--fs-base); margin-bottom: var(--sp-1); font-weight: 600; }
 .skeleton { padding: var(--sp-2) var(--sp-3); }
 .skeleton i {
   display: block; height: 16px; margin: var(--sp-3) 0;
@@ -461,11 +468,12 @@ button.card-row:hover { background: var(--fill-hover); }
   position: fixed; left: 50%; bottom: var(--sp-6); transform: translateX(-50%);
   display: flex; flex-direction: column; gap: var(--sp-2); z-index: 50;
 }
+/* 左边那条状态色（修复单 8-2）落在 10px 圆角上会弯成月牙：左侧两角收成小圆角，色条是直的（打磨 G13） */
 .toast {
   background: var(--bg-base);
   border: 1px solid var(--line-strong);
   border-left: 3px solid var(--ink3);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-sm) var(--r-lg) var(--r-lg) var(--r-sm);
   box-shadow: var(--shadow-2);
   padding: var(--sp-3) var(--sp-4);
   font-size: var(--fs-sm);
@@ -562,9 +570,14 @@ button.card-row:hover { background: var(--fill-hover); }
   padding: 6px var(--sp-3);
   border-radius: var(--r-sm);
   font-size: var(--fs-sm); color: var(--text-1);
+  transition: background-color var(--t-fast);
 }
 .ctx-item:hover { background: var(--fill-hover); }
+.ctx-item:active { background: var(--fill-selected); }
+/* 键盘聚焦项和鼠标悬停同一个样子；圈向内画，不被菜单的 4px 内边距边缘裁掉（打磨 S10） */
+.ctx-item:focus-visible { background: var(--hover); outline-offset: -2px; }
 .ctx-item.danger { color: var(--sev-high); }
+.ctx-item.danger:hover, .ctx-item.danger:focus-visible { background: var(--redbg); }
 .ctx-item:disabled { color: var(--text-3); cursor: default; }
 .ctx-item:disabled:hover { background: transparent; }
 .ctx-sep { height: 1px; background: var(--line); margin: var(--sp-1) var(--sp-2); }
@@ -655,14 +668,22 @@ button.card-row:hover { background: var(--fill-hover); }
 .picker-custom input[type="number"] { width: 56px; flex: none; }
 
 .picker-foot { padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--line); }
-.linkish { color: var(--ink2); font-size: var(--fs-xs); border-radius: var(--r-sm); padding: 2px var(--sp-1); text-decoration: underline; }
-.linkish:hover { text-decoration: underline; }
+/* 文字链接按钮：下划线淡色、悬停变墨色（原来悬停没有任何变化，打磨 G7） */
+.linkish {
+  color: var(--ink2); font-size: var(--fs-xs); border-radius: var(--r-sm); padding: 2px var(--sp-1);
+  text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px;
+  transition: color var(--t-fast), background-color var(--t-fast), text-decoration-color var(--t-fast);
+}
+.linkish:hover { color: var(--ink); text-decoration-color: currentColor; }
+.linkish:active { background: var(--fill-selected); }
+.linkish:disabled { color: var(--ink3); cursor: default; text-decoration: none; }
+.linkish:disabled:hover, .linkish:disabled:active { background: transparent; }
 
 .picker-note {
   padding: var(--sp-2) var(--sp-3);
   border-top: 1px solid var(--line);
   background: var(--bg-inset);
-  font-size: 11.5px; color: var(--text-3); line-height: 1.45;
+  font-size: 11.5px; color: var(--text-2); line-height: 1.45;
 }
 
 /* ============================================================
@@ -731,10 +752,10 @@ button.card-row:hover { background: var(--fill-hover); }
   background: var(--btn); color: var(--btnfg); border-color: transparent; box-shadow: none;
 }
 .filter-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.filter-foot .linkish:disabled { color: var(--text-3); cursor: default; text-decoration: none; }
 .save-row { display: flex; align-items: center; gap: var(--sp-2); }
+/* 平时样子和设置页输入框一套（返工 r2，补验建议）：原来用浏览器默认底色，暖墨下是中性灰 */
 .save-row input {
-  border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+  border: 1px solid var(--fline); border-radius: 8px; background: var(--field); color: var(--ink);
   padding: 3px var(--sp-2); font-size: var(--fs-xs); width: 130px;
 }
 
@@ -816,18 +837,20 @@ button.card-row:hover { background: var(--fill-hover); }
 .viewer-photo {
   width: min(70vw, 900px); aspect-ratio: 4 / 3;
   height: auto; max-height: calc(100vh - 190px);
-  border-radius: var(--r-sm); background: #111;
+  border-radius: var(--r-sm); background: var(--viewer-bg);
 }
 .viewer-photo img { object-fit: contain; }
 
+/* 左右切换：44px 圆形按钮（打磨 S13；原来是 44×64 的方块暗条），细描边让它压在亮照片上也看得见 */
 .viewer-nav {
   position: absolute; top: 50%; transform: translateY(-50%);
-  width: 44px; height: 64px; border-radius: var(--r-sm);
+  width: 44px; height: 44px; border-radius: 50%;
   display: grid; place-items: center; color: var(--viewer-ink);
-  background: var(--viewer-scrim);
-  transition: background var(--t-fast);
+  background: var(--viewer-scrim); border: 1px solid var(--viewer-line);
+  transition: background-color var(--t-fast);
 }
 .viewer-nav:hover { background: var(--viewer-scrim-strong); }
+.viewer-nav:active { background: var(--viewer-fill-strong); }
 .viewer-nav.prev { left: var(--sp-3); }
 .viewer-nav.next { right: var(--sp-3); }
 

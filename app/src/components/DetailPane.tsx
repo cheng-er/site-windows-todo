@@ -354,7 +354,7 @@ function DetailItem({
                   {(['high', 'mid', 'low'] as Severity[]).map(s => (
                     <button key={s} aria-pressed={item.severity === s}
                       onClick={() => onPatch({ severity: s }, '修改严重度')}>
-                      <span className={`sev-dot ${s}`} style={{ display: 'inline-block', marginRight: 5 }} />
+                      <span className={`sev-dot ${s}`} />
                       {SEVERITY_LABEL[s]}
                     </button>
                   ))}

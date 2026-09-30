@@ -62,7 +62,6 @@ function Toggle({ on, onChange, label, disabled = false }: {
   return (
     <button className={`toggle${on ? ' on' : ''}`} role="switch" aria-checked={on}
       aria-label={label} disabled={disabled} aria-disabled={disabled}
-      style={disabled ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
       onClick={() => { if (!disabled) onChange(!on) }}>
       <span className="knob" />
     </button>
@@ -209,7 +208,7 @@ export function SettingsView({
           </Row>
 
           <Row label="多久同步一次" hint="分钟。填 0 就只在你按按钮时同步">
-            <input className="set-input" type="number" min={0} max={1440} style={{ width: 80 }}
+            <input className="set-input" type="number" min={0} max={1440}
               defaultValue={sync?.intervalMinutes ?? 2} disabled={!syncOn}
               onBlur={e => onSyncConfigure({ intervalMinutes: Number(e.target.value) })} />
           </Row>
@@ -263,7 +262,7 @@ export function SettingsView({
             hint={dryRunOnly
               ? '上面那个开关开着，所以两个按钮都只检查、不发送 —— 「立即同步」已禁用，免得你以为发出去了'
               : '「检查同步」只读不写，用来确认账号和云盘配置可用'}>
-            <span style={{ display: 'flex', gap: 8 }}>
+            <span className="set-actions">
               <button className="btn" disabled={!syncOn || syncStatus?.running === true}
                 onClick={() => onSyncNow(true)}>检查同步（不发送改动）</button>
               {/* **写闸开着时禁用而不是让它悄悄降级成试跑。**
@@ -317,10 +316,11 @@ export function SettingsView({
             <button className="btn" onClick={onOpenBackupDirectory}>打开备份目录</button>
           </Row>
           <Row label="导出" hint="CSV 给 Excel 做台账 · Markdown 给人看 · JSON 是原始数据">
-            <span className="segment">
-              <button className="btn" onClick={() => onExport('csv')}>CSV</button>
-              <button className="btn" onClick={() => onExport('markdown')}>Markdown</button>
-              <button className="btn" onClick={() => onExport('json')}>JSON</button>
+            {/* 三个并排按钮（打磨 S6）：原来塞在分段控件里，看起来像一个没选中的单选 */}
+            <span className="set-actions">
+              <button className="b" onClick={() => onExport('csv')}>CSV</button>
+              <button className="b" onClick={() => onExport('markdown')}>Markdown</button>
+              <button className="b" onClick={() => onExport('json')}>JSON</button>
             </span>
           </Row>
         </section>
@@ -336,7 +336,7 @@ export function SettingsView({
           </Row>
           {templates.map(t => (
             <Row key={t.id} label={t.name} hint={t.rows.map(r => r.text).join(' · ').slice(0, 60)}>
-              <span style={{ display: 'flex', gap: 8 }}>
+              <span className="set-actions">
                 <button className="btn" onClick={() => onTemplateApply(t.id)}>
                   建 {t.rows.length} 条
                 </button>
@@ -357,13 +357,13 @@ export function SettingsView({
           <Row label="没理会时再响"
             hint="提醒卡片弹出后没理会，就隔一会儿再弹一次；弹满次数还没理会就标「提醒没回应」，托盘上挂小点">
             {reminder ? (
-              <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs-sm)', color: 'var(--text-2)' }}>
+              <span className="set-inline">
                 每
-                <input className="set-input" type="number" min={1} max={1440} style={{ width: 64 }}
+                <input className="set-input" type="number" min={1} max={1440}
                   defaultValue={reminder.renotifyEveryMin} key={`e${reminder.renotifyEveryMin}`}
                   onBlur={e => onReminderConfigure?.({ renotifyEveryMin: Number(e.target.value) })} />
                 分钟，最多
-                <input className="set-input" type="number" min={1} max={10} style={{ width: 56 }}
+                <input className="set-input" type="number" min={1} max={10}
                   defaultValue={reminder.renotifyMax} key={`m${reminder.renotifyMax}`}
                   onBlur={e => onReminderConfigure?.({ renotifyMax: Number(e.target.value) })} />
                 次
@@ -372,7 +372,7 @@ export function SettingsView({
           </Row>
           <Row label="“稍后”的选项" hint="提醒卡片上按 1～5 选；改完立即生效">
             {reminder ? (
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span className="set-actions">
                 <span className="set-chips">
                   {reminder.snoozeLabels.map((l, i) => (
                     <span className="ch" key={`${i}:${l}`}><kbd>{i + 1}</kbd>{l}</span>
@@ -391,13 +391,13 @@ export function SettingsView({
                   <kbd>{i + 1}</kbd>
                   {o.kind === 'minutes' ? (
                     <>再过
-                      <input className="set-input" type="number" min={1} max={43200} style={{ width: 70 }}
+                      <input className="set-input" type="number" min={1} max={43200}
                         defaultValue={o.minutes} key={`${i}-m${o.minutes}`}
                         onBlur={e => commitSnooze(i, { minutes: Number(e.target.value) })} />
                       分钟</>
                   ) : (
                     <>{o.kind === 'todayAt' ? '今天' : '明天'}
-                      <input className="set-input" type="time" style={{ width: 96 }}
+                      <input className="set-input" type="time"
                         defaultValue={`${String(o.hour ?? 0).padStart(2, '0')}:${String(o.minute ?? 0).padStart(2, '0')}`}
                         key={`${i}-t${o.hour}:${o.minute}`}
                         onBlur={e => commitSnoozeTime(i, e.target.value)} /></>
@@ -410,7 +410,7 @@ export function SettingsView({
           <Row label="早上汇总" hint="每天到点弹一条汇总卡：今天的事、今天的提醒、之前没做完的">
             {reminder ? (
               <>
-                <input className="set-input" type="time" style={{ width: 96 }}
+                <input className="set-input" type="time"
                   defaultValue={reminder.morningAt} key={`a${reminder.morningAt}`}
                   onBlur={e => { if (e.target.value) onReminderConfigure?.({ morningAt: e.target.value }) }} />
                 <Toggle on={reminder.morningOn} label="早上汇总"
@@ -450,7 +450,7 @@ export function SettingsView({
               云盘账号密码、导出到磁盘、这个开关本身，远程都碰不到。
             </div>
             <Row label="访问口令" hint="和云盘密码是两回事，这个只用来验证访问者">
-              <span style={{ display: 'flex', gap: 8 }}>
+              <span className="set-actions">
                 <input className="set-input" type="password" value={remotePwd}
                   onChange={e => setRemotePwd(e.target.value)} placeholder="输入新口令" />
                 <button className="btn" disabled={remotePwd.length < 8}
@@ -460,7 +460,7 @@ export function SettingsView({
               </span>
             </Row>
             <Row label="端口" hint="默认 8443">
-              <input className="set-input" type="number" min={1024} max={65535} style={{ width: 90 }}
+              <input className="set-input port" type="number" min={1024} max={65535}
                 defaultValue={remote?.port ?? 8443}
                 onBlur={e => onRemoteConfigure({ port: Number(e.target.value) })} />
             </Row>
@@ -493,7 +493,7 @@ export function SettingsView({
                   </span>
                 </Row>
                 <Row label="证书指纹" hint="想核对可以对，不核对也行 —— 真正起作用的是「证书变了会重新报警」">
-                  <code className="path" style={{ fontSize: 11, wordBreak: 'break-all' }}>
+                  <code className="path wrap">
                     {remote.fingerprint || '（未生成）'}
                   </code>
                 </Row>
@@ -729,8 +729,7 @@ function CaptureSection({ client }: { client: AppClient | null }) {
         ) : <span className="set-value set-muted">只在本机窗口可调</span>}
       </Row>
       {msg && (
-        <div className="set-callout" role={msg.ok ? 'status' : 'alert'}
-          style={msg.ok ? undefined : { color: 'var(--sev-high)' }}>{msg.text}</div>
+        <div className={`set-callout${msg.ok ? '' : ' err'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>
       )}
       <Row label="默认记到" hint="跟着主窗口当前所在的一边；问题一律归工程">
         {client && view ? (
