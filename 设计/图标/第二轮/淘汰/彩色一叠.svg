@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="g18-a" gradientUnits="userSpaceOnUse" x1="40" y1="40" x2="150" y2="200"><stop offset="0" stop-color="#FFC23D"/><stop offset="1" stop-color="#FF8A1F"/></linearGradient>
+    <linearGradient id="g18-b" gradientUnits="userSpaceOnUse" x1="110" y1="40" x2="220" y2="200"><stop offset="0" stop-color="#FF6FA0"/><stop offset="1" stop-color="#F0436B"/></linearGradient>
+    <linearGradient id="g18-c" gradientUnits="userSpaceOnUse" x1="68" y1="44" x2="188" y2="194"><stop offset="0" stop-color="#5B8CFF"/><stop offset="1" stop-color="#3346E0"/></linearGradient>
+    <filter id="g18-sh" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+  </defs>
+
+  <rect x="68" y="44" width="120" height="150" rx="30" fill="url(#g18-a)" transform="rotate(-17 128 232)"/>
+  <rect x="68" y="44" width="120" height="150" rx="30" fill="url(#g18-b)" transform="rotate(17 128 232)"/>
+  <rect x="68" y="44" width="120" height="150" rx="30" fill="#0A1030" opacity=".25" transform="translate(0 6)" filter="url(#g18-sh)"/>
+  <rect x="68" y="44" width="120" height="150" rx="30" fill="url(#g18-c)" transform="rotate(0 128 232)"/>
+  <circle cx="128" cy="98" r="18" fill="#fff"/>
+</svg>

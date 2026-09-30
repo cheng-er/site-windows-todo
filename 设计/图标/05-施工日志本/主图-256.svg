@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="lb-cv" gradientUnits="userSpaceOnUse" x1="0" y1="24" x2="0" y2="214"><stop offset="0" stop-color="#2F4C9A"/><stop offset="1" stop-color="#1B2C63"/></linearGradient>
+    <linearGradient id="lb-pg" gradientUnits="userSpaceOnUse" x1="0" y1="34" x2="0" y2="224"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#E3DED2"/></linearGradient>
+    <linearGradient id="lb-rib" gradientUnits="userSpaceOnUse" x1="0" y1="196" x2="0" y2="244"><stop offset="0" stop-color="#FF8A3D"/><stop offset="1" stop-color="#F2542D"/></linearGradient>
+  </defs>
+
+  <path fill="url(#lb-rib)" d="M114 196h28v48l-14-11-14 11z"/>
+  <rect x="64" y="34" width="150" height="190" rx="20" fill="url(#lb-pg)"/>
+  <rect x="48" y="24" width="150" height="190" rx="20" fill="url(#lb-cv)"/>
+  <path fill="#000" opacity=".2" d="M68 24h8v190h-8z"/>
+  <rect x="162" y="24" width="14" height="190" fill="#121C3F"/>
+  <rect x="88" y="62" width="54" height="34" rx="6" fill="#F6F1E6"/>
+  <path stroke="#1B2C63" stroke-opacity=".55" stroke-width="4" stroke-linecap="round" d="M98 74H132M98 84H120"/>
+</svg>

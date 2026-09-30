@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="sq32-l" gradientUnits="userSpaceOnUse" x1="12.11" y1="27.97" x2="29.79" y2="10.29"><stop offset="0" stop-color="#FF8F1F"/><stop offset="1" stop-color="#FFC545"/></linearGradient>
+    <linearGradient id="sq32-s" gradientUnits="userSpaceOnUse" x1="12.11" y1="27.97" x2="2.21" y2="18.07"><stop offset="0" stop-color="#E8671A"/><stop offset="1" stop-color="#F3811F"/></linearGradient>
+  </defs>
+
+  <path fill="url(#sq32-l)" stroke="url(#sq32-l)" stroke-width="1" stroke-linejoin="round" d="M12.11 27.97L29.79 10.29L25.12 5.63L12.11 18.64Z"/>
+  <path fill="url(#sq32-s)" stroke="url(#sq32-s)" stroke-width="1" stroke-linejoin="round" d="M12.11 27.97L12.11 18.64L6.88 13.41L2.21 18.07Z"/>
+</svg>

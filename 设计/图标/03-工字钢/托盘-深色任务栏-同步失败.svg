@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <defs>
+    <mask id="beam-dark-error-bd"><rect width="16" height="16" fill="#fff"/><circle cx="12" cy="12" r="4.6" fill="#000"/></mask>
+  </defs>
+  <g mask="url(#beam-dark-error-bd)"><path fill="#FFFFFF" d="M1 2h14v3H10v6h5v3H1v-3h5V5H1z"/></g>
+  <circle cx="12" cy="12" r="3.2" fill="#FF5A52"/>
+</svg>

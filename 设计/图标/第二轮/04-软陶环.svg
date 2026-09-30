@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <clipPath id="g10-clip"><path d="M222 124.03A94 94 0 1 1 127.97 30L127.99 78A46 46 0 1 0 174 124.01Z"/><circle cx="198" cy="124.02" r="24"/><circle cx="127.98" cy="54" r="24"/></clipPath>
+    <radialGradient id="g10-ball" gradientUnits="userSpaceOnUse" cx="177.5" cy="74.5" r="24" fx="169.5" fy="65.5"><stop offset="0" stop-color="#FFE2A0"/><stop offset="0.55" stop-color="#FFB547"/><stop offset="1" stop-color="#E0781F"/></radialGradient>
+    <filter id="g10-sh" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="g10-b1" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
+    <filter id="g10-b2" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
+    <filter id="g10-b3" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5"/></filter>
+  </defs>
+
+  <g opacity=".28" filter="url(#g10-sh)" transform="translate(0 12)"><path fill="none" stroke="#2A1B6B" stroke-width="48" stroke-linecap="round" d="M198 124.02A70 70 0 0 1 58.01 125.2A70 70 0 0 1 127.98 54"/><circle cx="177.5" cy="74.5" r="24" fill="#6B3A10"/></g>
+  <g clip-path="url(#g10-clip)">
+    <path fill="none" stroke="#5C45D6" stroke-opacity="1" stroke-width="48" stroke-linecap="round" transform="translate(0 0)" d="M198 124.02A70 70 0 0 1 58.01 125.2A70 70 0 0 1 127.98 54"/>
+    <path fill="none" stroke="#8B78FF" stroke-opacity="1" stroke-width="41.28" stroke-linecap="round" transform="translate(-3 -4)" filter="url(#g10-b1)" d="M198 124.02A70 70 0 0 1 58.01 125.2A70 70 0 0 1 127.98 54"/>
+    <path fill="none" stroke="#E4DEFF" stroke-opacity="0.8" stroke-width="16.32" stroke-linecap="round" transform="translate(-8 -10)" filter="url(#g10-b2)" d="M198 124.02A70 70 0 0 1 58.01 125.2A70 70 0 0 1 127.98 54"/>
+    <path fill="none" stroke="#B7A8FF" stroke-opacity="0.55" stroke-width="10.56" stroke-linecap="round" transform="translate(7 9)" filter="url(#g10-b2)" d="M198 124.02A70 70 0 0 1 58.01 125.2A70 70 0 0 1 127.98 54"/>
+  </g>
+  <circle cx="177.5" cy="74.5" r="24" fill="url(#g10-ball)"/>
+  <circle cx="170.5" cy="66.5" r="7" fill="#fff" opacity=".7" filter="url(#g10-b3)"/>
+</svg>

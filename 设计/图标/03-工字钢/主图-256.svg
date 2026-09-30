@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bm-top" gradientUnits="userSpaceOnUse" x1="34" y1="40" x2="222" y2="94"><stop offset="0" stop-color="#7FC8FF"/><stop offset="1" stop-color="#3F86F5"/></linearGradient>
+    <linearGradient id="bm-bot" gradientUnits="userSpaceOnUse" x1="34" y1="162" x2="222" y2="216"><stop offset="0" stop-color="#4C95FA"/><stop offset="1" stop-color="#2459DE"/></linearGradient>
+    <linearGradient id="bm-web" gradientUnits="userSpaceOnUse" x1="0" y1="94" x2="0" y2="162"><stop offset="0" stop-color="#15389E"/><stop offset="0.3" stop-color="#1F4FC6"/><stop offset="1" stop-color="#2A5FD8"/></linearGradient>
+  </defs>
+
+  <path fill="url(#bm-web)" d="M90 91.5 Q102 94 102 106 V150 Q102 162 90 164.5 H166 Q154 162 154 150 V106 Q154 94 166 91.5 Z"/>
+  <path fill="url(#bm-top)" d="M46 40 H210 A12 12 0 0 1 222 52 V78 A4 4 0 0 1 218.7 81.9 L154 94 H102 L37.3 81.9 A4 4 0 0 1 34 78 V52 A12 12 0 0 1 46 40 Z"/>
+  <path fill="url(#bm-bot)" d="M37.3 174.1 L102 162 H154 L218.7 174.1 A4 4 0 0 1 222 178 V204 A12 12 0 0 1 210 216 H46 A12 12 0 0 1 34 204 V178 A4 4 0 0 1 37.3 174.1 Z"/>
+</svg>

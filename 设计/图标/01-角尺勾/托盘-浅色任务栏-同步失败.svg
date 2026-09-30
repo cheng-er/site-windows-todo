@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <defs>
+    <mask id="square-light-error-bd"><rect width="16" height="16" fill="#fff"/><circle cx="12" cy="12" r="4.6" fill="#000"/></mask>
+  </defs>
+  <g mask="url(#square-light-error-bd)"><path fill="#1B1B1B" stroke="#1B1B1B" stroke-width=".4" stroke-linejoin="round" d="M5.88 14.21L15.5 4.59L13.09 2.19L5.88 9.4L2.91 6.43L0.5 8.84Z"/></g>
+  <circle cx="12" cy="12" r="3.2" fill="#D92C2C"/>
+</svg>

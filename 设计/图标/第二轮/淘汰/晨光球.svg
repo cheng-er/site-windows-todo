@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <clipPath id="g11-c"><circle cx="128" cy="128" r="100"/></clipPath>
+    <linearGradient id="g11-base" gradientUnits="userSpaceOnUse" x1="28" y1="28" x2="228" y2="228"><stop offset="0" stop-color="#FFD3B0"/><stop offset="1" stop-color="#7C7CFF"/></linearGradient>
+    <linearGradient id="g11-hl" gradientUnits="userSpaceOnUse" x1="0" y1="36" x2="0" y2="104"><stop offset="0" stop-color="#fff" stop-opacity="0.75"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <filter id="g11-b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="26"/></filter>
+  </defs>
+
+  <g clip-path="url(#g11-c)">
+    <rect width="256" height="256" fill="url(#g11-base)"/>
+    <circle cx="86" cy="90" r="70" fill="#FFB38A" filter="url(#g11-b)"/>
+    <circle cx="178" cy="176" r="74" fill="#6E8BFF" filter="url(#g11-b)"/>
+    <circle cx="170" cy="78" r="50" fill="#C79BFF" filter="url(#g11-b)" opacity=".9"/>
+    <ellipse cx="118" cy="70" rx="64" ry="34" fill="url(#g11-hl)"/>
+  </g>
+  <circle cx="128" cy="128" r="99" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="2"/>
+</svg>

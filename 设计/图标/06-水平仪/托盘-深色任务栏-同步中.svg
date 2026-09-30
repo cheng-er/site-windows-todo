@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <defs>
+    <mask id="level-dark-syncing-bd"><rect width="16" height="16" fill="#fff"/><circle cx="12" cy="12" r="4.6" fill="#000"/></mask>
+  </defs>
+  <g mask="url(#level-dark-syncing-bd)"><path fill="#FFFFFF" fill-rule="evenodd" d="M4 4h8a4 4 0 0 1 0 8H4a4 4 0 0 1 0-8zm0 2a2 2 0 0 0 0 4h8a2 2 0 0 0 0-4z"/><path fill="#FFFFFF" d="M5 6h1v4H5zM10 6h1v4h-1zM7 6h2v2H7z"/></g>
+  <path fill="none" stroke="#FFFFFF" stroke-width="1.5" d="M14.6 12A2.6 2.6 0 1 1 12 9.4"/><path fill="#FFFFFF" d="M11.6 7.6L14.2 9.4L11.6 11.2Z"/>
+</svg>

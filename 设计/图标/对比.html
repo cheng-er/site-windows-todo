@@ -1,0 +1,1513 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>工程记录 · 应用图标方案对比</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { --u: 1px; }
+* { box-sizing: border-box; }
+html { background: #E9EBEF; }
+body { margin: 0; font: 14px/1.65 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; color: #1B1B1F; -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 1360px; margin: 0 auto; padding: 36px 28px 96px; }
+h1 { font-size: 28px; font-weight: 650; margin: 0; letter-spacing: .01em; }
+.sub { color: #5E6470; margin: 6px 0 0; }
+.card { background: #fff; border-radius: 16px; box-shadow: 0 1px 2px rgba(15, 20, 30, .06), 0 6px 24px rgba(15, 20, 30, .05); padding: 28px 30px 32px; margin-top: 24px; }
+h2 { font-size: 22px; margin: 0; font-weight: 650; }
+h3 { font-size: 15px; font-weight: 650; margin: 30px 0 12px; }
+h3 small { font-weight: 400; color: #6B7280; font-size: 12.5px; margin-left: 10px; }
+h4 { font-size: 12.5px; font-weight: 600; color: #6B7280; margin: 16px 0 4px; letter-spacing: .04em; }
+p { margin: 0; }
+.px-note { margin-top: 18px; padding: 12px 16px; border-radius: 10px; background: #F6F7F9; color: #3F4450; font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; }
+.px-note label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; user-select: none; }
+.px-note b { color: #1B1B1F; }
+
+/* recommendation */
+.reco h2 { margin-bottom: 16px; }
+.reco-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 18px; }
+.reco-card { display: flex; gap: 22px; padding: 20px 22px; border-radius: 14px; background: #F6F7F9; align-items: flex-start; }
+.reco-card .ic { flex: none; }
+.reco-card h3 { margin: 2px 0 8px; font-size: 17px; }
+.reco-card ol { margin: 0; padding-left: 20px; color: #333844; }
+.reco-card li { margin: 3px 0; }
+.reco-foot { margin-top: 16px; color: #5E6470; font-size: 13px; }
+
+/* overview */
+.ov-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; margin-bottom: 22px; }
+.ov-it { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 8px 14px; border-radius: 12px; background: #F6F7F9; text-decoration: none; color: inherit; }
+.ov-it:hover { background: #EEF0F4; }
+.ov-it span.t { font-size: 13px; font-weight: 600; }
+@media (max-width: 1100px) { .ov-grid { grid-template-columns: repeat(3, 1fr); } }
+
+/* scheme */
+.sch-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.num { font: 600 13px/1 "Segoe UI Variable Display", "Segoe UI", sans-serif; color: #fff; background: #1B1B1F; border-radius: 6px; padding: 5px 7px; transform: translateY(-3px); }
+.tag { color: #6B7280; font-size: 13px; }
+.sch-top { display: flex; gap: 28px; margin-top: 18px; flex-wrap: wrap; }
+.heroes { display: flex; gap: 12px; }
+.hero { width: 232px; height: 232px; border-radius: 14px; display: flex; align-items: center; justify-content: center; }
+.hero.light { background: #F3F3F3; }
+.hero.dark { background: #202020; }
+.notes { flex: 1; min-width: 320px; max-width: 620px; }
+.notes h4:first-child { margin-top: 2px; }
+.weak { color: #8A4B14; }
+.files { color: #6B7280; font-size: 12.5px; word-break: break-all; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font: 12px/1 Consolas, "Cascadia Mono", monospace; color: #4B5160; padding: 4px 8px 4px 4px; border-radius: 6px; background: #F3F4F6; }
+.chip i { width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+
+/* size ladder */
+.lad { display: flex; align-items: flex-end; gap: 26px; padding: 18px 22px 12px; border-radius: 12px; margin-bottom: 8px; flex-wrap: wrap; }
+.lad.light { background: #F3F3F3; color: #6B7280; }
+.lad.dark { background: #202020; color: #9CA3AF; }
+.cell { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.lb { font-size: 11.5px; color: #8A909C; }
+.lad.dark .lb { color: #8C8C8C; }
+
+/* icon slots */
+.ic { display: inline-block; flex: none; line-height: 0; vertical-align: middle; }
+.ic > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+/* taskbar */
+.tbwrap { border-radius: 12px; overflow: hidden; padding-top: calc(var(--u) * 36); margin-bottom: 8px; }
+.tbwrap.light { background: linear-gradient(120deg, #DCE8FA, #B9D1F5 55%, #D8E3F2); }
+.tbwrap.dark { background: linear-gradient(120deg, #0B1A3E, #16336F 55%, #0A1733); }
+.tb { height: calc(var(--u) * 48); display: flex; align-items: center; justify-content: center; position: relative; font-size: calc(var(--u) * 12); }
+.tb.light { background: rgba(243, 245, 249, .96); border-top: 1px solid rgba(0,0,0,.07); color: #1B1B1F; }
+.tb.dark { background: rgba(28, 28, 30, .97); border-top: 1px solid rgba(255,255,255,.07); color: #F2F2F2; }
+.tb-center { display: flex; gap: calc(var(--u) * 4); }
+.tbb { width: calc(var(--u) * 40); height: calc(var(--u) * 40); display: flex; align-items: center; justify-content: center; position: relative; border-radius: calc(var(--u) * 4); }
+.tb.light .tbb.on { background: rgba(255,255,255,.85); box-shadow: 0 0 0 1px rgba(0,0,0,.06); }
+.tb.dark .tbb.on { background: rgba(255,255,255,.07); box-shadow: 0 0 0 1px rgba(255,255,255,.05); }
+.run { position: absolute; bottom: calc(var(--u) * 2); left: 50%; margin-left: calc(var(--u) * -3); width: calc(var(--u) * 6); height: calc(var(--u) * 3); border-radius: calc(var(--u) * 2); background: #8B8B8B; }
+.on .run { width: calc(var(--u) * 16); margin-left: calc(var(--u) * -8); }
+.tb.light .on .run { background: #005FB8; }
+.tb.dark .on .run { background: #60CDFF; }
+.tb-right { position: absolute; right: calc(var(--u) * 10); top: 0; bottom: 0; display: flex; align-items: center; gap: calc(var(--u) * 2); }
+.trs { width: calc(var(--u) * 28); height: calc(var(--u) * 40); display: flex; align-items: center; justify-content: center; }
+.sys { display: flex; align-items: center; gap: calc(var(--u) * 8); padding: 0 calc(var(--u) * 8); height: calc(var(--u) * 40); }
+.clock { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.35; padding: 0 calc(var(--u) * 8); }
+
+/* tray chips */
+.trays { display: flex; flex-wrap: wrap; gap: 18px 28px; }
+.tcg { display: flex; gap: 12px; }
+.tc { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.tc-bar { height: calc(var(--u) * 48); display: flex; align-items: center; padding: 0 calc(var(--u) * 6); border-radius: 10px; }
+.tc-bar.light { background: #F1F3F7; box-shadow: inset 0 0 0 1px rgba(0,0,0,.06); }
+.tc-bar.dark { background: #1C1C1E; }
+
+/* start menu */
+.places { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.sm { width: calc(var(--u) * 596); padding: calc(var(--u) * 22) calc(var(--u) * 26) calc(var(--u) * 20); border-radius: calc(var(--u) * 8); font-size: calc(var(--u) * 12); }
+.sm.light { background: #F2F3F5; color: #1B1B1F; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+.sm.dark { background: #242426; color: #F2F2F2; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+.sm-search { height: calc(var(--u) * 34); border-radius: calc(var(--u) * 17); display: flex; align-items: center; gap: calc(var(--u) * 10); padding: 0 calc(var(--u) * 14); font-size: calc(var(--u) * 13); }
+.sm.light .sm-search { background: #FFFFFF; color: #6B6B6B; box-shadow: inset 0 0 0 1px rgba(0,0,0,.07); }
+.sm.dark .sm-search { background: #1C1C1C; color: #A0A0A0; box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
+.sm-h { display: flex; justify-content: space-between; align-items: center; margin: calc(var(--u) * 20) calc(var(--u) * 8) calc(var(--u) * 8); font-size: calc(var(--u) * 14); }
+.sm-all { font-size: calc(var(--u) * 12); padding: calc(var(--u) * 3) calc(var(--u) * 8); border-radius: calc(var(--u) * 4); }
+.sm.light .sm-all { background: rgba(0,0,0,.04); }
+.sm.dark .sm-all { background: rgba(255,255,255,.06); }
+.sm-grid { display: grid; grid-template-columns: repeat(6, 1fr); row-gap: calc(var(--u) * 4); }
+.sm-it { height: calc(var(--u) * 84); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 8); }
+.sm-l { max-width: calc(var(--u) * 84); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* desktop */
+.desk { width: calc(var(--u) * 180); height: calc(var(--u) * 330); border-radius: calc(var(--u) * 8); padding: calc(var(--u) * 8) calc(var(--u) * 6); display: flex; flex-direction: column; font-size: calc(var(--u) * 12); }
+.desk.bloom-dark { background: radial-gradient(120% 90% at 85% 70%, #5B9BFF 0%, #2659D6 28%, #122F86 55%, #081642 100%); }
+.desk.bloom-light { background: radial-gradient(120% 90% at 85% 70%, #FFFFFF 0%, #CFE0FA 30%, #9DBEF0 60%, #6F98DA 100%); }
+.dk-it { width: calc(var(--u) * 76); height: calc(var(--u) * 100); display: flex; flex-direction: column; align-items: center; padding-top: calc(var(--u) * 6); gap: calc(var(--u) * 4); }
+.dk-ico { position: relative; width: calc(var(--u) * 48); height: calc(var(--u) * 48); display: block; }
+.dk-ico .sc { position: absolute; left: 0; bottom: 0; }
+.dk-l { color: #fff; text-align: center; text-shadow: 0 1px 2px rgba(0,0,0,.75), 0 0 1px rgba(0,0,0,.6); }
+
+/* rejected */
+.rej li { margin: 4px 0; color: #3F4450; }
+.rej b { color: #1B1B1F; }
+.foot { color: #6B7280; font-size: 12.5px; margin-top: 26px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>工程记录 · 应用图标方案对比</h1>
+    <p class="sub">6 个方向 · 2026-09-28 · 每个方案都有主图、16/24/32 小图、托盘单色版（浅/深 × 平常/同步中/同步失败）</p>
+    <div class="px-note">
+      <span>当前屏幕缩放：<b id="dprText">—</b></span>
+      <label><input type="checkbox" id="optComp" checked> 尺寸条按真实像素显示（抵消系统缩放）</label>
+      <label><input type="checkbox" id="optSim"> 模拟图按 100% 缩放的显示器显示</label>
+      <span id="sizeText"></span>
+    </div>
+  </header>
+
+  <section class="card reco">
+    <h2>推荐</h2>
+    <div class="reco-grid">
+      
+      <div class="reco-card">
+        <span class="ic" data-v="app" data-k="square" data-css="112"></span>
+        <div>
+          <h3>首选：01 角尺勾</h3>
+          <ol><li>一眼能读出“完成、待办”，但又不是随手画的勾：刻度把它变成了工程上的东西，意思和软件对得上。</li><li>没有底板，轮廓独特，在任务栏一排方块图标里最好找；暖橙色的柔和渐变和 Microsoft To Do 是同一类质感。</li><li>从 256 缩到 16 都成立，托盘单色版就是一个粗勾，状态标记放上去不会乱。</li></ol>
+        </div>
+      </div>
+      <div class="reco-card">
+        <span class="ic" data-v="app" data-k="target" data-css="112"></span>
+        <div>
+          <h3>备选：02 测量标靶</h3>
+          <ol><li>六个里最接近 Grok 那种极简几何标志：只有圆和直角，黑白加一点橙，记忆点强，以后做启动页、网页也好用。</li><li>托盘单色版是六个里最干净的，浅色、深色任务栏上都清楚。</li><li>意思偏抽象，好处是软件以后加了 AI 助手、管日常杂事，这个标志也不会“跑题”。</li></ol>
+        </div>
+      </div>
+    </div>
+    <p class="reco-foot">排序就是我的倾向：01、02 是我推荐的两个，03 工字钢是第三选择（“工”字最直接，但容易被读成字母 I），04–06 做全了，供对照。</p>
+  </section>
+
+  <section class="card">
+    <h2>六个方案一览</h2>
+    <p class="sub" style="margin:4px 0 16px">点击跳到对应方案。下面两条任务栏把六个图标并排放在一起，方便横向比较。</p>
+    <div class="ov-grid">
+      <a class="ov-it" href="#square"><span class="ic" data-v="app" data-k="square" data-css="96"></span><span class="t">01 角尺勾</span></a>
+      <a class="ov-it" href="#target"><span class="ic" data-v="app" data-k="target" data-css="96"></span><span class="t">02 测量标靶</span></a>
+      <a class="ov-it" href="#beam"><span class="ic" data-v="app" data-k="beam" data-css="96"></span><span class="t">03 工字钢</span></a>
+      <a class="ov-it" href="#note"><span class="ic" data-v="app" data-k="note" data-css="96"></span><span class="t">04 折角便签</span></a>
+      <a class="ov-it" href="#logbook"><span class="ic" data-v="app" data-k="logbook" data-css="96"></span><span class="t">05 施工日志本</span></a>
+      <a class="ov-it" href="#level"><span class="ic" data-v="app" data-k="level" data-css="96"></span><span class="t">06 水平仪</span></a>
+    </div>
+    
+    <div class="tbwrap light">
+      <div class="tb light">
+        <div class="tb-center">
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="start" data-th="light" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="search" data-th="light" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="folder" data-th="light" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="browser" data-th="light" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="app" data-k="square" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="app" data-k="target" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="app" data-k="beam" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="app" data-k="note" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="app" data-k="logbook" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="app" data-k="level" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="terminal" data-th="light" data-s="24"></span></span>
+        </div>
+      </div>
+    </div>
+    
+    <div class="tbwrap dark">
+      <div class="tb dark">
+        <div class="tb-center">
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="start" data-th="dark" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="search" data-th="dark" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="folder" data-th="dark" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="browser" data-th="dark" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="app" data-k="square" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="app" data-k="target" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="app" data-k="beam" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="app" data-k="note" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="app" data-k="logbook" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="app" data-k="level" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="terminal" data-th="dark" data-s="24"></span></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  
+  <section class="card scheme" id="square">
+    <div class="sch-head">
+      <span class="num">01</span>
+      <h2>角尺勾</h2>
+      <span class="tag">打勾 + 工程 · 独立造型 · 柔和渐变</span>
+    </div>
+    <div class="sch-top">
+      <div class="heroes">
+        <div class="hero light"><span class="ic" data-v="app" data-k="square" data-css="176"></span></div>
+        <div class="hero dark"><span class="ic" data-v="app" data-k="square" data-css="176"></span></div>
+      </div>
+      <div class="notes">
+        <h4>设计说明</h4>
+        <p>把木工的直角尺斜放 45°，短边和长边正好就是一个“勾”：勾表示待办完成，尺上的刻度表示工程和精确，一个形状里有两层意思。两段橙色在 45° 斜接处分成深浅两色，是 Microsoft To Do 双色勾的做法；暖色在任务栏里一眼能找到。</p>
+        <h4>颜色</h4>
+        <div class="chips"><span class="chip"><i style="background:#FFC545"></i>#FFC545</span><span class="chip"><i style="background:#FF8F1F"></i>#FF8F1F</span><span class="chip"><i style="background:#E8671A"></i>#E8671A</span></div>
+        <h4>自己不满意的地方</h4>
+        <p class="weak">16 像素时刻度会消失，只剩一个橙色的勾，和其他待办软件的勾会有点像。</p>
+        <h4>源文件</h4>
+        <p class="files">设计/图标/01-角尺勾/ ：主图-256.svg · 小图-16.svg · 小图-24.svg · 小图-32.svg · 托盘-{浅色,深色}任务栏-{平常,同步中,同步失败}.svg</p>
+      </div>
+    </div>
+
+    <h3>各尺寸 <small>按实际像素显示；16、24、32 用单独调过的小图，20 由 24 版缩小，48 起用主图</small></h3>
+    
+      <div class="lad light">
+        <div class="cell"><span class="ic" data-v="app" data-k="square" data-dev="16"></span><span class="lb">16</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="square" data-dev="20"></span><span class="lb">20</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="square" data-dev="24"></span><span class="lb">24</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="square" data-dev="32"></span><span class="lb">32</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="square" data-dev="48"></span><span class="lb">48</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="square" data-dev="64"></span><span class="lb">64</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="square" data-dev="128"></span><span class="lb">128</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="square" data-dev="256"></span><span class="lb">256</span></div>
+      </div>
+    
+      <div class="lad dark">
+        <div class="cell"><span class="ic" data-v="app" data-k="square" data-dev="16"></span><span class="lb">16</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="square" data-dev="20"></span><span class="lb">20</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="square" data-dev="24"></span><span class="lb">24</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="square" data-dev="32"></span><span class="lb">32</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="square" data-dev="48"></span><span class="lb">48</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="square" data-dev="64"></span><span class="lb">64</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="square" data-dev="128"></span><span class="lb">128</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="square" data-dev="256"></span><span class="lb">256</span></div>
+      </div>
+
+    <h3>任务栏 <small>Windows 11，居中布局；本应用处于打开且激活状态，托盘为“平常”</small></h3>
+    
+    <div class="tbwrap light">
+      <div class="tb light">
+        <div class="tb-center">
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="start" data-th="light" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="search" data-th="light" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="folder" data-th="light" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="browser" data-th="light" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb on"><span class="ic" data-v="app" data-k="square" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="terminal" data-th="light" data-s="24"></span></span>
+        </div>
+      <div class="tb-right">
+        <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+        <span class="trs"><span class="ic" data-v="tray" data-k="square" data-t="light" data-st="normal" data-s="16"></span></span>
+        <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="bat" data-th="light" data-s="16"></span></span>
+        <span class="clock"><span>18:30</span><span>2026/9/28</span></span>
+      </div>
+      </div>
+    </div>
+    
+    <div class="tbwrap dark">
+      <div class="tb dark">
+        <div class="tb-center">
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="start" data-th="dark" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="search" data-th="dark" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="folder" data-th="dark" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="browser" data-th="dark" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb on"><span class="ic" data-v="app" data-k="square" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="terminal" data-th="dark" data-s="24"></span></span>
+        </div>
+      <div class="tb-right">
+        <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+        <span class="trs"><span class="ic" data-v="tray" data-k="square" data-t="dark" data-st="normal" data-s="16"></span></span>
+        <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="bat" data-th="dark" data-s="16"></span></span>
+        <span class="clock"><span>18:30</span><span>2026/9/28</span></span>
+      </div>
+      </div>
+    </div>
+
+    <h3>托盘区 <small>单色版，三种状态</small></h3>
+    <div class="trays">
+      <div class="tcg">
+        
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="square" data-t="light" data-st="normal" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 平常</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="square" data-t="light" data-st="syncing" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 同步中</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="square" data-t="light" data-st="error" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 同步失败</span>
+        </div>
+      </div>
+      <div class="tcg">
+        
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="square" data-t="dark" data-st="normal" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 平常</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="square" data-t="dark" data-st="syncing" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 同步中</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="square" data-t="dark" data-st="error" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 同步失败</span>
+        </div>
+      </div>
+    </div>
+
+    <h3>开始菜单 · 桌面快捷方式</h3>
+    <div class="places">
+      
+      <div class="sm light">
+        <div class="sm-search"><span class="ic" data-v="ph" data-ph="search" data-th="light" data-s="16"></span><span>搜索应用、设置和文档</span></div>
+        <div class="sm-h"><b>已固定</b><span class="sm-all">所有应用 ›</span></div>
+        <div class="sm-grid">
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="browser" data-th="light" data-s="32"></span><span class="sm-l">浏览器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="mail" data-th="light" data-s="32"></span><span class="sm-l">邮件</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="cal" data-th="light" data-s="32"></span><span class="sm-l">日历</span></div>
+          <div class="sm-it"><span class="ic" data-v="app" data-k="square" data-s="32"></span><span class="sm-l">工程记录</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="folder" data-th="light" data-s="32"></span><span class="sm-l">文件资源管理器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="settings" data-th="light" data-s="32"></span><span class="sm-l">设置</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="photos" data-th="light" data-s="32"></span><span class="sm-l">照片</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="calc" data-th="light" data-s="32"></span><span class="sm-l">计算器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="terminal" data-th="light" data-s="32"></span><span class="sm-l">终端</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="notepad" data-th="light" data-s="32"></span><span class="sm-l">记事本</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="store" data-th="light" data-s="32"></span><span class="sm-l">应用商店</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="clock" data-th="light" data-s="32"></span><span class="sm-l">时钟</span></div>
+        </div>
+      </div>
+      
+      <div class="sm dark">
+        <div class="sm-search"><span class="ic" data-v="ph" data-ph="search" data-th="dark" data-s="16"></span><span>搜索应用、设置和文档</span></div>
+        <div class="sm-h"><b>已固定</b><span class="sm-all">所有应用 ›</span></div>
+        <div class="sm-grid">
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="browser" data-th="dark" data-s="32"></span><span class="sm-l">浏览器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="mail" data-th="dark" data-s="32"></span><span class="sm-l">邮件</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="cal" data-th="dark" data-s="32"></span><span class="sm-l">日历</span></div>
+          <div class="sm-it"><span class="ic" data-v="app" data-k="square" data-s="32"></span><span class="sm-l">工程记录</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="folder" data-th="dark" data-s="32"></span><span class="sm-l">文件资源管理器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="settings" data-th="dark" data-s="32"></span><span class="sm-l">设置</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="photos" data-th="dark" data-s="32"></span><span class="sm-l">照片</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="calc" data-th="dark" data-s="32"></span><span class="sm-l">计算器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="terminal" data-th="dark" data-s="32"></span><span class="sm-l">终端</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="notepad" data-th="dark" data-s="32"></span><span class="sm-l">记事本</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="store" data-th="dark" data-s="32"></span><span class="sm-l">应用商店</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="clock" data-th="dark" data-s="32"></span><span class="sm-l">时钟</span></div>
+        </div>
+      </div>
+      
+      <div class="desk bloom-dark">
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="pc" data-th="light" data-s="48"></span><span class="dk-l">此电脑</span></div>
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="bin" data-th="light" data-s="48"></span><span class="dk-l">回收站</span></div>
+        <div class="dk-it"><span class="dk-ico"><span class="ic" data-v="app" data-k="square" data-s="48"></span><span class="ic sc" data-v="ph" data-ph="shortcut" data-th="light" data-s="16"></span></span><span class="dk-l">工程记录</span></div>
+      </div>
+      
+      <div class="desk bloom-light">
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="pc" data-th="light" data-s="48"></span><span class="dk-l">此电脑</span></div>
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="bin" data-th="light" data-s="48"></span><span class="dk-l">回收站</span></div>
+        <div class="dk-it"><span class="dk-ico"><span class="ic" data-v="app" data-k="square" data-s="48"></span><span class="ic sc" data-v="ph" data-ph="shortcut" data-th="light" data-s="16"></span></span><span class="dk-l">工程记录</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card scheme" id="target">
+    <div class="sch-head">
+      <span class="num">02</span>
+      <h2>测量标靶</h2>
+      <span class="tag">抽象标志 · 带底板 · 黑白 + 一点橙</span>
+    </div>
+    <div class="sch-top">
+      <div class="heroes">
+        <div class="hero light"><span class="ic" data-v="app" data-k="target" data-css="176"></span></div>
+        <div class="hero dark"><span class="ic" data-v="app" data-k="target" data-css="176"></span></div>
+      </div>
+      <div class="notes">
+        <h4>设计说明</h4>
+        <p>施工测量用的标靶：一道外环，对角两块四分之一圆。干工程的人一眼就认得，意思是“这个点记准了”。只用了圆和直角，黑底、白环加一块橙色，缩到 16 像素也还是一个清楚的靶心。</p>
+        <h4>颜色</h4>
+        <div class="chips"><span class="chip"><i style="background:#0A0A0C"></i>#0A0A0C</span><span class="chip"><i style="background:#FFFFFF"></i>#FFFFFF</span><span class="chip"><i style="background:#FF6B2C"></i>#FF6B2C</span></div>
+        <h4>自己不满意的地方</h4>
+        <p class="weak">黑底板在深色任务栏上轮廓偏弱，主要靠白色外环撑住；四等分圆的样子和一些汽车标志、碰撞测试标记有点像。</p>
+        <h4>源文件</h4>
+        <p class="files">设计/图标/02-测量标靶/ ：主图-256.svg · 小图-16.svg · 小图-24.svg · 小图-32.svg · 托盘-{浅色,深色}任务栏-{平常,同步中,同步失败}.svg</p>
+      </div>
+    </div>
+
+    <h3>各尺寸 <small>按实际像素显示；16、24、32 用单独调过的小图，20 由 24 版缩小，48 起用主图</small></h3>
+    
+      <div class="lad light">
+        <div class="cell"><span class="ic" data-v="app" data-k="target" data-dev="16"></span><span class="lb">16</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="target" data-dev="20"></span><span class="lb">20</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="target" data-dev="24"></span><span class="lb">24</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="target" data-dev="32"></span><span class="lb">32</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="target" data-dev="48"></span><span class="lb">48</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="target" data-dev="64"></span><span class="lb">64</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="target" data-dev="128"></span><span class="lb">128</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="target" data-dev="256"></span><span class="lb">256</span></div>
+      </div>
+    
+      <div class="lad dark">
+        <div class="cell"><span class="ic" data-v="app" data-k="target" data-dev="16"></span><span class="lb">16</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="target" data-dev="20"></span><span class="lb">20</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="target" data-dev="24"></span><span class="lb">24</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="target" data-dev="32"></span><span class="lb">32</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="target" data-dev="48"></span><span class="lb">48</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="target" data-dev="64"></span><span class="lb">64</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="target" data-dev="128"></span><span class="lb">128</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="target" data-dev="256"></span><span class="lb">256</span></div>
+      </div>
+
+    <h3>任务栏 <small>Windows 11，居中布局；本应用处于打开且激活状态，托盘为“平常”</small></h3>
+    
+    <div class="tbwrap light">
+      <div class="tb light">
+        <div class="tb-center">
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="start" data-th="light" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="search" data-th="light" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="folder" data-th="light" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="browser" data-th="light" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb on"><span class="ic" data-v="app" data-k="target" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="terminal" data-th="light" data-s="24"></span></span>
+        </div>
+      <div class="tb-right">
+        <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+        <span class="trs"><span class="ic" data-v="tray" data-k="target" data-t="light" data-st="normal" data-s="16"></span></span>
+        <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="bat" data-th="light" data-s="16"></span></span>
+        <span class="clock"><span>18:30</span><span>2026/9/28</span></span>
+      </div>
+      </div>
+    </div>
+    
+    <div class="tbwrap dark">
+      <div class="tb dark">
+        <div class="tb-center">
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="start" data-th="dark" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="search" data-th="dark" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="folder" data-th="dark" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="browser" data-th="dark" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb on"><span class="ic" data-v="app" data-k="target" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="terminal" data-th="dark" data-s="24"></span></span>
+        </div>
+      <div class="tb-right">
+        <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+        <span class="trs"><span class="ic" data-v="tray" data-k="target" data-t="dark" data-st="normal" data-s="16"></span></span>
+        <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="bat" data-th="dark" data-s="16"></span></span>
+        <span class="clock"><span>18:30</span><span>2026/9/28</span></span>
+      </div>
+      </div>
+    </div>
+
+    <h3>托盘区 <small>单色版，三种状态</small></h3>
+    <div class="trays">
+      <div class="tcg">
+        
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="target" data-t="light" data-st="normal" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 平常</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="target" data-t="light" data-st="syncing" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 同步中</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="target" data-t="light" data-st="error" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 同步失败</span>
+        </div>
+      </div>
+      <div class="tcg">
+        
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="target" data-t="dark" data-st="normal" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 平常</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="target" data-t="dark" data-st="syncing" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 同步中</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="target" data-t="dark" data-st="error" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 同步失败</span>
+        </div>
+      </div>
+    </div>
+
+    <h3>开始菜单 · 桌面快捷方式</h3>
+    <div class="places">
+      
+      <div class="sm light">
+        <div class="sm-search"><span class="ic" data-v="ph" data-ph="search" data-th="light" data-s="16"></span><span>搜索应用、设置和文档</span></div>
+        <div class="sm-h"><b>已固定</b><span class="sm-all">所有应用 ›</span></div>
+        <div class="sm-grid">
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="browser" data-th="light" data-s="32"></span><span class="sm-l">浏览器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="mail" data-th="light" data-s="32"></span><span class="sm-l">邮件</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="cal" data-th="light" data-s="32"></span><span class="sm-l">日历</span></div>
+          <div class="sm-it"><span class="ic" data-v="app" data-k="target" data-s="32"></span><span class="sm-l">工程记录</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="folder" data-th="light" data-s="32"></span><span class="sm-l">文件资源管理器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="settings" data-th="light" data-s="32"></span><span class="sm-l">设置</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="photos" data-th="light" data-s="32"></span><span class="sm-l">照片</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="calc" data-th="light" data-s="32"></span><span class="sm-l">计算器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="terminal" data-th="light" data-s="32"></span><span class="sm-l">终端</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="notepad" data-th="light" data-s="32"></span><span class="sm-l">记事本</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="store" data-th="light" data-s="32"></span><span class="sm-l">应用商店</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="clock" data-th="light" data-s="32"></span><span class="sm-l">时钟</span></div>
+        </div>
+      </div>
+      
+      <div class="sm dark">
+        <div class="sm-search"><span class="ic" data-v="ph" data-ph="search" data-th="dark" data-s="16"></span><span>搜索应用、设置和文档</span></div>
+        <div class="sm-h"><b>已固定</b><span class="sm-all">所有应用 ›</span></div>
+        <div class="sm-grid">
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="browser" data-th="dark" data-s="32"></span><span class="sm-l">浏览器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="mail" data-th="dark" data-s="32"></span><span class="sm-l">邮件</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="cal" data-th="dark" data-s="32"></span><span class="sm-l">日历</span></div>
+          <div class="sm-it"><span class="ic" data-v="app" data-k="target" data-s="32"></span><span class="sm-l">工程记录</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="folder" data-th="dark" data-s="32"></span><span class="sm-l">文件资源管理器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="settings" data-th="dark" data-s="32"></span><span class="sm-l">设置</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="photos" data-th="dark" data-s="32"></span><span class="sm-l">照片</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="calc" data-th="dark" data-s="32"></span><span class="sm-l">计算器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="terminal" data-th="dark" data-s="32"></span><span class="sm-l">终端</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="notepad" data-th="dark" data-s="32"></span><span class="sm-l">记事本</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="store" data-th="dark" data-s="32"></span><span class="sm-l">应用商店</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="clock" data-th="dark" data-s="32"></span><span class="sm-l">时钟</span></div>
+        </div>
+      </div>
+      
+      <div class="desk bloom-dark">
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="pc" data-th="light" data-s="48"></span><span class="dk-l">此电脑</span></div>
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="bin" data-th="light" data-s="48"></span><span class="dk-l">回收站</span></div>
+        <div class="dk-it"><span class="dk-ico"><span class="ic" data-v="app" data-k="target" data-s="48"></span><span class="ic sc" data-v="ph" data-ph="shortcut" data-th="light" data-s="16"></span></span><span class="dk-l">工程记录</span></div>
+      </div>
+      
+      <div class="desk bloom-light">
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="pc" data-th="light" data-s="48"></span><span class="dk-l">此电脑</span></div>
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="bin" data-th="light" data-s="48"></span><span class="dk-l">回收站</span></div>
+        <div class="dk-it"><span class="dk-ico"><span class="ic" data-v="app" data-k="target" data-s="48"></span><span class="ic sc" data-v="ph" data-ph="shortcut" data-th="light" data-s="16"></span></span><span class="dk-l">工程记录</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card scheme" id="beam">
+    <div class="sch-head">
+      <span class="num">03</span>
+      <h2>工字钢</h2>
+      <span class="tag">“工”字 / 工字钢截面 · 独立造型</span>
+    </div>
+    <div class="sch-top">
+      <div class="heroes">
+        <div class="hero light"><span class="ic" data-v="app" data-k="beam" data-css="176"></span></div>
+        <div class="hero dark"><span class="ic" data-v="app" data-k="beam" data-css="176"></span></div>
+      </div>
+      <div class="notes">
+        <h4>设计说明</h4>
+        <p>“工”字本来就是工字钢的截面：上下两块翼缘，中间一块腹板。翼缘内侧做了斜度和圆角过渡，看起来是一根钢构件，不是字母 I；腹板比翼缘深一层，做出前后关系。</p>
+        <h4>颜色</h4>
+        <div class="chips"><span class="chip"><i style="background:#7FC8FF"></i>#7FC8FF</span><span class="chip"><i style="background:#2459DE"></i>#2459DE</span><span class="chip"><i style="background:#15389E"></i>#15389E</span></div>
+        <h4>自己不满意的地方</h4>
+        <p class="weak">不熟悉中文的人会读成字母 I 或文本光标；蓝色系的图标很多，颜色上不占便宜。</p>
+        <h4>源文件</h4>
+        <p class="files">设计/图标/03-工字钢/ ：主图-256.svg · 小图-16.svg · 小图-24.svg · 小图-32.svg · 托盘-{浅色,深色}任务栏-{平常,同步中,同步失败}.svg</p>
+      </div>
+    </div>
+
+    <h3>各尺寸 <small>按实际像素显示；16、24、32 用单独调过的小图，20 由 24 版缩小，48 起用主图</small></h3>
+    
+      <div class="lad light">
+        <div class="cell"><span class="ic" data-v="app" data-k="beam" data-dev="16"></span><span class="lb">16</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="beam" data-dev="20"></span><span class="lb">20</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="beam" data-dev="24"></span><span class="lb">24</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="beam" data-dev="32"></span><span class="lb">32</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="beam" data-dev="48"></span><span class="lb">48</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="beam" data-dev="64"></span><span class="lb">64</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="beam" data-dev="128"></span><span class="lb">128</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="beam" data-dev="256"></span><span class="lb">256</span></div>
+      </div>
+    
+      <div class="lad dark">
+        <div class="cell"><span class="ic" data-v="app" data-k="beam" data-dev="16"></span><span class="lb">16</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="beam" data-dev="20"></span><span class="lb">20</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="beam" data-dev="24"></span><span class="lb">24</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="beam" data-dev="32"></span><span class="lb">32</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="beam" data-dev="48"></span><span class="lb">48</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="beam" data-dev="64"></span><span class="lb">64</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="beam" data-dev="128"></span><span class="lb">128</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="beam" data-dev="256"></span><span class="lb">256</span></div>
+      </div>
+
+    <h3>任务栏 <small>Windows 11，居中布局；本应用处于打开且激活状态，托盘为“平常”</small></h3>
+    
+    <div class="tbwrap light">
+      <div class="tb light">
+        <div class="tb-center">
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="start" data-th="light" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="search" data-th="light" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="folder" data-th="light" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="browser" data-th="light" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb on"><span class="ic" data-v="app" data-k="beam" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="terminal" data-th="light" data-s="24"></span></span>
+        </div>
+      <div class="tb-right">
+        <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+        <span class="trs"><span class="ic" data-v="tray" data-k="beam" data-t="light" data-st="normal" data-s="16"></span></span>
+        <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="bat" data-th="light" data-s="16"></span></span>
+        <span class="clock"><span>18:30</span><span>2026/9/28</span></span>
+      </div>
+      </div>
+    </div>
+    
+    <div class="tbwrap dark">
+      <div class="tb dark">
+        <div class="tb-center">
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="start" data-th="dark" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="search" data-th="dark" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="folder" data-th="dark" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="browser" data-th="dark" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb on"><span class="ic" data-v="app" data-k="beam" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="terminal" data-th="dark" data-s="24"></span></span>
+        </div>
+      <div class="tb-right">
+        <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+        <span class="trs"><span class="ic" data-v="tray" data-k="beam" data-t="dark" data-st="normal" data-s="16"></span></span>
+        <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="bat" data-th="dark" data-s="16"></span></span>
+        <span class="clock"><span>18:30</span><span>2026/9/28</span></span>
+      </div>
+      </div>
+    </div>
+
+    <h3>托盘区 <small>单色版，三种状态</small></h3>
+    <div class="trays">
+      <div class="tcg">
+        
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="beam" data-t="light" data-st="normal" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 平常</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="beam" data-t="light" data-st="syncing" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 同步中</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="beam" data-t="light" data-st="error" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 同步失败</span>
+        </div>
+      </div>
+      <div class="tcg">
+        
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="beam" data-t="dark" data-st="normal" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 平常</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="beam" data-t="dark" data-st="syncing" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 同步中</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="beam" data-t="dark" data-st="error" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 同步失败</span>
+        </div>
+      </div>
+    </div>
+
+    <h3>开始菜单 · 桌面快捷方式</h3>
+    <div class="places">
+      
+      <div class="sm light">
+        <div class="sm-search"><span class="ic" data-v="ph" data-ph="search" data-th="light" data-s="16"></span><span>搜索应用、设置和文档</span></div>
+        <div class="sm-h"><b>已固定</b><span class="sm-all">所有应用 ›</span></div>
+        <div class="sm-grid">
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="browser" data-th="light" data-s="32"></span><span class="sm-l">浏览器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="mail" data-th="light" data-s="32"></span><span class="sm-l">邮件</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="cal" data-th="light" data-s="32"></span><span class="sm-l">日历</span></div>
+          <div class="sm-it"><span class="ic" data-v="app" data-k="beam" data-s="32"></span><span class="sm-l">工程记录</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="folder" data-th="light" data-s="32"></span><span class="sm-l">文件资源管理器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="settings" data-th="light" data-s="32"></span><span class="sm-l">设置</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="photos" data-th="light" data-s="32"></span><span class="sm-l">照片</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="calc" data-th="light" data-s="32"></span><span class="sm-l">计算器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="terminal" data-th="light" data-s="32"></span><span class="sm-l">终端</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="notepad" data-th="light" data-s="32"></span><span class="sm-l">记事本</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="store" data-th="light" data-s="32"></span><span class="sm-l">应用商店</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="clock" data-th="light" data-s="32"></span><span class="sm-l">时钟</span></div>
+        </div>
+      </div>
+      
+      <div class="sm dark">
+        <div class="sm-search"><span class="ic" data-v="ph" data-ph="search" data-th="dark" data-s="16"></span><span>搜索应用、设置和文档</span></div>
+        <div class="sm-h"><b>已固定</b><span class="sm-all">所有应用 ›</span></div>
+        <div class="sm-grid">
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="browser" data-th="dark" data-s="32"></span><span class="sm-l">浏览器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="mail" data-th="dark" data-s="32"></span><span class="sm-l">邮件</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="cal" data-th="dark" data-s="32"></span><span class="sm-l">日历</span></div>
+          <div class="sm-it"><span class="ic" data-v="app" data-k="beam" data-s="32"></span><span class="sm-l">工程记录</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="folder" data-th="dark" data-s="32"></span><span class="sm-l">文件资源管理器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="settings" data-th="dark" data-s="32"></span><span class="sm-l">设置</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="photos" data-th="dark" data-s="32"></span><span class="sm-l">照片</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="calc" data-th="dark" data-s="32"></span><span class="sm-l">计算器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="terminal" data-th="dark" data-s="32"></span><span class="sm-l">终端</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="notepad" data-th="dark" data-s="32"></span><span class="sm-l">记事本</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="store" data-th="dark" data-s="32"></span><span class="sm-l">应用商店</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="clock" data-th="dark" data-s="32"></span><span class="sm-l">时钟</span></div>
+        </div>
+      </div>
+      
+      <div class="desk bloom-dark">
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="pc" data-th="light" data-s="48"></span><span class="dk-l">此电脑</span></div>
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="bin" data-th="light" data-s="48"></span><span class="dk-l">回收站</span></div>
+        <div class="dk-it"><span class="dk-ico"><span class="ic" data-v="app" data-k="beam" data-s="48"></span><span class="ic sc" data-v="ph" data-ph="shortcut" data-th="light" data-s="16"></span></span><span class="dk-l">工程记录</span></div>
+      </div>
+      
+      <div class="desk bloom-light">
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="pc" data-th="light" data-s="48"></span><span class="dk-l">此电脑</span></div>
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="bin" data-th="light" data-s="48"></span><span class="dk-l">回收站</span></div>
+        <div class="dk-it"><span class="dk-ico"><span class="ic" data-v="app" data-k="beam" data-s="48"></span><span class="ic sc" data-v="ph" data-ph="shortcut" data-th="light" data-s="16"></span></span><span class="dk-l">工程记录</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card scheme" id="note">
+    <div class="sch-head">
+      <span class="num">04</span>
+      <h2>折角便签</h2>
+      <span class="tag">带底板 · 便签 + 勾</span>
+    </div>
+    <div class="sch-top">
+      <div class="heroes">
+        <div class="hero light"><span class="ic" data-v="app" data-k="note" data-css="176"></span></div>
+        <div class="hero dark"><span class="ic" data-v="app" data-k="note" data-css="176"></span></div>
+      </div>
+      <div class="notes">
+        <h4>设计说明</h4>
+        <p>圆角底板的右上角折起一个角，就是一张便签，中间一个粗白勾：记下来，办完了。意思最直白，在各种背景上对比都稳。</p>
+        <h4>颜色</h4>
+        <div class="chips"><span class="chip"><i style="background:#3FD8A0"></i>#3FD8A0</span><span class="chip"><i style="background:#0B8F80"></i>#0B8F80</span><span class="chip"><i style="background:#E6FFF4"></i>#E6FFF4</span></div>
+        <h4>自己不满意的地方</h4>
+        <p class="weak">最稳妥，也最普通；和不少待办、笔记软件是同一类造型，记忆点靠颜色和折角。</p>
+        <h4>源文件</h4>
+        <p class="files">设计/图标/04-折角便签/ ：主图-256.svg · 小图-16.svg · 小图-24.svg · 小图-32.svg · 托盘-{浅色,深色}任务栏-{平常,同步中,同步失败}.svg</p>
+      </div>
+    </div>
+
+    <h3>各尺寸 <small>按实际像素显示；16、24、32 用单独调过的小图，20 由 24 版缩小，48 起用主图</small></h3>
+    
+      <div class="lad light">
+        <div class="cell"><span class="ic" data-v="app" data-k="note" data-dev="16"></span><span class="lb">16</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="note" data-dev="20"></span><span class="lb">20</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="note" data-dev="24"></span><span class="lb">24</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="note" data-dev="32"></span><span class="lb">32</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="note" data-dev="48"></span><span class="lb">48</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="note" data-dev="64"></span><span class="lb">64</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="note" data-dev="128"></span><span class="lb">128</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="note" data-dev="256"></span><span class="lb">256</span></div>
+      </div>
+    
+      <div class="lad dark">
+        <div class="cell"><span class="ic" data-v="app" data-k="note" data-dev="16"></span><span class="lb">16</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="note" data-dev="20"></span><span class="lb">20</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="note" data-dev="24"></span><span class="lb">24</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="note" data-dev="32"></span><span class="lb">32</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="note" data-dev="48"></span><span class="lb">48</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="note" data-dev="64"></span><span class="lb">64</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="note" data-dev="128"></span><span class="lb">128</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="note" data-dev="256"></span><span class="lb">256</span></div>
+      </div>
+
+    <h3>任务栏 <small>Windows 11，居中布局；本应用处于打开且激活状态，托盘为“平常”</small></h3>
+    
+    <div class="tbwrap light">
+      <div class="tb light">
+        <div class="tb-center">
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="start" data-th="light" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="search" data-th="light" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="folder" data-th="light" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="browser" data-th="light" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb on"><span class="ic" data-v="app" data-k="note" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="terminal" data-th="light" data-s="24"></span></span>
+        </div>
+      <div class="tb-right">
+        <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+        <span class="trs"><span class="ic" data-v="tray" data-k="note" data-t="light" data-st="normal" data-s="16"></span></span>
+        <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="bat" data-th="light" data-s="16"></span></span>
+        <span class="clock"><span>18:30</span><span>2026/9/28</span></span>
+      </div>
+      </div>
+    </div>
+    
+    <div class="tbwrap dark">
+      <div class="tb dark">
+        <div class="tb-center">
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="start" data-th="dark" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="search" data-th="dark" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="folder" data-th="dark" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="browser" data-th="dark" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb on"><span class="ic" data-v="app" data-k="note" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="terminal" data-th="dark" data-s="24"></span></span>
+        </div>
+      <div class="tb-right">
+        <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+        <span class="trs"><span class="ic" data-v="tray" data-k="note" data-t="dark" data-st="normal" data-s="16"></span></span>
+        <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="bat" data-th="dark" data-s="16"></span></span>
+        <span class="clock"><span>18:30</span><span>2026/9/28</span></span>
+      </div>
+      </div>
+    </div>
+
+    <h3>托盘区 <small>单色版，三种状态</small></h3>
+    <div class="trays">
+      <div class="tcg">
+        
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="note" data-t="light" data-st="normal" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 平常</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="note" data-t="light" data-st="syncing" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 同步中</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="note" data-t="light" data-st="error" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 同步失败</span>
+        </div>
+      </div>
+      <div class="tcg">
+        
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="note" data-t="dark" data-st="normal" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 平常</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="note" data-t="dark" data-st="syncing" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 同步中</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="note" data-t="dark" data-st="error" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 同步失败</span>
+        </div>
+      </div>
+    </div>
+
+    <h3>开始菜单 · 桌面快捷方式</h3>
+    <div class="places">
+      
+      <div class="sm light">
+        <div class="sm-search"><span class="ic" data-v="ph" data-ph="search" data-th="light" data-s="16"></span><span>搜索应用、设置和文档</span></div>
+        <div class="sm-h"><b>已固定</b><span class="sm-all">所有应用 ›</span></div>
+        <div class="sm-grid">
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="browser" data-th="light" data-s="32"></span><span class="sm-l">浏览器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="mail" data-th="light" data-s="32"></span><span class="sm-l">邮件</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="cal" data-th="light" data-s="32"></span><span class="sm-l">日历</span></div>
+          <div class="sm-it"><span class="ic" data-v="app" data-k="note" data-s="32"></span><span class="sm-l">工程记录</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="folder" data-th="light" data-s="32"></span><span class="sm-l">文件资源管理器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="settings" data-th="light" data-s="32"></span><span class="sm-l">设置</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="photos" data-th="light" data-s="32"></span><span class="sm-l">照片</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="calc" data-th="light" data-s="32"></span><span class="sm-l">计算器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="terminal" data-th="light" data-s="32"></span><span class="sm-l">终端</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="notepad" data-th="light" data-s="32"></span><span class="sm-l">记事本</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="store" data-th="light" data-s="32"></span><span class="sm-l">应用商店</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="clock" data-th="light" data-s="32"></span><span class="sm-l">时钟</span></div>
+        </div>
+      </div>
+      
+      <div class="sm dark">
+        <div class="sm-search"><span class="ic" data-v="ph" data-ph="search" data-th="dark" data-s="16"></span><span>搜索应用、设置和文档</span></div>
+        <div class="sm-h"><b>已固定</b><span class="sm-all">所有应用 ›</span></div>
+        <div class="sm-grid">
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="browser" data-th="dark" data-s="32"></span><span class="sm-l">浏览器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="mail" data-th="dark" data-s="32"></span><span class="sm-l">邮件</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="cal" data-th="dark" data-s="32"></span><span class="sm-l">日历</span></div>
+          <div class="sm-it"><span class="ic" data-v="app" data-k="note" data-s="32"></span><span class="sm-l">工程记录</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="folder" data-th="dark" data-s="32"></span><span class="sm-l">文件资源管理器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="settings" data-th="dark" data-s="32"></span><span class="sm-l">设置</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="photos" data-th="dark" data-s="32"></span><span class="sm-l">照片</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="calc" data-th="dark" data-s="32"></span><span class="sm-l">计算器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="terminal" data-th="dark" data-s="32"></span><span class="sm-l">终端</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="notepad" data-th="dark" data-s="32"></span><span class="sm-l">记事本</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="store" data-th="dark" data-s="32"></span><span class="sm-l">应用商店</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="clock" data-th="dark" data-s="32"></span><span class="sm-l">时钟</span></div>
+        </div>
+      </div>
+      
+      <div class="desk bloom-dark">
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="pc" data-th="light" data-s="48"></span><span class="dk-l">此电脑</span></div>
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="bin" data-th="light" data-s="48"></span><span class="dk-l">回收站</span></div>
+        <div class="dk-it"><span class="dk-ico"><span class="ic" data-v="app" data-k="note" data-s="48"></span><span class="ic sc" data-v="ph" data-ph="shortcut" data-th="light" data-s="16"></span></span><span class="dk-l">工程记录</span></div>
+      </div>
+      
+      <div class="desk bloom-light">
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="pc" data-th="light" data-s="48"></span><span class="dk-l">此电脑</span></div>
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="bin" data-th="light" data-s="48"></span><span class="dk-l">回收站</span></div>
+        <div class="dk-it"><span class="dk-ico"><span class="ic" data-v="app" data-k="note" data-s="48"></span><span class="ic sc" data-v="ph" data-ph="shortcut" data-th="light" data-s="16"></span></span><span class="dk-l">工程记录</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card scheme" id="logbook">
+    <div class="sch-head">
+      <span class="num">05</span>
+      <h2>施工日志本</h2>
+      <span class="tag">本子 / 日志 · 立体写实</span>
+    </div>
+    <div class="sch-top">
+      <div class="heroes">
+        <div class="hero light"><span class="ic" data-v="app" data-k="logbook" data-css="176"></span></div>
+        <div class="hero dark"><span class="ic" data-v="app" data-k="logbook" data-css="176"></span></div>
+      </div>
+      <div class="notes">
+        <h4>设计说明</h4>
+        <p>一本硬皮日志本，带松紧带和书签丝带，右边和底边露出纸页的厚度。深蓝封面配橙色书签，书签在小尺寸下也保留，是这个图标的记忆点。</p>
+        <h4>颜色</h4>
+        <div class="chips"><span class="chip"><i style="background:#2F4C9A"></i>#2F4C9A</span><span class="chip"><i style="background:#1B2C63"></i>#1B2C63</span><span class="chip"><i style="background:#FF7A35"></i>#FF7A35</span></div>
+        <h4>自己不满意的地方</h4>
+        <p class="weak">偏写实，和其他笔记软件的本子图标容易撞型；16 像素时书签只剩 2 个像素。</p>
+        <h4>源文件</h4>
+        <p class="files">设计/图标/05-施工日志本/ ：主图-256.svg · 小图-16.svg · 小图-24.svg · 小图-32.svg · 托盘-{浅色,深色}任务栏-{平常,同步中,同步失败}.svg</p>
+      </div>
+    </div>
+
+    <h3>各尺寸 <small>按实际像素显示；16、24、32 用单独调过的小图，20 由 24 版缩小，48 起用主图</small></h3>
+    
+      <div class="lad light">
+        <div class="cell"><span class="ic" data-v="app" data-k="logbook" data-dev="16"></span><span class="lb">16</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="logbook" data-dev="20"></span><span class="lb">20</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="logbook" data-dev="24"></span><span class="lb">24</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="logbook" data-dev="32"></span><span class="lb">32</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="logbook" data-dev="48"></span><span class="lb">48</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="logbook" data-dev="64"></span><span class="lb">64</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="logbook" data-dev="128"></span><span class="lb">128</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="logbook" data-dev="256"></span><span class="lb">256</span></div>
+      </div>
+    
+      <div class="lad dark">
+        <div class="cell"><span class="ic" data-v="app" data-k="logbook" data-dev="16"></span><span class="lb">16</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="logbook" data-dev="20"></span><span class="lb">20</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="logbook" data-dev="24"></span><span class="lb">24</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="logbook" data-dev="32"></span><span class="lb">32</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="logbook" data-dev="48"></span><span class="lb">48</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="logbook" data-dev="64"></span><span class="lb">64</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="logbook" data-dev="128"></span><span class="lb">128</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="logbook" data-dev="256"></span><span class="lb">256</span></div>
+      </div>
+
+    <h3>任务栏 <small>Windows 11，居中布局；本应用处于打开且激活状态，托盘为“平常”</small></h3>
+    
+    <div class="tbwrap light">
+      <div class="tb light">
+        <div class="tb-center">
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="start" data-th="light" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="search" data-th="light" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="folder" data-th="light" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="browser" data-th="light" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb on"><span class="ic" data-v="app" data-k="logbook" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="terminal" data-th="light" data-s="24"></span></span>
+        </div>
+      <div class="tb-right">
+        <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+        <span class="trs"><span class="ic" data-v="tray" data-k="logbook" data-t="light" data-st="normal" data-s="16"></span></span>
+        <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="bat" data-th="light" data-s="16"></span></span>
+        <span class="clock"><span>18:30</span><span>2026/9/28</span></span>
+      </div>
+      </div>
+    </div>
+    
+    <div class="tbwrap dark">
+      <div class="tb dark">
+        <div class="tb-center">
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="start" data-th="dark" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="search" data-th="dark" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="folder" data-th="dark" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="browser" data-th="dark" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb on"><span class="ic" data-v="app" data-k="logbook" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="terminal" data-th="dark" data-s="24"></span></span>
+        </div>
+      <div class="tb-right">
+        <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+        <span class="trs"><span class="ic" data-v="tray" data-k="logbook" data-t="dark" data-st="normal" data-s="16"></span></span>
+        <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="bat" data-th="dark" data-s="16"></span></span>
+        <span class="clock"><span>18:30</span><span>2026/9/28</span></span>
+      </div>
+      </div>
+    </div>
+
+    <h3>托盘区 <small>单色版，三种状态</small></h3>
+    <div class="trays">
+      <div class="tcg">
+        
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="logbook" data-t="light" data-st="normal" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 平常</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="logbook" data-t="light" data-st="syncing" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 同步中</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="logbook" data-t="light" data-st="error" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 同步失败</span>
+        </div>
+      </div>
+      <div class="tcg">
+        
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="logbook" data-t="dark" data-st="normal" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 平常</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="logbook" data-t="dark" data-st="syncing" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 同步中</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="logbook" data-t="dark" data-st="error" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 同步失败</span>
+        </div>
+      </div>
+    </div>
+
+    <h3>开始菜单 · 桌面快捷方式</h3>
+    <div class="places">
+      
+      <div class="sm light">
+        <div class="sm-search"><span class="ic" data-v="ph" data-ph="search" data-th="light" data-s="16"></span><span>搜索应用、设置和文档</span></div>
+        <div class="sm-h"><b>已固定</b><span class="sm-all">所有应用 ›</span></div>
+        <div class="sm-grid">
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="browser" data-th="light" data-s="32"></span><span class="sm-l">浏览器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="mail" data-th="light" data-s="32"></span><span class="sm-l">邮件</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="cal" data-th="light" data-s="32"></span><span class="sm-l">日历</span></div>
+          <div class="sm-it"><span class="ic" data-v="app" data-k="logbook" data-s="32"></span><span class="sm-l">工程记录</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="folder" data-th="light" data-s="32"></span><span class="sm-l">文件资源管理器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="settings" data-th="light" data-s="32"></span><span class="sm-l">设置</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="photos" data-th="light" data-s="32"></span><span class="sm-l">照片</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="calc" data-th="light" data-s="32"></span><span class="sm-l">计算器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="terminal" data-th="light" data-s="32"></span><span class="sm-l">终端</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="notepad" data-th="light" data-s="32"></span><span class="sm-l">记事本</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="store" data-th="light" data-s="32"></span><span class="sm-l">应用商店</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="clock" data-th="light" data-s="32"></span><span class="sm-l">时钟</span></div>
+        </div>
+      </div>
+      
+      <div class="sm dark">
+        <div class="sm-search"><span class="ic" data-v="ph" data-ph="search" data-th="dark" data-s="16"></span><span>搜索应用、设置和文档</span></div>
+        <div class="sm-h"><b>已固定</b><span class="sm-all">所有应用 ›</span></div>
+        <div class="sm-grid">
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="browser" data-th="dark" data-s="32"></span><span class="sm-l">浏览器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="mail" data-th="dark" data-s="32"></span><span class="sm-l">邮件</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="cal" data-th="dark" data-s="32"></span><span class="sm-l">日历</span></div>
+          <div class="sm-it"><span class="ic" data-v="app" data-k="logbook" data-s="32"></span><span class="sm-l">工程记录</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="folder" data-th="dark" data-s="32"></span><span class="sm-l">文件资源管理器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="settings" data-th="dark" data-s="32"></span><span class="sm-l">设置</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="photos" data-th="dark" data-s="32"></span><span class="sm-l">照片</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="calc" data-th="dark" data-s="32"></span><span class="sm-l">计算器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="terminal" data-th="dark" data-s="32"></span><span class="sm-l">终端</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="notepad" data-th="dark" data-s="32"></span><span class="sm-l">记事本</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="store" data-th="dark" data-s="32"></span><span class="sm-l">应用商店</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="clock" data-th="dark" data-s="32"></span><span class="sm-l">时钟</span></div>
+        </div>
+      </div>
+      
+      <div class="desk bloom-dark">
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="pc" data-th="light" data-s="48"></span><span class="dk-l">此电脑</span></div>
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="bin" data-th="light" data-s="48"></span><span class="dk-l">回收站</span></div>
+        <div class="dk-it"><span class="dk-ico"><span class="ic" data-v="app" data-k="logbook" data-s="48"></span><span class="ic sc" data-v="ph" data-ph="shortcut" data-th="light" data-s="16"></span></span><span class="dk-l">工程记录</span></div>
+      </div>
+      
+      <div class="desk bloom-light">
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="pc" data-th="light" data-s="48"></span><span class="dk-l">此电脑</span></div>
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="bin" data-th="light" data-s="48"></span><span class="dk-l">回收站</span></div>
+        <div class="dk-it"><span class="dk-ico"><span class="ic" data-v="app" data-k="logbook" data-s="48"></span><span class="ic sc" data-v="ph" data-ph="shortcut" data-th="light" data-s="16"></span></span><span class="dk-l">工程记录</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card scheme" id="level">
+    <div class="sch-head">
+      <span class="num">06</span>
+      <h2>水平仪</h2>
+      <span class="tag">带底板 · 工具隐喻</span>
+    </div>
+    <div class="sch-top">
+      <div class="heroes">
+        <div class="hero light"><span class="ic" data-v="app" data-k="level" data-css="176"></span></div>
+        <div class="hero dark"><span class="ic" data-v="app" data-k="level" data-css="176"></span></div>
+      </div>
+      <div class="notes">
+        <h4>设计说明</h4>
+        <p>水平仪的水泡管：两条刻线中间停着一个气泡，意思是“事情都摆平了”。深灰蓝底板配黄绿水泡管，颜色安静；横向的胶囊在一排方形图标里容易认出来。</p>
+        <h4>颜色</h4>
+        <div class="chips"><span class="chip"><i style="background:#3B4758"></i>#3B4758</span><span class="chip"><i style="background:#18202B"></i>#18202B</span><span class="chip"><i style="background:#C6EC4E"></i>#C6EC4E</span></div>
+        <h4>自己不满意的地方</h4>
+        <p class="weak">16 像素和托盘单色版里，胶囊加气泡容易被看成开关或电池，要先知道是水平仪才读得出来。</p>
+        <h4>源文件</h4>
+        <p class="files">设计/图标/06-水平仪/ ：主图-256.svg · 小图-16.svg · 小图-24.svg · 小图-32.svg · 托盘-{浅色,深色}任务栏-{平常,同步中,同步失败}.svg</p>
+      </div>
+    </div>
+
+    <h3>各尺寸 <small>按实际像素显示；16、24、32 用单独调过的小图，20 由 24 版缩小，48 起用主图</small></h3>
+    
+      <div class="lad light">
+        <div class="cell"><span class="ic" data-v="app" data-k="level" data-dev="16"></span><span class="lb">16</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="level" data-dev="20"></span><span class="lb">20</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="level" data-dev="24"></span><span class="lb">24</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="level" data-dev="32"></span><span class="lb">32</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="level" data-dev="48"></span><span class="lb">48</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="level" data-dev="64"></span><span class="lb">64</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="level" data-dev="128"></span><span class="lb">128</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="level" data-dev="256"></span><span class="lb">256</span></div>
+      </div>
+    
+      <div class="lad dark">
+        <div class="cell"><span class="ic" data-v="app" data-k="level" data-dev="16"></span><span class="lb">16</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="level" data-dev="20"></span><span class="lb">20</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="level" data-dev="24"></span><span class="lb">24</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="level" data-dev="32"></span><span class="lb">32</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="level" data-dev="48"></span><span class="lb">48</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="level" data-dev="64"></span><span class="lb">64</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="level" data-dev="128"></span><span class="lb">128</span></div>
+        <div class="cell"><span class="ic" data-v="app" data-k="level" data-dev="256"></span><span class="lb">256</span></div>
+      </div>
+
+    <h3>任务栏 <small>Windows 11，居中布局；本应用处于打开且激活状态，托盘为“平常”</small></h3>
+    
+    <div class="tbwrap light">
+      <div class="tb light">
+        <div class="tb-center">
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="start" data-th="light" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="search" data-th="light" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="folder" data-th="light" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="browser" data-th="light" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb on"><span class="ic" data-v="app" data-k="level" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="terminal" data-th="light" data-s="24"></span></span>
+        </div>
+      <div class="tb-right">
+        <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+        <span class="trs"><span class="ic" data-v="tray" data-k="level" data-t="light" data-st="normal" data-s="16"></span></span>
+        <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="bat" data-th="light" data-s="16"></span></span>
+        <span class="clock"><span>18:30</span><span>2026/9/28</span></span>
+      </div>
+      </div>
+    </div>
+    
+    <div class="tbwrap dark">
+      <div class="tb dark">
+        <div class="tb-center">
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="start" data-th="dark" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="search" data-th="dark" data-s="24"></span></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="folder" data-th="dark" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="browser" data-th="dark" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb on"><span class="ic" data-v="app" data-k="level" data-s="24"></span><i class="run"></i></span>
+          <span class="tbb"><span class="ic" data-v="ph" data-ph="terminal" data-th="dark" data-s="24"></span></span>
+        </div>
+      <div class="tb-right">
+        <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+        <span class="trs"><span class="ic" data-v="tray" data-k="level" data-t="dark" data-st="normal" data-s="16"></span></span>
+        <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="bat" data-th="dark" data-s="16"></span></span>
+        <span class="clock"><span>18:30</span><span>2026/9/28</span></span>
+      </div>
+      </div>
+    </div>
+
+    <h3>托盘区 <small>单色版，三种状态</small></h3>
+    <div class="trays">
+      <div class="tcg">
+        
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="level" data-t="light" data-st="normal" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 平常</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="level" data-t="light" data-st="syncing" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 同步中</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar light">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="light" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="level" data-t="light" data-st="error" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="light" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="light" data-s="16"></span></span>
+          </div>
+          <span class="lb">浅色 · 同步失败</span>
+        </div>
+      </div>
+      <div class="tcg">
+        
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="level" data-t="dark" data-st="normal" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 平常</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="level" data-t="dark" data-st="syncing" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 同步中</span>
+        </div>
+        <div class="tc">
+          <div class="tc-bar dark">
+            <span class="trs"><span class="ic" data-v="ph" data-ph="chev" data-th="dark" data-s="16"></span></span>
+            <span class="trs"><span class="ic" data-v="tray" data-k="level" data-t="dark" data-st="error" data-s="16"></span></span>
+            <span class="sys"><span class="ic" data-v="ph" data-ph="wifi" data-th="dark" data-s="16"></span><span class="ic" data-v="ph" data-ph="vol" data-th="dark" data-s="16"></span></span>
+          </div>
+          <span class="lb">深色 · 同步失败</span>
+        </div>
+      </div>
+    </div>
+
+    <h3>开始菜单 · 桌面快捷方式</h3>
+    <div class="places">
+      
+      <div class="sm light">
+        <div class="sm-search"><span class="ic" data-v="ph" data-ph="search" data-th="light" data-s="16"></span><span>搜索应用、设置和文档</span></div>
+        <div class="sm-h"><b>已固定</b><span class="sm-all">所有应用 ›</span></div>
+        <div class="sm-grid">
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="browser" data-th="light" data-s="32"></span><span class="sm-l">浏览器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="mail" data-th="light" data-s="32"></span><span class="sm-l">邮件</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="cal" data-th="light" data-s="32"></span><span class="sm-l">日历</span></div>
+          <div class="sm-it"><span class="ic" data-v="app" data-k="level" data-s="32"></span><span class="sm-l">工程记录</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="folder" data-th="light" data-s="32"></span><span class="sm-l">文件资源管理器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="settings" data-th="light" data-s="32"></span><span class="sm-l">设置</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="photos" data-th="light" data-s="32"></span><span class="sm-l">照片</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="calc" data-th="light" data-s="32"></span><span class="sm-l">计算器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="terminal" data-th="light" data-s="32"></span><span class="sm-l">终端</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="notepad" data-th="light" data-s="32"></span><span class="sm-l">记事本</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="store" data-th="light" data-s="32"></span><span class="sm-l">应用商店</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="clock" data-th="light" data-s="32"></span><span class="sm-l">时钟</span></div>
+        </div>
+      </div>
+      
+      <div class="sm dark">
+        <div class="sm-search"><span class="ic" data-v="ph" data-ph="search" data-th="dark" data-s="16"></span><span>搜索应用、设置和文档</span></div>
+        <div class="sm-h"><b>已固定</b><span class="sm-all">所有应用 ›</span></div>
+        <div class="sm-grid">
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="browser" data-th="dark" data-s="32"></span><span class="sm-l">浏览器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="mail" data-th="dark" data-s="32"></span><span class="sm-l">邮件</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="cal" data-th="dark" data-s="32"></span><span class="sm-l">日历</span></div>
+          <div class="sm-it"><span class="ic" data-v="app" data-k="level" data-s="32"></span><span class="sm-l">工程记录</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="folder" data-th="dark" data-s="32"></span><span class="sm-l">文件资源管理器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="settings" data-th="dark" data-s="32"></span><span class="sm-l">设置</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="photos" data-th="dark" data-s="32"></span><span class="sm-l">照片</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="calc" data-th="dark" data-s="32"></span><span class="sm-l">计算器</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="terminal" data-th="dark" data-s="32"></span><span class="sm-l">终端</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="notepad" data-th="dark" data-s="32"></span><span class="sm-l">记事本</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="store" data-th="dark" data-s="32"></span><span class="sm-l">应用商店</span></div>
+          <div class="sm-it"><span class="ic" data-v="ph" data-ph="clock" data-th="dark" data-s="32"></span><span class="sm-l">时钟</span></div>
+        </div>
+      </div>
+      
+      <div class="desk bloom-dark">
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="pc" data-th="light" data-s="48"></span><span class="dk-l">此电脑</span></div>
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="bin" data-th="light" data-s="48"></span><span class="dk-l">回收站</span></div>
+        <div class="dk-it"><span class="dk-ico"><span class="ic" data-v="app" data-k="level" data-s="48"></span><span class="ic sc" data-v="ph" data-ph="shortcut" data-th="light" data-s="16"></span></span><span class="dk-l">工程记录</span></div>
+      </div>
+      
+      <div class="desk bloom-light">
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="pc" data-th="light" data-s="48"></span><span class="dk-l">此电脑</span></div>
+        <div class="dk-it"><span class="ic" data-v="ph" data-ph="bin" data-th="light" data-s="48"></span><span class="dk-l">回收站</span></div>
+        <div class="dk-it"><span class="dk-ico"><span class="ic" data-v="app" data-k="level" data-s="48"></span><span class="ic sc" data-v="ph" data-ph="shortcut" data-th="light" data-s="16"></span></span><span class="dk-l">工程记录</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card rej">
+    <h2>已淘汰的方向</h2>
+    <ul><li><b>轴网定位</b>：蓝底白色轴网加轴号圈、橙色定位点。小尺寸下像井号 #，大尺寸像电路图，太碎。</li><li><b>朱印“工”</b>：红色印章里一个白色“工”。16 像素像文本光标 I，而且和“工字钢”重复，保留了更有结构感的工字钢。</li><li><b>工字钢 3D 挤出版</b>：把工字钢做成立体挤出的一段钢梁。能认出是钢梁，但观感像老式 3D 剪贴画，不够现代。</li></ul>
+    <p class="foot">渲染预览 PNG 在 设计/图标/预览/ 下（16、24、32、48、256 和托盘 16 像素），由仓库里的 Electron 离屏渲染生成。本页不依赖任何外部文件。</p>
+  </section>
+</div>
+
+<script>
+const DATA = {"square":{"main":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"256\" height=\"256\" viewBox=\"0 0 256 256\">\n  <defs>\n    <linearGradient id=\"sq-l\" gradientUnits=\"userSpaceOnUse\" x1=\"96.89\" y1=\"222.39\" x2=\"238.31\" y2=\"80.97\"><stop offset=\"0\" stop-color=\"#FF8F1F\"/><stop offset=\"1\" stop-color=\"#FFC545\"/></linearGradient>\n    <linearGradient id=\"sq-s\" gradientUnits=\"userSpaceOnUse\" x1=\"96.89\" y1=\"222.39\" x2=\"17.69\" y2=\"143.19\"><stop offset=\"0\" stop-color=\"#E8671A\"/><stop offset=\"1\" stop-color=\"#F3811F\"/></linearGradient>\n  </defs>\n\n  <path fill=\"url(#sq-l)\" stroke=\"url(#sq-l)\" stroke-width=\"8\" stroke-linejoin=\"round\" d=\"M96.89 222.39L238.31 80.97L202.95 45.61L96.89 151.68Z\"/>\n  <path fill=\"url(#sq-s)\" stroke=\"url(#sq-s)\" stroke-width=\"8\" stroke-linejoin=\"round\" d=\"M96.89 222.39L96.89 151.68L53.05 107.84L17.69 143.19Z\"/>\n  <path fill=\"none\" stroke=\"#B94A0A\" stroke-opacity=\".45\" stroke-width=\"5\" stroke-linecap=\"round\" d=\"M109.62 138.95L126.59 155.92M122.34 126.22L132.24 136.12M135.07 113.49L152.04 130.46M147.8 100.77L157.7 110.67M160.53 88.04L177.5 105.01M173.25 75.31L183.15 85.21M185.98 62.58L202.95 79.55\"/>\n</svg>\n","s16":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <linearGradient id=\"sq16-l\" gradientUnits=\"userSpaceOnUse\" x1=\"5.95\" y1=\"14.23\" x2=\"15.14\" y2=\"5.04\"><stop offset=\"0\" stop-color=\"#FF8F1F\"/><stop offset=\"1\" stop-color=\"#FFC545\"/></linearGradient>\n    <linearGradient id=\"sq16-s\" gradientUnits=\"userSpaceOnUse\" x1=\"5.95\" y1=\"14.23\" x2=\"0.86\" y2=\"9.14\"><stop offset=\"0\" stop-color=\"#E8671A\"/><stop offset=\"1\" stop-color=\"#F3811F\"/></linearGradient>\n  </defs>\n\n  <path fill=\"url(#sq16-l)\" stroke=\"url(#sq16-l)\" stroke-width=\"0.5\" stroke-linejoin=\"round\" d=\"M5.95 14.23L15.14 5.04L12.67 2.57L5.95 9.28Z\"/>\n  <path fill=\"url(#sq16-s)\" stroke=\"url(#sq16-s)\" stroke-width=\"0.5\" stroke-linejoin=\"round\" d=\"M5.95 14.23L5.95 9.28L3.33 6.67L0.86 9.14Z\"/>\n</svg>\n","s24":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n  <defs>\n    <linearGradient id=\"sq24-l\" gradientUnits=\"userSpaceOnUse\" x1=\"8.99\" y1=\"21.09\" x2=\"22.43\" y2=\"7.65\"><stop offset=\"0\" stop-color=\"#FF8F1F\"/><stop offset=\"1\" stop-color=\"#FFC545\"/></linearGradient>\n    <linearGradient id=\"sq24-s\" gradientUnits=\"userSpaceOnUse\" x1=\"8.99\" y1=\"21.09\" x2=\"1.57\" y2=\"13.66\"><stop offset=\"0\" stop-color=\"#E8671A\"/><stop offset=\"1\" stop-color=\"#F3811F\"/></linearGradient>\n  </defs>\n\n  <path fill=\"url(#sq24-l)\" stroke=\"url(#sq24-l)\" stroke-width=\"0.8\" stroke-linejoin=\"round\" d=\"M8.99 21.09L22.43 7.65L18.89 4.11L8.99 14.01Z\"/>\n  <path fill=\"url(#sq24-s)\" stroke=\"url(#sq24-s)\" stroke-width=\"0.8\" stroke-linejoin=\"round\" d=\"M8.99 21.09L8.99 14.01L5.11 10.13L1.57 13.66Z\"/>\n</svg>\n","s32":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\">\n  <defs>\n    <linearGradient id=\"sq32-l\" gradientUnits=\"userSpaceOnUse\" x1=\"12.11\" y1=\"27.97\" x2=\"29.79\" y2=\"10.29\"><stop offset=\"0\" stop-color=\"#FF8F1F\"/><stop offset=\"1\" stop-color=\"#FFC545\"/></linearGradient>\n    <linearGradient id=\"sq32-s\" gradientUnits=\"userSpaceOnUse\" x1=\"12.11\" y1=\"27.97\" x2=\"2.21\" y2=\"18.07\"><stop offset=\"0\" stop-color=\"#E8671A\"/><stop offset=\"1\" stop-color=\"#F3811F\"/></linearGradient>\n  </defs>\n\n  <path fill=\"url(#sq32-l)\" stroke=\"url(#sq32-l)\" stroke-width=\"1\" stroke-linejoin=\"round\" d=\"M12.11 27.97L29.79 10.29L25.12 5.63L12.11 18.64Z\"/>\n  <path fill=\"url(#sq32-s)\" stroke=\"url(#sq32-s)\" stroke-width=\"1\" stroke-linejoin=\"round\" d=\"M12.11 27.97L12.11 18.64L6.88 13.41L2.21 18.07Z\"/>\n</svg>\n","tray":{"light":{"normal":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <path fill=\"#1B1B1B\" stroke=\"#1B1B1B\" stroke-width=\".4\" stroke-linejoin=\"round\" d=\"M5.88 14.21L15.5 4.59L13.09 2.19L5.88 9.4L2.91 6.43L0.5 8.84Z\"/>\n</svg>\n","syncing":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"square-light-syncing-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#square-light-syncing-bd)\"><path fill=\"#1B1B1B\" stroke=\"#1B1B1B\" stroke-width=\".4\" stroke-linejoin=\"round\" d=\"M5.88 14.21L15.5 4.59L13.09 2.19L5.88 9.4L2.91 6.43L0.5 8.84Z\"/></g>\n  <path fill=\"none\" stroke=\"#1B1B1B\" stroke-width=\"1.5\" d=\"M14.6 12A2.6 2.6 0 1 1 12 9.4\"/><path fill=\"#1B1B1B\" d=\"M11.6 7.6L14.2 9.4L11.6 11.2Z\"/>\n</svg>\n","error":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"square-light-error-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#square-light-error-bd)\"><path fill=\"#1B1B1B\" stroke=\"#1B1B1B\" stroke-width=\".4\" stroke-linejoin=\"round\" d=\"M5.88 14.21L15.5 4.59L13.09 2.19L5.88 9.4L2.91 6.43L0.5 8.84Z\"/></g>\n  <circle cx=\"12\" cy=\"12\" r=\"3.2\" fill=\"#D92C2C\"/>\n</svg>\n"},"dark":{"normal":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <path fill=\"#FFFFFF\" stroke=\"#FFFFFF\" stroke-width=\".4\" stroke-linejoin=\"round\" d=\"M5.88 14.21L15.5 4.59L13.09 2.19L5.88 9.4L2.91 6.43L0.5 8.84Z\"/>\n</svg>\n","syncing":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"square-dark-syncing-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#square-dark-syncing-bd)\"><path fill=\"#FFFFFF\" stroke=\"#FFFFFF\" stroke-width=\".4\" stroke-linejoin=\"round\" d=\"M5.88 14.21L15.5 4.59L13.09 2.19L5.88 9.4L2.91 6.43L0.5 8.84Z\"/></g>\n  <path fill=\"none\" stroke=\"#FFFFFF\" stroke-width=\"1.5\" d=\"M14.6 12A2.6 2.6 0 1 1 12 9.4\"/><path fill=\"#FFFFFF\" d=\"M11.6 7.6L14.2 9.4L11.6 11.2Z\"/>\n</svg>\n","error":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"square-dark-error-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#square-dark-error-bd)\"><path fill=\"#FFFFFF\" stroke=\"#FFFFFF\" stroke-width=\".4\" stroke-linejoin=\"round\" d=\"M5.88 14.21L15.5 4.59L13.09 2.19L5.88 9.4L2.91 6.43L0.5 8.84Z\"/></g>\n  <circle cx=\"12\" cy=\"12\" r=\"3.2\" fill=\"#FF5A52\"/>\n</svg>\n"}}},"target":{"main":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"256\" height=\"256\" viewBox=\"0 0 256 256\">\n  <defs>\n    <linearGradient id=\"tg-p\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"16\" x2=\"0\" y2=\"240\"><stop offset=\"0\" stop-color=\"#2C2D33\"/><stop offset=\"1\" stop-color=\"#0A0A0C\"/></linearGradient>\n  </defs>\n\n  <rect x=\"16\" y=\"16\" width=\"224\" height=\"224\" rx=\"52\" fill=\"url(#tg-p)\"/>\n  <rect x=\"17\" y=\"17\" width=\"222\" height=\"222\" rx=\"51\" fill=\"none\" stroke=\"#fff\" stroke-opacity=\".07\" stroke-width=\"2\"/>\n  <circle cx=\"128\" cy=\"128\" r=\"76\" fill=\"none\" stroke=\"#fff\" stroke-width=\"16\"/>\n  <path fill=\"#fff\" d=\"M128 128V76a52 52 0 0 1 52 52z\"/>\n  <path fill=\"#FF6B2C\" d=\"M128 128v52a52 52 0 0 1-52-52z\"/>\n</svg>\n","s16":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n\n  <rect width=\"16\" height=\"16\" rx=\"3.5\" fill=\"#17171A\"/>\n  <rect x=\".5\" y=\".5\" width=\"15\" height=\"15\" rx=\"3\" fill=\"none\" stroke=\"#fff\" stroke-opacity=\".12\"/>\n  <circle cx=\"8\" cy=\"8\" r=\"5.6\" fill=\"none\" stroke=\"#fff\" stroke-width=\"1.5\"/>\n  <path fill=\"#fff\" d=\"M8 8V4.5a3.5 3.5 0 0 1 3.5 3.5z\"/><path fill=\"#FF6B2C\" d=\"M8 8v3.5a3.5 3.5 0 0 1-3.5-3.5z\"/>\n</svg>\n","s24":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n  <defs>\n    <linearGradient id=\"tg24\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"1\" x2=\"0\" y2=\"23\"><stop offset=\"0\" stop-color=\"#2C2D33\"/><stop offset=\"1\" stop-color=\"#0A0A0C\"/></linearGradient>\n  </defs>\n\n  <rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5\" fill=\"url(#tg24)\"/>\n  <rect x=\"1.5\" y=\"1.5\" width=\"21\" height=\"21\" rx=\"4.5\" fill=\"none\" stroke=\"#fff\" stroke-opacity=\".12\"/>\n  <circle cx=\"12\" cy=\"12\" r=\"7.75\" fill=\"none\" stroke=\"#fff\" stroke-width=\"1.5\"/>\n  <path fill=\"#fff\" d=\"M12 12V7a5 5 0 0 1 5 5z\"/><path fill=\"#FF6B2C\" d=\"M12 12v5a5 5 0 0 1-5-5z\"/>\n</svg>\n","s32":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\">\n  <defs>\n    <linearGradient id=\"tg32\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"2\" x2=\"0\" y2=\"30\"><stop offset=\"0\" stop-color=\"#2C2D33\"/><stop offset=\"1\" stop-color=\"#0A0A0C\"/></linearGradient>\n  </defs>\n\n  <rect x=\"2\" y=\"2\" width=\"28\" height=\"28\" rx=\"7\" fill=\"url(#tg32)\"/>\n  <rect x=\"2.5\" y=\"2.5\" width=\"27\" height=\"27\" rx=\"6.5\" fill=\"none\" stroke=\"#fff\" stroke-opacity=\".12\"/>\n  <circle cx=\"16\" cy=\"16\" r=\"10\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2\"/>\n  <path fill=\"#fff\" d=\"M16 16V9a7 7 0 0 1 7 7z\"/><path fill=\"#FF6B2C\" d=\"M16 16v7a7 7 0 0 1-7-7z\"/>\n</svg>\n","tray":{"light":{"normal":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <circle cx=\"8\" cy=\"8\" r=\"6.3\" fill=\"none\" stroke=\"#1B1B1B\" stroke-width=\"1.4\"/><path fill=\"#1B1B1B\" d=\"M8 8V3.9a4.1 4.1 0 0 1 4.1 4.1zM8 8v4.1A4.1 4.1 0 0 1 3.9 8z\"/>\n</svg>\n","syncing":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"target-light-syncing-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#target-light-syncing-bd)\"><circle cx=\"8\" cy=\"8\" r=\"6.3\" fill=\"none\" stroke=\"#1B1B1B\" stroke-width=\"1.4\"/><path fill=\"#1B1B1B\" d=\"M8 8V3.9a4.1 4.1 0 0 1 4.1 4.1zM8 8v4.1A4.1 4.1 0 0 1 3.9 8z\"/></g>\n  <path fill=\"none\" stroke=\"#1B1B1B\" stroke-width=\"1.5\" d=\"M14.6 12A2.6 2.6 0 1 1 12 9.4\"/><path fill=\"#1B1B1B\" d=\"M11.6 7.6L14.2 9.4L11.6 11.2Z\"/>\n</svg>\n","error":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"target-light-error-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#target-light-error-bd)\"><circle cx=\"8\" cy=\"8\" r=\"6.3\" fill=\"none\" stroke=\"#1B1B1B\" stroke-width=\"1.4\"/><path fill=\"#1B1B1B\" d=\"M8 8V3.9a4.1 4.1 0 0 1 4.1 4.1zM8 8v4.1A4.1 4.1 0 0 1 3.9 8z\"/></g>\n  <circle cx=\"12\" cy=\"12\" r=\"3.2\" fill=\"#D92C2C\"/>\n</svg>\n"},"dark":{"normal":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <circle cx=\"8\" cy=\"8\" r=\"6.3\" fill=\"none\" stroke=\"#FFFFFF\" stroke-width=\"1.4\"/><path fill=\"#FFFFFF\" d=\"M8 8V3.9a4.1 4.1 0 0 1 4.1 4.1zM8 8v4.1A4.1 4.1 0 0 1 3.9 8z\"/>\n</svg>\n","syncing":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"target-dark-syncing-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#target-dark-syncing-bd)\"><circle cx=\"8\" cy=\"8\" r=\"6.3\" fill=\"none\" stroke=\"#FFFFFF\" stroke-width=\"1.4\"/><path fill=\"#FFFFFF\" d=\"M8 8V3.9a4.1 4.1 0 0 1 4.1 4.1zM8 8v4.1A4.1 4.1 0 0 1 3.9 8z\"/></g>\n  <path fill=\"none\" stroke=\"#FFFFFF\" stroke-width=\"1.5\" d=\"M14.6 12A2.6 2.6 0 1 1 12 9.4\"/><path fill=\"#FFFFFF\" d=\"M11.6 7.6L14.2 9.4L11.6 11.2Z\"/>\n</svg>\n","error":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"target-dark-error-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#target-dark-error-bd)\"><circle cx=\"8\" cy=\"8\" r=\"6.3\" fill=\"none\" stroke=\"#FFFFFF\" stroke-width=\"1.4\"/><path fill=\"#FFFFFF\" d=\"M8 8V3.9a4.1 4.1 0 0 1 4.1 4.1zM8 8v4.1A4.1 4.1 0 0 1 3.9 8z\"/></g>\n  <circle cx=\"12\" cy=\"12\" r=\"3.2\" fill=\"#FF5A52\"/>\n</svg>\n"}}},"beam":{"main":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"256\" height=\"256\" viewBox=\"0 0 256 256\">\n  <defs>\n    <linearGradient id=\"bm-top\" gradientUnits=\"userSpaceOnUse\" x1=\"34\" y1=\"40\" x2=\"222\" y2=\"94\"><stop offset=\"0\" stop-color=\"#7FC8FF\"/><stop offset=\"1\" stop-color=\"#3F86F5\"/></linearGradient>\n    <linearGradient id=\"bm-bot\" gradientUnits=\"userSpaceOnUse\" x1=\"34\" y1=\"162\" x2=\"222\" y2=\"216\"><stop offset=\"0\" stop-color=\"#4C95FA\"/><stop offset=\"1\" stop-color=\"#2459DE\"/></linearGradient>\n    <linearGradient id=\"bm-web\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"94\" x2=\"0\" y2=\"162\"><stop offset=\"0\" stop-color=\"#15389E\"/><stop offset=\"0.3\" stop-color=\"#1F4FC6\"/><stop offset=\"1\" stop-color=\"#2A5FD8\"/></linearGradient>\n  </defs>\n\n  <path fill=\"url(#bm-web)\" d=\"M90 91.5 Q102 94 102 106 V150 Q102 162 90 164.5 H166 Q154 162 154 150 V106 Q154 94 166 91.5 Z\"/>\n  <path fill=\"url(#bm-top)\" d=\"M46 40 H210 A12 12 0 0 1 222 52 V78 A4 4 0 0 1 218.7 81.9 L154 94 H102 L37.3 81.9 A4 4 0 0 1 34 78 V52 A12 12 0 0 1 46 40 Z\"/>\n  <path fill=\"url(#bm-bot)\" d=\"M37.3 174.1 L102 162 H154 L218.7 174.1 A4 4 0 0 1 222 178 V204 A12 12 0 0 1 210 216 H46 A12 12 0 0 1 34 204 V178 A4 4 0 0 1 37.3 174.1 Z\"/>\n</svg>\n","s16":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <linearGradient id=\"bm16t\" gradientUnits=\"userSpaceOnUse\" x1=\"1\" y1=\"2\" x2=\"15\" y2=\"5\"><stop offset=\"0\" stop-color=\"#7FC8FF\"/><stop offset=\"1\" stop-color=\"#3F86F5\"/></linearGradient>\n    <linearGradient id=\"bm16b\" gradientUnits=\"userSpaceOnUse\" x1=\"1\" y1=\"11\" x2=\"15\" y2=\"14\"><stop offset=\"0\" stop-color=\"#4C95FA\"/><stop offset=\"1\" stop-color=\"#2459DE\"/></linearGradient>\n  </defs>\n\n  <rect fill=\"#1D48BE\" x=\"6\" y=\"5\" width=\"4\" height=\"6\"/>\n  <rect fill=\"url(#bm16t)\" x=\"1\" y=\"2\" width=\"14\" height=\"3\" rx=\".75\"/>\n  <rect fill=\"url(#bm16b)\" x=\"1\" y=\"11\" width=\"14\" height=\"3\" rx=\".75\"/>\n</svg>\n","s24":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n  <defs>\n    <linearGradient id=\"bm24t\" gradientUnits=\"userSpaceOnUse\" x1=\"2\" y1=\"3\" x2=\"22\" y2=\"7\"><stop offset=\"0\" stop-color=\"#7FC8FF\"/><stop offset=\"1\" stop-color=\"#3F86F5\"/></linearGradient>\n    <linearGradient id=\"bm24b\" gradientUnits=\"userSpaceOnUse\" x1=\"2\" y1=\"17\" x2=\"22\" y2=\"21\"><stop offset=\"0\" stop-color=\"#4C95FA\"/><stop offset=\"1\" stop-color=\"#2459DE\"/></linearGradient>\n  </defs>\n\n  <rect fill=\"#1D48BE\" x=\"9\" y=\"7\" width=\"6\" height=\"10\"/>\n  <rect fill=\"url(#bm24t)\" x=\"2\" y=\"3\" width=\"20\" height=\"4\" rx=\"1\"/>\n  <rect fill=\"url(#bm24b)\" x=\"2\" y=\"17\" width=\"20\" height=\"4\" rx=\"1\"/>\n</svg>\n","s32":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\">\n  <defs>\n    <linearGradient id=\"bm32t\" gradientUnits=\"userSpaceOnUse\" x1=\"3\" y1=\"4\" x2=\"29\" y2=\"9\"><stop offset=\"0\" stop-color=\"#7FC8FF\"/><stop offset=\"1\" stop-color=\"#3F86F5\"/></linearGradient>\n    <linearGradient id=\"bm32b\" gradientUnits=\"userSpaceOnUse\" x1=\"3\" y1=\"23\" x2=\"29\" y2=\"28\"><stop offset=\"0\" stop-color=\"#4C95FA\"/><stop offset=\"1\" stop-color=\"#2459DE\"/></linearGradient>\n  </defs>\n\n  <path fill=\"#1D48BE\" d=\"M10 9 Q12 9 12 11 V21 Q12 23 10 23 H22 Q20 23 20 21 V11 Q20 9 22 9 Z\"/>\n  <rect fill=\"url(#bm32t)\" x=\"3\" y=\"4\" width=\"26\" height=\"5\" rx=\"1.5\"/>\n  <rect fill=\"url(#bm32b)\" x=\"3\" y=\"23\" width=\"26\" height=\"5\" rx=\"1.5\"/>\n</svg>\n","tray":{"light":{"normal":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <path fill=\"#1B1B1B\" d=\"M1 2h14v3H10v6h5v3H1v-3h5V5H1z\"/>\n</svg>\n","syncing":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"beam-light-syncing-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#beam-light-syncing-bd)\"><path fill=\"#1B1B1B\" d=\"M1 2h14v3H10v6h5v3H1v-3h5V5H1z\"/></g>\n  <path fill=\"none\" stroke=\"#1B1B1B\" stroke-width=\"1.5\" d=\"M14.6 12A2.6 2.6 0 1 1 12 9.4\"/><path fill=\"#1B1B1B\" d=\"M11.6 7.6L14.2 9.4L11.6 11.2Z\"/>\n</svg>\n","error":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"beam-light-error-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#beam-light-error-bd)\"><path fill=\"#1B1B1B\" d=\"M1 2h14v3H10v6h5v3H1v-3h5V5H1z\"/></g>\n  <circle cx=\"12\" cy=\"12\" r=\"3.2\" fill=\"#D92C2C\"/>\n</svg>\n"},"dark":{"normal":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <path fill=\"#FFFFFF\" d=\"M1 2h14v3H10v6h5v3H1v-3h5V5H1z\"/>\n</svg>\n","syncing":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"beam-dark-syncing-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#beam-dark-syncing-bd)\"><path fill=\"#FFFFFF\" d=\"M1 2h14v3H10v6h5v3H1v-3h5V5H1z\"/></g>\n  <path fill=\"none\" stroke=\"#FFFFFF\" stroke-width=\"1.5\" d=\"M14.6 12A2.6 2.6 0 1 1 12 9.4\"/><path fill=\"#FFFFFF\" d=\"M11.6 7.6L14.2 9.4L11.6 11.2Z\"/>\n</svg>\n","error":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"beam-dark-error-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#beam-dark-error-bd)\"><path fill=\"#FFFFFF\" d=\"M1 2h14v3H10v6h5v3H1v-3h5V5H1z\"/></g>\n  <circle cx=\"12\" cy=\"12\" r=\"3.2\" fill=\"#FF5A52\"/>\n</svg>\n"}}},"note":{"main":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"256\" height=\"256\" viewBox=\"0 0 256 256\">\n  <defs>\n    <linearGradient id=\"nt-p\" gradientUnits=\"userSpaceOnUse\" x1=\"16\" y1=\"16\" x2=\"240\" y2=\"240\"><stop offset=\"0\" stop-color=\"#3FD8A0\"/><stop offset=\"1\" stop-color=\"#0B8F80\"/></linearGradient>\n    <linearGradient id=\"nt-f\" gradientUnits=\"userSpaceOnUse\" x1=\"172\" y1=\"84\" x2=\"206\" y2=\"50\"><stop offset=\"0\" stop-color=\"#A8F0D2\"/><stop offset=\"1\" stop-color=\"#E6FFF4\"/></linearGradient>\n  </defs>\n\n  <path fill=\"url(#nt-p)\" d=\"M68 16H172L240 84V188A52 52 0 0 1 188 240H68A52 52 0 0 1 16 188V68A52 52 0 0 1 68 16Z\"/>\n  <path fill=\"url(#nt-f)\" d=\"M172 16L240 84H188A16 16 0 0 1 172 68Z\"/>\n  <path fill=\"none\" stroke=\"#fff\" stroke-width=\"28\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M72 136L106 170L170 106\"/>\n</svg>\n","s16":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <linearGradient id=\"nt16\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"0\" x2=\"16\" y2=\"16\"><stop offset=\"0\" stop-color=\"#3FD8A0\"/><stop offset=\"1\" stop-color=\"#0B8F80\"/></linearGradient>\n  </defs>\n\n  <path fill=\"url(#nt16)\" d=\"M3.5 0H11L16 5V12.5A3.5 3.5 0 0 1 12.5 16H3.5A3.5 3.5 0 0 1 0 12.5V3.5A3.5 3.5 0 0 1 3.5 0Z\"/>\n  <path fill=\"#C9F7E3\" d=\"M11 0L16 5H12A1 1 0 0 1 11 4Z\"/>\n  <path fill=\"none\" stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M4 8.5L6.5 11L11 6.5\"/>\n</svg>\n","s24":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n  <defs>\n    <linearGradient id=\"nt24\" gradientUnits=\"userSpaceOnUse\" x1=\"1\" y1=\"1\" x2=\"23\" y2=\"23\"><stop offset=\"0\" stop-color=\"#3FD8A0\"/><stop offset=\"1\" stop-color=\"#0B8F80\"/></linearGradient>\n  </defs>\n\n  <path fill=\"url(#nt24)\" d=\"M6 1H16L23 8V18A5 5 0 0 1 18 23H6A5 5 0 0 1 1 18V6A5 5 0 0 1 6 1Z\"/>\n  <path fill=\"#C9F7E3\" d=\"M16 1L23 8H17.5A1.5 1.5 0 0 1 16 6.5Z\"/>\n  <path fill=\"none\" stroke=\"#fff\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M6.5 12.5L9.5 15.5L15.5 9.5\"/>\n</svg>\n","s32":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\">\n  <defs>\n    <linearGradient id=\"nt32\" gradientUnits=\"userSpaceOnUse\" x1=\"2\" y1=\"2\" x2=\"30\" y2=\"30\"><stop offset=\"0\" stop-color=\"#3FD8A0\"/><stop offset=\"1\" stop-color=\"#0B8F80\"/></linearGradient>\n  </defs>\n\n  <path fill=\"url(#nt32)\" d=\"M9 2H21L30 11V23A7 7 0 0 1 23 30H9A7 7 0 0 1 2 23V9A7 7 0 0 1 9 2Z\"/>\n  <path fill=\"#C9F7E3\" d=\"M21 2L30 11H23A2 2 0 0 1 21 9Z\"/>\n  <path fill=\"none\" stroke=\"#fff\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M9 17L13 21L21 13\"/>\n</svg>\n","tray":{"light":{"normal":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <mask id=\"note-light-normal-ck\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><path fill=\"none\" stroke=\"#000\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M4.2 8.6L6.6 11L11 6.6\"/></mask><path mask=\"url(#note-light-normal-ck)\" fill=\"#1B1B1B\" d=\"M3.5 1H10L15 6V12A3 3 0 0 1 12 15H4A3 3 0 0 1 1 12V3.5A2.5 2.5 0 0 1 3.5 1Z\"/>\n</svg>\n","syncing":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"note-light-syncing-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#note-light-syncing-bd)\"><mask id=\"note-light-syncing-ck\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><path fill=\"none\" stroke=\"#000\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M4.2 8.6L6.6 11L11 6.6\"/></mask><path mask=\"url(#note-light-syncing-ck)\" fill=\"#1B1B1B\" d=\"M3.5 1H10L15 6V12A3 3 0 0 1 12 15H4A3 3 0 0 1 1 12V3.5A2.5 2.5 0 0 1 3.5 1Z\"/></g>\n  <path fill=\"none\" stroke=\"#1B1B1B\" stroke-width=\"1.5\" d=\"M14.6 12A2.6 2.6 0 1 1 12 9.4\"/><path fill=\"#1B1B1B\" d=\"M11.6 7.6L14.2 9.4L11.6 11.2Z\"/>\n</svg>\n","error":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"note-light-error-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#note-light-error-bd)\"><mask id=\"note-light-error-ck\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><path fill=\"none\" stroke=\"#000\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M4.2 8.6L6.6 11L11 6.6\"/></mask><path mask=\"url(#note-light-error-ck)\" fill=\"#1B1B1B\" d=\"M3.5 1H10L15 6V12A3 3 0 0 1 12 15H4A3 3 0 0 1 1 12V3.5A2.5 2.5 0 0 1 3.5 1Z\"/></g>\n  <circle cx=\"12\" cy=\"12\" r=\"3.2\" fill=\"#D92C2C\"/>\n</svg>\n"},"dark":{"normal":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <mask id=\"note-dark-normal-ck\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><path fill=\"none\" stroke=\"#000\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M4.2 8.6L6.6 11L11 6.6\"/></mask><path mask=\"url(#note-dark-normal-ck)\" fill=\"#FFFFFF\" d=\"M3.5 1H10L15 6V12A3 3 0 0 1 12 15H4A3 3 0 0 1 1 12V3.5A2.5 2.5 0 0 1 3.5 1Z\"/>\n</svg>\n","syncing":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"note-dark-syncing-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#note-dark-syncing-bd)\"><mask id=\"note-dark-syncing-ck\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><path fill=\"none\" stroke=\"#000\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M4.2 8.6L6.6 11L11 6.6\"/></mask><path mask=\"url(#note-dark-syncing-ck)\" fill=\"#FFFFFF\" d=\"M3.5 1H10L15 6V12A3 3 0 0 1 12 15H4A3 3 0 0 1 1 12V3.5A2.5 2.5 0 0 1 3.5 1Z\"/></g>\n  <path fill=\"none\" stroke=\"#FFFFFF\" stroke-width=\"1.5\" d=\"M14.6 12A2.6 2.6 0 1 1 12 9.4\"/><path fill=\"#FFFFFF\" d=\"M11.6 7.6L14.2 9.4L11.6 11.2Z\"/>\n</svg>\n","error":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"note-dark-error-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#note-dark-error-bd)\"><mask id=\"note-dark-error-ck\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><path fill=\"none\" stroke=\"#000\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M4.2 8.6L6.6 11L11 6.6\"/></mask><path mask=\"url(#note-dark-error-ck)\" fill=\"#FFFFFF\" d=\"M3.5 1H10L15 6V12A3 3 0 0 1 12 15H4A3 3 0 0 1 1 12V3.5A2.5 2.5 0 0 1 3.5 1Z\"/></g>\n  <circle cx=\"12\" cy=\"12\" r=\"3.2\" fill=\"#FF5A52\"/>\n</svg>\n"}}},"logbook":{"main":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"256\" height=\"256\" viewBox=\"0 0 256 256\">\n  <defs>\n    <linearGradient id=\"lb-cv\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"24\" x2=\"0\" y2=\"214\"><stop offset=\"0\" stop-color=\"#2F4C9A\"/><stop offset=\"1\" stop-color=\"#1B2C63\"/></linearGradient>\n    <linearGradient id=\"lb-pg\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"34\" x2=\"0\" y2=\"224\"><stop offset=\"0\" stop-color=\"#FFFFFF\"/><stop offset=\"1\" stop-color=\"#E3DED2\"/></linearGradient>\n    <linearGradient id=\"lb-rib\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"196\" x2=\"0\" y2=\"244\"><stop offset=\"0\" stop-color=\"#FF8A3D\"/><stop offset=\"1\" stop-color=\"#F2542D\"/></linearGradient>\n  </defs>\n\n  <path fill=\"url(#lb-rib)\" d=\"M114 196h28v48l-14-11-14 11z\"/>\n  <rect x=\"64\" y=\"34\" width=\"150\" height=\"190\" rx=\"20\" fill=\"url(#lb-pg)\"/>\n  <rect x=\"48\" y=\"24\" width=\"150\" height=\"190\" rx=\"20\" fill=\"url(#lb-cv)\"/>\n  <path fill=\"#000\" opacity=\".2\" d=\"M68 24h8v190h-8z\"/>\n  <rect x=\"162\" y=\"24\" width=\"14\" height=\"190\" fill=\"#121C3F\"/>\n  <rect x=\"88\" y=\"62\" width=\"54\" height=\"34\" rx=\"6\" fill=\"#F6F1E6\"/>\n  <path stroke=\"#1B2C63\" stroke-opacity=\".55\" stroke-width=\"4\" stroke-linecap=\"round\" d=\"M98 74H132M98 84H120\"/>\n</svg>\n","s16":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <linearGradient id=\"lb16\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"1\" x2=\"0\" y2=\"13\"><stop offset=\"0\" stop-color=\"#2F4C9A\"/><stop offset=\"1\" stop-color=\"#1B2C63\"/></linearGradient>\n  </defs>\n\n  <rect x=\"7\" y=\"13\" width=\"2\" height=\"3\" fill=\"#F8672F\"/>\n  <rect x=\"4\" y=\"2\" width=\"10\" height=\"12\" rx=\"1.5\" fill=\"#EDE8DC\"/>\n  <rect x=\"2\" y=\"1\" width=\"10\" height=\"12\" rx=\"1.5\" fill=\"url(#lb16)\"/>\n  <rect x=\"9\" y=\"1\" width=\"1\" height=\"12\" fill=\"#121C3F\"/>\n</svg>\n","s24":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n  <defs>\n    <linearGradient id=\"lb24\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"2\" x2=\"0\" y2=\"20\"><stop offset=\"0\" stop-color=\"#2F4C9A\"/><stop offset=\"1\" stop-color=\"#1B2C63\"/></linearGradient>\n  </defs>\n\n  <path fill=\"#F8672F\" d=\"M10 20h3v4l-1.5-1-1.5 1z\"/>\n  <rect x=\"6\" y=\"3\" width=\"15\" height=\"18\" rx=\"2\" fill=\"#EDE8DC\"/>\n  <rect x=\"4\" y=\"2\" width=\"15\" height=\"18\" rx=\"2\" fill=\"url(#lb24)\"/>\n  <rect x=\"15\" y=\"2\" width=\"2\" height=\"18\" fill=\"#121C3F\"/>\n  <rect x=\"7\" y=\"5\" width=\"5\" height=\"3\" rx=\".5\" fill=\"#F6F1E6\"/>\n</svg>\n","s32":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\">\n  <defs>\n    <linearGradient id=\"lb32\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"3\" x2=\"0\" y2=\"27\"><stop offset=\"0\" stop-color=\"#2F4C9A\"/><stop offset=\"1\" stop-color=\"#1B2C63\"/></linearGradient>\n  </defs>\n\n  <path fill=\"#F8672F\" d=\"M14 26h4v5l-2-1.5-2 1.5z\"/>\n  <rect x=\"8\" y=\"4\" width=\"19\" height=\"24\" rx=\"2.5\" fill=\"#EDE8DC\"/>\n  <rect x=\"6\" y=\"3\" width=\"19\" height=\"24\" rx=\"2.5\" fill=\"url(#lb32)\"/>\n  <rect x=\"20\" y=\"3\" width=\"2\" height=\"24\" fill=\"#121C3F\"/>\n  <rect x=\"10\" y=\"7\" width=\"7\" height=\"4\" rx=\"1\" fill=\"#F6F1E6\"/>\n</svg>\n","tray":{"light":{"normal":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <path fill=\"#1B1B1B\" fill-rule=\"evenodd\" d=\"M4.5 1H12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4.5A1.5 1.5 0 0 1 3 11.5v-9A1.5 1.5 0 0 1 4.5 1zM5 3v2h6V3z\"/><path fill=\"#1B1B1B\" d=\"M7 13h2v3l-1-.8-1 .8z\"/>\n</svg>\n","syncing":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"logbook-light-syncing-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#logbook-light-syncing-bd)\"><path fill=\"#1B1B1B\" fill-rule=\"evenodd\" d=\"M4.5 1H12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4.5A1.5 1.5 0 0 1 3 11.5v-9A1.5 1.5 0 0 1 4.5 1zM5 3v2h6V3z\"/><path fill=\"#1B1B1B\" d=\"M7 13h2v3l-1-.8-1 .8z\"/></g>\n  <path fill=\"none\" stroke=\"#1B1B1B\" stroke-width=\"1.5\" d=\"M14.6 12A2.6 2.6 0 1 1 12 9.4\"/><path fill=\"#1B1B1B\" d=\"M11.6 7.6L14.2 9.4L11.6 11.2Z\"/>\n</svg>\n","error":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"logbook-light-error-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#logbook-light-error-bd)\"><path fill=\"#1B1B1B\" fill-rule=\"evenodd\" d=\"M4.5 1H12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4.5A1.5 1.5 0 0 1 3 11.5v-9A1.5 1.5 0 0 1 4.5 1zM5 3v2h6V3z\"/><path fill=\"#1B1B1B\" d=\"M7 13h2v3l-1-.8-1 .8z\"/></g>\n  <circle cx=\"12\" cy=\"12\" r=\"3.2\" fill=\"#D92C2C\"/>\n</svg>\n"},"dark":{"normal":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <path fill=\"#FFFFFF\" fill-rule=\"evenodd\" d=\"M4.5 1H12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4.5A1.5 1.5 0 0 1 3 11.5v-9A1.5 1.5 0 0 1 4.5 1zM5 3v2h6V3z\"/><path fill=\"#FFFFFF\" d=\"M7 13h2v3l-1-.8-1 .8z\"/>\n</svg>\n","syncing":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"logbook-dark-syncing-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#logbook-dark-syncing-bd)\"><path fill=\"#FFFFFF\" fill-rule=\"evenodd\" d=\"M4.5 1H12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4.5A1.5 1.5 0 0 1 3 11.5v-9A1.5 1.5 0 0 1 4.5 1zM5 3v2h6V3z\"/><path fill=\"#FFFFFF\" d=\"M7 13h2v3l-1-.8-1 .8z\"/></g>\n  <path fill=\"none\" stroke=\"#FFFFFF\" stroke-width=\"1.5\" d=\"M14.6 12A2.6 2.6 0 1 1 12 9.4\"/><path fill=\"#FFFFFF\" d=\"M11.6 7.6L14.2 9.4L11.6 11.2Z\"/>\n</svg>\n","error":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"logbook-dark-error-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#logbook-dark-error-bd)\"><path fill=\"#FFFFFF\" fill-rule=\"evenodd\" d=\"M4.5 1H12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4.5A1.5 1.5 0 0 1 3 11.5v-9A1.5 1.5 0 0 1 4.5 1zM5 3v2h6V3z\"/><path fill=\"#FFFFFF\" d=\"M7 13h2v3l-1-.8-1 .8z\"/></g>\n  <circle cx=\"12\" cy=\"12\" r=\"3.2\" fill=\"#FF5A52\"/>\n</svg>\n"}}},"level":{"main":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"256\" height=\"256\" viewBox=\"0 0 256 256\">\n  <defs>\n    <linearGradient id=\"lv-p\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"16\" x2=\"0\" y2=\"240\"><stop offset=\"0\" stop-color=\"#3B4758\"/><stop offset=\"1\" stop-color=\"#18202B\"/></linearGradient>\n    <linearGradient id=\"lv-g\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"96\" x2=\"0\" y2=\"160\"><stop offset=\"0\" stop-color=\"#E4FA7A\"/><stop offset=\"1\" stop-color=\"#98CE2E\"/></linearGradient>\n  </defs>\n\n  <rect x=\"16\" y=\"16\" width=\"224\" height=\"224\" rx=\"52\" fill=\"url(#lv-p)\"/>\n  <rect x=\"40\" y=\"96\" width=\"176\" height=\"64\" rx=\"32\" fill=\"url(#lv-g)\"/>\n  <rect x=\"86\" y=\"104\" width=\"8\" height=\"48\" rx=\"4\" fill=\"#1C2430\" opacity=\".75\"/>\n  <rect x=\"162\" y=\"104\" width=\"8\" height=\"48\" rx=\"4\" fill=\"#1C2430\" opacity=\".75\"/>\n  <ellipse cx=\"128\" cy=\"120\" rx=\"24\" ry=\"14\" fill=\"#fff\"/>\n  <path fill=\"#fff\" opacity=\".35\" d=\"M72 104h112a24 24 0 0 1 20 10H52a24 24 0 0 1 20-10z\"/>\n</svg>\n","s16":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n\n  <rect width=\"16\" height=\"16\" rx=\"3.5\" fill=\"#222B37\"/>\n  <rect x=\"2\" y=\"5\" width=\"12\" height=\"6\" rx=\"3\" fill=\"#C6EC4E\"/>\n  <rect x=\"5\" y=\"6\" width=\"1\" height=\"4\" fill=\"#1C2430\"/>\n  <rect x=\"10\" y=\"6\" width=\"1\" height=\"4\" fill=\"#1C2430\"/>\n  <rect x=\"7\" y=\"6\" width=\"2\" height=\"2\" rx=\".5\" fill=\"#fff\"/>\n</svg>\n","s24":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n  <defs>\n    <linearGradient id=\"lv24\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"1\" x2=\"0\" y2=\"23\"><stop offset=\"0\" stop-color=\"#3B4758\"/><stop offset=\"1\" stop-color=\"#18202B\"/></linearGradient>\n  </defs>\n\n  <rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5\" fill=\"url(#lv24)\"/>\n  <rect x=\"3\" y=\"9\" width=\"18\" height=\"6\" rx=\"3\" fill=\"#C6EC4E\"/>\n  <rect x=\"7\" y=\"10\" width=\"1\" height=\"4\" fill=\"#1C2430\"/>\n  <rect x=\"16\" y=\"10\" width=\"1\" height=\"4\" fill=\"#1C2430\"/>\n  <rect x=\"10\" y=\"10\" width=\"4\" height=\"2\" rx=\"1\" fill=\"#fff\"/>\n</svg>\n","s32":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\">\n  <defs>\n    <linearGradient id=\"lv32\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"2\" x2=\"0\" y2=\"30\"><stop offset=\"0\" stop-color=\"#3B4758\"/><stop offset=\"1\" stop-color=\"#18202B\"/></linearGradient>\n  </defs>\n\n  <rect x=\"2\" y=\"2\" width=\"28\" height=\"28\" rx=\"7\" fill=\"url(#lv32)\"/>\n  <rect x=\"5\" y=\"12\" width=\"22\" height=\"8\" rx=\"4\" fill=\"#C6EC4E\"/>\n  <rect x=\"10\" y=\"13\" width=\"1\" height=\"6\" fill=\"#1C2430\"/>\n  <rect x=\"21\" y=\"13\" width=\"1\" height=\"6\" fill=\"#1C2430\"/>\n  <rect x=\"13\" y=\"13\" width=\"6\" height=\"3\" rx=\"1.5\" fill=\"#fff\"/>\n</svg>\n","tray":{"light":{"normal":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <path fill=\"#1B1B1B\" fill-rule=\"evenodd\" d=\"M4 4h8a4 4 0 0 1 0 8H4a4 4 0 0 1 0-8zm0 2a2 2 0 0 0 0 4h8a2 2 0 0 0 0-4z\"/><path fill=\"#1B1B1B\" d=\"M5 6h1v4H5zM10 6h1v4h-1zM7 6h2v2H7z\"/>\n</svg>\n","syncing":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"level-light-syncing-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#level-light-syncing-bd)\"><path fill=\"#1B1B1B\" fill-rule=\"evenodd\" d=\"M4 4h8a4 4 0 0 1 0 8H4a4 4 0 0 1 0-8zm0 2a2 2 0 0 0 0 4h8a2 2 0 0 0 0-4z\"/><path fill=\"#1B1B1B\" d=\"M5 6h1v4H5zM10 6h1v4h-1zM7 6h2v2H7z\"/></g>\n  <path fill=\"none\" stroke=\"#1B1B1B\" stroke-width=\"1.5\" d=\"M14.6 12A2.6 2.6 0 1 1 12 9.4\"/><path fill=\"#1B1B1B\" d=\"M11.6 7.6L14.2 9.4L11.6 11.2Z\"/>\n</svg>\n","error":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"level-light-error-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#level-light-error-bd)\"><path fill=\"#1B1B1B\" fill-rule=\"evenodd\" d=\"M4 4h8a4 4 0 0 1 0 8H4a4 4 0 0 1 0-8zm0 2a2 2 0 0 0 0 4h8a2 2 0 0 0 0-4z\"/><path fill=\"#1B1B1B\" d=\"M5 6h1v4H5zM10 6h1v4h-1zM7 6h2v2H7z\"/></g>\n  <circle cx=\"12\" cy=\"12\" r=\"3.2\" fill=\"#D92C2C\"/>\n</svg>\n"},"dark":{"normal":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <path fill=\"#FFFFFF\" fill-rule=\"evenodd\" d=\"M4 4h8a4 4 0 0 1 0 8H4a4 4 0 0 1 0-8zm0 2a2 2 0 0 0 0 4h8a2 2 0 0 0 0-4z\"/><path fill=\"#FFFFFF\" d=\"M5 6h1v4H5zM10 6h1v4h-1zM7 6h2v2H7z\"/>\n</svg>\n","syncing":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"level-dark-syncing-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#level-dark-syncing-bd)\"><path fill=\"#FFFFFF\" fill-rule=\"evenodd\" d=\"M4 4h8a4 4 0 0 1 0 8H4a4 4 0 0 1 0-8zm0 2a2 2 0 0 0 0 4h8a2 2 0 0 0 0-4z\"/><path fill=\"#FFFFFF\" d=\"M5 6h1v4H5zM10 6h1v4h-1zM7 6h2v2H7z\"/></g>\n  <path fill=\"none\" stroke=\"#FFFFFF\" stroke-width=\"1.5\" d=\"M14.6 12A2.6 2.6 0 1 1 12 9.4\"/><path fill=\"#FFFFFF\" d=\"M11.6 7.6L14.2 9.4L11.6 11.2Z\"/>\n</svg>\n","error":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n  <defs>\n    <mask id=\"level-dark-error-bd\"><rect width=\"16\" height=\"16\" fill=\"#fff\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"#000\"/></mask>\n  </defs>\n  <g mask=\"url(#level-dark-error-bd)\"><path fill=\"#FFFFFF\" fill-rule=\"evenodd\" d=\"M4 4h8a4 4 0 0 1 0 8H4a4 4 0 0 1 0-8zm0 2a2 2 0 0 0 0 4h8a2 2 0 0 0 0-4z\"/><path fill=\"#FFFFFF\" d=\"M5 6h1v4H5zM10 6h1v4h-1zM7 6h2v2H7z\"/></g>\n  <circle cx=\"12\" cy=\"12\" r=\"3.2\" fill=\"#FF5A52\"/>\n</svg>\n"}}}};
+const TITLES = {"square":"01 角尺勾","target":"02 测量标靶","beam":"03 工字钢","note":"04 折角便签","logbook":"05 施工日志本","level":"06 水平仪"};
+const PH = {
+  start: () => '<svg viewBox="0 0 24 24"><defs><linearGradient id="phw" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#48C6F7"/><stop offset="1" stop-color="#0B6DD6"/></linearGradient></defs><path fill="url(#phw)" d="M3 3h8.4v8.4H3zM12.6 3H21v8.4h-8.4zM3 12.6h8.4V21H3zM12.6 12.6H21V21h-8.4z"/></svg>',
+  search: (c) => '<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.2" fill="none" stroke="' + c + '" stroke-width="1.7"/><path d="M15.2 15.2L20 20" stroke="' + c + '" stroke-width="1.9" stroke-linecap="round"/></svg>',
+  folder: () => '<svg viewBox="0 0 24 24"><path fill="#E3A21A" d="M2 6.5A1.5 1.5 0 0 1 3.5 5h5.2l2 2h9.8A1.5 1.5 0 0 1 22 8.5V18a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 2 18z"/><path fill="#FFC83D" d="M2 10a1.5 1.5 0 0 1 1.5-1.5h17A1.5 1.5 0 0 1 22 10v8a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 2 18z"/></svg>',
+  browser: () => '<svg viewBox="0 0 24 24"><defs><linearGradient id="phb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#35C9A6"/><stop offset="1" stop-color="#1667D9"/></linearGradient></defs><circle cx="12" cy="12" r="9.5" fill="url(#phb)"/><path fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="1.6" d="M4.5 12h15M12 2.8c2.6 2.6 3.6 5.6 3.6 9.2s-1 6.6-3.6 9.2M12 2.8C9.4 5.4 8.4 8.4 8.4 12s1 6.6 3.6 9.2"/></svg>',
+  terminal: () => '<svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3" fill="#2E2F35"/><path d="M6.5 9l3 3-3 3" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.5 15.2h6" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  mail: () => '<svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2.5" fill="#1570D6"/><path d="M3.5 7.2l8.5 6 8.5-6" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>',
+  cal: () => '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2.5" fill="#fff" stroke="#C9CDD4"/><path fill="#E5484D" d="M3 6.5A2.5 2.5 0 0 1 5.5 4h13A2.5 2.5 0 0 1 21 6.5V9H3z"/><path fill="#555A64" d="M7 12h2.4v2.4H7zM10.8 12h2.4v2.4h-2.4zM14.6 12H17v2.4h-2.4zM7 15.8h2.4v2.4H7zM10.8 15.8h2.4v2.4h-2.4z"/></svg>',
+  settings: () => '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="none" stroke="#6E7580" stroke-width="3.4" stroke-dasharray="2.6 2.9"/><circle cx="12" cy="12" r="6" fill="#8B929C"/><circle cx="12" cy="12" r="2.6" fill="#E9EBEE"/></svg>',
+  photos: () => '<svg viewBox="0 0 24 24"><defs><linearGradient id="php" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#62B8FF"/><stop offset="1" stop-color="#2C7BE5"/></linearGradient></defs><rect x="2.5" y="4" width="19" height="16" rx="3" fill="url(#php)"/><circle cx="16.5" cy="8.7" r="1.8" fill="#FFE27A"/><path fill="#fff" fill-opacity=".92" d="M2.5 17l5.5-6 4.5 4.5 2.5-2.5 6.5 6V17.5A2.5 2.5 0 0 1 19 20H5.5a3 3 0 0 1-3-3z"/></svg>',
+  calc: () => '<svg viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="19" rx="2.5" fill="#3A3D45"/><rect x="6.5" y="5" width="11" height="4" rx="1" fill="#9FE3C8"/><path fill="#C9CDD4" d="M6.5 11h3v2.6h-3zM10.5 11h3v2.6h-3zM6.5 14.8h3v2.6h-3zM10.5 14.8h3v2.6h-3z"/><path fill="#F59E0B" d="M14.5 11h3v6.4h-3z"/></svg>',
+  notepad: () => '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2.5" fill="#EAF3FF" stroke="#8DB6EA"/><path d="M7.5 8h9M7.5 11.5h9M7.5 15h6" stroke="#3E7BD1" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  store: () => '<svg viewBox="0 0 24 24"><path fill="#2A6FDB" d="M4 8h16l-1 12H5z"/><path fill="none" stroke="#2A6FDB" stroke-width="1.7" d="M8.5 8V6.5a3.5 3.5 0 0 1 7 0V8"/><path fill="#fff" d="M9 11h2.6v2.6H9zM12.4 11H15v2.6h-2.6zM9 14.4h2.6V17H9zM12.4 14.4H15V17h-2.6z"/></svg>',
+  clock: () => '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.3" fill="#fff" stroke="#9AA1AC" stroke-width="1.4"/><path d="M12 6.8V12l3.4 2.2" fill="none" stroke="#2F3440" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  pc: () => '<svg viewBox="0 0 48 48"><rect x="4" y="7" width="40" height="27" rx="3" fill="#2E3440"/><rect x="6.5" y="9.5" width="35" height="22" rx="1.5" fill="#3C8CF0"/><path fill="#9CC8FF" d="M6.5 25l10-8 8 6 6-4 11 7v4H6.5z" opacity=".6"/><path fill="#C8CDD5" d="M19 34h10l1.5 6h-13z"/><rect x="13" y="39.5" width="22" height="3" rx="1.5" fill="#AEB4BE"/></svg>',
+  bin: () => '<svg viewBox="0 0 48 48"><path fill="#DDE7F2" fill-opacity=".85" stroke="#9FB2C8" stroke-width="1.2" d="M10 12h28l-3 30a3 3 0 0 1-3 2.7H16A3 3 0 0 1 13 42z"/><path stroke="#9FB2C8" stroke-width="1.2" d="M18 17l1 23M24 17v23M30 17l-1 23"/><rect x="8" y="8" width="32" height="5" rx="2" fill="#C6D3E2" stroke="#9FB2C8" stroke-width="1.2"/></svg>',
+  shortcut: () => '<svg viewBox="0 0 16 16"><rect x=".5" y=".5" width="15" height="15" rx="2" fill="#fff" stroke="#9AA0AA"/><path d="M5 12V9.5A3.5 3.5 0 0 1 8.5 6H11" fill="none" stroke="#1E6FD9" stroke-width="1.8"/><path fill="#1E6FD9" d="M10 3l3.6 3L10 9z"/></svg>',
+  chev: (c) => '<svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4" fill="none" stroke="' + c + '" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  wifi: (c) => '<svg viewBox="0 0 16 16"><path fill="none" stroke="' + c + '" stroke-width="1.2" stroke-linecap="round" d="M1.8 6.2a8.8 8.8 0 0 1 12.4 0M3.9 8.4a5.8 5.8 0 0 1 8.2 0M6 10.6a2.8 2.8 0 0 1 4 0"/><circle cx="8" cy="12.9" r="1" fill="' + c + '"/></svg>',
+  vol: (c) => '<svg viewBox="0 0 16 16"><path fill="none" stroke="' + c + '" stroke-width="1.2" stroke-linejoin="round" d="M2.5 6h2.3L8 3.3v9.4L4.8 10H2.5z"/><path fill="none" stroke="' + c + '" stroke-width="1.2" stroke-linecap="round" d="M10.4 6a2.8 2.8 0 0 1 0 4M12.3 4.3a5.3 5.3 0 0 1 0 7.4"/></svg>',
+  bat: (c) => '<svg viewBox="0 0 16 16"><rect x="1.6" y="4.6" width="11.4" height="6.8" rx="1.6" fill="none" stroke="' + c + '" stroke-width="1.2"/><rect x="3.2" y="6.2" width="6.4" height="3.6" rx=".6" fill="' + c + '"/><path d="M14.2 6.8v2.4" stroke="' + c + '" stroke-width="1.3" stroke-linecap="round"/></svg>',
+};
+const FG = { light: '#1B1B1B', dark: '#FFFFFF' };
+
+const dpr = window.devicePixelRatio || 1;
+// Windows scaling is a multiple of 25%; Firefox reports e.g. 1.7647 at 175%, so round to the Windows value for icon sizes
+const winScale = Math.max(1, Math.round(dpr * 4) / 4);
+let n = 0;
+function inst(svg) {
+  n++;
+  return svg
+    .replace(/id="([^"]+)"/g, (m, a) => 'id="' + a + '_' + n + '"')
+    .replace(/url\(#([^)]+)\)/g, (m, a) => 'url(#' + a + '_' + n + ')')
+    .replace(/<svg([^>]*?)\swidth="[^"]*"\s+height="[^"]*"/, '<svg$1');
+}
+function pick(d, devPx) {
+  if (devPx <= 16) return d.s16;
+  if (devPx <= 24) return d.s24;
+  if (devPx <= 32) return d.s32;
+  return d.main;
+}
+function render() {
+  const comp = document.getElementById('optComp').checked;
+  const sim = document.getElementById('optSim').checked;
+  const u = sim ? 1 / dpr : 1;
+  const ws = sim ? 1 : winScale;
+  document.documentElement.style.setProperty('--u', u + 'px');
+  document.querySelectorAll('.ic').forEach((el) => {
+    const v = el.dataset.v;
+    let css, devPx;
+    if (el.dataset.dev) { const N = +el.dataset.dev; css = comp ? N / dpr : N; devPx = comp ? N : N * dpr; }
+    else if (el.dataset.css) { css = +el.dataset.css; devPx = css * dpr; }
+    else { const s = +el.dataset.s; devPx = Math.round(s * ws); css = devPx / dpr; }
+    el.style.width = css + 'px';
+    el.style.height = css + 'px';
+    let svg;
+    if (v === 'app') svg = el.dataset.css ? DATA[el.dataset.k].main : pick(DATA[el.dataset.k], devPx);
+    else if (v === 'tray') svg = DATA[el.dataset.k].tray[el.dataset.t][el.dataset.st];
+    else svg = PH[el.dataset.ph](FG[el.dataset.th] || '#1B1B1B');
+    el.innerHTML = inst(svg);
+    if (v === 'app' && el.dataset.k) el.title = TITLES[el.dataset.k] + ' · ' + Math.round(devPx) + ' 设备像素';
+  });
+  snap();
+  document.getElementById('dprText').textContent = Math.round(winScale * 100) + '%';
+  document.getElementById('sizeText').textContent = sim
+    ? '模拟 100%：任务栏 24、开始菜单 32、桌面 48、托盘 16 像素，会用到 16/24/32 小图。'
+    : '按当前缩放，任务栏图标实际 ' + Math.round(24 * winScale) + ' 像素、开始菜单 ' + Math.round(32 * winScale) + '、桌面 ' + Math.round(48 * winScale) + '、托盘 ' + Math.round(16 * winScale) + '（' + (winScale > 1.25 ? '日常看到的多半是主图缩小，16/24/32 小图主要在 100% 缩放的屏幕上出现' : '会直接用到 16/24/32 小图') + '）。';
+}
+// align every icon to the device-pixel grid so small sizes are not blurred by sub-pixel positions
+function snap() {
+  const els = document.querySelectorAll('.ic');
+  els.forEach((el) => { el.style.transform = ''; });
+  requestAnimationFrame(() => {
+    els.forEach((el) => {
+      const r = el.getBoundingClientRect();
+      const x = (r.left + window.scrollX) * dpr, y = (r.top + window.scrollY) * dpr;
+      const dx = (Math.round(x) - x) / dpr, dy = (Math.round(y) - y) / dpr;
+      if (Math.abs(dx) > 0.001 || Math.abs(dy) > 0.001) el.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    });
+  });
+}
+document.getElementById('optComp').addEventListener('change', render);
+document.getElementById('optSim').addEventListener('change', render);
+let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(snap, 120); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(snap);
+render();
+</script>
+</body>
+</html>
