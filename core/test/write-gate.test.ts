@@ -6,7 +6,7 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,7 +20,6 @@ import {
 } from '../src/sync/write-gate.ts'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
-const OLD_DB = 'D:/CCSwitch/claude/site-windows/data/console.db'
 
 function mark(db: Db, key: string): void {
   db.run('INSERT INTO meta (k, v) VALUES (?, ?)', key, '1')
@@ -57,14 +56,23 @@ describe('写闸：四种库（存的是 dryRunOnly: false）', () => {
   })
 })
 
-function copyOldDb(dir: string): string {
-  assert.equal(existsSync(OLD_DB), true, `找不到老库，无法测导入标记：${OLD_DB}`)
-  const dest = join(dir, 'old.db')
-  copyFileSync(OLD_DB, dest)
-  for (const suf of ['-wal', '-shm'] as const) {
-    if (existsSync(OLD_DB + suf)) copyFileSync(OLD_DB + suf, dest + suf)
+function makeOldDb(dir: string): string {
+  const path = join(dir, 'old.db')
+  const db = openDb(path)
+  try {
+    /* 这里只验导入标记和写闸；五张空表足以走完正常与 soak 导入。
+     * 保留 SELECT / ORDER BY / WHERE 所需的最少列，不依赖任何真实旧库。 */
+    db.exec(`
+      CREATE TABLE items (id TEXT PRIMARY KEY);
+      CREATE TABLE timeline (id INTEGER PRIMARY KEY);
+      CREATE TABLE mobile_counterparts (local_item_id TEXT);
+      CREATE TABLE mobile_tombstones (item_id TEXT);
+      CREATE TABLE sync_outbox (id INTEGER PRIMARY KEY, delivered INTEGER);
+    `)
+  } finally {
+    db.close()
   }
-  return dest
+  return path
 }
 
 describe('导入器写下的标记', () => {
@@ -72,7 +80,7 @@ describe('导入器写下的标记', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cutover-import-'))
     try {
       const dest = join(dir, 'new.db')
-      execFileSync(process.execPath, ['core/import/import.mjs', copyOldDb(dir), dest], {
+      execFileSync(process.execPath, ['core/import/import.mjs', makeOldDb(dir), dest], {
         cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],
       })
       const db = openDb(dest, { readonly: true })
@@ -93,7 +101,7 @@ describe('导入器写下的标记', () => {
     const dir = mkdtempSync(join(tmpdir(), 'soak-import-'))
     try {
       const dest = join(dir, 'new.db')
-      execFileSync(process.execPath, ['core/import/import.mjs', copyOldDb(dir), dest, '--soak'], {
+      execFileSync(process.execPath, ['core/import/import.mjs', makeOldDb(dir), dest, '--soak'], {
         cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],
       })
       const db = openDb(dest, { readonly: true })

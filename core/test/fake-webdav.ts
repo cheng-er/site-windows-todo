@@ -8,7 +8,7 @@
  */
 
 import { createServer, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { listenOnFetchSafePort } from './safe-listen.ts'
 
 export interface FakeDav {
   baseUrl: string
@@ -80,8 +80,7 @@ export async function startFakeDav(): Promise<FakeDav> {
     })
   })
 
-  await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
-  const port = (server.address() as AddressInfo).port
+  const port = await listenOnFetchSafePort(server)
 
   return {
     baseUrl: `http://127.0.0.1:${port}`,

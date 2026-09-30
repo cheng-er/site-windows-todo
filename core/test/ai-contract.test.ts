@@ -13,7 +13,7 @@
 import { test, describe, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type Server, type IncomingHttpHeaders } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { listenOnFetchSafePort } from './safe-listen.ts'
 import {
   complete, probe, DEFAULT_TIMEOUTS, PROBE_PNG_BASE64, PROBE_MAX_TOKENS, DEFAULT_MAX_TOKENS,
   type AiConfig, type AiDeps, type CompleteRequest, type JsonSchema,
@@ -101,8 +101,7 @@ async function startFakeAi(): Promise<FakeAi> {
     })
   })
 
-  await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
-  const { port } = server.address() as AddressInfo
+  const port = await listenOnFetchSafePort(server)
   return {
     base: `http://127.0.0.1:${port}`,
     requests,
@@ -587,8 +586,7 @@ describe('失败分类', () => {
 
   test('端口上没有服务 → network', async () => {
     const tmp = createServer()
-    await new Promise<void>(r => tmp.listen(0, '127.0.0.1', r))
-    const { port } = tmp.address() as AddressInfo
+    const port = await listenOnFetchSafePort(tmp)
     await new Promise<void>(r => tmp.close(() => r()))
     const r = await complete(only(`http://127.0.0.1:${port}`, 'o'), ask())
     assert.equal(r.ok, false)

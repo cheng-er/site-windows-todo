@@ -83,8 +83,9 @@ before(async () => { dav = await startFakeDav() })
 after(async () => { await dav.close() })
 
 const DIR = 'n2-status'
+// 非超时用例沿用产品默认时限，避免并行启动争用把 HTTP 提前取消。
 const client = () => createWebdavClient({
-  baseUrl: dav.baseUrl, user: 'u', password: 'p', dir: DIR, retries: 0, timeoutMs: 2000,
+  baseUrl: dav.baseUrl, user: 'u', password: 'p', dir: DIR, retries: 0,
 })
 const davPath = (name: string) => `/${DIR}/${name}`
 
@@ -180,6 +181,8 @@ describe('N2 · 手机来源 SITE_ISSUE 的 status 不是摄取回声', () => {
     const second = await runSync(deps)
     const key = `${ID}|status`
 
+    assert.equal(first.outcome, 'SUCCESS', JSON.stringify(first.errors))
+    assert.equal(second.outcome, 'SUCCESS', JSON.stringify(second.errors))
     assert.ok(keysOf(first).includes(key))
     assert.ok(keysOf(second).includes(key), 'dry-run 不标 delivered，所以下一轮还在')
     assert.equal(first.pushed, false)

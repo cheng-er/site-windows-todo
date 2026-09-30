@@ -21,10 +21,11 @@ after(async () => { await dav.close() })
 
 const NOW = 1_800_000_000_000
 const DIR = 'sync'
+// 默认沿用产品 HTTP 时限；只有专门验超时的用例才传短时限。
 const client = (opts: { retries?: number; timeoutMs?: number } = {}) =>
   createWebdavClient({
     baseUrl: dav.baseUrl, user: 'u', password: 'p', dir: DIR,
-    retries: opts.retries ?? 0, timeoutMs: opts.timeoutMs ?? 2000,
+    retries: opts.retries ?? 0, timeoutMs: opts.timeoutMs,
   })
 
 const path = (name: string) => `/${DIR}/${name}`
