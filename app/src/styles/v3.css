@@ -25,7 +25,8 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
   padding: 22px 16px 18px; background: var(--side); border-right: 1px solid var(--rule);
 }
 .idx .ih { padding: 4px 8px 14px; font: 700 18px/1.4 var(--serif); }
-.idx-body { min-height: 0; overflow-y: auto; }
+/* 7-1：滚动区四周各让出 4px，焦点圈（外扩 2 + 线宽 2）不被裁 */
+.idx-body { min-height: 0; overflow-y: auto; padding: 4px; margin: -4px; }
 .idx .isec { margin: 20px 10px 6px; font-size: 12.5px; letter-spacing: .08em; color: var(--ink3); }
 .idx .ni {
   width: 100%; min-height: 38px; display: flex; align-items: center; gap: 10px;
@@ -43,10 +44,12 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 .idx .fold { margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 10px 6px 0; color: var(--ink3); font-size: 13px; }
 .mainwrap {
   flex: 1; min-width: 0; height: 100%; position: relative; display: flex;
-  justify-content: center; align-items: stretch; gap: 28px; padding: 28px 28px 0;
-  overflow-x: hidden; overflow-y: auto; scrollbar-width: none; background: var(--canvas);
+  /* 纵向不拉伸（修复单 12-1）：stretch 会把纸页锁成主区一屏高，长内容溢出纸页；
+     纸页的 min-height:100% 仍保证至少一屏，且随内容长高。 */
+  justify-content: center; align-items: flex-start; gap: 28px; padding: 28px 28px 0;
+  overflow-x: hidden; overflow-y: auto; background: var(--canvas);
+  padding-right: calc(28px - var(--sbw, 0px));
 }
-.mainwrap::-webkit-scrollbar { display: none; }
 .page-all .mainwrap { justify-content: flex-start; gap: 20px; }
 .sheet {
   width: min(720px, 100%); min-width: 0; min-height: 100%; flex: none;
@@ -62,7 +65,8 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
   background: var(--canvas); display: grid; place-items: center; color: var(--ink2);
 }
 .top-controls .tbtn { position: fixed; top: 20px; right: 24px; }
-.top-controls .expand-index { position: absolute; top: 0; left: 0; }
+/* 收起索引后的「展开这一栏」钉在窗口上，不随主区滚走（修复单 12-5）：68 图标栏 + 20。 */
+.top-controls .expand-index { position: fixed; top: 20px; left: 88px; }
 .sheet .listpane { display: block; overflow: visible; min-height: 0; background: transparent; }
 .sheet .listpane-head { padding: 0; border: 0; }
 .sheet .listpane-head h1, .sheet .page-head h1, .sheet .find-head h1 {
@@ -87,39 +91,105 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 .sheet .row { display: block; min-height: 38px; padding: 0 10px; margin: 0 -10px; border-radius: 10px; }
 .sheet .row-line { min-height: 38px; display: flex; align-items: center; gap: 12px; min-width: 0; }
 .sheet .row:hover { background: var(--hover); }
+.row[data-item-id], .idx .je, .idx .mg .d { cursor: pointer; }
 .sheet .row[aria-selected="true"], .sheet .row.checked { background: var(--selbg); }
 .sheet .row:focus-visible { box-shadow: none; }
 .sheet .row:focus-within { background: var(--hover); }
-.sheet .row-title { min-width: 0; flex: 1 1 auto; font-size: 15.5px; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sheet .row-meta { display: flex; align-items: center; gap: 6px; flex: none; margin: 0 0 0 auto; font-size: 12.5px; }
-.sheet .row-meta .c { height: 22px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: 999px; font-size: 12.5px; background: var(--chip); color: var(--ink2); white-space: nowrap; }
+/* 标题只占文字本身的宽，旗标紧跟其后（v3 .tx + .imp，修复单 1-2）；
+ * 行尾小标放不下时由 RowMeta 量宽收成「+N」，标题保底 45%（修复单 13-1）。 */
+.sheet .row-title { min-width: 0; flex: 0 1 auto; font-size: 15.5px; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet .row-meta { display: flex; align-items: center; gap: 6px; flex: none; min-width: 0; margin: 0 0 0 auto; font-size: 12.5px; }
+.sheet .row-meta .c { flex: none; }
+.sheet .row-meta .c > .cl { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sheet .row-meta .c.tags { max-width: 160px; }
+.sheet .row-meta .c.more { color: var(--ink3); border: 1px dashed var(--fline); background: transparent; font-variant-numeric: tabular-nums; }
+.sheet .row-meta { flex-wrap: nowrap; }
+/* 2-2：微软雅黑字身偏下，高度固定 22px 时底部垫 2px，字上移约 1px */
+.sheet .row-meta .c { height: 22px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 2px; border-radius: 999px; font-size: 12.5px; background: var(--chip); color: var(--ink2); white-space: nowrap; }
+/* 1-5：bell 图标路径自带左留白，往左收 2px */
+.sheet .row-meta .c > svg:first-child { margin-left: -2px; margin-bottom: -2px; }
 .sheet .row-meta .c.red { color: var(--red); background: var(--redbg); }
 .sheet .row-meta .c.green { color: var(--green); background: var(--greenbg); }
 /* 「提醒没回应」：琥珀是提醒/拿不准那一档（v3 用色约定），批次 6 */
 .sheet .row-meta .c.amber { color: var(--amber); background: var(--amberbg); }
-.sheet .row-box { width: 17px; height: 17px; flex: none; border: 1.5px solid var(--box); border-radius: 5px; display: grid; place-items: center; }
-.sheet .row-box svg { width: 14px; height: 14px; opacity: 0; }
-.sheet .row-box:hover svg, .sheet .row-box.is-done svg { opacity: 1; }
-.sheet .row-box.is-done { background: var(--btn); border-color: var(--btn); color: var(--btnfg); }
+/* 事项勾选框（v3 .bx）：列表、四象限、找回、详情标题共用这一套，详情只另设尺寸。
+ * 对勾是线条（xs 档描边 2.1），不能落回 svg 默认的黑色填充——那会画成一个三角（修复单 3-1）。 */
+.row-box {
+  width: 17px; height: 17px; flex: none; border: 1.5px solid var(--box); border-radius: 5px;
+  display: grid; place-items: center; color: var(--ink2);
+}
+.row-box svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.1; opacity: 0; }
+.row-box:hover svg, .row-box.is-done svg { opacity: 1; }
+.row-box.is-done { background: var(--btn); border-color: var(--btn); color: var(--btnfg); }
+.row-box:active { transform: scale(.9); }
 .sheet .row-check.pk { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 1.5px solid var(--box); display: grid; place-items: center; }
 .sheet .row-check.pk.on { background: var(--btn); border-color: var(--btn); }
-.sheet .row-menu { opacity: 0; width: 28px; height: 28px; flex: none; border-radius: 8px; }
-.sheet .row:hover .row-menu, .sheet .row:focus-within .row-menu { opacity: 1; }
-.sheet .row-flag { color: var(--amber); }
-.sheet .b, .sheet .tool, .sheet .btn, .sheet .set-group .segment button {
-  min-height: 32px; display: inline-flex; align-items: center; justify-content: center;
-  padding: 0 14px; border-radius: 999px; border: 1px solid var(--rule);
-  background: var(--sheet); color: var(--ink); font-size: 13.5px;
+/* ⋯ 浮在行右端、不占行宽（修复单 4-1）：平时透明，悬停/聚焦时带 hover 底盖住下面的小标。列表与四象限同一条。 */
+.sheet .row { position: relative; }
+.sheet .row-menu {
+  /* 对准第一行（38px 高的 row-line），带缩略图的行也不跑到中间去 */
+  position: absolute; right: 4px; top: 5px;
+  opacity: 0; width: 28px; height: 28px; display: grid; place-items: center;
+  border-radius: 8px; background: var(--hover); color: var(--ink2);
 }
-.sheet .b.pri, .sheet .btn.primary { background: var(--btn); color: var(--btnfg); border-color: transparent; }
-.sheet .b.sm { min-height: 28px; padding: 0 10px; font-size: 13px; }
-.sheet .btn.danger, .sheet .b.warn { color: var(--red); background: var(--sheet); }
+.sheet .row-menu:hover { color: var(--ink); background: var(--selbg); }
+.sheet .row:hover .row-menu, .sheet .row:focus-within .row-menu { opacity: 1; }
+.sheet .row-flag { display: grid; flex: none; margin-left: -4px; padding-top: 0; color: var(--amber); }
+/* 类型标记（v3 .ty，修复单 1-1）：问题红色，记录 --ink3 */
+.sheet .ty { display: grid; place-items: center; flex: none; color: var(--ink3); margin: 0 -4px; }
+.sheet .ty.p { color: var(--red); }
+/* 按钮（v3 .b，修复单 5-1）：只有三档——32 / .sm 28 / .lg 38，全部胶囊。
+ * .btn 是老组件的类名，并进同一套规则；.btn.danger 就是 .b.warn。全应用只此一处。 */
+.b, .btn {
+  height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
+  padding: 0 14px; border-radius: 999px; border: 1px solid var(--rule);
+  background: var(--sheet); color: var(--ink); font-size: 13.5px; white-space: nowrap;
+  transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast);
+}
+.b:hover, .btn:hover { background: var(--hover); border-color: var(--dim); }
+.b:active, .btn:active { background: var(--selbg); }
+.b:disabled, .btn:disabled { opacity: .45; cursor: default; pointer-events: none; }
+.b.pri, .btn.primary { background: var(--btn); color: var(--btnfg); border-color: transparent; }
+.b.pri:hover, .btn.primary:hover { background: color-mix(in srgb, var(--btn) 86%, var(--sheet)); }
+.b.pri:active, .btn.primary:active { background: color-mix(in srgb, var(--btn) 74%, var(--sheet)); }
+.b.ghost { background: none; border-color: transparent; color: var(--ink2); }
+.b.ghost:hover { background: var(--hover); color: var(--ink); border-color: transparent; }
+.b.ghost:active { background: var(--selbg); }
+.b.warn, .btn.danger { color: var(--red); }
+.b.ghost.warn:hover { color: var(--red); }
+.b.sm { height: 28px; padding: 0 10px; font-size: 13px; }
+.b.lg { height: 38px; padding: 0 18px; font-size: 14.5px; }
+
+/* 分段选择（v3 .sg，修复单 15-4）：胶囊轨道，选中那格用 --onbg 浮起。设置、详情、统计共用。 */
+.segment { display: inline-flex; flex-wrap: nowrap; gap: 2px; padding: 3px; border-radius: 999px; background: var(--chip); }
+.segment button {
+  height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px;
+  border: 0; border-radius: 999px; background: transparent; color: var(--ink2);
+  font-size: 13.5px; white-space: nowrap; transition: background var(--t-fast), color var(--t-fast);
+}
+.segment button:hover { color: var(--ink); background: color-mix(in srgb, var(--onbg) 55%, transparent); }
+.segment button:active { background: var(--onbg); }
+.segment button[aria-pressed="true"] { background: var(--onbg); color: var(--ink); box-shadow: var(--lift); }
 .sheet .frow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 14px; }
-.sheet .fb { min-height: 30px; display: inline-flex; align-items: center; gap: 4px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--rule); font-size: 13px; color: var(--ink2); }
-.sheet .fb.dash { border-style: dashed; color: var(--ink3); }
+.sheet .fb { height: 30px; display: inline-flex; align-items: center; gap: 4px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--rule); font-size: 13px; color: var(--ink2); white-space: nowrap; }
+.sheet .fb.dash { padding: 0 12px 0 9px; border-style: dashed; color: var(--ink3); }
+.sheet button.fb:hover { color: var(--ink); border-color: var(--dim); }
+.sheet button.fb:active { background: var(--selbg); }
 .sheet .newl { min-height: 42px; display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 0 12px 0 14px; border-radius: 12px; border: 1px dashed var(--fline); color: var(--ink3); }
 .sheet .newl input { min-width: 0; flex: 1; border: 0; background: transparent; }
 .sheet .newl kbd { margin-left: auto; }
+/* 焦点圈画在外层容器上的地方（新建行、找回搜索框），滚进视口时连外框和圈一起算（返工 r2 · F2）：
+ * App 在 focusin 时对容器 scrollIntoView({ block: 'nearest' })，这里留出圈的 4px 再加 4px 余量 */
+.sheet .newl, .find-search { scroll-margin: 8px; }
+/* 7-2：新建行聚焦时整个虚线框变成墨色实线 + 焦点圈，里面的输入框不再画直角框 */
+.sheet .newl input:focus-visible { outline: 0; }
+.sheet .newl:focus-within { border-style: solid; border-color: var(--ink); outline: 2px solid var(--ink); outline-offset: 2px; }
+/* 按键提示（v3 kbd，修复单 2-3） */
+kbd {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px;
+  border-radius: 5px; border: 1px solid var(--rule); border-bottom-width: 2px;
+  background: var(--sheet); color: var(--ink2); font: 11.5px/1 var(--sans);
+}
 .sheet .set-scroll, .sheet .stats-scroll, .sheet .cal-wrap { padding: 0; overflow: visible; }
 .sheet .set-scroll { display: flex; flex-direction: column; }
 .sheet #set-general { order: 0; }
@@ -132,37 +202,36 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 .sheet #set-danger { order: 7; }
 .sheet .set-group { scroll-margin-top: 24px; }
 .sheet .set-group > h2 { margin: 24px 0 7px; padding-bottom: 7px; border-bottom: 1px solid var(--rule); }
-.sheet .set-row { background: transparent; padding: 12px 0; border: 0; border-bottom: 1px solid var(--rule); }
-.sheet .set-group .segment { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--chip); }
-.sheet .set-group .segment button { min-height: 28px; border: 0; background: transparent; color: var(--ink2); }
-.sheet .set-group .segment button[aria-pressed="true"] { background: var(--onbg); color: var(--ink); box-shadow: var(--lift); }
 .sheet .toggle.on { background: var(--btn); }
-.sheet .cal-month { border-radius: 0; }
-.sheet .cal-cell { min-height: 100px; }
-.sheet .cal-cell-date { font-family: var(--serif); font-variant-numeric: tabular-nums; }
-.sheet .cal-today-dot { background: var(--btn); }
-.sheet .tile, .sheet .chart-card { background: transparent; border-color: var(--rule); }
 .find-search { display: flex; align-items: center; gap: 10px; margin-top: 22px; padding: 12px 16px; border-radius: 22px; border: 1px solid var(--fline); background: var(--field); box-shadow: var(--fshadow); }
 .find-search input { width: 100%; border: 0; background: transparent; outline: 0; font-size: 15px; }
 .find-search:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
 .find-search input:focus-visible { outline: 0; }
-.detail-backdrop { display: block; position: fixed; inset: 0; left: 68px; z-index: 9; background: var(--scrim); }
+.detail-backdrop { display: block; position: fixed; inset: 0; left: 68px; z-index: 9; background: var(--scrim); animation: fade-in var(--motion-state) var(--motion-standard); }
 .detail-host { width: 440px; flex: none; min-width: 0; }
-.detail-host.inline { position: relative; width: 440px; margin-top: 44px; }
-.detail-host.drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 10; box-shadow: -24px 0 60px -30px rgba(60, 40, 10, .35); }
+/* 并排详情吸顶，不跟列表滚走（修复单 12-2）：吸在窗口顶下 116px（主区上内边距 72 + 44），高一屏减 116。
+ * Chromium 的 sticky 偏移从滚动容器的内容框算起（已扣掉 72 的上内边距），所以 top 写 44，
+ * 写 116 实测会吸在 188、底部超出窗口 72px。 */
+.detail-host.inline {
+  position: sticky; top: 44px; width: 440px; height: calc(100vh - 116px);
+  align-self: flex-start; margin-top: 44px;
+}
+.detail-host.drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 10; box-shadow: var(--pop);
+  animation: drawer-in var(--motion-state) var(--motion-emphasized);
+}
+@keyframes drawer-in { from { transform: translateX(24px); opacity: 0; } }
 .detail-host .detailpane { width: 100%; height: 100%; min-width: 0; border: 0; border-radius: 6px 6px 0 0; background: var(--sheet); box-shadow: var(--shadow); }
 .detail-host.inline .detailpane { position: static; width: 100%; height: 100%; }
 .detail-host.drawer .detailpane { position: static; width: 100%; height: 100%; border-radius: 0; box-shadow: none; }
 .detail-host .detail-head { min-height: 52px; padding: 0 14px 0 28px; border: 0; }
+.detail-host .crumb { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink3); }
+.detail-host .detail-close { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--ink2); }
+.detail-host .detail-close:hover { background: var(--hover); color: var(--ink); }
+.detail-host .detail-close:active { background: var(--selbg); }
 .detail-host .detail-scroll { padding: 0 28px 16px; }
 .detail-host .detail-title { gap: 12px; padding: 0; align-items: flex-start; }
-.detail-host .detail-title .row-box {
-  width: 19px; height: 19px; flex: none; display: grid; place-items: center;
-  margin-top: 5px; border: 1.5px solid var(--box); border-radius: 5px;
-}
-.detail-host .detail-title .row-box svg { width: 14px; height: 14px; opacity: 0; }
-.detail-host .detail-title .row-box:hover svg, .detail-host .detail-title .row-box.is-done svg { opacity: 1; }
-.detail-host .detail-title .row-box.is-done { background: var(--btn); border-color: var(--btn); color: var(--btnfg); }
+.detail-host .detail-title .row-box { width: 19px; height: 19px; margin-top: 5px; }
 .detail-host .detail-title textarea {
   min-width: 0; padding: 0 2px; border: 1px solid transparent; border-radius: 3px;
   font: 600 19px/1.5 var(--sans); color: var(--ink);
@@ -181,8 +250,10 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
   display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px;
   font-size: 12px; color: var(--amber); background: var(--amberbg); white-space: nowrap;
 }
-.detail-host .pr .segment { display: flex; flex-wrap: nowrap; gap: 2px; }
-.detail-host .pr .segment button { min-height: 26px; padding: 0 7px; font-size: 13px; white-space: nowrap; }
+.detail-host .pr .segment button { height: 26px; padding: 0 10px; font-size: 13px; }
+.detail-host .pr .segment button svg { color: var(--amber); }
+/* 属性行前置图标（v3 .pr > svg） */
+.detail-host .pr > svg { color: var(--ink3); }
 .detail-host button.pr:hover { background: var(--hover); }
 .detail-host .dsec { margin-top: 16px; }
 .detail-host .dsec h4, .detail-host .detail-log summary {
@@ -190,12 +261,15 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
   font: 700 15px/1.5 var(--serif); color: var(--ink);
 }
 .detail-host .dsec h4 small { font: 400 13px/1 var(--sans); color: var(--ink3); }
-.detail-host .note-area { min-height: 64px; padding: 0; font-size: 14px; line-height: 1.7; color: var(--ink2); }
+.detail-host .note-area { min-height: 64px; padding: 0; font-size: 14px; line-height: 1.7; color: var(--ink2); resize: none; field-sizing: content; overflow: hidden; }
 .detail-host .photo-grid { padding: 0; }
-.detail-host .step-row { min-height: 30px; padding: 0; border: 0; font-size: 14.5px; }
+.detail-host .step-row { min-height: 30px; }
+.detail-host .step-row input { font-size: 13.5px; }
 .detail-host .detail-log summary { cursor: pointer; }
 .detail-host .timeline-entry { padding: 6px 0; }
-.detail-host .detail-foot .danger { color: var(--red); background: var(--sheet); }
+/* 详情底栏（v3 .dp-foot）：创建时间 + 右侧红字删除（修复单 14-4） */
+.detail-host .detail-foot { height: 52px; flex: none; padding: 0 16px 0 28px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--ink3); }
+.detail-host .detail-foot .b.warn { margin-left: auto; }
 @media (max-width: 1100px) {
   .sheet { padding-left: 36px; padding-right: 36px; }
   .sheet.wide { padding-left: 36px; padding-right: 36px; }
@@ -216,12 +290,13 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 .top-controls .seg button {
   height: 28px; padding: 0 12px; border-radius: 999px;
   font-size: 13.5px; color: var(--ink2);
-  display: inline-flex; align-items: baseline; gap: 4px;
+  display: inline-flex; align-items: center; gap: 4px;
 }
+.top-controls .seg button:hover { color: var(--ink); }
 .top-controls .seg button[aria-pressed="true"] {
   background: var(--onbg); color: var(--ink); box-shadow: var(--lift);
 }
-.top-controls .seg .ct { font-weight: 400; font-size: 12px; color: var(--ink3); }
+.top-controls .seg .ct { font-weight: 400; line-height: 1; margin-left: 1px; color: var(--ink3); }
 
 /* 「回到今天」压在纸页右上角（page-head 是页头块，右上即纸页右上）。 */
 .sheet .page-head { position: relative; }
@@ -253,7 +328,7 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 
 /* 「做完了」一行：勾 + 删除线、顿号连排（v3 .dn）。 */
 .sheet .dn { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13.5px; color: var(--ink3); }
-.sheet .dn svg { width: 14px; height: 14px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.6; }
+.sheet .dn svg { width: 14px; height: 14px; flex: none; stroke: currentColor; fill: none; stroke-width: 2.1; }
 .sheet .dn s { text-decoration-color: var(--box); }
 
 /* 「记录」小节标题：和「要做」同一级 */
@@ -294,7 +369,7 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 .idx .mg .d.o { color: var(--dim); }
 .idx .mg .d span { display: grid; place-items: center; }
 .idx .mg .d.t span {
-  width: 26px; height: 26px; border-radius: 50%;
+  width: 26px; height: 26px; border-radius: 50%; padding-bottom: 1px;
   background: var(--btn); color: var(--btnfg); font-weight: 600;
 }
 /* 正在看的那天描一圈琥珀线；和今天的实心点能叠用 */
@@ -315,11 +390,11 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 
 /* ── P1 批次 4 阶段 B：延期弹窗、延期记录；初验 4 处修 ─────────── */
 
-/* 索引栏滚动条：细的、跟主题配色，平时不显眼（初验 #2）。 */
-.idx-body { scrollbar-width: thin; scrollbar-color: var(--dim) transparent; }
-.idx-body::-webkit-scrollbar { width: 6px; }
-.idx-body::-webkit-scrollbar-track { background: transparent; }
-.idx-body::-webkit-scrollbar-thumb { background: var(--dim); border-radius: 3px; }
+/* 滚动条全应用一套（修复单 12-3）：细的、跟主题配色，平时不显眼。主区、索引栏、详情、弹层都是它。 */
+* { scrollbar-width: thin; scrollbar-color: var(--dim) transparent; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--dim); border-radius: 3px; }
 
 /* 右上角控件不压纸页（初验 #3 + 返工 r1）：控件固定在右上、占约 60px 高。
  * 宽纸页（统计等）在大窗口下也会伸到控件底下，所以纸页一律从控件下方起排。 */
@@ -331,8 +406,9 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 .cal-day.late { color: var(--amber); font-weight: 600; }
 
 /* 延期弹窗（v3 .dim/.dlg）：整窗遮罩居中，不压进纸页流。 */
-.dim { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(40, 30, 15, .28); }
-:root[data-theme="dark"] .dim { background: rgba(0, 0, 0, .55); }
+.dim { position: fixed; inset: 0; z-index: 45; display: grid; place-items: center; background: var(--scrim); animation: fade-in var(--t-fast); }
+/* 确认框（修复单 11-2）：和延期弹窗同一套 .dim > .dlg，只是窄一些 */
+.dlg.confirm { width: min(440px, calc(100vw - 48px)); }
 .dlg {
   width: min(600px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow-y: auto;
   padding: 28px 32px 24px; border-radius: 18px; background: var(--sheet); box-shadow: var(--pop);
@@ -362,15 +438,6 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 .dlg .cal-grid { margin-top: 10px; }
 .dlg .note { margin-top: 16px; font-size: 13px; color: var(--ink3); }
 .dlg .acts { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 20px; }
-.dlg .b {
-  height: 32px; display: inline-flex; align-items: center; justify-content: center;
-  gap: 6px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--rule);
-  background: var(--sheet); font-size: 13.5px; color: var(--ink); white-space: nowrap;
-}
-.dlg .b.pri { background: var(--btn); color: var(--btnfg); border-color: transparent; }
-.dlg .b.ghost { background: none; border-color: transparent; color: var(--ink2); }
-.dlg .b.lg { height: 38px; padding: 0 18px; font-size: 14.5px; }
-.dlg .b:disabled { opacity: .45; }
 
 /* 详情里的延期记录（v3 .dly）：宋体「截止 M/D → M/D」，下面是原因和说明。 */
 .detail-host .dly {
@@ -432,12 +499,11 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
  * 没有小标的行可用宽 = 行宽 − 勾选框 − 间距，所以操作钮（qops/row-menu）
  * 一律绝对定位浮在右侧、不进 flex 布局，否则隐形的按钮也在吃行宽。
  * 小标不吃 auto margin，放不下才从后往前收成「+N」（QRowMeta 量宽）。 */
-.sheet .qrow { min-height: 38px; padding: 0 8px; margin: 0 -8px; border-radius: 10px; position: relative; }
+.sheet .qrow { min-height: 38px; padding: 0 8px; margin: 0 -8px; border-radius: 10px; }
 .sheet .qrow .row-line { min-height: 38px; }
 .sheet .qrow .row-title { flex: 1 1 auto; min-width: 45%; }
 .sheet .qrow .qmeta { flex: 0 0 auto; min-width: 0; overflow: hidden; margin-left: 0; }
 .sheet .qrow .qmeta .c { flex: none; }
-.sheet .qrow .qmeta .c.more { color: var(--ink3); border: 1px dashed var(--fline); background: transparent; font-variant-numeric: tabular-nums; }
 .sheet .qrow[draggable="true"] { cursor: grab; }
 .sheet .qrow .mk2 { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--amber); margin-right: -4px; }
 /* 悬浮操作钮：浮在行右端，带 hover 底色遮住下面的小标（只在悬停/聚焦时可见） */
@@ -448,7 +514,6 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 }
 .sheet .qrow:hover .qops, .sheet .qrow:focus-within .qops { opacity: 1; }
 .sheet .qrow .qops .b { min-height: 24px; height: 24px; padding: 0 8px; font-size: 12.5px; }
-.sheet .qrow .row-menu { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
 @media (max-width: 900px) { .sheet .qrow .qops .b { display: none; } }
 
 /* ── 体检：收着是一行虚线框灰字，点开在纸页里展开（任务单 §3.1）── */
@@ -488,7 +553,8 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 }
 .sheet .find-filters .ch:hover { color: var(--ink); border-color: var(--dim); }
 .sheet .find-filters .ch.on { background: var(--onbg); color: var(--ink); box-shadow: var(--lift); }
-.sheet .find-filters .tl { display: inline-flex; align-items: center; gap: 8px; margin-left: 10px; font-size: 13.5px; color: var(--ink2); }
+/* 新页面补查 N-2：开关放在筛选行最右；窄的时候折到下一行也靠右，不再比左边多缩进 10px */
+.sheet .find-filters .tl { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-size: 13.5px; color: var(--ink2); }
 .sheet .tg {
   width: 38px; height: 22px; flex: none; position: relative;
   border-radius: 999px; background: var(--dim); border: 0; padding: 0;
@@ -522,8 +588,9 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 .sheet .notice .lk { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 
 .sheet .hg { margin-top: 14px; font-size: 12.5px; letter-spacing: .08em; color: var(--ink3); }
-.sheet .hit { display: flex; gap: 12px; margin: 2px -10px 0; padding: 9px 10px; border-radius: 12px; }
+.sheet .hit { position: relative; display: flex; gap: 12px; margin: 2px -10px 0; padding: 9px 10px; border-radius: 12px; }
 .sheet .hit:hover, .sheet .hit:focus-within { background: var(--hover); }
+.sheet .hit .row-menu { top: 8px; }
 .sheet .hit[aria-selected="true"] { background: var(--selbg); }
 .sheet .hit > .ty { margin-top: 4px; flex: none; color: var(--ink3); }
 .sheet .hit > .row-box { margin-top: 4px; }
@@ -537,5 +604,50 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 }
 .sheet .hit .m .c.red { color: var(--red); background: var(--redbg); }
 .sheet .hit mark { padding: 0 2px; border-radius: 3px; background: var(--mark); color: inherit; }
-.sheet .hit .row-menu { margin-top: 2px; }
 .sheet .hit:hover .row-menu, .sheet .hit:focus-within .row-menu { opacity: 1; }
+
+/* ══ 前端显示修复（P1）══════════════════════════════════════════ */
+
+/* 批量栏（v3 .bbar，修复单 15-1）：墨色胶囊，钉在窗口底部 26px、对准纸页中线。
+ * 中线由 BatchBar 量纸页后写进 style.left；量到之前按主区居中兜底。 */
+.bbar {
+  position: fixed; bottom: 26px; left: 50%; z-index: 5; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 2px; padding: 5px 6px 5px 18px; border-radius: 999px;
+  background: var(--btn); color: var(--btnfg); box-shadow: var(--pop); font-size: 14px; white-space: nowrap;
+}
+.bbar b { margin-right: 10px; font-weight: 600; }
+.bbar button { height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 11px; border-radius: 999px; color: inherit; }
+.bbar button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.bbar button:active { background: color-mix(in srgb, currentColor 24%, transparent); }
+/* 墨色焦点圈落在墨色栏上看不见，栏内改用栏的前景色 */
+.bbar :focus-visible { outline-color: currentColor; }
+.bbar .sep { width: 1px; height: 18px; margin: 0 4px; background: currentColor; opacity: .25; }
+/* 「完成 / 闭环」和它右边改状态的 ▾ 是一组 */
+.bbar .bbar-split { display: flex; align-items: center; }
+.bbar .bbar-split .caret { padding: 0 8px; margin-left: -4px; }
+.bbar .bbar-name { display: flex; align-items: center; gap: 2px; }
+.bbar .bbar-name input {
+  width: 120px; height: 28px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent); background: transparent; color: inherit;
+}
+.bbar .bbar-name input::placeholder { color: inherit; opacity: .55; }
+/* 紧凑态（返工 r2 · F1）：主区放不下整条栏时按钮只留图标（全名在 title / aria-label），模板名输入框缩窄 */
+.bbar.compact { padding-left: 14px; }
+.bbar.compact b { margin-right: 6px; }
+.bbar.compact button { padding: 0 9px; }
+.bbar.compact .lb { display: none; }
+.bbar.compact .bbar-name input { width: 88px; }
+/* 栏浮在列表上：列表底部让出栏的高度，滚到底时最后一行不被压住 */
+.sheet .listpane:has(> .bbar) { padding-bottom: 48px; }
+
+/* 用户明确要求减少动态时（修复单 10-2 挪到这里、补全）：不仅关 CSS，JS 的确认延时与列表 FLIP 也会旁路。 */
+@media (prefers-reduced-motion: reduce) {
+  .motion-detail-enter,
+  .row-box.motion-committing,
+  .row-box.motion-committing svg path,
+  .row-box.motion-reopening,
+  .row-box.motion-reopening svg { animation: none; }
+  .popover, .ctx-menu, .modal-backdrop, .toast, .viewer, .dim,
+  .detail-host.drawer, .detail-backdrop { animation: none; }
+  .row:active { transform: none; }
+}

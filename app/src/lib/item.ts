@@ -5,7 +5,7 @@ import { STATUS_LABEL } from '../types'
 import {
   businessDateTimeParts, businessReminderInstant, parseReminderInstant,
 } from '@core/domain/date.ts'
-import { addDays, addMonths, today } from './date'
+import { addDays, addMonths, dayLabel, md, today } from './date'
 
 let seq = 0
 const uid = () => `t${Date.now().toString(36)}${(seq++).toString(36)}`
@@ -13,6 +13,11 @@ const uid = () => `t${Date.now().toString(36)}${(seq++).toString(36)}`
 function push(item: Item, action: TimelineEntry['action'], content: string): TimelineEntry[] {
   return [...item.timeline, { id: uid(), atMs: Date.now(), action, content }]
 }
+
+/** 叫法（修复单 6-4）：待办说「完成」，问题说「闭环」；记录没有完成这个状态。
+ *  统计口径不变：闭环 = 待办做完 + 问题关掉。 */
+export type DoneWord = '完成' | '闭环'
+export const doneWord = (type: Item['type']): DoneWord => (type === 'SITE_ISSUE' ? '闭环' : '完成')
 
 export const repeatLabel = (r: RepeatRule): string =>
   r.kind === 'daily' ? '每天'
@@ -92,16 +97,12 @@ export function toggleMyDay(item: Item): Item {
   return { ...item, myDayDate: isInMyDay(item) ? undefined : today(), updatedAtMs: Date.now() }
 }
 
-const WEEK = '日一二三四五六'
-
-/** 安排日的短标签：`今天 9/30`、`明天 10/1`、`10月5日 周一`；没安排 → null。 */
+/** 安排日的短标签：今天 / 明天 / `10/5 周一`（修复单 6-1 统一写法）；没安排 → null。 */
 export function planLabel(d: string | undefined, t = today()): string | null {
   if (!d) return null
-  const md = `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
-  if (d === t) return `今天 ${md}`
-  if (d === addDays(t, 1)) return `明天 ${md}`
-  const w = new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))).getDay()
-  return `${Number(d.slice(5, 7))}月${Number(d.slice(8, 10))}日 周${WEEK[w]}`
+  if (d === t) return '今天'
+  if (d === addDays(t, 1)) return '明天'
+  return dayLabel(d, t)
 }
 
 /** 提醒落在哪个业务日；没有或解析不出 → null。 */
@@ -138,13 +139,11 @@ export function remindChip(item: Item, t = today()): string | null {
   const hm = `${p.hour}:${String(p.minute).padStart(2, '0')}`
   if (p.date === t) return hm
   if (p.date === addDays(t, 1)) return `明天 ${hm}`
-  return `${Number(p.date.slice(5, 7))}/${Number(p.date.slice(8, 10))} ${hm}`
+  return `${md(p.date, t)} ${hm}`
 }
 
-/** `9/28` 式短日期。 */
-export function md(d: string): string {
-  return `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
-}
+/** `9/28` 式短日期，跨年带年份（实现在 lib/date，这里转出去给老调用处用）。 */
+export { md }
 
 /* ── 延期（P1 批次 4 阶段 B，任务单 §3.5）──────────────────── */
 

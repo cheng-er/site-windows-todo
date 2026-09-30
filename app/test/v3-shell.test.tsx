@@ -392,7 +392,8 @@ describe('详情：宽、窄两种形态', () => {
     }
     expect(offenders).toEqual([])
     const v3 = readFileSync(join(process.cwd(), 'app', 'src', 'styles', 'v3.css'), 'utf8')
-    expect(v3).toMatch(/\.detail-host\.inline\s*\{[^}]*position:\s*relative;[^}]*width:\s*440px/)
+    /* 修复单 12-2：并排详情由 relative 改为 sticky 吸顶（不跟列表滚走）；宽度断言不变 */
+    expect(v3).toMatch(/\.detail-host\.inline\s*\{[^}]*position:\s*sticky;[^}]*width:\s*440px/)
     expect(v3).toMatch(/\.detail-host\.inline \.detailpane\s*\{[^}]*position:\s*static/)
   })
 

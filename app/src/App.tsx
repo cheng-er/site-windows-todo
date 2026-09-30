@@ -11,7 +11,7 @@ import { closable } from './types'
 import { setToday, today as todayKey } from './lib/date'
 import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
 import { ClientError } from '@core/client.ts'
-import { DOMAIN_LABEL, delayOf, isDelayPlan, isInMyDay, myDaySort, reminderDay, type DelayRecord, type DomainSel } from './lib/item'
+import { DOMAIN_LABEL, delayOf, doneWord, isDelayPlan, isInMyDay, myDaySort, reminderDay, type DelayRecord, type DomainSel } from './lib/item'
 import { isEmptyFilter, matches, type Filter } from './lib/filter'
 import { type Scenario } from './mock/data'
 import { type NetMode } from './lib/mock-transport'
@@ -46,6 +46,11 @@ import { dismissAllLayers, escDepth } from './lib/esc-stack'
 import { ItemMenu, SEP, type MenuAction } from './components/ItemMenu'
 import { type MenuAt } from './components/ItemRow'
 import { ConfirmDialog, Popover } from './components/Popover'
+import { installRingReveal } from './lib/focus-ring'
+
+/** 提示条是不是在报失败（修复单 8-2）：失败的左边红色，其余中性。
+ *  提示条的文案来自各处（备份、同步、保存……），统一按这几个词判断，只写这一处。 */
+const isFailureText = (text: string): boolean => /失败|没能|无法|出错|错误|不可用/.test(text)
 import { PlanPicker } from './components/pickers'
 import { DelayDialog, type DelayRequest } from './components/DelayDialog'
 import { PhotoViewer } from './components/PhotoViewer'
@@ -273,13 +278,44 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   useEffect(() => {
     const node = mainRef.current
     if (!node) return
-    const measure = () => setMainWidth(node.clientWidth || window.innerWidth - 68 - (hasIndex(page) && !indexCollapsed ? 236 : 0))
+    const measure = () => {
+      /* 主区的细滚动条（修复单 12-3）占的宽度从右内边距里让出去（v3.css 读 --sbw），
+       * 所以布局判断用含滚动条的外宽，结果和没有滚动条时一致。 */
+      const sbw = Math.max(0, node.offsetWidth - node.clientWidth)
+      node.style.setProperty('--sbw', `${sbw}px`)
+      setMainWidth((node.clientWidth && node.clientWidth + sbw) || window.innerWidth - 68 - (hasIndex(page) && !indexCollapsed ? 236 : 0))
+    }
     measure()
     window.addEventListener('resize', measure)
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     observer?.observe(node)
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
   }, [page, indexCollapsed])
+
+  /* 焦点圈画在外层容器上的输入框：拿到焦点时整块滚进视口（返工 r2 · F2，见 lib/focus-ring） */
+  useEffect(() => installRingReveal(document), [])
+
+  /* 设置索引的高亮跟着滚动走（修复单 7-4）：取纸页上方 30% 那条带里最靠下的一节。
+   * 各节在纸页里用 CSS order 排过序，所以按实际位置比，不按 DOM 顺序。 */
+  useEffect(() => {
+    const root = mainRef.current
+    if (page !== 'settings' || !root) return
+    const pick = () => {
+      const band = root.getBoundingClientRect().top + root.clientHeight * 0.3
+      let best: { key: string; top: number } | null = null
+      let first: { key: string; top: number } | null = null
+      for (const g of root.querySelectorAll<HTMLElement>('.set-group[id^="set-"]')) {
+        const top = g.getBoundingClientRect().top
+        const key = g.id.slice(4)
+        if (!first || top < first.top) first = { key, top }
+        if (top <= band && (!best || top > best.top)) best = { key, top }
+      }
+      const hit = best ?? first
+      if (hit) setSettingsSection(prev => (prev === hit.key ? prev : hit.key as SettingsSection))
+    }
+    root.addEventListener('scroll', pick, { passive: true })
+    return () => root.removeEventListener('scroll', pick)
+  }, [page])
 
   /* 后端在这里选。scenario / net 一变就换一个 —— 换的是 transport，
    * 组件一行不动，这是 §2.1 那个「renderer 只依赖一个接口」的直接好处。 */
@@ -855,13 +891,14 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     /* 记录（WORK_NOTE）不进闭环——整组状态动作都不出现，
      * 放一个灰掉的「标记完成」是拿假入口教育用户。 */
     if (!isNote) {
-      acts.push({ key: 'done', label: done ? '撤销闭环' : '标记完成',
+      const w = doneWord(it.type)
+      acts.push({ key: 'done', label: done ? `撤销${w}` : `标记${w}`,
         disabled: pending, disabledHint: pendingHint,
         run: () => act.toggleDone([it.id]) })
       if (!done) {
-        acts.push({ key: 'follow', label: '标记为待跟进',
+        acts.push({ key: 'follow', label: '改成跟进中',
           disabled: pending || it.status === 'FOLLOW_UP',
-          disabledHint: pending ? pendingHint : '已经是待跟进',
+          disabledHint: pending ? pendingHint : '已经是跟进中',
           run: () => act.setStatus([it.id], 'FOLLOW_UP') })
       }
       /* 加入/移出 = setPlanDate(今天/不安排)——和详情「安排日」同一条写路径；
@@ -1145,14 +1182,15 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       {confirmingItem && (
         <ConfirmDialog
           title="删除这一条？"
-          body="删除不可撤销，会同时从手机端移除。闭环则随时可以撤销——如果只是做完了，用圆圈就行。"
+          body="删除不可撤销，会同时从手机端移除。闭环则随时可以撤销——如果只是做完了，点左边的方框就行。"
           onConfirm={() => { setConfirmingItem(null); act.remove([confirmingItem]); setSelectedId(cur => cur === confirmingItem ? null : cur) }}
           onCancel={() => setConfirmingItem(null)}
         />
       )}
 
       <div className="toast-stack" role="status" aria-live="polite">
-        {toasts.map(t => <div key={t.id} className="toast">{t.text}</div>)}
+        {/* 失败的提示条左边红色，其余中性（修复单 8-2） */}
+          {toasts.map(t => <div key={t.id} className={`toast${isFailureText(t.text) ? ' err' : ''}`}>{t.text}</div>)}
       </div>
 
       {import.meta.env.DEV && (

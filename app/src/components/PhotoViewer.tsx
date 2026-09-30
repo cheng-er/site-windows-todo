@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Item } from '../types'
 import { TYPE_LABEL } from '../types'
 import { PhotoImage, PhotoThumb } from './PhotoImage'
+import { Icon } from './icons'
 import { pushEscape } from '../lib/esc-stack'
 
 const MIN_SCALE = 1
@@ -204,7 +205,7 @@ export function PhotoViewer({
           <button className="viewer-btn" onClick={exportPicked}>
             导出{picked.size ? ` ${picked.size} 张` : '这张'}
           </button>
-          <button className="viewer-btn" onClick={onClose} aria-label="关闭">✕</button>
+          <button className="viewer-btn icon" onClick={onClose} aria-label="关闭" title="关闭（Esc）"><Icon name="x" size="s" /></button>
         </div>
       </div>
 
@@ -220,7 +221,7 @@ export function PhotoViewer({
       >
         {n > 1 && (
           <button className="viewer-nav prev" onClick={e => { e.stopPropagation(); go(-1) }}
-            aria-label="上一张">‹</button>
+            aria-label="上一张"><Icon name="chevL" /></button>
         )}
         <div
           className="viewer-pan"
@@ -238,7 +239,7 @@ export function PhotoViewer({
         </div>
         {n > 1 && (
           <button className="viewer-nav next" onClick={e => { e.stopPropagation(); go(1) }}
-            aria-label="下一张">›</button>
+            aria-label="下一张"><Icon name="chev" /></button>
         )}
       </div>
 

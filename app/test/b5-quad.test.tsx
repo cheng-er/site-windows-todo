@@ -459,7 +459,9 @@ describe('四象限页', () => {
     test('终验 8.3：长标题改成「回传」并保存关闭详情，原行立即展开截止日（r4）', async () => {
       layout()
       const row = await fourChips(longTitle)
-      expect(labels(row)).toEqual(['+4'])
+      /* 修复单返工 r1（设计方定 Q-1 口径）：标题只保底 45%，不按自然宽度先占位——
+         长标题下放得下的截止日也必须显示。原断言 ['+4'] 锁的正是被否定的旧行为。 */
+      expect(labels(row)).toEqual([dueText(today())!.text, '+3'])
       await editTitle(row, '回传')
       await waitFor(() => expect(labels(row)).toEqual([dueText(today())!.text, '+3']))
     })
@@ -469,7 +471,8 @@ describe('四象限页', () => {
       const row = await fourChips('回传')
       expect(labels(row)).toEqual([dueText(today())!.text, '+3'])
       await editTitle(row, longTitle)
-      await waitFor(() => expect(labels(row)).toEqual(['+4']))
+      /* 返工 r1：同上，长标题不再把截止日挤掉（原断言 ['+4'] 与新口径冲突） */
+      await waitFor(() => expect(labels(row)).toEqual([dueText(today())!.text, '+3']))
     })
 
     test('窗口从 1024 放宽到 1440，原行展开提醒且保持截止日优先（r4）', async () => {
@@ -566,7 +569,8 @@ describe('四象限页', () => {
     expect(metaRule).toContain('margin-left: 0')
     /* 操作钮悬浮不占布局宽——否则「行宽 − 勾选框 − 间距」不成立 */
     expect(css.match(/\.qrow \.qops \{([^}]*)\}/)![1]!).toContain('position: absolute')
-    expect(css.match(/\.qrow \.row-menu \{([^}]*)\}/)![1]!).toContain('position: absolute')
+    /* 修复单 4-1：⋯ 的浮动规则提成列表与四象限共用的 .sheet .row-menu（.qrow 也是 .row） */
+    expect(css.match(/\.sheet \.row-menu \{([^}]*)\}/)![1]!).toContain('position: absolute')
 
     /* 没小标的行（催甲方…：无截止、不在今天、非 all 域）不渲染小标容器——
        标题的可用宽度 = 行宽 − 勾选框 − 间距，由 flex-grow 占满 */

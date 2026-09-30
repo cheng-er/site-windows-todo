@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CanonicalStatus, Item, IssueCategory, ItemDomain, Severity } from '../types'
 import type { ItemPatch } from '@core/domain/item.ts'
-import { businessDateTimeParts, formatBusinessDateTime } from '@core/domain/date.ts'
+import { businessDateTimeParts } from '@core/domain/date.ts'
 import { ISSUE_CATEGORIES, SEVERITY_LABEL, STATUS_LABEL, TYPE_LABEL, closable } from '../types'
-import { DOMAIN_LABEL, delayOf, isDelayDue, md, planLabel, repeatLabel, type DelayRecord } from '../lib/item'
-import { addDays, today } from '../lib/date'
-import { IconCheck } from './icons'
+import { DOMAIN_LABEL, delayOf, doneWord, isDelayDue, md, planLabel, repeatLabel, type DelayRecord } from '../lib/item'
+import { addDays, dayLabel, stampLabel, today } from '../lib/date'
+import { Icon, IconCheck } from './icons'
 import { CompletionButton, type CompletionHandle } from './CompletionButton'
 import { Popover, ConfirmDialog } from './Popover'
 import { DatePicker, PlanPicker, RepeatPicker, RemindPicker, dueLabel, remindLabel } from './pickers'
@@ -14,7 +14,11 @@ import { isComposing } from '../lib/ime'
 
 type PickerKind = 'due' | 'repeat' | 'remind' | 'plan'
 
-const stamp = formatBusinessDateTime
+/** 时间戳统一写成 `9/29 19:45`，跨年带年份（修复单 6-1） */
+const stamp = (ms: number): string => {
+  const p = businessDateTimeParts(ms)
+  return stampLabel(p.date, p.hour, p.minute)
+}
 
 /**
  * 文本框的本地草稿 —— **不要逐键写库**。
@@ -181,8 +185,9 @@ export function DetailPane({
     <section className="detailpane" aria-label="详情">
       {/* 顶条不参与 remount：类型标签 + 关闭按钮是稳定的，不该跟着切换动一次。 */}
       <div className="detail-head">
-        <span className="tag-chip">{TYPE_LABEL[item.type]}</span>
-        <button className="detail-close" onClick={onClose} aria-label="关闭详情" title="关闭详情（Esc）">✕</button>
+        {/* 面包屑（v3 .dp-top，修复单 5-4）：归属 › 类型 */}
+        <span className="crumb">{DOMAIN_LABEL[item.domain ?? 'work']}<Icon name="chev" size="xs" />{TYPE_LABEL[item.type]}</span>
+        <button className="detail-close" onClick={onClose} aria-label="关闭详情" title="关闭详情（Esc）"><Icon name="x" size="s" /></button>
       </div>
       {/* key=item.id：换一条就重挂整棵子树——
           草稿、弹层、确认框全部按条目归零，物理上杜绝「上一条的草稿写进这一条」。 */}
@@ -278,7 +283,7 @@ function DetailItem({
         <div className="detail-hero">
           <div className={`detail-title${done ? ' done' : ''}`}>
             {!isNote && (
-              <CompletionButton ref={completionRef} done={done} onToggle={onToggle} />
+              <CompletionButton ref={completionRef} done={done} onToggle={onToggle} word={doneWord(item.type)} />
             )}
             <textarea
               value={title.value}
@@ -304,12 +309,12 @@ function DetailItem({
               界面上不给假入口，旁边写明为什么 */}
           {item.type === 'SITE_ISSUE' ? (
             <div className="pr">
-              <span className="k">归属</span>
+              <Icon name="layout" size="s" /><span className="k">归属</span>
               <span className="v">工程<span className="hint"> · 问题一律归工程</span></span>
             </div>
           ) : (
             <div className="pr">
-              <span className="k">归属</span>
+              <Icon name="layout" size="s" /><span className="k">归属</span>
               <span className="v segment">
                 {(['work', 'daily'] as ItemDomain[]).map(d => (
                   <button key={d} aria-pressed={(item.domain ?? 'work') === d}
@@ -321,11 +326,11 @@ function DetailItem({
 
           {!isNote && (
             <div className="pr">
-              <span className="k">状态</span>
+              <Icon name="check" size="s" /><span className="k">状态</span>
               <span className="v segment">
                 {(['OPEN', 'FOLLOW_UP', 'DONE'] as CanonicalStatus[]).map(s => (
                   <button key={s} aria-pressed={item.status === s} onClick={() => { completionRef.current?.cancelPending(); onStatus(s) }}>
-                    {STATUS_LABEL[s]}
+                    {s === 'DONE' ? `已${doneWord(item.type)}` : STATUS_LABEL[s]}
                   </button>
                 ))}
               </span>
@@ -335,7 +340,7 @@ function DetailItem({
           {item.type === 'SITE_ISSUE' && (
             <>
               <div className="pr">
-                <span className="k">分类</span>
+                <Icon name="all" size="s" /><span className="k">分类</span>
                 <span className="v segment">
                   {ISSUE_CATEGORIES.map(c => (
                     <button key={c} aria-pressed={item.category === c}
@@ -344,7 +349,7 @@ function DetailItem({
                 </span>
               </div>
               <div className="pr">
-                <span className="k">严重度</span>
+                <Icon name="warn" size="s" /><span className="k">严重度</span>
                 <span className="v segment">
                   {(['high', 'mid', 'low'] as Severity[]).map(s => (
                     <button key={s} aria-pressed={item.severity === s}
@@ -361,12 +366,12 @@ function DetailItem({
           {!isNote && (
             <>
               <button className="pr" onClick={open('due')}>
-                <span className="k">截止</span>
+                <Icon name="due" size="s" /><span className="k">截止</span>
                 <span className={`v${item.dueAt ? '' : ' placeholder'}`}>{dueLabel(item.dueAt)}</span>
               </button>
 
               <button className="pr" onClick={open('remind')}>
-                <span className="k">提醒</span>
+                <Icon name="bell" size="s" /><span className="k">提醒</span>
                 <span className={`v${item.remindAt ? '' : ' placeholder'}`}>
                   {remindLabel(item.remindAt)}
                   {unanswered && <span className="mark-unans">提醒没回应</span>}
@@ -374,7 +379,7 @@ function DetailItem({
               </button>
 
               <button className="pr" onClick={open('plan')}>
-                <span className="k">安排日</span>
+                <Icon name="sun" size="s" /><span className="k">安排日</span>
                 <span className={`v${item.myDayDate ? '' : ' placeholder'}`}>
                   {planLabel(item.myDayDate) ?? '没安排'}
                 </span>
@@ -384,8 +389,8 @@ function DetailItem({
 
           {isNote && (
             <div className="pr">
-              <span className="k">日期</span>
-              <span className="v num">{item.businessDate.replace(/-/g, '/')}</span>
+              <Icon name="cal" size="s" /><span className="k">日期</span>
+              <span className="v num">{dayLabel(item.businessDate)}</span>
             </div>
           )}
           {/* ── 其余属性原样保留 ── */}
@@ -393,19 +398,19 @@ function DetailItem({
             <>
             {!isNote && (
               <div className="pr">
-                <span className="k">优先级</span>
+                <Icon name="flag" size="s" /><span className="k">优先级</span>
                 <span className="v segment">
                   <button aria-pressed={item.priority !== 'high'}
                     onClick={() => onPatch({ priority: 'normal' }, '修改优先级')}>普通</button>
                   <button aria-pressed={item.priority === 'high'}
-                    onClick={() => onPatch({ priority: 'high' }, '修改优先级')}>⚑ 高</button>
+                    onClick={() => onPatch({ priority: 'high' }, '修改优先级')}><Icon name="flagF" size="xs" />高</button>
                 </span>
               </div>
             )}
 
             {item.type === 'WORK_TASK' && (
               <button className="pr" onClick={open('repeat')}>
-                <span className="k">重复</span>
+                <Icon name="repeat" size="s" /><span className="k">重复</span>
                 <span className={`v${item.repeat ? '' : ' placeholder'}`}>
                   {item.repeat ? repeatLabel(item.repeat) : '不重复'}
                 </span>
@@ -414,8 +419,8 @@ function DetailItem({
 
             {!isNote && (
               <div className="pr">
-                <span className="k">日期</span>
-                <span className="v num">{item.businessDate.replace(/-/g, '/')}</span>
+                <Icon name="cal" size="s" /><span className="k">日期</span>
+                <span className="v num">{dayLabel(item.businessDate)}</span>
               </div>
             )}
             </>
@@ -449,7 +454,7 @@ function DetailItem({
               </div>
             ))}
             <div className="step-row">
-              <span className="step-box add" aria-hidden="true" />
+              <span className="step-add" aria-hidden="true"><Icon name="plus" size="xs" /></span>
               <input
                 placeholder="添加步骤"
                 onKeyDown={e => {
@@ -507,7 +512,8 @@ function DetailItem({
       <div className="detail-foot">
         <span className="num">创建于 {stamp(item.createdAtMs)}</span>
         {(title.pending || note.pending) && <span className="draft-pending">有未保存的修改</span>}
-        <button className="danger" onClick={() => setConfirming(true)} aria-label="删除">🗑 删除</button>
+        {/* v3 .dp-foot：红色文字按钮（修复单 1-4、14-4） */}
+        <button className="b ghost warn" onClick={() => setConfirming(true)} aria-label="删除"><Icon name="trash" size="xs" />删除</button>
       </div>
 
       {picker?.kind === 'due' && (

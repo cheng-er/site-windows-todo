@@ -132,46 +132,45 @@ export function StatsView({ items, domainLabel, delays = [] }: {
   const wMax = Math.max(1, ...s.weeks.flatMap(w => [w.created, w.closed]))
   const lastIdx = s.weeks.length - 1
 
+  /* 版式照 v3（修复单 15-3、15-5）：KPI 是细线分隔的一行、宋体大数字；图不套框，
+   * 分组靠留白和细线；近 8 周走势紧跟 KPI；看图 / 看表是标题同一行的分段选择。 */
   return (
     <main className="listpane statsview">
-      <div className="listpane-head">
-        <div className="listpane-head-top">
-          <div>
-            <h1>统计</h1>
-            <div className="sub">{domainLabel ? `${domainLabel} · ` : ''}全部事项概览</div>
-          </div>
-          <div className="head-tools">
-            <button className="tool" aria-pressed={tableView} onClick={() => setTableView(v => !v)}>
-              {tableView ? '看图' : '看表'}
-            </button>
-          </div>
+      <header className="page-head">
+        <div className="eye">{domainLabel ? `${domainLabel} · ` : ''}全部事项概览</div>
+        <div className="calh">
+          <h1>统计</h1>
+          <span className="segment" role="group" aria-label="展示方式">
+            <button type="button" aria-pressed={!tableView} onClick={() => setTableView(false)}>看图</button>
+            <button type="button" aria-pressed={tableView} onClick={() => setTableView(true)}>看表</button>
+          </span>
         </div>
-      </div>
+      </header>
 
       <div className="stats-scroll">
-        {/* ── 统计瓦片：一个数就是一个数，不画图 ── */}
-        <div className="tiles">
-          <div className="tile">
-            <div className="tile-value num">{s.rate}<span className="tile-unit">%</span></div>
-            <div className="tile-label">闭环率</div>
-            <div className="tile-sub num">{s.done} / {s.done + s.open}</div>
+        {/* ── KPI：一个数就是一个数，不画图 ── */}
+        <div className="kpi">
+          <div>
+            <div className="k">闭环率</div>
+            <div className="v num">{s.rate}<small>%</small></div>
+            <div className="d num">{s.done} / {s.done + s.open}</div>
           </div>
-          <div className="tile">
-            <div className="tile-value num">{s.open}</div>
-            <div className="tile-label">未闭环</div>
+          <div>
+            <div className="k">未闭环</div>
+            <div className="v num">{s.open}</div>
           </div>
-          <div className={`tile${s.overdue ? ' alert' : ''}`}>
-            <div className="tile-value num">{s.overdue}</div>
-            <div className="tile-label">已逾期</div>
-            {s.overdue > 0 && <div className="tile-sub">需要处理</div>}
+          <div>
+            <div className="k">已逾期</div>
+            <div className={`v num${s.overdue ? ' red' : ''}`}>{s.overdue}</div>
+            {s.overdue > 0 && <div className="d">需要处理</div>}
           </div>
-          <div className="tile">
-            <div className="tile-value num">{s.newThisWeek}</div>
-            <div className="tile-label">近 7 天新增</div>
+          <div>
+            <div className="k">近 7 天新增</div>
+            <div className="v num">{s.newThisWeek}</div>
           </div>
-          <div className="tile">
-            <div className="tile-value num">{s.closedThisWeek}</div>
-            <div className="tile-label">近 7 天闭环</div>
+          <div>
+            <div className="k">近 7 天闭环</div>
+            <div className="v num">{s.closedThisWeek}</div>
           </div>
         </div>
 
@@ -179,33 +178,27 @@ export function StatsView({ items, domainLabel, delays = [] }: {
           <section className="chart-card">
             <h2 className="chart-title">数据表</h2>
             <table className="stats-table">
-              <caption>与上方图表同源，供读屏与复制粘贴用</caption>
+              <caption>与图表同源，供读屏与复制粘贴用</caption>
               <thead><tr><th>维度</th><th>项</th><th className="num">数量</th></tr></thead>
               <tbody>
+                {s.weeks.map(w => (
+                  <tr key={`w${w.label}`}><td>周（{w.label} 起）</td><td>新增 / 闭环</td>
+                    <td className="num">{w.created} / {w.closed}</td></tr>
+                ))}
                 {s.byCategory.map(b => (
                   <tr key={`c${b.key}`}><td>问题分类</td><td>{b.label}</td><td className="num">{b.value}</td></tr>
                 ))}
                 {s.bySeverity.map(b => (
                   <tr key={`s${b.key}`}><td>严重度</td><td>{b.label}</td><td className="num">{b.value}</td></tr>
                 ))}
-                {s.weeks.map(w => (
-                  <tr key={`w${w.label}`}><td>周（{w.label} 起）</td><td>新增 / 闭环</td>
-                    <td className="num">{w.created} / {w.closed}</td></tr>
+                {s.byDelayReason.map(b => (
+                  <tr key={`d${b.key}`}><td>延期原因（近 30 天）</td><td>{b.label}</td><td className="num">{b.value}</td></tr>
                 ))}
               </tbody>
             </table>
           </section>
         ) : (
           <>
-            <HBars title="问题按分类" bars={s.byCategory}
-              note={`共 ${s.issuesTotal} 条问题。分类是必填项，会同步到手机。`} />
-            <HBars title="问题按严重度" bars={s.bySeverity}
-              note="严重度只存在这台电脑上，不同步到手机。" />
-            {/* 延期原因（§3.5）：本地审计口径——记录不同步，所以这里明说在哪台机器上 */}
-            <HBars title={`延期原因（近 30 天 ${s.delayTotal} 次）`} bars={s.byDelayReason}
-              emptyText="近 30 天没有延期"
-              note="只写了说明、没选快捷项的算进「其他」。延期记录只存在这台电脑上。" />
-
             {/* ── 两序列：图例常驻 + 固定左右顺序 + hover 读数，不靠颜色单打 ── */}
             <section className="chart-card">
               <div className="chart-head">
@@ -236,6 +229,15 @@ export function StatsView({ items, domainLabel, delays = [] }: {
                 只给最后一周标数，其余悬停可读——每根都标会把图糊死。
               </div>
             </section>
+
+            <HBars title="问题按分类" bars={s.byCategory}
+              note={`共 ${s.issuesTotal} 条问题。分类是必填项，会同步到手机。`} />
+            <HBars title="问题按严重度" bars={s.bySeverity}
+              note="严重度只存在这台电脑上，不同步到手机。" />
+            {/* 延期原因（§3.5）：本地审计口径——记录不同步，所以这里明说在哪台机器上 */}
+            <HBars title={`延期原因（近 30 天 ${s.delayTotal} 次）`} bars={s.byDelayReason}
+              emptyText="近 30 天没有延期"
+              note="只写了说明、没选快捷项的算进「其他」。延期记录只存在这台电脑上。" />
           </>
         )}
       </div>

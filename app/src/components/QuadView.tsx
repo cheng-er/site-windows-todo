@@ -10,16 +10,17 @@
  * 重要且紧急超 5 件），没有 AI——这是任务单的明确排除项。
  * 「不用」/「今天不再显示」记内存，按天过期，不落盘。 */
 
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import type { Item, Priority } from '../types'
 import { dueText, today } from '../lib/date'
-import { DOMAIN_LABEL, isInMyDay, myDaySort, quadrant, remindChip, type DomainSel } from '../lib/item'
+import { DOMAIN_LABEL, doneWord, isInMyDay, myDaySort, quadrant, remindChip, type DomainSel } from '../lib/item'
 import {
   checkupDismissed, checkupHiddenToday, dismissCheckup, hideCheckupToday,
-  fitCount, quadCheckup, QUAD_WARN_LIMIT, type CheckupItem,
+  quadCheckup, QUAD_WARN_LIMIT, type CheckupItem,
 } from '../lib/quad'
 import { CompletionButton } from './CompletionButton'
 import { Icon } from './icons'
+import { RowMeta, type MetaChip } from './RowMeta'
 import { Popover } from './Popover'
 import { PlanPicker } from './pickers'
 import type { MenuAt } from './ItemRow'
@@ -36,93 +37,7 @@ type QN = keyof typeof CELL_META
 const colOf = (q: QN): 'urgent' | 'calm' => (q === 1 || q === 3 ? 'urgent' : 'calm')
 
 /* ── 行小标（返工 r1＋终验 D4）：顺序钉死——截止日、提醒、其余。
- * 放不下的从后往前收成一枚「+N」：先消失的永远不能是截止/提醒。
- * 标题保 min-width:45%，小标按行宽预算折叠，徽标自身不参与收缩。
- * 首渲量每枚小标的 offsetWidth 累加（offsetWidth 不依赖 offsetParent），
- * 之后按容器实际宽度决定露出几个；折叠内容进 +N 的 title，不丢信息。 */
-interface MetaChip { key: string; cls?: string; label: string; icon?: 'bell' }
-
-function QRowMeta({ chips, rowContent }: { chips: MetaChip[]; rowContent: string }) {
-  const ref = useRef<HTMLSpanElement>(null)
-  const widths = useRef<number[]>([])
-  /* 行内容变了就作废旧 fit，先全放再量；只改标题时行宽可能完全不变，
-     不能指望 ResizeObserver 代替内容依赖（终验 8.3）。 */
-  const [fit, setFit] = useState<{ sig: string; n: number } | null>(null)
-  const sig = JSON.stringify([rowContent, chips])
-  const shown = fit?.sig === sig ? Math.min(fit.n, chips.length) : chips.length
-
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const measure = () => {
-      const row = el.parentElement
-      if (!row) return
-      const cs = [...el.querySelectorAll<HTMLElement>('.c:not(.more)')]
-      if (cs.length === chips.length) widths.current = cs.map(c => c.offsetWidth)
-      /* 宽度全 0 = 没有真布局（jsdom/隐藏）→ 全放不折叠 */
-      if (!widths.current.length || widths.current.every(w => w === 0)) return
-      /* 不能把当前已折叠的 qmeta 宽度作为预算，否则无法再展开。
-       * 正确预算 = 行宽 − 标题占位（保底 45%，内容更长按实际）− 其余
-       * 在流兄弟 − 行 gap。 */
-      const rowW = row.clientWidth
-      const rowStyle = getComputedStyle(row)
-      const rowGap = parseFloat(rowStyle.columnGap || rowStyle.gap) || 12
-      const inFlow = ([...row.children] as HTMLElement[])
-        .filter(c => c !== el && getComputedStyle(c).position !== 'absolute')
-      /* 标题占多少：flex 撑满的盒宽不是内容宽（scrollWidth 跟着盒走），
-       * 临时摘掉 flex 量自然宽——min-width:45% 仍在，量到的就是
-       * max(内容宽, 45%)，正是小标要绕开的占位。同步读写不闪屏。 */
-      const titleEl = inFlow.find(c => c.classList.contains('row-title'))
-      let titleHold = rowW * 0.45
-      if (titleEl) {
-        const prev = titleEl.style.flex
-        titleEl.style.flex = 'none'
-        titleHold = Math.max(titleEl.offsetWidth, titleHold)
-        titleEl.style.flex = prev
-      }
-      const others = inFlow
-        .filter(c => !c.classList.contains('row-title'))
-        .reduce((s, c) => s + c.offsetWidth, 0)
-      /* 同步量徽标真宽，不用估值；尚未折叠时也要预留完整「+N」。
-         临时探针不进布局，量完立即移除，不影响 React 管理的子节点。 */
-      const probe = document.createElement('span')
-      probe.className = 'c more'
-      probe.textContent = `+${chips.length}`
-      probe.style.position = 'absolute'
-      probe.style.visibility = 'hidden'
-      el.appendChild(probe)
-      const moreW = probe.offsetWidth
-      probe.remove()
-      const fixed = others + rowGap * inFlow.length
-      /* 长标题可以省略，但不能把徽标挤裁；标题的 45% 保底仍优先。 */
-      titleHold = Math.min(titleHold, Math.max(rowW * 0.45, rowW - fixed - moreW))
-      const metaStyle = getComputedStyle(el)
-      const metaGap = parseFloat(metaStyle.columnGap || metaStyle.gap) || 6
-      const n = fitCount(widths.current, rowW - titleHold - fixed, metaGap, moreW)
-      setFit(prev => prev?.sig === sig && prev.n === n ? prev : { sig, n })
-    }
-    measure()
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
-    if (ro && el.parentElement) ro.observe(el.parentElement)
-    window.addEventListener('resize', measure)
-    return () => { ro?.disconnect(); window.removeEventListener('resize', measure) }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 行内容及 chips 的语义变更由 sig 表达
-  }, [sig])
-
-  if (!chips.length) return null
-  return (
-    <span className="row-meta qmeta" ref={ref}>
-      {chips.slice(0, shown).map(c => (
-        <span key={c.key} className={c.cls ? `c ${c.cls}` : 'c'}>
-          {c.icon === 'bell' && <Icon name="bell" size="xs" />}{c.label}
-        </span>
-      ))}
-      {shown < chips.length && (
-        <span className="c more" title={chips.slice(shown).map(c => c.label).join('、')}>+{chips.length - shown}</span>
-      )}
-    </span>
-  )
-}
+ * 放不下的从后往前收成一枚「+N」。量宽折叠与列表行共用 RowMeta（修复单 13-1）。 */
 
 const menuAt = (e: React.MouseEvent | React.KeyboardEvent): MenuAt => {
   if ('clientX' in e && (e.clientX || e.clientY)) return { x: e.clientX, y: e.clientY }
@@ -221,13 +136,13 @@ export function QuadView({
             follow={it.status === 'FOLLOW_UP'}
             onToggle={() => onToggle(it.id)}
             tabIndex={-1}
-            title={it.status === 'FOLLOW_UP' ? '跟进中 · 点击闭环' : '标记完成'}
+            word={doneWord(it.type)}
           />
           {it.type === 'SITE_ISSUE' && (
             <span className="ty p" title="问题" role="img" aria-label="问题"><Icon name="warn" size="s" /></span>
           )}
           <div className="row-title" title={it.text}>{it.text}</div>
-          <QRowMeta rowContent={JSON.stringify([
+          <RowMeta className="row-meta qmeta" rowContent={JSON.stringify([
             it.text, it.type, it.status, it.domain, it.dueAt, it.remindAt, it.myDayDate, marked.has(it.id),
           ])} chips={(() => {
             /* 顺序钉死：截止日 → 提醒 → 其余（今天做、归属）。

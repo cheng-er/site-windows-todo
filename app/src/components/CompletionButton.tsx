@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { motionDuration, prefersReducedMotion } from '../lib/motion'
 import { IconCheck } from './icons'
+import type { DoneWord } from '../lib/item'
 
 type Intent = 'complete' | 'reopen'
 
@@ -19,7 +20,9 @@ export const CompletionButton = forwardRef<CompletionHandle, {
   title?: string
   /** 列表行里传 -1：整行才是 tab 停靠点，勾选框靠 Enter/菜单/详情触达 */
   tabIndex?: number
-}>(function CompletionButton({ done, follow = false, onToggle, title, tabIndex }, ref) {
+  /** 叫法（修复单 6-4）：待办说「完成」，问题说「闭环」 */
+  word?: DoneWord
+}>(function CompletionButton({ done, follow = false, onToggle, title, tabIndex, word = '完成' }, ref) {
   const [intent, setIntent] = useState<Intent | null>(null)
   const actionTimer = useRef<number | null>(null)
   const settleTimer = useRef<number | null>(null)
@@ -81,10 +84,10 @@ export const CompletionButton = forwardRef<CompletionHandle, {
       className={classes}
       tabIndex={tabIndex}
       onClick={e => { e.stopPropagation(); activate() }}
-      aria-label={done ? '撤销闭环' : '标记完成'}
+      aria-label={done ? `撤销${word}` : `标记${word}`}
       aria-busy={intent !== null || undefined}
       data-motion-state={intent ?? 'idle'}
-      title={title ?? (done ? '撤销闭环' : follow ? '跟进中 · 点击闭环' : '标记完成')}
+      title={title ?? (done ? `撤销${word}` : follow ? `跟进中 · 点击${word}` : `标记${word}`)}
     >
       <IconCheck />
     </button>

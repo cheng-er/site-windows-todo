@@ -180,20 +180,17 @@ export function SettingsView({
 
   return (
     <main className="listpane setview">
-      <div className="listpane-head">
-        <div className="listpane-head-top">
-          <div>
-            <h1>设置</h1>
-            <div className="sub">同步 · 备份 · 模板 · 远程访问</div>
-          </div>
-        </div>
-      </div>
+      {/* 页头（修复单 4-3）：说明放在 h1 上方的眉题 */}
+      <header className="page-head">
+        <div className="eye">同步 · 备份 · 模板 · 远程访问</div>
+        <h1>设置</h1>
+      </header>
 
       <div className="set-scroll">
 
         <section className="set-group" id="set-general">
           <h2>常规</h2>
-          <h3>外观</h3>
+          <h3 className="set-sub">外观</h3>
           <Row label="主题" hint="纸色、暖墨，或跟随 Windows 外观">
             <span className="segment" role="group" aria-label="主题">
               <button aria-pressed={theme === 'light'} onClick={() => onTheme('light')}>纸色</button>

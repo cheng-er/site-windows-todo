@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { RepeatRule } from '../types'
-import { addDays, addMonths, diffDays, parse, toKey, today } from '../lib/date'
+import { addDays, addMonths, dayLabel, diffDays, md, parse, stampLabel, toKey, today } from '../lib/date'
+import { Icon } from './icons'
 import {
   businessDateTimeParts,
   businessReminderInstant,
@@ -55,15 +56,15 @@ export function DatePicker({
         {quick.map(q => (
           <button key={q.label} onClick={() => onPick(q.d)}>
             <span>{q.label}</span>
-            <span className="hint num">{Number(q.d.slice(5, 7))}/{Number(q.d.slice(8, 10))}</span>
+            <span className="hint num">{md(q.d, t)}</span>
           </button>
         ))}
       </div>
 
       <div className="cal-head">
-        <button onClick={() => setCursor(addMonths(cursor, -1))} aria-label="上个月">‹</button>
+        <button onClick={() => setCursor(addMonths(cursor, -1))} aria-label="上个月"><Icon name="chevL" size="s" /></button>
         <span className="num">{cursor.slice(0, 4)} 年 {Number(cursor.slice(5, 7))} 月</span>
-        <button onClick={() => setCursor(addMonths(cursor, 1))} aria-label="下个月">›</button>
+        <button onClick={() => setCursor(addMonths(cursor, 1))} aria-label="下个月"><Icon name="chev" size="s" /></button>
       </div>
 
       <div className="cal-grid">
@@ -139,14 +140,14 @@ export function PlanPicker({
         {value && !quickDays.has(value) && (
           <button aria-pressed="true" onClick={() => onPick(value)}>
             <span>已安排</span>
-            <span className="hint num">{Number(value.slice(5, 7))}/{Number(value.slice(8, 10))}</span>
+            <span className="hint num">{md(value, t)}</span>
             <span className="tick">✓</span>
           </button>
         )}
         {quick.map(q => (
           <button key={q.label} onClick={() => onPick(q.d)} aria-pressed={value === q.d}>
             <span>{q.label}</span>
-            <span className="hint num">{Number(q.d.slice(5, 7))}/{Number(q.d.slice(8, 10))}</span>
+            <span className="hint num">{md(q.d, t)}</span>
             {late(q.d) && <span className="late">算延期</span>}
             {value === q.d && <span className="tick">✓</span>}
           </button>
@@ -263,7 +264,7 @@ export function RemindPicker({
         </div>
       )}
       <div className="picker-note">
-        到点弹 Windows 通知，点通知打开并定位到这一条。
+        到点弹出提醒卡片。
       </div>
     </div>
   )
@@ -271,6 +272,7 @@ export function RemindPicker({
 
 /* ---------- 文案 ---------- */
 
+/** 截止日（修复单 6-1 统一写法）：今天 / 明天 / 昨天，其余 `10/4 周日`；已过的在后面补逾期天数。 */
 export function dueLabel(d?: string): string {
   if (!d) return '添加截止日期'
   const t = today()
@@ -278,12 +280,11 @@ export function dueLabel(d?: string): string {
   if (d === addDays(t, 1)) return '明天'
   if (d === addDays(t, -1)) return '昨天'
   const n = diffDays(t, d)
-  const md = `${Number(d.slice(5, 7))}月${Number(d.slice(8, 10))}日`
-  if (n < 0) return `${md}（逾期 ${-n} 天）`
-  if (n <= 6) return `${md} 周${['日', '一', '二', '三', '四', '五', '六'][parse(d).getDay()]}`
-  return md
+  if (n < 0) return `${dayLabel(d, t)}（逾期 ${-n} 天）`
+  return dayLabel(d, t)
 }
 
+/** 提醒：今天 / 明天 + `HH:mm`，其余 `10/3 09:00` */
 export function remindLabel(iso?: string): string {
   if (!iso) return '添加提醒'
   const instant = parseReminderInstant(iso)
@@ -291,7 +292,8 @@ export function remindLabel(iso?: string): string {
   const parts = businessDateTimeParts(instant)
   const key = parts.date
   const t = today()
-  const day = key === t ? '今天' : key === addDays(t, 1) ? '明天'
-    : `${Number(key.slice(5, 7))}月${Number(key.slice(8, 10))}日`
-  return `${day} ${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`
+  const hm = `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`
+  if (key === t) return `今天 ${hm}`
+  if (key === addDays(t, 1)) return `明天 ${hm}`
+  return stampLabel(key, parts.hour, parts.minute, t)
 }

@@ -2,10 +2,11 @@ import { memo } from 'react'
 import type { Item, ViewKey } from '../types'
 import { SEVERITY_LABEL, closable } from '../types'
 import { dueText, today, type Bucket } from '../lib/date'
-import { remindChip, repeatLabel } from '../lib/item'
+import { doneWord, remindChip, repeatLabel } from '../lib/item'
 import { CompletionButton } from './CompletionButton'
 import { Icon, IconCheck } from './icons'
 import { PhotoThumb } from './PhotoImage'
+import { RowMeta, type MetaChip } from './RowMeta'
 
 type RowView = ViewKey | 'search' | 'filter'
 
@@ -98,7 +99,7 @@ export const ItemRow = memo(function ItemRow({
       follow={item.status === 'FOLLOW_UP'}
       onToggle={() => onToggle(item.id)}
       tabIndex={-1}
-      title={done ? '撤销闭环' : item.status === 'FOLLOW_UP' ? '跟进中 · 点击闭环' : '标记完成'}
+      word={doneWord(item.type)}
     />
   )
 
@@ -108,32 +109,37 @@ export const ItemRow = memo(function ItemRow({
     : item.type === 'WORK_NOTE' ? <span className="ty" title="记录" role="img" aria-label="记录"><Icon name="rec" size="s" /></span>
     : null
 
-  /* 行尾小标。逾期、今天截止用红，其余中性。 */
-  const chips: React.ReactNode[] = []
+  /* 行尾小标（修复单 13-1）：按优先级排——截止日 → 提醒 → 严重度 → 其余。
+   * 放不下的由 RowMeta 从后往前收成「+N」，和四象限同一个函数。逾期、今天截止用红，其余中性。 */
+  const chips: MetaChip[] = []
   if (!isNote) {
     const due = done ? null : dueText(item.dueAt, group)
     const openSteps = item.steps?.filter(s => !s.done).length ?? 0
-    if (item.status === 'FOLLOW_UP') chips.push(<span key="st" className="c">跟进中</span>)
-    if (done) chips.push(<span key="closed" className="c green">已闭环</span>)
-    if (item.type === 'SITE_ISSUE') {
-      if (item.severity) {
-        chips.push(<span key="sev" className={`c${item.severity === 'high' ? ' red' : ''}`}>严重 {SEVERITY_LABEL[item.severity]}</span>)
-      }
-      if (item.category) chips.push(<span key="cat" className="c">{item.category}</span>)
-    }
     if (due) {
       const hot = due.overdue || item.dueAt === today()
-      chips.push(<span key="due" className={`c num${hot ? ' red' : ''}${due.overdue ? ' overdue' : ''}`}>{due.text}</span>)
+      chips.push({ key: 'due', cls: `num${hot ? ' red' : ''}${due.overdue ? ' overdue' : ''}`, label: due.text })
     }
-    if (item.steps?.length) chips.push(<span key="stp" className="c num">{item.steps.length - openSteps}/{item.steps.length} 步骤</span>)
-    if (item.repeat) chips.push(<span key="rp" className="c"><Icon name="repeat" size="xs" />{repeatLabel(item.repeat)}</span>)
     const rm = remindChip(item)
-    if (rm) chips.push(<span key="rm" className="c num"><Icon name="bell" size="xs" />{rm}</span>)
+    if (rm) chips.push({ key: 'rm', cls: 'num', label: rm, icon: 'bell' })
     /* 「提醒没回应」跟在提醒小标后面：没有它的话单看这个标看不出是没回应 */
-    if (unanswered) chips.push(
-      <span key="unans" className="c amber"><Icon name="bell" size="xs" />没回应</span>)
-    if (item.tags.length) chips.push(<span key="tg" className="c">{item.tags.map(t => `#${t}`).join(' ')}</span>)
+    if (unanswered) chips.push({ key: 'unans', cls: 'amber', label: '没回应', icon: 'bell' })
+    if (item.type === 'SITE_ISSUE' && item.severity) {
+      chips.push({ key: 'sev', cls: item.severity === 'high' ? 'red' : undefined, label: `严重 ${SEVERITY_LABEL[item.severity]}` })
+    }
+    if (item.status === 'FOLLOW_UP') chips.push({ key: 'st', label: '跟进中' })
+    /* 叫法（修复单 6-4）：待办说「完成」，问题说「闭环」 */
+    if (done) chips.push({ key: 'closed', cls: 'green', label: item.type === 'SITE_ISSUE' ? '已闭环' : '已完成' })
+    if (item.type === 'SITE_ISSUE' && item.category) chips.push({ key: 'cat', label: item.category })
+    if (item.steps?.length) chips.push({ key: 'stp', cls: 'num', label: `${item.steps.length - openSteps}/${item.steps.length} 步骤` })
+    if (item.repeat) chips.push({ key: 'rp', label: repeatLabel(item.repeat), icon: 'repeat' })
+    /* 标签拼成一枚，限宽省略；全文放 title */
+    if (item.tags.length) {
+      const tagText = item.tags.map(t => `#${t}`).join(' ')
+      chips.push({ key: 'tg', cls: 'tags', label: tagText, title: tagText })
+    }
   }
+  const rowSig = JSON.stringify([item.text, item.type, item.status, item.priority, item.dueAt, item.remindAt,
+    item.severity, item.category, item.steps?.length, item.tags, item.repeat, unanswered, group, view])
 
   return (
     <div
@@ -174,7 +180,7 @@ export const ItemRow = memo(function ItemRow({
         {item.priority === 'high' && !done && (
           <span className="row-flag" title="高优先级" role="img" aria-label="高优先级"><Icon name="flagF" size="xs" /></span>
         )}
-        {chips.length > 0 && <span className="row-meta">{chips}</span>}
+        <RowMeta chips={chips} rowContent={rowSig} />
         {/* 触控板没有右键——⋯ 是同一菜单的可见入口。tabIndex -1：键盘走 ContextMenu 键，
             不让它变成第二个 tab 停靠点。 */}
         <button

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { pushEscape } from '../lib/esc-stack'
 
 export interface MenuAction {
@@ -18,29 +19,68 @@ export const SEP: MenuAction = { key: 'sep', label: '', run: () => {}, disabled:
  *
  *  定位用光标坐标而不是锚点矩形（右键点在行内任何位置都成立）；
  *  Esc 走共享栈（esc-stack.ts），保证只关最顶上一层。
- *  关掉后焦点还给触发它的那一行——键盘用户不该被扔回 body。 */
+ *  关掉后焦点还给触发它的那一行——键盘用户不该被扔回 body。
+ *  菜单和遮罩一起挂到 body：祖先的 transform 不得改变 fixed 的视口参照。 */
 export function ItemMenu({
-  x, y, title, actions, onClose,
+  x, y, title, actions, onClose, above = false, anchor,
 }: {
   x: number
   y: number
+  /** 从锚点往上开（底部浮条里的下拉用）：y 是锚点上沿，菜单底边落在它上方 6px */
+  above?: boolean
+  /** 按钮下拉的真实锚点：重定位、主区边界和焦点归还都以它为准。右键仍用 x/y。 */
+  anchor?: HTMLElement
   title?: string
   actions: MenuAction[]
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const opener = useRef<HTMLElement | null>(null)
+  const opener = useRef<HTMLElement | null>(anchor ?? null)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
+  const visible = pos !== null
 
   useLayoutEffect(() => {
-    opener.current = document.activeElement as HTMLElement | null
+    if (!opener.current) opener.current = document.activeElement as HTMLElement | null
+  }, [])
+
+  useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const left = Math.max(8, Math.min(x, window.innerWidth - el.offsetWidth - 8))
-    const top = Math.max(8, Math.min(y, window.innerHeight - el.offsetHeight - 8))
-    setPos({ top, left })
-    el.querySelector<HTMLElement>('.ctx-item:not(:disabled)')?.focus()
-  }, [x, y])
+    const host = anchor?.closest<HTMLElement>('.mainwrap')
+    const measure = () => {
+      const at = anchor?.getBoundingClientRect()
+      const bounds = host?.getBoundingClientRect()
+      const scrollBar = host ? Math.max(0, host.offsetWidth - host.clientWidth) : 0
+      const lo = Math.max(0, bounds?.left ?? 0) + 8
+      const hi = Math.min(window.innerWidth, bounds ? bounds.right - scrollBar : window.innerWidth) - 8
+      const left = Math.max(lo, Math.min(at?.left ?? x, hi - el.offsetWidth))
+      const originY = at?.top ?? y
+      const want = above ? originY - el.offsetHeight - 6 : originY
+      const top = Math.max(8, Math.min(want, window.innerHeight - el.offsetHeight - 8))
+      setPos(prev => prev?.top === top && prev.left === left ? prev : { top, left })
+    }
+    measure()
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    if (anchor) {
+      ro?.observe(anchor)
+      const bar = anchor.closest('.bbar')
+      if (bar) ro?.observe(bar)
+    }
+    if (host) ro?.observe(host)
+    window.addEventListener('resize', measure)
+    window.addEventListener('scroll', measure, true)
+    return () => {
+      ro?.disconnect()
+      window.removeEventListener('resize', measure)
+      window.removeEventListener('scroll', measure, true)
+    }
+  }, [x, y, above, anchor])
+
+  /* 浏览器拒绝 focus 隐藏元素；定位结果提交、菜单可见后才收焦点。
+   * 重定位只改坐标，不把键盘用户从第二项抢回第一项。 */
+  useLayoutEffect(() => {
+    if (visible) ref.current?.querySelector<HTMLElement>('.ctx-item:not(:disabled)')?.focus()
+  }, [visible])
 
   /* Esc 关菜单（共享栈——只关最顶层）。焦点在卸载时还回触发行。 */
   useLayoutEffect(() => pushEscape(onClose), [onClose])
@@ -50,20 +90,23 @@ export function ItemMenu({
   }, [])
 
   const onMenuKey = (e: React.KeyboardEvent) => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-    e.preventDefault()
+    if (!['ArrowDown', 'ArrowUp', 'Tab', 'Enter'].includes(e.key)) return
     const el = ref.current
     if (!el) return
-    const items = [...el.querySelectorAll<HTMLElement>('.ctx-item:not(:disabled)')]
+    const items = [...el.querySelectorAll<HTMLButtonElement>('.ctx-item:not(:disabled)')]
     if (items.length === 0) return
-    const i = items.indexOf(document.activeElement as HTMLElement)
-    const next = e.key === 'ArrowDown'
+    e.preventDefault()
+    e.stopPropagation()
+    const i = items.indexOf(document.activeElement as HTMLButtonElement)
+    if (e.key === 'Enter') { items[i]?.click(); return }
+    const forward = e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)
+    const next = forward
       ? (i < 0 ? 0 : i + 1) % items.length
       : (i <= 0 ? items.length - 1 : i - 1)
     items[next]?.focus()
   }
 
-  return (
+  return createPortal(
     <>
       {/* 右键菜单的遮罩吃左键也吃右键——在菜单外再点右键是「关掉它」，不是开新的 */}
       <div className="ctx-backdrop"
@@ -82,6 +125,7 @@ export function ItemMenu({
           <div key={`sep-${i}`} className="ctx-sep" />
         ) : (
           <button
+            type="button"
             key={a.key}
             role="menuitem"
             className={`ctx-item${a.danger ? ' danger' : ''}`}
@@ -93,6 +137,6 @@ export function ItemMenu({
           </button>
         ))}
       </div>
-    </>
+    </>, document.body
   )
 }

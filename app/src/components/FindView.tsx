@@ -20,7 +20,7 @@ import type { Item } from '../types'
 import { closable, TYPE_LABEL } from '../types'
 import { businessDateTimeParts } from '@core/domain/date.ts'
 import { dueText, today } from '../lib/date'
-import { DOMAIN_LABEL, md, type DomainSel } from '../lib/item'
+import { DOMAIN_LABEL, doneWord, md, type DomainSel } from '../lib/item'
 import { isRemotePage } from '../lib/http-transport'
 import { CompletionButton } from './CompletionButton'
 import { Icon } from './icons'
@@ -125,7 +125,7 @@ export function FindView({
     ? <CompletionButton
         done={it.status === 'DONE'} follow={it.status === 'FOLLOW_UP'}
         onToggle={() => onToggle(it.id)} tabIndex={-1}
-        title={it.status === 'DONE' ? '已完成 · 点击重开' : '标记完成'} />
+        word={doneWord(it.type)} />
     : <span className="ty" title="记录" role="img" aria-label="记录"><Icon name="rec" size="s" /></span>
 
   const meta = (h: SearchHit) => {

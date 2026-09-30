@@ -67,12 +67,12 @@ describe('详情完成与状态竞态', () => {
     vi.useFakeTimers()
     const onToggle = vi.fn()
     const onStatus = vi.fn()
-    // DONE 事项的完成圈是撤销
+    // DONE 事项的完成圈是撤销。修复单 6-4：待办的叫法是「完成」（问题才叫「闭环」）
     render(<DetailPane item={makeItem({ status: 'DONE' })} onPatch={vi.fn()} onToggle={onToggle} onStatus={onStatus} onToggleMyDay={vi.fn()} onDelete={vi.fn()} onOpenPhoto={vi.fn()} onClose={vi.fn()} drafts={new Map()} />)
-    const reopenBtn = screen.getByRole('button', { name: '撤销闭环' })
+    const reopenBtn = screen.getByRole('button', { name: '撤销完成' })
     fireEvent.click(reopenBtn)
     expect(reopenBtn).toHaveAttribute('data-motion-state', 'reopen')
-    fireEvent.click(screen.getByRole('button', { name: '已闭环' }))
+    fireEvent.click(screen.getByRole('button', { name: '已完成' }))
     expect(reopenBtn).toHaveAttribute('data-motion-state', 'idle')
     vi.runAllTimers()
     expect(onToggle).not.toHaveBeenCalled()

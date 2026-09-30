@@ -26,6 +26,7 @@ import { applyTheme, resolveTheme, useSystemDark, type ThemePref } from '../lib/
 import { loadUiPrefs } from '../lib/ui-prefs'
 import { Icon } from '../components/icons'
 import { closable, TYPE_LABEL } from '../types'
+import { doneWord } from '../lib/item'
 
 /** 窗口四周的透明出血——与 main reminder-service 的 CARD_BLEED / reminder.css 的 body margin 同步改 */
 const BLEED = 12
@@ -240,7 +241,8 @@ function DueCard({ view, act, focused, guarded }: {
       <div className="acts" style={{ marginTop: 16 }}>
         {it.closable && (
           <button className="b pri lg" disabled={guarded} onClick={() => act('done')}>
-            <Icon name="check" size="s" />完成
+            {/* 叫法（修复单 6-4，新页面补查 N-4）：待办说「完成」，问题说「闭环」 */}
+            <Icon name="check" size="s" />{doneWord(it.type)}
           </button>
         )}
         <button className="b lg" disabled={guarded} onClick={() => act('snooze', { option: 0 })}>稍后再提醒</button>
@@ -298,14 +300,14 @@ function MissedRow({ row, act, guarded }: { row: MissedReminder; act: Act; guard
         <span className="tt">{row.text}</span><br />
         <span className="c">{DOMAIN_TEXT[row.domain]}</span>
         {row.done
-          ? <span className="c green"><Icon name="check" size="xs" />已经做完了</span>
+          ? <span className="c green"><Icon name="check" size="xs" />{row.type === 'SITE_ISSUE' ? '已经闭环了' : '已经做完了'}</span>
           : <span className="c">{TYPE_LABEL[row.type]}</span>}
         {row.over24h && <span className="c amber">超过 24 小时</span>}
       </span>
       <span className="rowops">
         {!row.done && closable(row.type) && (
           <button className="b sm pri" disabled={guarded}
-            onClick={() => act('done', { itemId: row.itemId })}>完成</button>
+            onClick={() => act('done', { itemId: row.itemId })}>{doneWord(row.type)}</button>
         )}
         {!row.done && (
           <button className="b sm" disabled={guarded}

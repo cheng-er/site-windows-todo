@@ -461,8 +461,12 @@ export function ListPane({
   }
 
   const checkedCount = checkedIds.size
-  const allDone = checkedCount > 0 &&
-    items.filter(i => checkedIds.has(i.id)).every(i => i.status === 'DONE')
+  const checkedItems = items.filter(i => checkedIds.has(i.id))
+  const allDone = checkedCount > 0 && checkedItems.every(i => i.status === 'DONE')
+  const checkedKinds = {
+    task: checkedItems.filter(i => i.type === 'WORK_TASK').length,
+    issue: checkedItems.filter(i => i.type === 'SITE_ISSUE').length,
+  }
 
   const openFilter = (e: React.MouseEvent<HTMLButtonElement>) =>
     setFilterAnchor(e.currentTarget.getBoundingClientRect())
@@ -625,6 +629,7 @@ export function ListPane({
         <BatchBar
           count={checkedCount}
           allDone={allDone}
+          kinds={checkedKinds}
           onStatus={onBatchStatus}
           onPriority={onBatchPriority}
           onMyDay={onBatchMyDay}

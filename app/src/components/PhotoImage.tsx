@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { isRemotePage } from '../lib/http-transport'
+import { Icon } from './icons'
 
 export type PhotoViewStatus =
   | 'loading' | 'ready' | 'offline' | 'unconfigured' | 'missing' | 'unsupported' | 'retry'
@@ -8,7 +9,7 @@ export type PhotoViewStatus =
 type PhotoFailureBody = { status?: string; code?: string; message?: string }
 
 export function PhotoImage({
-  itemId, refPath, index, alt, className = '', loading = 'lazy',
+  itemId, refPath, index, alt, className = '', loading = 'lazy', compact = false,
 }: {
   itemId: string
   refPath: string
@@ -16,6 +17,8 @@ export function PhotoImage({
   alt: string
   className?: string
   loading?: 'lazy' | 'eager'
+  /** 缩略图尺寸（修复单 8-1）：出错时只放一个图标，原因进 title；大图才写字 */
+  compact?: boolean
 }) {
   const historical = isHistoricalReference(refPath)
   const initial = historical
@@ -63,13 +66,30 @@ export function PhotoImage({
         setView(mapFailure(res.status, body))
       })
       .catch(() => {
-        /* 连诊断请求都发不出去：本机协议不可用或远程断线。 */
-        setView({ status: 'retry', message: '无法连接本机照片服务' })
+        /* 读不到失败体（本机页面跨协议读 photo:// 会被拦）。修复单 6-5：再用 no-cors 探一次——
+         * 服务有回应（哪怕看不到内容）说明是这张照片本身的问题；连回应都没有才是服务连不上。 */
+        void fetch(src, { mode: 'no-cors' })
+          .then(() => setView({ status: 'missing', message: '照片文件找不到' }))
+          .catch(() => setView({ status: 'retry', message: '无法连接照片服务' }))
       })
   }
 
   const status = view.status
   const showImg = status === 'loading' || status === 'ready'
+
+  const retryable = status === 'missing' || status === 'retry'
+  if (compact && !showImg) {
+    /* 缩略图出错（修复单 8-1）：只放一个破图图标，原因写在 title。
+     * 不在小框里给「重试」——点缩略图照常打开查看器，大图那里有文字和重试。 */
+    return (
+      <span className={`photo-image photo-${status} photo-compact ${className}`} data-photo-status={status}
+        title={view.message}>
+        <Icon name="photo" size="s" />
+        {/* 文字只给读屏和查找用，界面上看不见 */}
+        <span className="vh">{view.message}</span>
+      </span>
+    )
+  }
 
   return (
     <span className={`photo-image photo-${status} ${className}`} data-photo-status={status}>
@@ -88,7 +108,7 @@ export function PhotoImage({
       {status === 'offline' && <span className="photo-state">{view.message}</span>}
       {status === 'unconfigured' && <span className="photo-state">{view.message}</span>}
       {status === 'unsupported' && <span className="photo-state">{view.message}</span>}
-      {(status === 'missing' || status === 'retry') && (
+      {retryable && (
         <span
           className="photo-state photo-retry"
           role="button"
@@ -109,7 +129,7 @@ export function PhotoImage({
 }
 
 export function PhotoThumb(props: Omit<React.ComponentProps<typeof PhotoImage>, 'loading'>) {
-  return <PhotoImage {...props} loading="lazy" />
+  return <PhotoImage {...props} loading="lazy" compact />
 }
 
 async function readFailure(res: Response): Promise<PhotoFailureBody> {
