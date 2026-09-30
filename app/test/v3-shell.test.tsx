@@ -336,7 +336,9 @@ describe('Ctrl+F', () => {
     fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true })
     const box = await screen.findByRole('textbox', { name: '搜索事项' })
     fireEvent.change(box, { target: { value: '塔吊司机' } })
-    await screen.findByText('塔吊司机证件复印件未上墙')
+    /* 命中词被 <mark> 包起来了，按节点 textContent 对（批次 5 起命中句分节点渲染） */
+    await screen.findByText((_, el) =>
+      el?.classList.contains('t') === true && el.textContent === '塔吊司机证件复印件未上墙')
     /* Esc：有词先清词，没词就松开焦点 */
     act(() => box.focus())
     fireEvent.keyDown(box, { key: 'Escape' })

@@ -1,0 +1,584 @@
+/* P1 批次 5 · 四象限页
+ *
+ * 钉住的行为（任务单 §3.1）：
+ *   · 图标栏顺序：我的一天 / 四象限 / 日历 / 全部事项 / 统计 / 找回
+ *   · 分格：重要=高优先级，紧急=截止日≤明天（逾期也算），口径与「我的一天」同一份
+ *   · 只能上下拖（改优先级）；左右拖落下去只弹提示、不动数据
+ *   · 行上保留操作：完成 / ☀ 今天 / ⋯菜单；逾期的「今天」走延期弹窗
+ *   · 体检：逾期没排进今天 → 「加进今天」；条目可「不用」忽略、整栏可「今天不再显示」
+ *   · 「我的一天」页头有「按四象限看 ›」
+ */
+import { readFileSync } from 'node:fs'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import App from '../src/App'
+import { addDays, dueText, today } from '../src/lib/date'
+import {
+  checkupDismissed, checkupHiddenToday, dismissCheckup, fitCount,
+  hideCheckupToday, quadCheckup, QUAD_WARN_LIMIT, resetCheckupMemory,
+} from '../src/lib/quad'
+import { businessReminderInstant } from '@core/domain/date.ts'
+import type { Transport } from '@core/client.ts'
+import { createMockTransport } from '../src/lib/mock-transport'
+import type { Item } from '../src/types'
+import type { UiPrefs } from '../src/lib/ui-prefs'
+
+/* 「normal」场景的象限分布（今天 = today()）：
+ *   Q1 重要且紧急：三层脚手架连墙件缺失(逾期3天) / 补测B区3层混凝土回弹(今天) —— 只有这两条 priority=high
+ *     （「外架安全网」是 severity=high 不是 priority，别混）
+ *   Q2 重要不紧急：（没有）
+ *   Q3 紧急不重要：B区柱混凝土蜂窝(明天) / 整理本周监理例会纪要(今天) / 提交8月进度款报审表(明天)
+ *     / 塔吊维保联系单回传(逾期) / 外架安全网破损(今天)
+ *   Q4：没截止日或更晚的（含 催甲方确认外墙涂料样板）
+ *   记录与已做完不进象限；日常归属的默认看不到。 */
+
+let calls: { method: string; params: unknown }[] = []
+let transport: Transport
+
+function mountApi(prefs: UiPrefs = {}) {
+  transport = createMockTransport({ scenario: 'normal', net: 'instant', today })
+  calls = []
+  window.api = {
+    request: async (method: string, params: unknown) => {
+      calls.push({ method, params })
+      if (method === 'app.startupStatus') return { ok: true as const, value: { ok: true, code: 'READY', summary: '', dbPath: '', reportPath: '' } }
+      if (method === 'app.getUiState') return { ok: true as const, value: { prefs, warning: null } }
+      if (method === 'app.setUiState') return { ok: true as const, value: {} }
+      try { return { ok: true as const, value: await transport.send(method, params) } }
+      catch (e) { return { ok: false as const, code: 'ERR', message: String((e as Error).message ?? e) } }
+    },
+    subscribe: cb => transport.onChange(cb),
+    onFocusItem: () => () => {},
+    onQuickAdd: () => () => {},
+  }
+}
+
+const patchCalls = (id?: string) =>
+  calls.filter(c => c.method === 'items.patch' && (!id || (c.params as { id: string }).id === id))
+const itemByText = async (text: string) =>
+  (await transport.send('items.list', {}) as Item[]).find(i => i.text === text)!
+
+async function ready(prefs: UiPrefs = {}) {
+  mountApi(prefs)
+  render(<App />)
+  await waitFor(() => expect(calls.some(c => c.method === 'items.list')).toBe(true))
+}
+
+async function goQuad(prefs: UiPrefs = {}) {
+  await ready(prefs)
+  fireEvent.click(screen.getByRole('button', { name: '四象限' }))
+  await waitFor(() => expect(document.querySelector('.qd')).toBeTruthy())
+}
+
+const cell = (q: 1 | 2 | 3 | 4) => document.querySelector(`.qc4.q${q}`) as HTMLElement
+const cellRows = (q: 1 | 2 | 3 | 4) =>
+  [...cell(q).querySelectorAll<HTMLElement>('.qrow .row-title')].map(el => el.textContent)
+const rowByText = (text: string) =>
+  [...document.querySelectorAll<HTMLElement>('.qrow')].find(r =>
+    r.querySelector('.row-title')!.textContent === text)!
+
+const dataTransfer = () => {
+  const data: Record<string, string> = {}
+  return {
+    data,
+    effectAllowed: '',
+    setData(t: string, v: string) { data[t] = v },
+    getData(t: string) { return data[t] },
+  }
+}
+
+/* 终验 T1：任务单 §4.2 要求项目测试覆盖的体检回归，逐条落实——
+ * 纯函数测规则边界，DOM 测提示/圆点/归属排除的可见行为。 */
+const mkItem = (id: string, patch: Partial<Item> = {}): Item => ({
+  id, text: id, type: 'WORK_TASK', status: 'OPEN', createdBy: 'pc',
+  businessDate: '2026-09-29', createdAtMs: 1, updatedAtMs: 1, statusUpdatedAtMs: 1,
+  photos: [], tags: [], timeline: [], domain: 'work', ...patch,
+})
+
+describe('四象限页', () => {
+  test('体检三条规则逐条边界（终验 T1·纯函数）', () => {
+    const t = '2026-09-29'
+    /* 规则 1：重要且紧急 5 件不提示，第 6 件才提示 */
+    const five = Array.from({ length: QUAD_WARN_LIMIT }, (_, i) =>
+      mkItem(`u${i}`, { priority: 'high', dueAt: t }))
+    expect(quadCheckup(five, t)).toHaveLength(0)
+    const six = quadCheckup([...five, mkItem('six', { priority: 'high', dueAt: t })], t)
+    expect(six.map(x => x.kind)).toEqual(['over5'])
+    expect(six[0]!.itemId).toBeUndefined()
+
+    /* 规则 2：逾期没排进今天才提示——排了的、今天截止的不算 */
+    expect(quadCheckup([mkItem('ov', { dueAt: '2026-09-28' })], t)[0]!.kind).toBe('overdue')
+    expect(quadCheckup([mkItem('ov', { dueAt: '2026-09-28', myDayDate: t })], t)).toHaveLength(0)
+    expect(quadCheckup([mkItem('d', { dueAt: t })], t)).toHaveLength(0)
+
+    /* 规则 3：重要不紧急、7 天内截止、没安排日
+       +1 天＝紧急列不归这条；+2/+7 报；+8 不报；排了日子的不报；普通优先级不报 */
+    const cases: [string, string | null, 'high' | 'normal', number][] = [
+      ['2026-09-30', null, 'high', 0],
+      ['2026-10-01', null, 'high', 1],
+      ['2026-10-06', null, 'high', 1],
+      ['2026-10-07', null, 'high', 0],
+      ['2026-10-01', '2026-10-02', 'high', 0],
+      ['2026-10-01', null, 'normal', 0],
+    ]
+    for (const [due, plan, pri, n] of cases) {
+      expect(quadCheckup([mkItem('f', { dueAt: due, myDayDate: plan ?? undefined, priority: pri })], t)
+        .filter(x => x.kind === 'unplanned'), `due=${due} plan=${plan} pri=${pri}`)
+        .toHaveLength(n)
+    }
+  })
+
+  test('「不用」与「今天不再显示」按天失效（终验 T1·纯函数）', () => {
+    const t = '2026-09-29'
+    resetCheckupMemory()
+    dismissCheckup('ov:x', t)
+    expect(checkupDismissed('ov:x', t)).toBe(true)
+    expect(checkupDismissed('ov:y', t)).toBe(false)
+    expect(checkupDismissed('ov:x', '2026-09-30')).toBe(false, '跨天自动恢复')
+    hideCheckupToday(t)
+    expect(checkupHiddenToday(t)).toBe(true)
+    expect(checkupHiddenToday('2026-09-30')).toBe(false, '跨天自动恢复')
+    resetCheckupMemory()
+    expect(checkupDismissed('ov:x', t)).toBe(false)
+    expect(checkupHiddenToday(t)).toBe(false)
+  })
+
+  test('分格与排序和「我的一天」共用同一函数（终验 T1·源码钉）', () => {
+    /* 行为上两边各有一张表来测，这里是锁「同一个函数」这个事实本身：
+       QuadView 的分格/格内排序调用的是 lib/item 的 quadrant / myDaySort */
+    const qv = readFileSync('app/src/components/QuadView.tsx', 'utf8')
+    expect(qv).toContain("from '../lib/item'")
+    expect(qv).toMatch(/myDaySort\(items\.filter\(it => quadrant\(it, t\)/)
+    const item = readFileSync('app/src/lib/item.ts', 'utf8')
+    const body = item.match(/export function myDaySort[\s\S]*?\n\}/)![0]!
+    expect(body).toContain('quadrant(')
+  })
+
+  test('图标栏顺序：四象限在我的一天后面、日历前面', async () => {
+    await ready()
+    const labels = [...document.querySelectorAll<HTMLElement>('.rail button')]
+      .map(b => b.getAttribute('aria-label'))
+    expect(labels.slice(0, 6)).toEqual(['我的一天', '四象限', '日历', '全部事项', '统计', '找回'])
+  })
+
+  test('「我的一天」页头有「按四象限看 ›」，点了进四象限', async () => {
+    await ready()
+    await screen.findByText('补测 B 区 3 层混凝土回弹')
+    fireEvent.click(screen.getByRole('button', { name: '按四象限看 ›' }))
+    await waitFor(() => expect(document.querySelector('.qd')).toBeTruthy())
+    expect(document.querySelector('.app-shell')!.className).toContain('page-quad')
+  })
+
+  test('分格口径：重要×紧急，与我的一天同一份', async () => {
+    await goQuad()
+    expect(cellRows(1)).toEqual([
+      '三层脚手架连墙件缺失，东侧 2 处', '补测 B 区 3 层混凝土回弹',
+    ])
+    expect(cellRows(2)).toHaveLength(0)
+    expect(cell(2).querySelector('.qc-empty')).toBeTruthy()
+    expect(cellRows(3)).toEqual(expect.arrayContaining([
+      'B 区柱混凝土蜂窝，需凿除重浇', '整理本周监理例会纪要', '提交 8 月进度款报审表',
+      '塔吊维保联系单回传', '外架安全网破损未及时更换',
+    ]))
+    expect(cellRows(3)).toHaveLength(5)
+    expect(cellRows(4)).toContain('催甲方确认外墙涂料样板')
+    /* 记录与已闭环不进象限 */
+    expect(document.querySelectorAll('.qrow')).not.toHaveLength(0)
+    expect(cellRows(4)).not.toContain('钢筋进场未见质保书')
+    expect(cellRows(4)).not.toContain('今日进场螺纹钢 12 吨，卸货于北侧堆场')
+  })
+
+  test('「↑ 重要」按钮把行往上挪（= 改优先级），格号不变列', async () => {
+    await goQuad()
+    const it = await itemByText('催甲方确认外墙涂料样板')
+    const btn = within(rowByText('催甲方确认外墙涂料样板')).getByRole('button', { name: '↑ 重要' })
+    fireEvent.click(btn)
+    await waitFor(() => expect(patchCalls(it.id).length).toBe(1))
+    expect((patchCalls(it.id)[0]!.params as { priority: string }).priority).toBe('high')
+    await waitFor(() => expect(cellRows(2)).toContain('催甲方确认外墙涂料样板'))
+    expect(cellRows(4)).not.toContain('催甲方确认外墙涂料样板')
+  })
+
+  test('上下拖：Q1 → Q3 改优先级；左右拖：只提示不动数据', async () => {
+    await goQuad()
+    const back = await itemByText('催甲方确认外墙涂料样板')
+    /* Q4 → Q2：同列（不紧急列），上下换格 = 改优先级 */
+    fireEvent.dragStart(rowByText('催甲方确认外墙涂料样板'), { dataTransfer: dataTransfer() })
+    fireEvent.drop(cell(2), { dataTransfer: (() => { const d = dataTransfer(); d.setData('text/plain', back.id); return d })() })
+    await waitFor(() => expect(patchCalls(back.id).length).toBe(1))
+
+    /* Q1 → Q2：跨列，落下去只弹提示 */
+    const q1item = await itemByText('补测 B 区 3 层混凝土回弹')
+    const before = patchCalls(q1item.id).length
+    fireEvent.dragStart(rowByText('补测 B 区 3 层混凝土回弹'), { dataTransfer: dataTransfer() })
+    fireEvent.drop(cell(2), { dataTransfer: (() => { const d = dataTransfer(); d.setData('text/plain', q1item.id); return d })() })
+    await waitFor(() => expect(screen.getByText(/左右拖不动/)).toBeTruthy())
+    expect(patchCalls(q1item.id)).toHaveLength(before)
+    expect(cellRows(1)).toContain('补测 B 区 3 层混凝土回弹')
+  })
+
+  test('「☀ 今天」加进我的一天；逾期的走延期弹窗', async () => {
+    await goQuad()
+    /* 没截止日的 Q4 项：直接排今天 */
+    fireEvent.click(within(rowByText('催甲方确认外墙涂料样板')).getByRole('button', { name: '☀ 今天' }))
+    await waitFor(() => expect(calls.some(c =>
+      c.method === 'items.setPlanDate' && (c.params as { date: string }).date === today())).toBe(true))
+
+    /* 逾期的 Q3 项：进延期队列弹窗，不静默挪 */
+    fireEvent.click(within(rowByText('塔吊维保联系单回传')).getByRole('button', { name: '☀ 今天' }))
+    const dlg = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dlg).getByRole('button', { name: /取消/ }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(calls.filter(c => c.method === 'items.delay')).toHaveLength(0)
+  })
+
+  test('体检：逾期没排进今天的列出「加进今天」；可「不用」忽略', async () => {
+    resetCheckupMemory()  /* 「不用」记的是跨用例共享的模块内存，先清零 */
+    await goQuad()
+    /* 「三层脚手架连墙件缺失」逾期 3 天没安排；「塔吊维保联系单回传」逾期但没排在今天 */
+    const line = screen.getByRole('button', { name: /体检：有 2 处可以调整/ })
+    fireEvent.click(line)
+    const box = document.querySelector('.chk-box') as HTMLElement
+    expect(within(box).getByText(/「三层脚手架连墙件缺失，东侧 2 处」逾期 3 天/)).toBeTruthy()
+
+    /* 「加进今天」走延期弹窗（逾期 + 安排日挪到今天 = plan 支路延期） */
+    const row = [...box.querySelectorAll<HTMLElement>('.chk-row')]
+      .find(r => r.textContent!.includes('三层脚手架连墙件'))!
+    fireEvent.click(within(row).getByRole('button', { name: '加进今天' }))
+    await screen.findByRole('alertdialog')
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /取消/ }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+    /* 「不用」把这一条摘掉 */
+    fireEvent.click(within(row).getByRole('button', { name: '不用' }))
+    await waitFor(() => expect(box.textContent).not.toContain('三层脚手架连墙件缺失'))
+  })
+
+  test('体检：高优未排期的出「排个日子」，选了日子走 setPlanDate（终验 T1·DOM）', async () => {
+    resetCheckupMemory()
+    await ready()
+    /* 造一条规则 3：高优、+3 天截止、没安排日 */
+    const it = await itemByText('催甲方确认外墙涂料样板')
+    await transport.send('items.patch', { id: it.id, priority: 'high', dueAt: addDays(today(), 3) })
+    fireEvent.click(screen.getByRole('button', { name: '四象限' }))
+    await waitFor(() => expect(document.querySelector('.qd')).toBeTruthy())
+    fireEvent.click(await screen.findByRole('button', { name: /体检：有 \d+ 处可以调整/ }))
+    const box = document.querySelector('.chk-box') as HTMLElement
+    const row = [...box.querySelectorAll<HTMLElement>('.chk-row')]
+      .find(r => r.textContent!.includes('催甲方确认外墙涂料样板'))!
+    fireEvent.click(within(row).getByRole('button', { name: '排个日子' }))
+    /* 弹层里选「明天」→ requestPlanDate 闸门 → setPlanDate（高优+3天，非延期支路） */
+    const pop = await screen.findByRole('button', { name: /^明天/ })
+    fireEvent.click(pop)
+    await waitFor(() => expect(calls.some(c =>
+      c.method === 'items.setPlanDate'
+      && (c.params as { id: string }).id === it.id
+      && (c.params as { date: string }).date === addDays(today(), 1))).toBe(true))
+  })
+
+  test('小标放不下时从后往前收成「+N」，不挤压标题（r1＋终验 D4）', async () => {
+    /* 纯函数：按小标**宽度**逐个累计（不再用 offsetLeft——小标的
+       offsetParent 是 .qrow，offsetLeft 里混着标题宽，r2 时把全行收成 +N
+       的就是它）；放不下全部时给 +N 徽标预留宽度再数一遍 */
+    expect(fitCount([80, 80, 80], 300)).toBe(3)    /* 80×3+6×2=252 ≤ 300 全放 */
+    expect(fitCount([80, 80, 80], 200)).toBe(1)    /* 全放超了 → 预留徽标后只够 1 个 */
+    expect(fitCount([80, 80], 80)).toBe(0)         /* 一个都放不下 → 「+2」 */
+    expect(fitCount([40, 40, 40], 140)).toBe(3)
+    expect(fitCount([], 100)).toBe(0)
+
+    /* DOM：jsdom 布局量全是 0 → 不折叠；模拟窄行宽后触发重测 */
+    await goQuad()
+    const meta = document.querySelector<HTMLElement>('.qc4.q1 .qrow .qmeta')!
+    const chips = [...meta.querySelectorAll<HTMLElement>('.c:not(.more)')]
+    expect(chips.length).toBeGreaterThan(0)
+    expect(meta.querySelector('.c.more')).toBeNull()
+
+    for (const c of chips)
+      Object.defineProperty(c, 'offsetWidth', { configurable: true, value: 80 })
+    Object.defineProperty(meta, 'clientWidth', { configurable: true, value: 40 })
+    fireEvent(window, new Event('resize'))
+    await waitFor(() => expect(meta.querySelector('.c.more')?.textContent).toBe(`+${chips.length}`))
+    /* 标题元素还在，宽度不被小标挤掉（min-width:45% 是 CSS，DOM 侧只验折叠语义） */
+    expect(meta.parentElement!.querySelector('.row-title')).toBeTruthy()
+  })
+
+  test('行小标：没截止日但有提醒要显示提醒；顺序 截止日→提醒→其余（终验 D4）', async () => {
+    await goQuad()
+    /* mock「给监理回电话」：只有提醒（今天 15:00）＋排在今天，没有截止日 */
+    const chips = [...rowByText('给监理回电话')
+      .querySelectorAll('.qmeta .c:not(.more)')].map(c => c.textContent)
+    expect(chips[0]).toContain('15:00')
+    expect(chips[1]).toBe('☀ 今天做')
+
+    /* 截止日+提醒同在时：截止日排最前。从后往前收——先消失的不能是截止/提醒 */
+    const dueLabel = dueText(addDays(today(), 3))!.text
+    const it = await itemByText('催甲方确认外墙涂料样板')
+    await transport.send('items.patch', {
+      id: it.id, dueAt: addDays(today(), 3), remindAt: businessReminderInstant(today(), 15, 30),
+    })
+    await waitFor(() => {
+      const cs = [...rowByText('催甲方确认外墙涂料样板')
+        .querySelectorAll('.qmeta .c:not(.more)')].map(c => c.textContent)
+      expect(cs[0]).toBe(dueLabel)
+      expect(cs[1]).toContain('15:30')
+    })
+  })
+
+  test('窄行宽折叠时截止日与提醒必须保住（终验 D4）', async () => {
+    /* 四枚小标：截止 + 提醒 + 今天做 + 归属（全部归属下） */
+    await ready({ domain: 'all' })
+    const it = await itemByText('催甲方确认外墙涂料样板')
+    await transport.send('items.patch', {
+      id: it.id, dueAt: addDays(today(), 3), remindAt: businessReminderInstant(today(), 15, 30),
+    })
+    await transport.send('items.setPlanDate', { id: it.id, date: today() })
+    fireEvent.click(screen.getByRole('button', { name: '四象限' }))
+    await waitFor(() => expect(document.querySelector('.qd')).toBeTruthy())
+
+    const row = rowByText('催甲方确认外墙涂料样板')
+    const meta = row.querySelector<HTMLElement>('.qmeta')!
+    const dueLabel = dueText(addDays(today(), 3))!.text
+    expect([...meta.querySelectorAll('.c:not(.more)')].map(c => c.textContent))
+      .toEqual([dueLabel, '15:30', '☀ 今天做', '工程'])
+
+    /* 模拟只放得下两个小标的行宽：预算=行宽−标题保底45%−兄弟−间距
+       （rowW=400 → 400−180−24=196，两枚60的小标+徽标放得下，第三枚起收）。
+       截止、提醒在前两个，必须留下；后两个收进 +N */
+    for (const c of meta.querySelectorAll<HTMLElement>('.c'))
+      Object.defineProperty(c, 'offsetWidth', { configurable: true, value: 60 })
+    const rowLine = meta.closest('.row-line') as HTMLElement
+    Object.defineProperty(rowLine, 'clientWidth', { configurable: true, value: 400 })
+    fireEvent(window, new Event('resize'))
+    await waitFor(() => {
+      const cs = [...meta.querySelectorAll<HTMLElement>('.c')]
+      expect(cs[0]!.textContent).toBe(dueLabel)
+      expect(cs[1]!.textContent).toContain('15:30')
+      const more = meta.querySelector('.c.more')
+      expect(more?.textContent).toBe('+2')
+      /* 被收掉的小标内容进 title，折叠不丢信息 */
+      expect(more?.getAttribute('title')).toContain('☀ 今天做')
+      expect(more?.getAttribute('title')).toContain('工程')
+    })
+  })
+
+  describe('行内容与容器宽度回归（返工 r4）', () => {
+    const longTitle = '需要把这项长标题逐字检查确认现场所有材料表格签字完整再通知有关人员安排下一阶段复核'
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    })
+
+    /* jsdom 没有布局：只替代几何读数和 ResizeObserver 边界；
+       数据、详情编辑、保存广播和折叠组件全部走真实应用路径。
+       341/369 是终验 8.3 的 1024/1440 实测行宽。 */
+    function layout() {
+      let rowWidth = 341
+      const observers = new Set<{ callback: ResizeObserverCallback; targets: Set<Element> }>()
+      vi.stubGlobal('innerWidth', 1024)
+      vi.stubGlobal('ResizeObserver', class {
+        targets = new Set<Element>()
+        constructor(public callback: ResizeObserverCallback) { observers.add(this) }
+        observe(target: Element) { this.targets.add(target) }
+        unobserve(target: Element) { this.targets.delete(target) }
+        disconnect() { observers.delete(this) }
+      })
+      const offsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!.get!
+      const clientWidth = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')!.get!
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+        if (!this.closest('.qrow')) return offsetWidth.call(this) as number
+        if (this.classList.contains('row-title')) return this.textContent!.length > 30 ? 600 : rowWidth * 0.45
+        if (this.matches('.row-box')) return 17
+        if (this.matches('.row-check, .ty')) return 18
+        if (this.matches('.c.more')) return 34
+        if (this.matches('.qmeta .c')) {
+          if (this.querySelector('svg')) return 66
+          if (this.textContent === '☀ 今天做') return 74
+          if (this.textContent === '工程' || this.textContent === '日常') return 44
+          return 48
+        }
+        return offsetWidth.call(this) as number
+      })
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+        return this.matches('.qrow .row-line') ? rowWidth : clientWidth.call(this) as number
+      })
+      const computedStyle = window.getComputedStyle.bind(window)
+      vi.spyOn(window, 'getComputedStyle').mockImplementation(el => {
+        const style = computedStyle(el)
+        if (el.matches('.qops, .row-menu')) style.position = 'absolute'
+        if (el.matches('.qrow .row-line')) style.gap = '12px'
+        return style
+      })
+      return {
+        widenWindow() {
+          vi.stubGlobal('innerWidth', 1440)
+          rowWidth = 369
+          fireEvent(window, new Event('resize'))
+        },
+        widenContainer() {
+          rowWidth = 369
+          act(() => {
+            for (const observer of observers) {
+              const entries = [...observer.targets].filter(el => el.matches('.qrow .row-line'))
+                .map(target => ({ target }) as ResizeObserverEntry)
+              if (entries.length) observer.callback(entries, observer as unknown as ResizeObserver)
+            }
+          })
+        },
+      }
+    }
+
+    async function fourChips(title: string) {
+      await ready({ domain: 'all' })
+      const it = await itemByText('催甲方确认外墙涂料样板')
+      await transport.send('items.patch', {
+        id: it.id, text: title, priority: 'high', dueAt: today(),
+        remindAt: businessReminderInstant(today(), 23, 40),
+      })
+      await transport.send('items.setPlanDate', { id: it.id, date: today() })
+      fireEvent.click(screen.getByRole('button', { name: '四象限' }))
+      await waitFor(() => expect(rowByText(title)).toBeTruthy())
+      return rowByText(title)
+    }
+
+    async function editTitle(row: HTMLElement, text: string) {
+      fireEvent.click(row)
+      const input = await screen.findByRole('textbox', { name: '标题' })
+      fireEvent.focus(input)
+      fireEvent.change(input, { target: { value: text } })
+      fireEvent.blur(input) // Tab 移开时提交的同一个 onBlur 路径
+      await waitFor(async () => expect((await transport.send('items.list', {}) as Item[])
+        .find(it => it.id === row.dataset.itemId)!.text).toBe(text))
+      fireEvent.click(screen.getByRole('button', { name: '关闭详情' }))
+      await waitFor(() => expect(document.querySelector('.detailpane')).toBeNull())
+      expect(rowByText(text)).toBe(row)
+    }
+
+    const labels = (row: HTMLElement) => [...row.querySelectorAll('.qmeta .c')].map(c => c.textContent)
+
+    test('终验 8.3：长标题改成「回传」并保存关闭详情，原行立即展开截止日（r4）', async () => {
+      layout()
+      const row = await fourChips(longTitle)
+      expect(labels(row)).toEqual(['+4'])
+      await editTitle(row, '回传')
+      await waitFor(() => expect(labels(row)).toEqual([dueText(today())!.text, '+3']))
+    })
+
+    test('短标题改成长标题并保存，原行立即收起小标（r4）', async () => {
+      layout()
+      const row = await fourChips('回传')
+      expect(labels(row)).toEqual([dueText(today())!.text, '+3'])
+      await editTitle(row, longTitle)
+      await waitFor(() => expect(labels(row)).toEqual(['+4']))
+    })
+
+    test('窗口从 1024 放宽到 1440，原行展开提醒且保持截止日优先（r4）', async () => {
+      const geometry = layout()
+      const row = await fourChips('回传')
+      expect(labels(row)).toEqual([dueText(today())!.text, '+3'])
+      geometry.widenWindow()
+      await waitFor(() => expect(labels(row)).toEqual([dueText(today())!.text, '23:40', '+2']))
+    })
+
+    test('窗口不变、仅行容器变宽，ResizeObserver 展开原行小标（r4）', async () => {
+      const geometry = layout()
+      const row = await fourChips('回传')
+      expect(labels(row)).toEqual([dueText(today())!.text, '+3'])
+      geometry.widenContainer()
+      await waitFor(() => expect(labels(row)).toEqual([dueText(today())!.text, '23:40', '+2']))
+      expect(window.innerWidth).toBe(1024)
+    })
+  })
+
+  test('琥珀点只在体检展开时出现；收起、「不用」、整栏隐藏都会摘掉（终验 T1·DOM）', async () => {
+    resetCheckupMemory()
+    await goQuad()
+    const dots = () => document.querySelectorAll('.qrow .mk2').length
+    /* 收着：一条圆点都不许有 */
+    expect(dots()).toBe(0)
+    /* 展开：normal 场景两条逾期没排今天 → 两颗 */
+    fireEvent.click(screen.getByRole('button', { name: /体检：有 2 处可以调整/ }))
+    await waitFor(() => expect(dots()).toBe(2))
+    /* 「不用」摘掉一条 → 少一颗 */
+    const row = [...document.querySelectorAll<HTMLElement>('.chk-row')]
+      .find(r => r.textContent!.includes('三层脚手架连墙件'))!
+    fireEvent.click(within(row).getByRole('button', { name: '不用' }))
+    await waitFor(() => expect(dots()).toBe(1))
+    /* 收起 → 全摘 */
+    fireEvent.click(within(document.querySelector('.chk-box') as HTMLElement)
+      .getByRole('button', { name: /收起/ }))
+    await waitFor(() => expect(dots()).toBe(0))
+    /* 再展开 → 「今天不再显示体检」整栏摘掉 */
+    fireEvent.click(screen.getByRole('button', { name: /体检：有 1 处可以调整/ }))
+    await waitFor(() => expect(document.querySelector('.chk-box')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: '今天不再显示体检' }))
+    await waitFor(() => {
+      expect(screen.queryByText(/体检：/)).toBeNull()
+      expect(dots()).toBe(0)
+    })
+    resetCheckupMemory()
+  })
+
+  test('Q1 五件不提示，第六件才出格内提示与体检总条（终验 T1·DOM）', async () => {
+    resetCheckupMemory()
+    await ready()
+    /* normal 的 Q1 本来 2 件。补 3 条到「高优＋今天截止」→ 正好 5 件：不该提示 */
+    for (const t of ['催甲方确认外墙涂料样板', '核对钢筋下料单与图纸', '提交 8 月进度款报审表']) {
+      const it = await itemByText(t)
+      await transport.send('items.patch', { id: it.id, priority: 'high', dueAt: today() })
+    }
+    fireEvent.click(screen.getByRole('button', { name: '四象限' }))
+    await waitFor(() => expect(document.querySelector('.qd')).toBeTruthy())
+    await waitFor(() => expect(cellRows(1)).toHaveLength(5))
+    expect(cell(1).querySelector('.qw')).toBeNull()
+    expect(document.querySelector('.chk-line, .chk-zero')!.textContent).not.toContain('超过')
+
+    /* 再补一条 → 6 件：格内警告 + 体检总条都出现 */
+    const it = await itemByText('每周安全巡检')
+    await transport.send('items.patch', { id: it.id, priority: 'high', dueAt: today() })
+    await waitFor(() => expect(cell(1).querySelector('.qw')?.textContent)
+      .toContain('同时盯 6 件太多了'))
+    expect(document.querySelector('.chk-line')!.textContent).toContain('体检：有')
+    fireEvent.click(document.querySelector('.chk-line')!)
+    await waitFor(() => expect(screen.getByText(/重要且紧急 6 件，超过 5 件/)).toBeTruthy())
+  })
+
+  test('切到日常归属：四象限只列日常事项，工程/记录/完成项都不进（终验 T1·DOM）', async () => {
+    await goQuad({ domain: 'daily' })
+    expect(document.querySelector('.eye')!.textContent).toContain('日常')
+    const titles = [...document.querySelectorAll('.qrow .row-title')].map(el => el.textContent)
+    /* 日常域未闭环待办就这两条；记录（宽带报修）与工程项不许出现 */
+    expect(titles.toSorted()).toEqual(['买打印纸和墨盒', '给车续保询价'].toSorted())
+    expect(titles).not.toContain('家里宽带报修，已约周六上午上门')
+    expect(titles).not.toContain('补测 B 区 3 层混凝土回弹')
+  })
+
+
+  test('标题占满剩余宽度（返工 r2）：flex 规则钉死，无小标行不留占位', async () => {
+    /* jsdom 不做真实布局，把宽度契约钉在样式源上：
+       标题 flex:1 1 auto + min-width:45%（≥45% 且占满剩余），
+       小标容器不吃 auto margin（否则自由空间全被 margin 抢走，grow 失效——r1 的 bug 就这个） */
+    const css = readFileSync('app/src/styles/v3.css', 'utf8')
+    const titleRule = css.match(/\.qrow \.row-title \{([^}]*)\}/)![1]!
+    expect(titleRule).toContain('flex: 1 1 auto')
+    expect(titleRule).toContain('min-width: 45%')
+    const metaRule = css.match(/\.qrow \.qmeta \{([^}]*)\}/)![1]!
+    expect(metaRule).toContain('margin-left: 0')
+    /* 操作钮悬浮不占布局宽——否则「行宽 − 勾选框 − 间距」不成立 */
+    expect(css.match(/\.qrow \.qops \{([^}]*)\}/)![1]!).toContain('position: absolute')
+    expect(css.match(/\.qrow \.row-menu \{([^}]*)\}/)![1]!).toContain('position: absolute')
+
+    /* 没小标的行（催甲方…：无截止、不在今天、非 all 域）不渲染小标容器——
+       标题的可用宽度 = 行宽 − 勾选框 − 间距，由 flex-grow 占满 */
+    await goQuad()
+    const bare = rowByText('催甲方确认外墙涂料样板')
+    expect(bare.querySelector('.qmeta')).toBeNull()
+    expect(bare.querySelector('.row-title')).toBeTruthy()
+  })
+
+  test('点开详情：行点击选中，详情栏出现', async () => {
+    await goQuad()
+    fireEvent.click(rowByText('补测 B 区 3 层混凝土回弹'))
+    await waitFor(() => expect(document.querySelector('.detailpane')).toBeTruthy())
+  })
+})

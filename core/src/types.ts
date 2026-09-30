@@ -174,3 +174,43 @@ export interface SavedFilter {
 
 /** 批量操作。**只有这四种**——它们对应界面上那四个按钮，不做通用批量。 */
 export type BatchOp = 'status' | 'priority' | 'myDay' | 'delete'
+
+/* ── 找回页搜索（P1 批次 5）───────────────────────────────────
+ * `items.search` 的参数与返回。这条是 local-only：时间线是本地审计数据，
+ * 不该从远程（阶段 4 浏览器）翻得到。
+ * 口径和 `items.list({search})` 无关——那条只搜标题/备注/标签，
+ * 是给远程列表筛选用的旧口径；这条搜五处。 */
+
+/** 命中位置 */
+export type SearchField = 'title' | 'step' | 'note' | 'tag' | 'timeline'
+
+/** 一条命中：事项 + 命中在哪个位置 + 命中的那一句 */
+export interface SearchHit {
+  /** 事项本体；timeline 一律为空数组——每条命中只带片段，不背整条时间线 */
+  item: Item
+  field: SearchField
+  /** 命中句的片段，≤80 字，截断处带 … */
+  snippet: string
+  /** 时间线命中时给条目的 atMs，meta 行要显示它发生在哪天 */
+  atMs?: number
+}
+
+/** 时间范围：'all' 不限 · '7d' 近 7 天 · '30d' 近 30 天。
+ *  筛的是**命中的位置**的日期——一条近 7 天动过的旧事项照样能命中。 */
+export type SearchSince = 'all' | '7d' | '30d'
+
+export interface SearchParams {
+  q: string
+  /** 'work' | 'daily' | 'all' */
+  domain: ItemDomain | 'all'
+  types?: CanonicalType[]
+  since?: SearchSince
+  /** 默认不含已闭环 */
+  includeDone?: boolean
+}
+
+export interface SearchResult {
+  hits: SearchHit[]
+  /** 另一边归属的命中**事项**数（同一条多位置命中算一件）；domain='all' 时恒 0 */
+  otherCount: number
+}

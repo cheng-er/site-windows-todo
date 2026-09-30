@@ -10,13 +10,14 @@
 import type { ViewKey } from '../types'
 import type { UiPrefs } from './ui-prefs'
 
-export type Page = 'myday' | 'calendar' | 'all' | 'stats' | 'find' | 'settings'
+export type Page = 'myday' | 'quad' | 'calendar' | 'all' | 'stats' | 'find' | 'settings'
 
 /** 全部事项页下的视图 */
 export type AllView = Exclude<ViewKey, 'myday'>
 
 export const PAGE_LABEL: Record<Page, string> = {
   myday: '我的一天',
+  quad: '四象限',
   calendar: '日历',
   all: '全部事项',
   stats: '统计',
@@ -25,7 +26,7 @@ export const PAGE_LABEL: Record<Page, string> = {
 }
 
 const ALL_VIEWS: ReadonlySet<string> = new Set<AllView>(['all', 'plan', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE'])
-const PAGES: ReadonlySet<string> = new Set<Page>(['myday', 'calendar', 'all', 'stats', 'find', 'settings'])
+const PAGES: ReadonlySet<string> = new Set<Page>(['myday', 'quad', 'calendar', 'all', 'stats', 'find', 'settings'])
 
 export const isAllView = (v: unknown): v is AllView => typeof v === 'string' && ALL_VIEWS.has(v)
 
@@ -56,13 +57,13 @@ export const hasIndex = (p: Page): boolean => p === 'all' || p === 'settings' ||
 
 /** 会打开详情的页面 */
 export const showsDetail = (p: Page): boolean =>
-  p === 'myday' || p === 'all' || p === 'find' || p === 'calendar'
+  p === 'myday' || p === 'quad' || p === 'all' || p === 'find' || p === 'calendar'
 
 /* ── 纸页与详情的尺寸（v3 CSS） ─────────────────────────── */
 
 /** 纸页的规定宽度：普通 720、宽版 980、全部事项 620 */
 export const SHEET_WIDTH: Record<Page, number> = {
-  myday: 720, calendar: 980, all: 620, stats: 980, find: 720, settings: 720,
+  myday: 720, quad: 980, calendar: 980, all: 620, stats: 980, find: 720, settings: 720,
 }
 export const DETAIL_WIDTH = 440
 /** 主区左右内边距各 28 */

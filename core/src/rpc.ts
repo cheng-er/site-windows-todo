@@ -24,7 +24,7 @@ import { todayKey } from './domain/date.ts'
 import { normalizeReminderInstant } from './domain/date.ts'
 import { TemplateService, type TemplateRow } from './service/templates.ts'
 import { CANONICAL_STATUSES, CANONICAL_TYPES, ISSUE_CATEGORIES } from './types.ts'
-import type { BatchOp, CanonicalStatus, Priority } from './types.ts'
+import type { BatchOp, CanonicalStatus, Priority, SearchParams } from './types.ts'
 import type { RepeatRule, Filter } from './types.ts'
 
 /* 错误码定义在 errors.ts —— 那是个零依赖模块，
@@ -330,6 +330,21 @@ export const METHODS: Record<string, MethodDef> = {
     kind: 'read',
     parse: object({}),
     run: (svc) => svc.items.delays(),
+  },
+
+  /* 找回页搜索（P1 批次 5）。时间线是本地审计数据，所以 local-only——
+   * 远程列表搜索照旧走 `items.list({search})`，那条一个参数都没动。 */
+  'items.search': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({
+      q: str({ max: 200 }),
+      domain: oneOf(['work', 'daily', 'all'] as const),
+      types: optional(arrayOf(oneOf(CANONICAL_TYPES), { max: 3 })),
+      since: optional(oneOf(['all', '7d', '30d'] as const)),
+      includeDone: optional(bool()),
+    }),
+    run: (svc, p: SearchParams) => svc.items.search(p),
   },
 
   'filters.list': {

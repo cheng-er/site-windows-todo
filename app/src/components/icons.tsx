@@ -16,6 +16,9 @@ const CUT: CSSProperties = { fill: 'var(--onbg)', stroke: 'none' }
 const P = {
   sun: <><circle cx="12" cy="12" r="4.2" /><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6" /></>,
   sunF: <><circle cx="12" cy="12" r="4.6" {...FILL} /><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6" /></>,
+  /* 四象限：四个小方块。实心版镂空出方框，镂空色跟选中底色走（同 gearF 的做法）。 */
+  grid: <><rect x="4" y="4" width="7" height="7" rx="1.6" /><rect x="13" y="4" width="7" height="7" rx="1.6" /><rect x="4" y="13" width="7" height="7" rx="1.6" /><rect x="13" y="13" width="7" height="7" rx="1.6" /></>,
+  gridF: <><rect x="3.4" y="3.4" width="7.6" height="7.6" rx="1.9" {...FILL} /><rect x="13" y="3.4" width="7.6" height="7.6" rx="1.9" {...FILL} /><rect x="3.4" y="13" width="7.6" height="7.6" rx="1.9" {...FILL} /><rect x="13" y="13" width="7.6" height="7.6" rx="1.9" {...FILL} /></>,
   cal: <><rect x="3.2" y="4.8" width="17.6" height="16" rx="2.4" /><path d="M3.2 9.4h17.6M7.8 2.8v3.4M16.2 2.8v3.4" /><g {...FILL}><rect x="6.6" y="12" width="3" height="2.4" rx=".8" /><rect x="11.4" y="12" width="3" height="2.4" rx=".8" /><rect x="6.6" y="16" width="3" height="2.4" rx=".8" /></g></>,
   calF: <><rect x="3.2" y="4.8" width="17.6" height="16" rx="2.4" {...FILL} /><path d="M3.2 9.4h17.6" style={{ stroke: 'var(--onbg)' }} /><path d="M7.8 2.8v3.4M16.2 2.8v3.4" /><g style={CUT}><rect x="6.6" y="12" width="3" height="2.4" rx=".8" /><rect x="11.4" y="12" width="3" height="2.4" rx=".8" /><rect x="6.6" y="16" width="3" height="2.4" rx=".8" /></g></>,
   all: <path d="M4 6.5h16M4 12h16M4 17.5h10" />,

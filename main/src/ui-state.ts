@@ -31,7 +31,7 @@ import { RpcError } from '@core/errors.ts'
 export const UI_STATE_VERSION = 1
 
 const THEMES = new Set(['light', 'dark', 'system'])
-const PAGES = new Set(['myday', 'calendar', 'all', 'stats', 'find', 'settings'])
+const PAGES = new Set(['myday', 'quad', 'calendar', 'all', 'stats', 'find', 'settings'])
 /** 只在读旧文件时认；界面拿到后自己换算成新页面，不会再写回来。 */
 const LEGACY_PAGES = new Set(['list'])
 const VIEWS = new Set(['myday', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE'])
@@ -40,7 +40,7 @@ const LEGACY_VIEWS = new Set(['today'])
 const DOMAINS = new Set(['work', 'daily', 'all'])
 
 export type UiTheme = 'light' | 'dark' | 'system'
-export type UiPage = 'myday' | 'calendar' | 'all' | 'stats' | 'find' | 'settings'
+export type UiPage = 'myday' | 'quad' | 'calendar' | 'all' | 'stats' | 'find' | 'settings'
 export type UiView = 'myday' | 'today' | 'plan' | 'all' | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'
 export type UiDomain = 'work' | 'daily' | 'all'
 
@@ -96,7 +96,7 @@ export function parsePrefsPatch(raw: unknown): UiPrefs {
   }
   if ('page' in src) {
     if (typeof src['page'] !== 'string' || !PAGES.has(src['page'])) {
-      throw new RpcError('BAD_PARAMS', 'page 只认 myday / calendar / all / stats / find / settings')
+      throw new RpcError('BAD_PARAMS', 'page 只认 myday / quad / calendar / all / stats / find / settings')
     }
     out.page = src['page'] as UiPage
   }

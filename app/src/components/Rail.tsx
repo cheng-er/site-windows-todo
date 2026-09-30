@@ -11,6 +11,7 @@ import logoUrl from '../assets/eclipse-ring-32.svg'
 
 const PAGES: { key: Page; icon: IconName }[] = [
   { key: 'myday', icon: 'sun' },
+  { key: 'quad', icon: 'grid' },
   { key: 'calendar', icon: 'cal' },
   { key: 'all', icon: 'all' },
   { key: 'stats', icon: 'stats' },

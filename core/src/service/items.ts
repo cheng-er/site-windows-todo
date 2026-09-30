@@ -9,7 +9,11 @@
  */
 
 import type { Db } from '../db.ts'
-import type { Item, TimelineEntry, CanonicalStatus, BatchOp, ItemDomain, Priority } from '../types.ts'
+import type {
+  Item, TimelineEntry, CanonicalStatus, BatchOp, ItemDomain, Priority,
+  SearchParams, SearchResult,
+} from '../types.ts'
+import { searchItems } from './search.ts'
 import type { Env, ItemChange } from '../domain/item.ts'
 import {
   DomainError, toggleDone, setStatus, toggleMyDay, setPlanDate, setDomain,
@@ -148,6 +152,13 @@ export class ItemService {
   /** 延期（阶段 B）。四条事务落笔见 domain.delay 的注释。 */
   delay(id: string, args: DelayArgs): WriteResult {
     return this.#apply(id, (item, env) => delay(item, args, env))
+  }
+
+  /** 找回页搜索（P1 批次 5）。local-only 的宽口径：标题/步骤/备注/标签/时间线
+   *  五处，命中位置与片段由 `service/search.ts` 算。和 `list({search})`
+   *  互不相干——那条的旧口径一个字没动。 */
+  search(p: SearchParams): SearchResult {
+    return searchItems(this.#db, p, this.#clock.today())
   }
 
   /** 本地延期记录（详情页「延期记录」节、统计页「延期原因」用）。

@@ -241,8 +241,8 @@ describe('v3 偏好字段', () => {
     expect(readTheme('auto')).toBeUndefined()
   })
 
-  test('page 接受新页面：我的一天 / 日历 / 全部事项 / 统计 / 找回 / 设置', () => {
-    for (const page of ['myday', 'calendar', 'all', 'stats', 'find', 'settings']) {
+  test('page 接受新页面：我的一天 / 四象限 / 日历 / 全部事项 / 统计 / 找回 / 设置', () => {
+    for (const page of ['myday', 'quad', 'calendar', 'all', 'stats', 'find', 'settings']) {
       expect(parsePrefsPatch({ page })).toEqual({ page })
       expect(sanitizeState({ version: UI_STATE_VERSION, prefs: { page } }).prefs.page).toBe(page)
     }

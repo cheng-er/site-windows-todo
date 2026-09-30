@@ -30,6 +30,8 @@ import { Icon } from './components/icons'
 import { detailLayout, hasIndex, isoWeek, resolveNav, SHEET_WIDTH, sheetGap, showsDetail, type AllView, type Page } from './lib/nav'
 import { applyTheme, resolveTheme, systemPrefersDark, useSystemDark, type ThemePref } from './lib/theme'
 import { CalendarView } from './components/CalendarView'
+import { QuadView } from './components/QuadView'
+import { FindView } from './components/FindView'
 import { StatsView } from './components/StatsView'
 import { SettingsView } from './components/SettingsView'
 import { ListPane } from './components/ListPane'
@@ -76,11 +78,12 @@ const EMPTY_UI: UiPrefsSnapshot = { prefs: {}, warning: null }
 /** 详情关掉（或定位落空）后焦点去哪：原行还在就回原行，不在就落列表容器。 */
 function focusRowOrList(id: string | null): void {
   if (id) {
-    const row = document.querySelector<HTMLElement>(`.listpane-rows [data-item-id="${CSS.escape(id)}"]`)
+    const row = document.querySelector<HTMLElement>(`.sheet [data-item-id="${CSS.escape(id)}"]`)
     if (row) { row.focus(); return }
   }
   const el = document.querySelector<HTMLElement>('.listpane-rows')
     ?? document.querySelector<HTMLElement>('.calview')
+    ?? document.querySelector<HTMLElement>('.quad-view')
     ?? document.querySelector<HTMLElement>('.find-search input')
   el?.focus()
 }
@@ -319,6 +322,10 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const domItems = useMemo(
     () => (domain === 'all' ? items : items.filter(it => (it.domain ?? 'work') === domain)),
     [items, domain])
+  /* 四象限页的数据池：没做完的待办+问题（记录不进象限——它没有「做没做完」） */
+  const quadItems = useMemo(
+    () => domItems.filter(it => closable(it.type) && it.status !== 'DONE'),
+    [domItems])
 
   /* 「我的一天」正在看的那一天与其周边数据。
    * myDay 不是 state——`myDaySel` 为 null 时跟着今天走。 */
@@ -660,14 +667,12 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
 
   const visible = useMemo(() => {
     const t = todayOverride
-    const q = deferredQuery.trim().toLowerCase()
     let pool: Item[]
 
-    if (page === 'find') {
-      pool = domItems.filter(it =>
-        !q || it.text.toLowerCase().includes(q) ||
-        (it.note ?? '').toLowerCase().includes(q) ||
-        it.tags.some(x => x.toLowerCase().includes(q)))
+    if (page === 'find' || page === 'quad') {
+      /* 找回页的命中走 items.search（FindView 自管），四象限页直接分格——
+       * 两页都不经 visible。给归属池兜底，对账范围由 detailScope 定。 */
+      pool = domItems
     } else if (page === 'myday') {
       /* 「要做」＝安排日是那一天、还没做完的；四象限序在交给列表前一次排好 */
       pool = myDaySort(domItems.filter(it =>
@@ -682,13 +687,15 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       }
     }
     return page === 'find' ? pool : pool.filter(it => matches(it, activeFilter, t))
-  }, [domItems, page, view, deferredQuery, activeFilter, savedId, todayOverride, myDay])
+  }, [domItems, page, view, activeFilter, savedId, todayOverride, myDay])
 
   /* 选中对账用的范围。我的一天页上日志行点得开详情——
    * 只拿「要做」当范围会把它反手关掉；便签/做完了算进去留着余地。 */
   const detailScope = useMemo(() => {
     if (page === 'myday') return [...visible, ...mydayCarried, ...mydayDone, ...mydayLogs]
-    if (page === 'calendar') return domItems
+    /* 找回页命中可能来自任何字段（含已做完的）、四象限页行完成即出格——
+     * 对账范围都给归属池，别把开着详情的事项反手关掉。 */
+    if (page === 'calendar' || page === 'find' || page === 'quad') return domItems
     return visible
   }, [page, visible, mydayCarried, mydayDone, mydayLogs, domItems])
 
@@ -911,9 +918,17 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
             <Icon name={shownTheme === 'dark' ? 'sun' : 'moon'} />
           </button>
         </div>
-        <div className={`sheet${page === 'calendar' || page === 'stats' ? ' wide' : ''}${page === 'all' ? ' all-sheet' : ''}`}>
+        <div className={`sheet${page === 'calendar' || page === 'stats' || page === 'quad' ? ' wide' : ''}${page === 'all' ? ' all-sheet' : ''}`}>
       {page === 'calendar' && <CalendarView items={domItems} domainLabel={DOMAIN_LABEL[domain]}
         selectedId={selectedId} onSelect={setSelectedId} />}
+      {page === 'quad' && <QuadView
+        items={quadItems} domain={domain}
+        selectedId={selectedId} pendingIds={pendingIds}
+        onSelect={handleSelect} onNavigate={handleNavigate} onToggle={handleToggle}
+        onMenu={openItemMenu}
+        onPriority={(id, p) => void act.patch(id, { priority: p }, '修改优先级')}
+        onPlan={(id, d) => requestPlanDate([id], d)}
+        toast={toast} />}
       {page === 'stats' && <StatsView items={domItems} domainLabel={DOMAIN_LABEL[domain]} delays={delays} />}
       {page === 'settings' && <SettingsView
         templates={templates.data ?? []}
@@ -940,10 +955,16 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
               if (query) setQuery(''); else e.currentTarget.blur()
             }} aria-label="搜索事项" placeholder="搜索全部事项" />
         </label></div>}
-      {(page === 'myday' || page === 'all' || page === 'find') && <ListPane
+      {page === 'find' && <FindView
+        client={backend.client!} items={items} stamp={itemsQuery.dataUpdatedAt}
+        query={deferredQuery} domain={domain} onDomain={setDomain}
+        selectedId={selectedId} pendingIds={pendingIds}
+        onSelect={handleSelect} onNavigate={handleNavigate}
+        onToggle={handleToggle} onMenu={openItemMenu} />}
+      {(page === 'myday' || page === 'all') && <ListPane
         variant={page}
-        view={page === 'myday' ? 'myday' : page === 'find' ? 'all' : view}
-        title={page === 'find' ? '找回' : page === 'myday' ? '我的一天' : title}
+        view={page === 'myday' ? 'myday' : view}
+        title={page === 'myday' ? '我的一天' : title}
         items={visible}
         domainLabel={page === 'all' ? DOMAIN_LABEL[domain] : undefined}
         hideIssue={domain === 'daily'}
@@ -958,9 +979,10 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           doneList: mydayDone,
           logs: mydayLogs,
           onBackToday: () => setMyDaySel(null),
+          onQuad: () => { setPage('quad'); clearInteraction() },
         } : undefined}
         query={deferredQuery}
-        filter={page === 'find' || savedId ? {} : filter}
+        filter={savedId ? {} : filter}
         tags={tags}
         selectedId={selectedId}
         pendingIds={pendingIds}

@@ -16,11 +16,12 @@
 
 import type { Transport } from '@core/client.ts'
 import { ClientError } from '@core/client.ts'
-import type { Item } from '@core/types.ts'
+import type { Item, SearchParams } from '@core/types.ts'
 import {
   setStatus, toggleDone, toggleMyDay, setPlanDate, setDomain, delay as delayItem,
   DomainError, type DelayArgs, type ItemChange,
 } from '@core/domain/item.ts'
+import { searchItemList } from '@core/service/search.ts'
 import { seed, type Scenario } from '../mock/data'
 
 export type NetMode = 'instant' | 'slow' | 'fail'
@@ -99,6 +100,15 @@ export function createMockTransport(opts: MockOptions): Transport {
         }
         case 'items.get':
           return find(p['id']!)
+        /* 找回页扩展搜索（批次 5）。语义不重写——直接调 core 那份
+         * `searchItemList`，假数据和真 SQL 预筛走的是同一个判定。 */
+        case 'items.search': {
+          const sp = params as Partial<SearchParams>
+          return searchItemList(items, {
+            q: sp.q ?? '', domain: sp.domain ?? 'all',
+            types: sp.types, since: sp.since, includeDone: sp.includeDone,
+          }, opts.today())
+        }
         case 'items.counts': {
           return {
             SITE_ISSUE: items.filter(it => it.type === 'SITE_ISSUE' && it.status !== 'DONE').length,

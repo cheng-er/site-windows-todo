@@ -215,18 +215,21 @@ export function delayPatch(item: Item, args: DelayInput): Item {
   return { ...item, ...next, timeline: push(item, 'delay', content) }
 }
 
+/** 四象限的格号：1 重要且紧急 / 2 重要不紧急 / 3 紧急不重要 / 4 不重要不紧急。
+ *  紧急 = 截止日不晚于明天（含已逾期）；**没截止日就不紧急**。
+ *  重要 = 高优先级。「我的一天」的组序和四象限页共用这一个判定，
+ *  两边永远是同一条规则，不存在各自实现再漂移的余地（任务单 §3.1）。 */
+export function quadrant(it: Item, t = today()): 1 | 2 | 3 | 4 {
+  const important = it.priority === 'high'
+  const urgent = !!it.dueAt && it.dueAt <= addDays(t, 1)
+  return important && urgent ? 1 : important ? 2 : urgent ? 3 : 4
+}
+
 /** 「要做」的排序：重要且紧急 → 重要 → 紧急 → 其他。
- *  紧急 = 截止日不晚于明天（含已逾期）；重要 = 高优先级。
- *  组内先按截止日（无截止排最后），再按创建时间。 */
+ *  组序就是 quadrant() 的格号序——四象限页每一格内的排序也用它。 */
 export function myDaySort(list: Item[], t = today()): Item[] {
-  const urgentEdge = addDays(t, 1)
-  const rank = (it: Item): number => {
-    const important = it.priority === 'high'
-    const urgent = !!it.dueAt && it.dueAt <= urgentEdge
-    return important && urgent ? 0 : important ? 1 : urgent ? 2 : 3
-  }
   return [...list].sort((a, b) =>
-    rank(a) - rank(b)
+    quadrant(a, t) - quadrant(b, t)
     || (a.dueAt ?? '9999-12-31').localeCompare(b.dueAt ?? '9999-12-31')
     || a.createdAtMs - b.createdAtMs)
 }

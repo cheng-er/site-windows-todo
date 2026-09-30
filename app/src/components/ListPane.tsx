@@ -39,6 +39,8 @@ export interface MydayProps {
   /** 这一天的记录（按创建时间排） */
   logs: Item[]
   onBackToday: () => void
+  /** 「按四象限看 ›」入口（P1 批次 5）：跳四象限页 */
+  onQuad: () => void
 }
 
 /** 流水账 / 记录页共用：按业务日倒序，同一天一组。 */
@@ -491,6 +493,7 @@ export function ListPane({
         {!myday.isToday && (
           <button type="button" className="linkish back-today" onClick={myday.onBackToday}>回到今天</button>
         )}
+        <button type="button" className="linkish quad-link" onClick={myday.onQuad}>按四象限看 ›</button>
       </header>
       {/* 之前安排没做完的便签：放在纸页里、「要做」上面。
           逾期的也能挪——只是会逐条弹延期弹窗写说明（§3.5）。 */}

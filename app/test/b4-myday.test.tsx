@@ -176,7 +176,9 @@ describe('归属切换', () => {
     fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true })
     const box = await screen.findByRole('textbox', { name: '搜索事项' })
     fireEvent.change(box, { target: { value: '打印纸' } })
-    await screen.findByText('买打印纸和墨盒')
+    /* 命中词被 <mark> 包起来了，按节点 textContent 对（批次 5 起命中句分节点渲染） */
+    await screen.findByText((_, el) =>
+      el?.classList.contains('t') === true && el.textContent === '买打印纸和墨盒')
     fireEvent.change(box, { target: { value: '回弹' } })
     await screen.findByText('没有命中')
   })

@@ -16,7 +16,7 @@ import { hasBridge } from './ipc-transport'
 
 export interface UiPrefs {
   theme?: 'light' | 'dark' | 'system'
-  page?: 'myday' | 'calendar' | 'all' | 'stats' | 'find' | 'settings' | 'list'
+  page?: 'myday' | 'quad' | 'calendar' | 'all' | 'stats' | 'find' | 'settings' | 'list'
   /** `today` 只读不写：旧文件里读得出，由 resolveNav 落到「我的一天」 */
   view?: 'myday' | 'today' | 'plan' | 'all' | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'
   indexCollapsed?: boolean
@@ -51,7 +51,7 @@ type StringKey = 'theme' | 'page' | 'view' | 'domain'
 
 const VALID: Record<StringKey, ReadonlySet<string>> = {
   theme: new Set(['light', 'dark', 'system']),
-  page: new Set(['myday', 'calendar', 'all', 'stats', 'find', 'settings', 'list']),
+  page: new Set(['myday', 'quad', 'calendar', 'all', 'stats', 'find', 'settings', 'list']),
   view: new Set(['myday', 'today', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE']),
   domain: new Set(['work', 'daily', 'all']),
 }
