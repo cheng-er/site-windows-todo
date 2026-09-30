@@ -14,6 +14,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import CaptureApp from '../src/capture/CaptureApp'
 import { serializeState, recognize, type CaptureState } from '../src/capture/logic'
+import { dayLabel } from '../src/lib/date'
 import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
 
 const NOW = Date.parse('2026-09-29T10:00:00+08:00')
@@ -180,7 +181,7 @@ describe('键盘', () => {
     expect(screen.queryByText('识别结果')).toBeNull()
     await key('Enter')
     expect(screen.getByRole('textbox', { name: '标题' })).toHaveValue('回监理电话')
-    expect(screen.getByTestId('row-plan')).toHaveTextContent('10月1日')
+    expect(screen.getByTestId('row-plan')).toHaveTextContent(dayLabel('2026-10-01'))
     /* 按钮「返回修改」和 Esc 同一条路 */
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '返回修改' })) })
     await key('Enter')
