@@ -214,3 +214,57 @@ export interface SearchResult {
   /** 另一边归属的命中**事项**数（同一条多位置命中算一件）；domain='all' 时恒 0 */
   otherCount: number
 }
+
+/* ── 随手记（P1 批次 7）────────────────────────────────────────
+ * 小窗识别出草稿、用户确认后，勾选的几条经 `items.createDrafts`
+ * 在**一个事务**里建好。归属、安排日都是电脑本地字段，所以这条方法 local-only。 */
+
+/** 一条要保存的草稿。日期一律 YYYY-MM-DD，提醒是业务时刻（见 domain/date.ts）。 */
+export interface CaptureDraftInput {
+  type: CanonicalType
+  text: string
+  /** 问题必填；其余两类不传 */
+  category?: IssueCategory
+  /** 问题只能是 'work'——违反就整批失败，不悄悄改 */
+  domain: ItemDomain
+  planDate?: string | null
+  dueAt?: string | null
+  remindAt?: string | null
+  /** 记录的日期（业务日）。不传 = 今天 */
+  businessDate?: string
+}
+
+/** 小窗没保存的字和草稿（不透明 JSON，形状归小窗管）。main 读写它；
+ *  **items.createDrafts 在建事项的同一个事务里删掉它**（r2 F1：保存成功 = 暂存已清，不靠界面）。 */
+export const META_CAPTURE_STATE = 'capture_state'
+/** 已经提交过的草稿批次 ID（JSON 数组，只留最近 CAPTURE_BATCHES_KEEP 个）。同一批再来什么都不写。 */
+export const META_CAPTURE_BATCHES = 'capture_batches'
+export const CAPTURE_BATCHES_KEEP = 200
+
+/** 首次启动依次试的默认唤起快捷键（任务单 §3.1），用第一个注册成功的。 */
+export const CAPTURE_DEFAULT_SHORTCUTS = [
+  'Ctrl+Alt+Space', 'Ctrl+Shift+Space', 'Ctrl+Alt+J', 'Ctrl+Alt+K',
+] as const
+
+/** 录制时认的普通键：字母、数字、F1～F24、空格。 */
+const CAPTURE_KEY = /^(?:[A-Z]|[0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Space)$/
+const CAPTURE_MODS = ['Ctrl', 'Alt', 'Shift'] as const
+
+/**
+ * 唤起快捷键的格式规矩——**录制界面和 main 注册前共用这一处**。
+ * 必须带 Ctrl 或 Alt，再加一个普通键；修饰键按 Ctrl、Alt、Shift 的顺序写，不重复。
+ * 合格返回 null，不合格返回给人看的原因。
+ */
+export function captureShortcutProblem(accel: string): string | null {
+  const parts = accel.split('+')
+  const key = parts.pop() ?? ''
+  if (!CAPTURE_KEY.test(key)) return '要按一个字母、数字、F1～F24 或空格作为最后一个键'
+  let last = -1
+  for (const m of parts) {
+    const i = (CAPTURE_MODS as readonly string[]).indexOf(m)
+    if (i <= last) return '组合键写法不对'
+    last = i
+  }
+  if (!parts.includes('Ctrl') && !parts.includes('Alt')) return '必须带 Ctrl 或 Alt，不然打字时会误触发'
+  return null
+}

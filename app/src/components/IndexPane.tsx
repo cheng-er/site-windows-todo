@@ -210,10 +210,12 @@ export function MydayIndex({ day, marked, journal, onDay, onCollapse }: {
   )
 }
 
-export type SettingsSection = 'general' | 'remind' | 'sync' | 'remote' | 'backup' | 'templates' | 'status' | 'danger'
+export type SettingsSection = 'general' | 'capture' | 'remind' | 'sync' | 'remote' | 'backup' | 'templates' | 'status' | 'danger'
 
 const SETTINGS_SECTIONS: { key: SettingsSection; label: string; icon: IconName }[] = [
   { key: 'general', label: '常规', icon: 'gear' },
+  /* 批次 7：随手记一节（快捷键、默认记到），页面上也排在常规后面 */
+  { key: 'capture', label: '随手记', icon: 'pencil' },
   { key: 'remind', label: '提醒与系统', icon: 'bell' },
   { key: 'sync', label: '与手机同步', icon: 'phone' },
   { key: 'remote', label: '用手机浏览器打开', icon: 'wifi' },

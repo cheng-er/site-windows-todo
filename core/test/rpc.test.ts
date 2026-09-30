@@ -213,7 +213,12 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
     const LOCAL_ONLY = [
       /* 「写到指定路径」一律不给远程（`01-架构` §10.5.6）。 */
       'backup.openDirectory', 'backup.run', 'backup.status',
+      /* 随手记（P1 批次 7）整套 local-only：快捷键、小窗状态都是本机的；
+       * `items.createDrafts` 会定归属和安排日——那两样本来就是 local-only 的字段。 */
+      'capture.configure', 'capture.hide', 'capture.record', 'capture.saveState',
+      'capture.settings', 'capture.state',
       'export.save',
+      'items.createDrafts',
       /* 安排日（my_day_date）与归属（domain）都是电脑本地概念：
        * 手机没有这两样，同步协议里也没有它们。
        * 不进 patch、单开 local-only 方法，就是为了让远程根本够不着（P1 批次 4）。

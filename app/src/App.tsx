@@ -985,6 +985,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onOpenBackupDirectory={openBackupDirectory}
         reminder={reminderSettingsQ.data ?? null}
         onReminderConfigure={onReminderConfigure}
+        captureClient={backend.kind === 'ipc' ? backend.client : null}
       />}
 
       {page === 'find' && <div className="find-head"><div className="eye">{DOMAIN_LABEL[domain]} · 全部事项 · 搜索</div><h1>找回</h1>

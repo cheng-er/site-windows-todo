@@ -23,8 +23,8 @@ import { buildExport, type ExportFormat } from './service/export-file.ts'
 import { todayKey } from './domain/date.ts'
 import { normalizeReminderInstant } from './domain/date.ts'
 import { TemplateService, type TemplateRow } from './service/templates.ts'
-import { CANONICAL_STATUSES, CANONICAL_TYPES, ISSUE_CATEGORIES } from './types.ts'
-import type { BatchOp, CanonicalStatus, Priority, SearchParams } from './types.ts'
+import { CANONICAL_STATUSES, CANONICAL_TYPES, ISSUE_CATEGORIES, captureShortcutProblem } from './types.ts'
+import type { BatchOp, CanonicalStatus, CaptureDraftInput, Priority, SearchParams } from './types.ts'
 import type { RepeatRule, Filter } from './types.ts'
 
 /* 错误码定义在 errors.ts —— 那是个零依赖模块，
@@ -63,6 +63,27 @@ export interface Services {
    * 设置与「没回应」标记的读写它内部走 db；动作语义（关卡、再响）在服务里。
    */
   reminders?: ReminderFacade | null
+  /**
+   * 随手记门面（P1 批次 7）。**由 main 注入**——全局快捷键、小窗窗口都是 Electron 的事；
+   * 设置与没保存的草稿存在 meta 里，只在本机。
+   */
+  capture?: CaptureFacade | null
+}
+
+/** 随手记小窗与设置的门面。**全是 local-only**：快捷键和小窗都只属于这台电脑。 */
+export interface CaptureFacade {
+  /** 设置视图：当前快捷键（及注册状态）、默认记到。 */
+  settings(): unknown
+  /** 合并写设置（现在只有「默认记到」）。 */
+  configure(patch: { defaultSide?: 'follow' | 'work' | 'daily' }): unknown
+  /** 录好一个新组合键：立刻试注册，成功才替换旧的。 */
+  record(input: { accelerator: string }): unknown
+  /** 小窗启动时拉上次没保存的字和草稿（重启后恢复）。 */
+  state(): unknown
+  /** 小窗把没保存的字和草稿存下来（不透明 JSON 串）。 */
+  saveState(input: { state: string }): unknown
+  /** 小窗自己要收起（Esc、保存成功后）。 */
+  hide(): unknown
 }
 
 /** 提醒卡片与设置的门面。**全是 local-only**：账本在本机，不该被远程碰到。 */
@@ -344,6 +365,29 @@ export const METHODS: Record<string, MethodDef> = {
       note: str({ max: 2000 }),
     }),
     run: (svc, p: { id: string } & Parameters<ItemService['delay']>[1]) => svc.items.delay(p.id, p),
+  },
+
+  /* 随手记保存（P1 批次 7）：勾选的草稿一个事务里建好。
+   * 它会定归属和安排日——两样都是电脑本地字段，所以 local-only；
+   * 字段白名单和 `items.create` / `items.patch` 同口径，版本戳一样不收。 */
+  'items.createDrafts': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({
+      /** 这一批草稿的 ID（小窗识别时生成）。同一批第二次来什么都不写（r2 F1） */
+      batchId: optional(str({ min: 1, max: 64 })),
+      drafts: arrayOf(object({
+        type: oneOf(CANONICAL_TYPES),
+        text: str({ min: 1, max: 5000 }),
+        category: optional(oneOf(ISSUE_CATEGORIES)),
+        domain: oneOf(['work', 'daily'] as const),
+        planDate: optional(nullable(dateKey)),
+        dueAt: optional(nullable(dateKey)),
+        remindAt: optional(nullable(reminderValue)),
+        businessDate: optional(dateKey),
+      }), { max: 50 }),
+    }),
+    run: (svc, p: { drafts: CaptureDraftInput[]; batchId?: string }) => svc.items.createDrafts(p.drafts, p.batchId),
   },
 
   'items.delays': {
@@ -696,6 +740,74 @@ export const METHODS: Record<string, MethodDef> = {
       if (!svc.reminders) throw new RpcError('INTERNAL', '提醒未接入')
       return svc.reminders.clearUnanswered(p)
     },
+  },
+
+  /* ── 随手记（P1 批次 7）────────────────────────────────────────
+   * **全部 local-only**：快捷键、小窗、没保存的草稿都只属于这台电脑。
+   *
+   * kind 的取法同 `export.save` 的口径（管的是「改不改事项库」）：
+   * 设置两条标 write（和提醒设置一样，写后广播让设置页跟着刷）；
+   * 小窗的存草稿/收起标 read——边打字边存，标 write 会让主窗口每几百毫秒全量重拉一次。 */
+  'capture.settings': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => {
+      if (!svc.capture) throw new RpcError('INTERNAL', '随手记未接入')
+      return svc.capture.settings()
+    },
+  },
+
+  'capture.configure': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({ defaultSide: optional(oneOf(['follow', 'work', 'daily'] as const)) }),
+    run: (svc, p: { defaultSide?: 'follow' | 'work' | 'daily' }) => {
+      if (!svc.capture) throw new RpcError('INTERNAL', '随手记未接入')
+      return svc.capture.configure(p)
+    },
+  },
+
+  'capture.record': {
+    permission: 'local-only',
+    kind: 'write',
+    /* 格式规矩只有一处（types.ts 的 captureShortcutProblem），录制界面也用它 */
+    parse: object({
+      accelerator: (raw: unknown, path = '') => {
+        const v = str({ min: 1, max: 40 })(raw, path)
+        const why = captureShortcutProblem(v)
+        if (why) throw new ValidationError(path, why)
+        return v
+      },
+    }),
+    run: (svc, p: { accelerator: string }) => {
+      if (!svc.capture) throw new RpcError('INTERNAL', '随手记未接入')
+      return svc.capture.record(p)
+    },
+  },
+
+  'capture.state': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => svc.capture?.state() ?? null,
+  },
+
+  'capture.saveState': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({ state: str({ max: 200_000 }) }),
+    run: (svc, p: { state: string }) => {
+      if (!svc.capture) throw new RpcError('INTERNAL', '随手记未接入')
+      return svc.capture.saveState(p)
+    },
+  },
+
+  'capture.hide': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => svc.capture?.hide() ?? null,
   },
 }
 

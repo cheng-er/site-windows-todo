@@ -24,6 +24,8 @@ import { UiStateStore, defaultUiState, planWindow } from './ui-state.ts'
 import { installWindowReveal, persistWindowBounds } from './window-restore.ts'
 import { focusItem, startReminders } from './reminder-scheduler.ts'
 import type { ReminderService } from './reminder-service.ts'
+import { startCapture } from './capture-window.ts'
+import type { CaptureService } from './capture-service.ts'
 import { loadReminderSettings, saveReminderSettings, unansweredIds, clearUnanswered, snoozeLabel } from '@core/reminders.ts'
 import { SyncScheduler } from './sync-scheduler.ts'
 import { createWebdavClient, davFor } from '@core/sync/webdav.ts'
@@ -235,6 +237,15 @@ function main(): void {
       })) {
         console.warn('  全局快捷键 Ctrl+Alt+N 注册失败（可能被别的软件占用）')
       }
+
+      /* 随手记（批次 7）：挑/注册唤起快捷键，小窗第一次按下才建。
+       * 放在快速添加之后——录制时要能认出「这个键本软件自己占着」。
+       * 小窗**不碰主窗口**：服务的依赖里就没有它。 */
+      captureSvc = startCapture({
+        db: boot.db,
+        devUrl: DEV_URL,
+        ownedElsewhere: accel => globalShortcut.isRegistered(accel),
+      })
       const s = loadSettings(boot.db)
       console.log(`  同步：${isConfigured(s) ? `已配置（每 ${s.intervalMinutes} 分钟）` : '未配置，待命'}`)
     }
@@ -309,6 +320,8 @@ let tray: AppTray | null = null
 let remote: RemoteServer | null = null
 /** 提醒卡片服务（批次 6）。库开不出来时是 null，门面那时只回兜底值。 */
 let reminderSvc: ReminderService | null = null
+/** 随手记服务（批次 7）。库开不出来时是 null，门面那时只回兜底值。 */
+let captureSvc: CaptureService | null = null
 /** ui-state.json 的唯一写者。建窗口前就存在，所以 createWindow 可以直接读。 */
 let uiState: UiStateStore | null = null
 /** 真的要退出了吗。不设这个的话托盘的「退出」会被 close 事件拦回去。 */
@@ -533,6 +546,16 @@ function openDatabase(): BootResult {
           clearUnanswered(db, input.ids)
           return { ok: true }
         },
+      },
+      /* 随手记（批次 7）。服务在 whenReady 里才起，这里挂懒引用——
+       * 没起来时设置页读到「没注册」，小窗根本不会存在。 */
+      capture: {
+        settings: () => captureSvc?.settings() ?? { accelerator: null, status: 'all-taken', defaultSide: 'follow' },
+        configure: (patch) => captureSvc?.configure(patch) ?? null,
+        record: (input) => captureSvc?.record(input) ?? { ok: false, message: '随手记还没启动' },
+        state: () => captureSvc?.state() ?? null,
+        saveState: (input) => captureSvc?.saveState(input) ?? { ok: true },
+        hide: () => captureSvc?.hide() ?? { ok: true },
       },
     }, revision => {
       broadcastChange(BrowserWindow.getAllWindows(), revision)

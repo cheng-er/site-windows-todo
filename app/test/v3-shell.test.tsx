@@ -262,7 +262,11 @@ describe('设置的索引栏', () => {
     await ready({ page: 'settings' })
     const idx = within(screen.getByRole('navigation', { name: '设置' }))
     const names = idx.getAllByRole('button').map(b => b.textContent)
-    expect(names.slice(0, 6)).toEqual(['常规', '提醒与系统', '与手机同步', '用手机浏览器打开', '备份与导出', '常用清单'])
+    /* 批次 7 r1：「随手记」一节进索引，排在常规后面（和页面上的位置一致） */
+    expect(names.slice(0, 7)).toEqual(['常规', '随手记', '提醒与系统', '与手机同步', '用手机浏览器打开', '备份与导出', '常用清单'])
+    fireEvent.click(idx.getByRole('button', { name: '随手记' }))
+    expect(scrolled.at(-1)).toBe('set-capture')
+    expect(idx.getByRole('button', { name: '随手记' })).toHaveAttribute('aria-current', 'true')
     fireEvent.click(idx.getByRole('button', { name: '备份与导出' }))
     expect(scrolled.at(-1)).toBe('set-backup')
     expect(idx.getByRole('button', { name: '备份与导出' })).toHaveAttribute('aria-current', 'true')

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 /* 设置页。
  *
@@ -89,6 +89,9 @@ import type { ThemePref } from '../lib/theme'
 import type { RemoteStatusView } from '../lib/remote-ui'
 import type { ReminderSettingsView } from '../lib/queries'
 import { formatBacklog } from '../lib/sync-ui'
+import type { AppClient } from '@core/client.ts'
+import { captureShortcutProblem } from '@core/types.ts'
+import { comboFromKey } from '../capture/logic'
 
 /** 构建期由 vite 注入（见 vite.config.ts 的 define）。 */
 declare const __APP_VERSION__: string
@@ -119,6 +122,7 @@ export function SettingsView({
   templates, onTemplateApply, onTemplateDelete, remote, onRemoteConfigure,
   backup, onBackup, onOpenBackupDirectory, onAbandonPendingDelivery,
   reminder, onReminderConfigure,
+  captureClient,
 }: {
   theme: ThemePref
   onTheme: (t: ThemePref) => void
@@ -139,6 +143,8 @@ export function SettingsView({
   /** 提醒设置（批次 6）。null = 还没拉回来 / 不是本机窗口（远程页没有提醒）。 */
   reminder?: ReminderSettingsView | null
   onReminderConfigure?: (patch: Record<string, unknown>) => void
+  /** 随手记设置（批次 7）走的本机通道。null/不传 = 远程页，整节只读说明。 */
+  captureClient?: AppClient | null
 }) {
   const syncOn = sync?.enabled ?? false
   /* 默认按「闸是关着的」渲染：设置还没拉回来的那一帧，
@@ -562,6 +568,8 @@ export function SettingsView({
           </Row>
         </section>
 
+        <CaptureSection client={captureClient ?? null} />
+
       </div>
     </main>
   )
@@ -580,4 +588,162 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+/* ── 随手记（P1 批次 7）──────────────────────────────────────────
+ * 照 v3 `#set/general` 的「随手记」两行：唤起快捷键（显示 + 重新录制）、默认记到。
+ * 设置存在 main 的 meta 里，只在本机、不同步；读写走 capture.settings / capture.configure /
+ * capture.record（全是 local-only），做法同提醒一节。
+ *
+ * 录制：
+ *   · 格式规矩只有一处——core 的 captureShortcutProblem（main 注册前也用它）；
+ *   · 合格就立刻交给 main 试注册：成功就换，失败当场提示「X 已被别的软件占用，换一个」，
+ *     旧的原样生效、继续录制；Esc 取消；
+ *   · 被别的软件用系统热键拿走的组合，按下那一下根本到不了页面，main 也就没机会试注册：
+ *       - 松开能收到的，松开时补认一次（keydown 已经认过的不重复发）；
+ *       - 按下、松开都收不到的（实机：Ctrl+Alt+Space），页面只看得见修饰键起落——
+ *         这时当场提示「只收到了 Ctrl+Alt…多半已被别的软件占用，换一个」。 */
+
+interface CaptureSettingsView {
+  accelerator: string | null
+  status: 'ok' | 'all-taken' | 'taken'
+  defaultSide: 'follow' | 'work' | 'daily'
+}
+
+/** 修饰键：KeyboardEvent.key → 组合键写法里的名字 */
+const MOD_OF: Record<string, string> = { Control: 'Ctrl', Alt: 'Alt', Shift: 'Shift' }
+const CAPTURE_MOD_ORDER = ['Ctrl', 'Alt', 'Shift']
+
+const CAPTURE_SIDES: { v: CaptureSettingsView['defaultSide']; label: string }[] = [
+  { v: 'follow', label: '跟着主窗口' }, { v: 'work', label: '工程' }, { v: 'daily', label: '日常' },
+]
+
+function CaptureSection({ client }: { client: AppClient | null }) {
+  const [view, setView] = useState<CaptureSettingsView | null>(null)
+  const [recording, setRecording] = useState(false)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const seenDown = useRef(new Set<string>())
+  const busy = useRef(false)
+
+  useEffect(() => {
+    if (!client) return
+    let alive = true
+    void client.request<CaptureSettingsView>('capture.settings')
+      .then(v => { if (alive) setView(v) })
+      .catch(() => { /* 拿不到就显示「只在本机窗口可调」 */ })
+    return () => { alive = false }
+  }, [client])
+
+  useEffect(() => {
+    if (!recording || !client) return
+    const attempt = (combo: string): void => {
+      const why = captureShortcutProblem(combo)
+      if (why) { setMsg({ ok: false, text: why }); return }
+      if (busy.current) return
+      busy.current = true
+      void client.mutate<{ ok: boolean; message?: string; settings: CaptureSettingsView }>(
+        'capture.record', { accelerator: combo })
+        .then(r => {
+          setView(r.settings)
+          if (r.ok) {
+            setRecording(false)
+            setMsg({ ok: true, text: `已换成 ${combo}，立即生效` })
+          } else {
+            setMsg({ ok: false, text: r.message ?? `${combo} 没注册上，换一个` })
+          }
+        })
+        .catch(() => setMsg({ ok: false, text: '没录上，再试一次' }))
+        .finally(() => { busy.current = false })
+    }
+    /* 这一轮（从第一个修饰键按下到全部松开）见过哪些修饰键、有没有见到普通键 */
+    let mods = new Set<string>()
+    let sawKey = false
+    const onDown = (e: KeyboardEvent): void => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Escape') { setRecording(false); setMsg(null); return }
+      const mod = MOD_OF[e.key]
+      if (mod) { mods.add(mod); return }
+      sawKey = true
+      const combo = comboFromKey(e)
+      if (!combo) return
+      seenDown.current.add(e.code)
+      attempt(combo)
+    }
+    const onUp = (e: KeyboardEvent): void => {
+      if (e.code && seenDown.current.has(e.code)) { seenDown.current.delete(e.code); return }
+      const combo = comboFromKey(e)
+      if (combo) {
+        sawKey = true
+        e.preventDefault()
+        attempt(combo)
+        return
+      }
+      /* 修饰键全松开了、整轮一个普通键都没见到：按下和松开都被别的软件的系统热键吞了
+       * （这类组合根本到不了页面，main 也就没机会试注册）——当场说一声 */
+      if (MOD_OF[e.key] && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        const seen = CAPTURE_MOD_ORDER.filter(m => mods.has(m))
+        if (!sawKey && (mods.has('Ctrl') || mods.has('Alt'))) {
+          setMsg({ ok: false, text: `只收到了 ${seen.join('+')}：如果你还按了别的键，这个组合多半已被别的软件占用，换一个` })
+        }
+        mods = new Set()
+        sawKey = false
+      }
+    }
+    seenDown.current.clear()
+    window.addEventListener('keydown', onDown, true)
+    window.addEventListener('keyup', onUp, true)
+    return () => {
+      window.removeEventListener('keydown', onDown, true)
+      window.removeEventListener('keyup', onUp, true)
+    }
+  }, [recording, client])
+
+  const configure = (defaultSide: CaptureSettingsView['defaultSide']): void => {
+    if (!client) return
+    void client.mutate<CaptureSettingsView>('capture.configure', { defaultSide })
+      .then(setView)
+      .catch(() => setMsg({ ok: false, text: '默认记到没能保存' }))
+  }
+
+  const hint = view?.status === 'all-taken'
+    ? '默认快捷键都被占用了，请录一个'
+    : view?.status === 'taken' && view.accelerator
+      ? `${view.accelerator} 这次没注册上（可能被别的软件占用），请重录一个`
+      : '在任何软件里按下，弹出随手记小窗'
+
+  return (
+    <section className="set-group" id="set-capture">
+      <h2>随手记</h2>
+      <Row label="唤起快捷键" hint={hint}>
+        {client && view ? (
+          <>
+            {recording && <span className="set-value">请按下新的组合键…（Esc 取消）</span>}
+            {/* 录制中旧的照样显示——失败时旧的保持不变，看得见 */}
+            {view.accelerator && (
+              <span className="set-chips" aria-label={`当前快捷键 ${view.accelerator}`}>
+                <span className="ch">{view.accelerator.split('+').map(k => <kbd key={k}>{k}</kbd>)}</span>
+              </span>
+            )}
+            <button className="btn" onClick={() => { setMsg(null); setRecording(r => !r) }}>
+              {recording ? '取消' : '重新录制'}
+            </button>
+          </>
+        ) : <span className="set-value set-muted">只在本机窗口可调</span>}
+      </Row>
+      {msg && (
+        <div className="set-callout" role={msg.ok ? 'status' : 'alert'}
+          style={msg.ok ? undefined : { color: 'var(--sev-high)' }}>{msg.text}</div>
+      )}
+      <Row label="默认记到" hint="跟着主窗口当前所在的一边；问题一律归工程">
+        {client && view ? (
+          <span className="segment" role="group" aria-label="默认记到">
+            {CAPTURE_SIDES.map(o => (
+              <button key={o.v} aria-pressed={view.defaultSide === o.v} onClick={() => configure(o.v)}>{o.label}</button>
+            ))}
+          </span>
+        ) : <span className="set-value set-muted">只在本机窗口可调</span>}
+      </Row>
+    </section>
+  )
 }

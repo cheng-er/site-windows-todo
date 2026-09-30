@@ -30,6 +30,10 @@ const REMINDER_THEME_CHANNEL = 'reminder:theme'
 const REMINDER_HEIGHT_CHANNEL = 'reminder:height'
 /** 早上汇总卡的「看看我的一天」：main 让主窗切到我的一天页。 */
 const OPEN_MYDAY_CHANNEL = 'app:open-myday'
+/** 随手记小窗：main 说「你刚被叫出来了」（capture-service.ts）。 */
+const CAPTURE_SHOW_CHANNEL = 'capture:show'
+/** 随手记小窗：renderer 报内容高度上去（capture-service.setHeight）。 */
+const CAPTURE_HEIGHT_CHANNEL = 'capture:height'
 
 /** 桥上传的形状。与 main/src/ipc.ts 的 Envelope 一致。
  *  **必须是可结构化克隆的普通对象**：contextBridge 会丢掉 Error 的自定义属性，
@@ -141,5 +145,21 @@ contextBridge.exposeInMainWorld('api', {
     const handler = (): void => { cb() }
     ipcRenderer.on(OPEN_MYDAY_CHANNEL, handler)
     return () => { ipcRenderer.removeListener(OPEN_MYDAY_CHANNEL, handler) }
+  },
+
+  /* ── 随手记小窗（批次 7）────────────────────────────────────────── */
+
+  /** 小窗被快捷键叫出来了：重读主题/归属、把焦点放进输入框。只有小窗会收到。 */
+  onCaptureShow(cb: () => void): () => void {
+    const handler = (): void => { cb() }
+    ipcRenderer.on(CAPTURE_SHOW_CHANNEL, handler)
+    return () => { ipcRenderer.removeListener(CAPTURE_SHOW_CHANNEL, handler) }
+  },
+
+  /** 小窗报自己的内容高度——只发数字，不收任何东西。 */
+  reportCaptureHeight(px: number): void {
+    if (typeof px === 'number' && Number.isFinite(px)) {
+      ipcRenderer.send(CAPTURE_HEIGHT_CHANNEL, px)
+    }
   },
 })

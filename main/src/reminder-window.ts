@@ -19,6 +19,7 @@ import { BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { CARD_BLEED, type CardWindowLike, type CardWinHandlers } from './reminder-service.ts'
 import { trustWindow } from './ipc.ts'
+import { pinFloatingWindow } from './capture-topmost.ts'
 
 export interface ReminderWindowOpts {
   /** 开发态 vite 地址；打包态 undefined → loadFile */
@@ -84,5 +85,16 @@ export function createReminderWindow(
   if (opts.devUrl) void win.loadURL(`${opts.devUrl.replace(/\/?$/, '/')}reminder.html`)
   else void win.loadFile(join(__dirname, '..', 'renderer', 'reminder.html'))
 
-  return win as CardWindowLike
+  /* 只在窗口边界统一置顶层级；service 的到点、队列、显示与焦点逻辑保持原样。 */
+  return {
+    isDestroyed: () => win.isDestroyed(),
+    isVisible: () => win.isVisible(),
+    show: () => { win.show() },
+    showInactive: () => { win.showInactive() },
+    hide: () => { win.hide() },
+    focus: () => { win.focus() },
+    setAlwaysOnTop: flag => { if (flag) pinFloatingWindow(win); else win.setAlwaysOnTop(false) },
+    setBounds: bounds => { win.setBounds(bounds) },
+    webContents: win.webContents,
+  }
 }

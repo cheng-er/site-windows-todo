@@ -31,6 +31,10 @@ interface Bridge {
   reportReminderHeight?(px: number): void
   /** 早上汇总卡的「打开我的一天」：main 让主窗切页 */
   onOpenMyDay?(cb: () => void): () => void
+  /** 随手记小窗：被快捷键叫出来了（只有小窗会收到） */
+  onCaptureShow?(cb: () => void): () => void
+  /** 随手记小窗：回报内容高度 */
+  reportCaptureHeight?(px: number): void
 }
 
 declare global {
@@ -95,6 +99,20 @@ export function onOpenMyDay(cb: () => void): () => void {
   const api = window.api
   if (!api?.onOpenMyDay) return () => {}
   return api.onOpenMyDay(cb)
+}
+
+/* ── 随手记小窗（P1 批次 7）─────────────────────────────────── */
+
+/** 小窗被快捷键叫出来了。只在小窗里用。 */
+export function onCaptureShow(cb: () => void): () => void {
+  const api = window.api
+  if (!api?.onCaptureShow) return () => {}
+  return api.onCaptureShow(cb)
+}
+
+/** 小窗报内容高度，main 换算窗口 bounds。只在小窗里用。 */
+export function reportCaptureHeight(px: number): void {
+  window.api?.reportCaptureHeight?.(px)
 }
 
 export function createIpcTransport(): Transport {

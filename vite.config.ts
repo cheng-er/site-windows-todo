@@ -60,6 +60,8 @@ export default defineConfig(({ command }) => ({
       input: {
         main: at('./app/index.html'),
         reminder: at('./app/reminder.html'),
+        /* 随手记小窗是第三个页面（批次 7），载法同提醒卡片窗 */
+        capture: at('./app/capture.html'),
       },
     },
     emptyOutDir: true,
