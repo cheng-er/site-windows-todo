@@ -88,11 +88,20 @@ async function fillDelay(opts: { reason?: string; note?: string }) {
   fireEvent.click(within(d).getByRole('button', { name: /确定延期/ }))
 }
 
+/* 全文件钉同一个业务日，钉在月中：
+ *   · 真实日期在月初 1 号时，截止日历弹层显示当月，「昨天」在上个月——
+ *     格子里根本没有，find 到 undefined → click 直接报错（每月 1 号必挂）
+ *   · 真实日期在月末时，「明天」跨月落在次月补位格（class o）上，断言找错格
+ * 钉在月中则昨天/明天必在同月。种子、日历、相对日断言全走 `today()`，断言不放宽。 */
+const FIXED_TODAY = '2026-09-16'
+
 beforeEach(() => {
+  setToday(FIXED_TODAY)
   Element.prototype.scrollIntoView = function () {}
   document.documentElement.removeAttribute('data-theme')
 })
 afterEach(() => {
+  setToday(null)
   delete window.api
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -441,27 +450,21 @@ describe('延期记录与统计', () => {
 
 describe('日志只看回顾', () => {
   test('索引栏日志不列将来的日子（将来的只在月历打点）', async () => {
-    /* 返工 r2-(b)：钉固定业务日。真实日期在月末（28～31 号）时明天跨月，
-     * 月历网格里「明天」落在次月补位格（class o）上，断言找错格子 → 假失败。
-     * 钉在月中，明天必在同月。断言本身不放宽。 */
-    setToday('2026-02-10')
-    try {
-      await mydayReady()
-      const idx = within(screen.getByRole('navigation', { name: '我的一天' }))
-      const entries = [...document.querySelectorAll<HTMLElement>('.idx .je')]
-      expect(entries.length).toBeGreaterThan(0)
-      /* 明天有安排（报下周劳务实名制人数）——打点可以，日志行不能有它 */
-      const tomorrow = addDays(today(), 1)
-      const tm = `${Number(tomorrow.slice(5, 7))}/${Number(tomorrow.slice(8, 10))}`
-      expect(entries.every(e => !e.querySelector('b')!.textContent!.includes(tm))).toBe(true)
-      /* 但月历上明天的点还在 */
-      const cells = [...document.querySelectorAll<HTMLElement>('.idx .mg .d')]
-      const tomorrowCell = cells.find(c =>
-        !c.classList.contains('o') && c.querySelector('.num')?.textContent === String(Number(tomorrow.slice(8, 10))))
-      expect(tomorrowCell?.classList.contains('r')).toBe(true)
-      void idx
-    } finally {
-      setToday(null)
-    }
+    /* 返工 r2-(b)：靠文件级 FIXED_TODAY 钉在月中——真实日期在月末时明天跨月，
+     * 月历网格里「明天」落在次月补位格（class o）上，断言找错格子 → 假失败。 */
+    await mydayReady()
+    const idx = within(screen.getByRole('navigation', { name: '我的一天' }))
+    const entries = [...document.querySelectorAll<HTMLElement>('.idx .je')]
+    expect(entries.length).toBeGreaterThan(0)
+    /* 明天有安排（报下周劳务实名制人数）——打点可以，日志行不能有它 */
+    const tomorrow = addDays(today(), 1)
+    const tm = `${Number(tomorrow.slice(5, 7))}/${Number(tomorrow.slice(8, 10))}`
+    expect(entries.every(e => !e.querySelector('b')!.textContent!.includes(tm))).toBe(true)
+    /* 但月历上明天的点还在 */
+    const cells = [...document.querySelectorAll<HTMLElement>('.idx .mg .d')]
+    const tomorrowCell = cells.find(c =>
+      !c.classList.contains('o') && c.querySelector('.num')?.textContent === String(Number(tomorrow.slice(8, 10))))
+    expect(tomorrowCell?.classList.contains('r')).toBe(true)
+    void idx
   })
 })
