@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@core/client.ts'
 import type { MissedReminder, MorningSummary, ReminderCardView } from '@core/reminder-card.ts'
 import { addDays, businessDateTimeParts, todayKey } from '@core/domain/date.ts'
-import { today } from '../lib/date'
+import { md, today } from '../lib/date'
 import {
   createIpcTransport, hasBridge, onReminderCard, onReminderTheme, reportReminderHeight,
 } from '../lib/ipc-transport'
@@ -47,7 +47,7 @@ const dayLabel = (ms: number): string => {
   if (day === t) return '今天'
   if (day === addDays(t, -1)) return '昨天'
   if (day === addDays(t, -2)) return '前天'
-  return `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`
+  return md(day, t)
 }
 
 export default function ReminderApp() {
@@ -222,12 +222,12 @@ function DueCard({ view, act, focused, guarded }: {
   if (it.planDate === null) chips.push(<span key="pl" className="c">没安排</span>)
   else if (it.planDate === t) chips.push(<span key="pl" className="c">安排在今天</span>)
   else if (it.planDate === addDays(t, 1)) chips.push(<span key="pl" className="c">安排在明天</span>)
-  else chips.push(<span key="pl" className="c">安排在 {Number(it.planDate.slice(5, 7))}/{Number(it.planDate.slice(8, 10))}</span>)
+  else chips.push(<span key="pl" className="c">安排在 {md(it.planDate, t)}</span>)
   if (it.dueAt === null) chips.push(<span key="due" className="c">没有截止日</span>)
   else if (it.dueAt === t) chips.push(<span key="due" className="c red">今天截止</span>)
   else chips.push(
     <span key="due" className={`c${it.dueAt < t ? ' red' : ''}`}>
-      {it.dueAt === addDays(t, 1) ? '明天截止' : `${Number(it.dueAt.slice(5, 7))}/${Number(it.dueAt.slice(8, 10))} 截止`}
+      {it.dueAt === addDays(t, 1) ? '明天截止' : `${md(it.dueAt, t)} 截止`}
     </span>)
 
   return (
@@ -346,7 +346,7 @@ function MorningCard({ view, act, focused, guarded }: {
               <span className="bx" /><span className="tx">{c.text}</span><span className="grow" />
               {c.dueAt !== null && c.dueAt < t && (
                 <span className="c red">
-                  {c.dueAt === yesterday ? '昨天截止' : `${Number(c.dueAt.slice(5, 7))}/${Number(c.dueAt.slice(8, 10))} 截止`}
+                  {c.dueAt === yesterday ? '昨天截止' : `${md(c.dueAt, t)} 截止`}
                 </span>
               )}
             </div>

@@ -11,6 +11,7 @@ import type { Item } from '../types'
 import { DELAY_REASONS, md } from '../lib/item'
 import { addDays, parse, today } from '../lib/date'
 import { pushEscape } from '../lib/esc-stack'
+import { useModalFocus } from '../lib/modal-focus'
 import { DatePicker } from './pickers'
 import { Icon } from './icons'
 
@@ -43,20 +44,13 @@ export function DelayDialog({
     req.trigger === 'plan' ? (req.plan ?? null) : (req.newDue ?? null))
   const [picking, setPicking] = useState(false)
   const areaRef = useRef<HTMLTextAreaElement>(null)
-  const opener = useRef<HTMLElement | null>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useModalFocus(dialogRef, areaRef)
 
   /* 第 2 步要第 1 步过了才解锁：选「其他」或没选 → 必须写说明 */
   const ok = !!(reason && reason !== '其他') || note.trim().length > 0
 
-  useEffect(() => {
-    opener.current = document.activeElement as HTMLElement | null
-    areaRef.current?.focus()
-    return pushEscape(onCancel)
-  }, [onCancel])
-  useEffect(() => () => {
-    const el = opener.current
-    if (el && document.contains(el)) el.focus()
-  }, [])
+  useEffect(() => pushEscape(onCancel), [onCancel])
 
   const fromDue = item.dueAt!
   const t = today()
@@ -84,7 +78,7 @@ export function DelayDialog({
 
   return (
     <div className="dim" onClick={onCancel}>
-      <div className="dlg" role="alertdialog" aria-modal="true" aria-label="往后挪截止日"
+      <div ref={dialogRef} tabIndex={-1} className="dlg" role="alertdialog" aria-modal="true" aria-label="往后挪截止日"
         onClick={e => e.stopPropagation()}>
         <h3>往后挪截止日{queueRest > 0 && <small className="num">（还有 {queueRest} 条要写）</small>}</h3>
         <p className="sub">

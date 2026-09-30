@@ -48,9 +48,8 @@ const WEEK = '日一二三四五六'
 export type Bucket = '已逾期' | '今天' | '明天' | '本周' | '以后' | '无日期'
 export const BUCKET_ORDER: Bucket[] = ['已逾期', '今天', '明天', '本周', '以后', '无日期']
 
-export function bucketOf(due: string | undefined): Bucket {
+export function bucketOf(due: string | undefined, t = today()): Bucket {
   if (!due) return '无日期'
-  const t = today()
   if (due < t) return '已逾期'
   if (due === t) return '今天'
   const d = diffDays(t, due)

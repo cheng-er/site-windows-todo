@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { pushEscape } from '../lib/esc-stack'
+import { useModalFocus } from '../lib/modal-focus'
 
 /** 锚定弹层基座。日期 / 重复 / 提醒三个选择器都长在它上面。
  *
@@ -47,7 +48,7 @@ export function Popover({
   /* Esc 走共享栈：叠在下层的东西收不到这次 Esc。
    * 卸载时把焦点还给打开者——读屏和键盘都不该被丢回 body。 */
   useEffect(() => pushEscape(onClose), [onClose])
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     const el = opener.current
     if (el && document.contains(el)) el.focus()
   }, [])
@@ -84,21 +85,14 @@ export function ConfirmDialog({
   onCancel: () => void
 }) {
   const ref = useRef<HTMLButtonElement>(null)
-  const opener = useRef<HTMLElement | null>(null)
-  useEffect(() => {
-    opener.current = document.activeElement as HTMLElement | null
-    ref.current?.focus()
-    return pushEscape(onCancel)
-  }, [onCancel])
-  useEffect(() => () => {
-    const el = opener.current
-    if (el && document.contains(el)) el.focus()
-  }, [])
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useModalFocus(dialogRef, ref)
+  useEffect(() => pushEscape(onCancel), [onCancel])
 
   return (
     /* 和延期弹窗同一套外观（v3 .dim > .dlg，修复单 11-2）：宋体标题、胶囊按钮、删除是红字 */
     <div className="dim" onClick={onCancel}>
-      <div className="dlg confirm" role="alertdialog" aria-label={title} onClick={e => e.stopPropagation()}>
+      <div ref={dialogRef} tabIndex={-1} className="dlg confirm" role="alertdialog" aria-modal="true" aria-label={title} onClick={e => e.stopPropagation()}>
         <h3>{title}</h3>
         {body && <p className="sub">{body}</p>}
         <div className="acts">

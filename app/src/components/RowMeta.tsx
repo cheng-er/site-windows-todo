@@ -13,6 +13,7 @@
  * 累加（offsetWidth 不依赖 offsetParent），之后按容器实际宽度决定露出几个。 */
 import { useLayoutEffect, useRef, useState } from 'react'
 import { fitCount } from '../lib/quad'
+import { observeRowVisibility } from '../lib/row-visibility'
 import { Icon } from './icons'
 
 export interface MetaChip {
@@ -39,6 +40,7 @@ export function RowMeta({ chips, rowContent, className = 'row-meta' }: {
 }) {
   const ref = useRef<HTMLSpanElement>(null)
   const widths = useRef<number[]>([])
+  const visible = useRef(false)
   const [fit, setFit] = useState<{ sig: string; n: number } | null>(null)
   const sig = JSON.stringify([rowContent, chips])
   const shown = fit?.sig === sig ? Math.min(fit.n, chips.length) : chips.length
@@ -47,6 +49,7 @@ export function RowMeta({ chips, rowContent, className = 'row-meta' }: {
     const el = ref.current
     if (!el) return
     const measure = () => {
+      if (!visible.current) return
       const row = el.parentElement
       if (!row) return
       const cs = [...el.querySelectorAll<HTMLElement>('.c:not(.more)')]
@@ -80,11 +83,19 @@ export function RowMeta({ chips, rowContent, className = 'row-meta' }: {
       const n = fitCount(widths.current, rowW - titleHold - fixed, metaGap, moreW)
       setFit(prev => prev?.sig === sig && prev.n === n ? prev : { sig, n })
     }
-    measure()
+    const row = el.parentElement
+    if (!row) return
+    /* 逐行 offsetWidth 会让 content-visibility 的屏外内容被强制布局。
+     * 首帧交给可见性观察器，后续只有露出的行才量小标。 */
+    const off = observeRowVisibility(row, inView => {
+      visible.current = inView
+      if (inView) measure()
+    })
+    if (visible.current) measure()
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
     if (ro && el.parentElement) ro.observe(el.parentElement)
     window.addEventListener('resize', measure)
-    return () => { ro?.disconnect(); window.removeEventListener('resize', measure) }
+    return () => { off(); ro?.disconnect(); window.removeEventListener('resize', measure) }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 行内容及 chips 的语义变更由 sig 表达
   }, [sig])
 

@@ -1,0 +1,87 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { openDb, type Db } from '@core/db.ts'
+import { AppTray } from '../src/tray.ts'
+
+const h = vi.hoisted(() => {
+  let menu: { label?: string }[] = []
+  class Image {
+    addRepresentation() {}
+    isEmpty() { return false }
+    getScaleFactors() { return [1, 2] }
+    setTemplateImage() {}
+  }
+  class Tray {
+    setImage() {}
+    setToolTip() {}
+    on() {}
+    destroy() {}
+    setContextMenu(m: typeof menu) { menu = m }
+  }
+  return { Image, Tray, labels: () => menu.map(m => m.label) }
+})
+vi.mock('electron', () => ({
+  app: { isPackaged: false }, Tray: h.Tray, Menu: { buildFromTemplate: (items: unknown) => items },
+  nativeTheme: { on() {}, off() {} }, nativeImage: { createEmpty: () => new h.Image() },
+}))
+let db: Db, tray: AppTray
+const priorTZ = process.env['TZ']
+beforeEach(() => {
+  process.env['TZ'] = 'America/Los_Angeles'
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-09-30T00:30:00Z'))
+  db = openDb(':memory:')
+  db.exec(readFileSync(new URL('../../core/schema/001-init.sql', import.meta.url), 'utf8'))
+  tray = new AppTray({ db, getWindow: () => undefined, showWindow() {}, syncNow() {}, quit() {},
+    taskbarTone: { readSync: () => 'light', read: async () => 'light', debounceMs: 300 } })
+})
+afterEach(() => {
+  tray.destroy()
+  db.close()
+  vi.useRealTimers()
+  if (priorTZ === undefined) delete process.env['TZ']; else process.env['TZ'] = priorTZ
+})
+function add(id: string, plan: string | null, due: string | null, status = 'OPEN', type = 'WORK_TASK', domain = 'work') {
+  db.run('INSERT INTO items(id,canonical_type,canonical_status,text,business_date,created_at_ms,updated_at_ms,status_updated_at_ms,domain,due_at,my_day_date) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    id, type, status, id, '2026-09-30', 1, 1, 1, domain, due, plan)
+}
+describe('G-2 托盘今天', () => {
+  test('今天只统计跨归属我的一天未完成待办和问题，安排日相等，不看截止日', () => {
+    add('work-plan', '2026-09-30', null)
+    add('daily-plan', '2026-09-30', '2026-10-05', 'FOLLOW_UP', 'WORK_TASK', 'daily')
+    add('issue-plan', '2026-09-30', '2026-09-29', 'OPEN', 'SITE_ISSUE')
+    add('done', '2026-09-30', '2026-09-30', 'DONE')
+    add('record', '2026-09-30', null, 'OPEN', 'WORK_NOTE')
+    add('due-only', null, '2026-09-30')
+    add('yesterday', '2026-09-29', null)
+    add('tomorrow', '2026-10-01', null)
+    tray.create()
+    expect(h.labels()).toContain('今天 3 · 已逾期 1')
+  })
+
+  test.each([
+    ['2026-09-30T00:30:00Z', '2026-09-30'],
+    ['2026-09-30T16:30:00Z', '2026-10-01'],
+    ['2026-12-31T16:30:00Z', '2027-01-01'],
+  ])('机器洛杉矶时区的 %s 用 +08:00 业务日 %s', (instant, day) => {
+    vi.setSystemTime(new Date(instant))
+    add('business-day', day, null, 'OPEN', 'WORK_TASK', 'daily')
+    add('local-date-only', instant.slice(0, 10) < day ? instant.slice(0, 10) : '2026-09-29', null)
+    tray.create()
+    expect(h.labels()).toContain('今天 1')
+  })
+
+  test('安排日和状态修改后 refresh 更新今天件数，已逾期仍保留原截止口径', () => {
+    add('planned', '2026-09-30', '2026-09-29')
+    add('unplanned-overdue', null, '2026-09-29')
+    tray.create()
+    expect(h.labels()).toContain('今天 1 · 已逾期 2')
+    db.run("UPDATE items SET canonical_status='DONE' WHERE id='planned'")
+    tray.refresh()
+    expect(h.labels()).toContain('今天 0 · 已逾期 1')
+    db.run("UPDATE items SET my_day_date='2026-09-30' WHERE id='unplanned-overdue'")
+    tray.refresh()
+    expect(h.labels()).toContain('今天 1 · 已逾期 1')
+  })
+})

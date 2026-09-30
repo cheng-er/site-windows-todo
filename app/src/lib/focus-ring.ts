@@ -8,11 +8,16 @@
 /** 焦点圈画在外层的容器 */
 export const RING_BOXES = '.newl, .find-search'
 
+/** focus 没换元素时不会再发 focusin；切页后的快捷新建也走同一处滚动。 */
+export function revealFocusRing(target: Element | null): void {
+  const box = target?.closest<HTMLElement>(RING_BOXES)
+  if (box && typeof box.scrollIntoView === 'function') box.scrollIntoView({ block: 'nearest' })
+}
+
 /** 挂 focusin 监听，返回卸载函数 */
 export function installRingReveal(doc: Document): () => void {
   const onFocusIn = (e: FocusEvent) => {
-    const box = (e.target as Element | null)?.closest?.<HTMLElement>(RING_BOXES)
-    if (box && typeof box.scrollIntoView === 'function') box.scrollIntoView({ block: 'nearest' })
+    revealFocusRing(e.target as Element | null)
   }
   doc.addEventListener('focusin', onFocusIn)
   return () => doc.removeEventListener('focusin', onFocusIn)

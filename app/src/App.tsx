@@ -626,6 +626,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const handleSelect = useCallback((id: string) => setSelectedId(cur => cur === id ? null : id), [])
   const handleNavigate = useCallback((id: string) => setSelectedId(id), [])
   const handleToggle = useCallback((id: string) => { void actRef.current.toggleDone([id]) }, [])
+  const handleQuadPriority = useCallback((id: string, priority: 'high' | 'normal') => {
+    void actRef.current.patch(id, { priority }, '修改优先级')
+  }, [])
   const handleCheck = useCallback((id: string) => setChecked(c => {
     const n = new Set(c)
     if (n.has(id)) n.delete(id); else n.add(id)
@@ -681,6 +684,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     if (direct.length) handlePlanDate(direct, date)
     if (late.length) setDelayQueue(q => [...q, ...late])
   }, [items, handlePlanDate])
+  const handleQuadPlan = useCallback((id: string, date: string | null) => {
+    requestPlanDate([id], date)
+  }, [requestPlanDate])
 
   /* 「都挪到今天」：没逾期的直接挪；逾期的排进延期队列，逐条弹窗写说明（§3.5）。 */
   const handleCarryAll = useCallback(() => {
@@ -711,6 +717,10 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
 
   const handleFilter = useCallback((f: Filter) => { setFilter(f); setSavedId(null) }, [])
   const handleToggleSelecting = useCallback(() => { setSelecting(v => !v); setChecked(new Set()) }, [])
+  const handleSetSelecting = useCallback((value: boolean) => {
+    setSelecting(value)
+    if (!value) setChecked(new Set())
+  }, [])
   const handleSaveFilter = useCallback((name: string) => {
     void actRef.current.saveFilter({ name, filter })
     setFilter({})
@@ -1002,8 +1012,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         selectedId={selectedId} pendingIds={pendingIds}
         onSelect={handleSelect} onNavigate={handleNavigate} onToggle={handleToggle}
         onMenu={openItemMenu}
-        onPriority={(id, p) => void act.patch(id, { priority: p }, '修改优先级')}
-        onPlan={(id, d) => requestPlanDate([id], d)}
+        onPriority={handleQuadPriority}
+        onPlan={handleQuadPlan}
         toast={toast} />}
       {page === 'stats' && <StatsView items={domItems} domainLabel={DOMAIN_LABEL[domain]} delays={delays} />}
       {page === 'settings' && <SettingsView
@@ -1077,7 +1087,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onFilter={handleFilter}
         onSaveFilter={handleSaveFilter}
         onToggleSelecting={handleToggleSelecting}
-        onSetSelecting={v => { setSelecting(v); if (!v) setChecked(new Set()) }}
+        onSetSelecting={handleSetSelecting}
         onCheck={handleCheck}
         onCheckAll={handleCheckAll}
         onOpenPhoto={handleOpenPhoto}

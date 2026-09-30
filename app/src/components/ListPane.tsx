@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CanonicalStatus, Item, ViewKey } from '../types'
 import { closable, TYPE_LABEL } from '../types'
 import { BUCKET_ORDER, bucketOf, dateHeading, today, type Bucket } from '../lib/date'
@@ -8,6 +8,8 @@ import { motionDuration, motionEasing, prefersReducedMotion } from '../lib/motio
 import { isComposing } from '../lib/ime'
 import { dayTitle } from '../lib/nav'
 import { composeType } from '../lib/list-view'
+import { revealFocusRing } from '../lib/focus-ring'
+import { pageRowIndex } from '../lib/page-navigation'
 import { ItemRow, type MenuAt } from './ItemRow'
 import { BatchBar } from './BatchBar'
 import { FilterPopover } from './FilterPopover'
@@ -213,27 +215,36 @@ export function ListPane({
     showDone,
   )
 
-  const open = items.filter(i => i.status !== 'DONE' || !closable(i.type))
-  const done = items.filter(i => i.status === 'DONE' && closable(i.type))
+  const [open, done] = useMemo(() => {
+    const open: Item[] = [], done: Item[] = []
+    for (const item of items) (item.status === 'DONE' && closable(item.type) ? done : open).push(item)
+    return [open, done] as const
+  }, [items])
+  const dateGroups = useMemo(() => dateGrouped ? groupByBusinessDate(items) : [], [dateGrouped, items])
+  const t = today()
+  const byBucket = useMemo(() => {
+    const groups = new Map<Bucket, Item[]>()
+    if (variant === 'myday' || dateGrouped || searching || filtering) return groups
+    for (const it of open) {
+      const b = closable(it.type) ? bucketOf(it.dueAt, t) : '无日期'
+      const group = groups.get(b) ?? []
+      group.push(it); groups.set(b, group)
+    }
+    return groups
+  }, [open, variant, dateGrouped, searching, filtering, t])
 
   /* ── 渲染顺序的单一事实来源 ─────────────────────────────
    * 键盘导航、Shift 区间、游走 tabindex 都拿它当「屏幕上第几行」。
    * 必须和下面 body 的分支产出同一个顺序——两种分节方式各算各的会漂移。 */
-  const flatItems: Item[] = (() => {
+  const flatItems: Item[] = useMemo(() => {
     if (loading || items.length === 0) return []
     if (variant === 'myday') return items
-    if (dateGrouped) return groupByBusinessDate(items).flatMap(([, l]) => l)
+    if (dateGrouped) return dateGroups.flatMap(([, l]) => l)
     if (searching || filtering) return items
-    const byBucket = new Map<Bucket, Item[]>()
-    for (const it of open) {
-      const b = closable(it.type) ? bucketOf(it.dueAt) : '无日期'
-      const g = byBucket.get(b) ?? []
-      g.push(it); byBucket.set(b, g)
-    }
     const flat = BUCKET_ORDER.filter(b => byBucket.has(b)).flatMap(b => byBucket.get(b)!)
     return showDone ? [...flat, ...done] : flat
-  })()
-  const flatIds = flatItems.map(i => i.id)
+  }, [loading, items, variant, dateGrouped, dateGroups, searching, filtering, byBucket, showDone, done])
+  const flatIds = useMemo(() => flatItems.map(i => i.id), [flatItems])
 
   /* ── 游走 tabindex 与区间锚点 ───────────────────────────
    * 整个列表只有一个 tab 停靠点：上次聚焦的行 → 选中行 → 第一行。 */
@@ -323,8 +334,11 @@ export function ListPane({
     const row = (e.target as HTMLElement).closest<HTMLElement>('[data-item-id]')
     const curId = row?.dataset['itemId'] ?? null
     const cur = curId ? ids.indexOf(curId) : -1
-    /* 翻页步长按容器高估算，行高约 48px */
-    const pageStep = Math.max(1, Math.floor((rowsRef.current?.clientHeight ?? 480) / 48))
+    const pageTarget = (direction: 1 | -1) => pageRowIndex(
+      [...rowsRef.current!.querySelectorAll<HTMLElement>('[data-item-id]')],
+      cur < 0 ? 0 : cur,
+      direction,
+    )
 
     const go = (idx: number, shift: boolean) => {
       const ni = Math.max(0, Math.min(ids.length - 1, idx))
@@ -349,8 +363,8 @@ export function ListPane({
       case 'ArrowUp': e.preventDefault(); go(cur < 0 ? 0 : cur - 1, e.shiftKey); break
       case 'Home': e.preventDefault(); go(0, e.shiftKey); break
       case 'End': e.preventDefault(); go(ids.length - 1, e.shiftKey); break
-      case 'PageDown': e.preventDefault(); go((cur < 0 ? 0 : cur) + pageStep, e.shiftKey); break
-      case 'PageUp': e.preventDefault(); go((cur < 0 ? 0 : cur) - pageStep, e.shiftKey); break
+      case 'PageDown': e.preventDefault(); go(pageTarget(1), e.shiftKey); break
+      case 'PageUp': e.preventDefault(); go(pageTarget(-1), e.shiftKey); break
     }
   }
 
@@ -404,7 +418,7 @@ export function ListPane({
      * 便签/做完了/记录都在主区、不进这个滚动区（纸页整页滚）。 */
     body = <>{items.map(it => rowOf(it))}</>
   } else if (dateGrouped) {
-    body = <>{groupByBusinessDate(items).map(([d, list]) => (
+    body = <>{dateGroups.map(([d, list]) => (
       <div key={d}>
         <div className="group-head">{dateHeading(d)}</div>
         {list.map(it => rowOf(it))}
@@ -413,12 +427,6 @@ export function ListPane({
   } else if (searching || filtering) {
     body = <>{items.map(it => rowOf(it))}</>
   } else {
-    const byBucket = new Map<Bucket, Item[]>()
-    for (const it of open) {
-      const b = closable(it.type) ? bucketOf(it.dueAt) : '无日期'
-      const g = byBucket.get(b) ?? []
-      g.push(it); byBucket.set(b, g)
-    }
     body = <>
       {BUCKET_ORDER.filter(b => byBucket.has(b)).map(b => (
         <div key={b}>
@@ -445,7 +453,10 @@ export function ListPane({
    * true。把 searching 放进依赖：框随下一次渲染出现时补一次聚焦，
    * 否则快捷键就是一次静默的空操作。 */
   useEffect(() => {
-    if (quickAddNonce > 0 && !searching && !selecting) addRef.current?.focus()
+    if (quickAddNonce > 0 && !searching && !selecting) {
+      addRef.current?.focus()
+      revealFocusRing(addRef.current)
+    }
   }, [quickAddNonce, searching, selecting])
 
   /* 提示语从 composeType 推导，不手写。

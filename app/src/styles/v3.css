@@ -89,6 +89,10 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 .sheet .listpane-rows:focus-visible { outline-offset: -2px; border-radius: 10px; }
 .sheet .group-head { margin: 14px 0 4px; padding: 0 0 4px; border-bottom: 1px solid var(--rule); font: 700 15px/1.5 var(--serif); }
 .sheet .row { display: block; min-height: 38px; padding: 0 10px; margin: 0 -10px; border-radius: 10px; }
+/* 屏外行保留高度和键盘位置；含照片估 90px，聚焦时取消内容裁剪，圈完整可见。 */
+.sheet .row[data-item-id] { content-visibility: auto; contain-intrinsic-size: auto 38px; }
+.sheet .row[data-item-id]:has(.row-thumbs) { contain-intrinsic-size: auto 90px; }
+.sheet .row[data-item-id]:focus-within { content-visibility: visible; }
 .sheet .row-line { min-height: 38px; display: flex; align-items: center; gap: 12px; min-width: 0; }
 .sheet .row:hover { background: var(--hover); }
 .row[data-item-id], .idx .je, .idx .mg .d { cursor: pointer; }

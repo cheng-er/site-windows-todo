@@ -19,6 +19,7 @@ import { join } from 'node:path'
 import { app, Menu, nativeImage, nativeTheme, Tray, type BrowserWindow, type NativeImage } from 'electron'
 import { TRAY_ICON_PNG_BASE64, type TrayIconState, type TrayTaskbar } from './tray-icons.ts'
 import type { Db } from '@core/db.ts'
+import { todayKey } from '@core/domain/date.ts'
 import type { SyncStatus } from './sync-scheduler.ts'
 import type { RemoteStatus } from '@core/remote/server.ts'
 
@@ -267,10 +268,10 @@ export class AppTray {
 
   #counts(): { today: number; overdue: number } {
     try {
-      const t = todayKey()
+      const t = todayKey(Date.now())
       const r = this.#deps.db.get<{ today: number; overdue: number }>(
         `SELECT
-           SUM(CASE WHEN due_at IS NOT NULL AND due_at <= ? AND canonical_status <> 'DONE' THEN 1 ELSE 0 END) AS today,
+           SUM(CASE WHEN my_day_date = ? AND canonical_type <> 'WORK_NOTE' AND canonical_status <> 'DONE' THEN 1 ELSE 0 END) AS today,
            SUM(CASE WHEN due_at IS NOT NULL AND due_at <  ? AND canonical_status <> 'DONE' THEN 1 ELSE 0 END) AS overdue
          FROM items`, t, t)
       return { today: r?.today ?? 0, overdue: r?.overdue ?? 0 }
@@ -282,12 +283,6 @@ export class AppTray {
 }
 
 const trim = (s: string): string => (s.length > 48 ? s.slice(0, 47) + '…' : s)
-
-function todayKey(): string {
-  const d = new Date()
-  const p = (n: number): string => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
-}
 
 /* ── 任务栏深浅 ──────────────────────────────────────────────────
  *
