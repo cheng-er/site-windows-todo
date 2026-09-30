@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { pushEscape } from '../lib/esc-stack'
+import { useModalFocus } from '../lib/modal-focus'
 
 /** 锚定弹层基座。日期 / 重复 / 提醒三个选择器都长在它上面。
  *
@@ -17,26 +18,37 @@ export function Popover({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const opener = useRef<HTMLElement | null>(null)
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
+  const [pos, setPos] = useState<{ top: number; left: number; maxHeight?: number } | null>(null)
 
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
     /* 打开者只记一次——anchor 换位置（滚动后重定位）不该换焦点归属 */
     if (!opener.current) opener.current = document.activeElement as HTMLElement | null
-    const h = el.offsetHeight
+    /* 定位（修复单 11-1）：放得下就整个放在锚点下方；放不下时，下方还有 240px
+     * 就仍往下开、高度收到下方可用高度（里面滚），不翻上去盖住锚点；
+     * 下方连 240 都没有才翻到上方，同样按上方可用高度收。 */
+    el.style.maxHeight = ''
+    const h = el.scrollHeight
     const gap = 6
+    const edge = 8
     const below = anchor.bottom + gap
-    const top = below + h > window.innerHeight - 8 ? Math.max(8, anchor.top - h - gap) : below
+    const roomBelow = window.innerHeight - edge - below
+    const roomAbove = anchor.top - gap - edge
+    let next: { top: number; maxHeight?: number }
+    if (h <= roomBelow) next = { top: below }
+    else if (roomBelow >= 240 || roomBelow >= roomAbove) next = { top: below, maxHeight: Math.max(120, roomBelow) }
+    else if (h <= roomAbove) next = { top: anchor.top - gap - h }
+    else next = { top: edge, maxHeight: roomAbove }
     const left = Math.min(Math.max(8, anchor.left), window.innerWidth - width - 8)
-    setPos({ top, left })
+    setPos({ ...next, left })
     el.focus()
   }, [anchor, width])
 
   /* Esc 走共享栈：叠在下层的东西收不到这次 Esc。
    * 卸载时把焦点还给打开者——读屏和键盘都不该被丢回 body。 */
   useEffect(() => pushEscape(onClose), [onClose])
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     const el = opener.current
     if (el && document.contains(el)) el.focus()
   }, [])
@@ -50,7 +62,10 @@ export function Popover({
         className="popover"
         role="dialog"
         tabIndex={-1}
-        style={{ width, top: pos?.top ?? -9999, left: pos?.left ?? -9999, visibility: pos ? 'visible' : 'hidden' }}
+        style={{
+          width, top: pos?.top ?? -9999, left: pos?.left ?? -9999, visibility: pos ? 'visible' : 'hidden',
+          ...(pos?.maxHeight ? { maxHeight: pos.maxHeight } : {}),
+        }}
       >
         {children}
       </div>
@@ -70,25 +85,20 @@ export function ConfirmDialog({
   onCancel: () => void
 }) {
   const ref = useRef<HTMLButtonElement>(null)
-  const opener = useRef<HTMLElement | null>(null)
-  useEffect(() => {
-    opener.current = document.activeElement as HTMLElement | null
-    ref.current?.focus()
-    return pushEscape(onCancel)
-  }, [onCancel])
-  useEffect(() => () => {
-    const el = opener.current
-    if (el && document.contains(el)) el.focus()
-  }, [])
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useModalFocus(dialogRef, ref)
+  useEffect(() => pushEscape(onCancel), [onCancel])
 
   return (
-    <div className="modal-backdrop" onClick={onCancel}>
-      <div className="modal" role="alertdialog" aria-label={title} onClick={e => e.stopPropagation()}>
-        <div className="modal-title">{title}</div>
-        {body && <div className="modal-body">{body}</div>}
-        <div className="modal-actions">
-          <button className="btn" onClick={onCancel}>取消</button>
-          <button className="btn danger" ref={ref} onClick={onConfirm}>{confirmText}</button>
+    /* 和延期弹窗同一套外观（v3 .dim > .dlg，修复单 11-2）：宋体标题、胶囊按钮、删除是红字 */
+    <div className="dim" onClick={onCancel}>
+      <div ref={dialogRef} tabIndex={-1} className="dlg confirm" role="alertdialog" aria-modal="true" aria-label={title} onClick={e => e.stopPropagation()}>
+        <h3>{title}</h3>
+        {body && <p className="sub">{body}</p>}
+        <div className="acts">
+          {/* 对话框按钮统一大号，和延期弹窗一致（打磨 S11） */}
+          <button type="button" className="b ghost lg" onClick={onCancel}>取消</button>
+          <button type="button" className="b warn lg" ref={ref} onClick={onConfirm}>{confirmText}</button>
         </div>
       </div>
     </div>

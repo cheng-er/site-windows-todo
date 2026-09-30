@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import type { Item } from '../types'
 import { TYPE_LABEL } from '../types'
 import { PhotoImage, PhotoThumb } from './PhotoImage'
+import { Icon } from './icons'
 import { pushEscape } from '../lib/esc-stack'
+import { useModalFocus } from '../lib/modal-focus'
 
 const MIN_SCALE = 1
 const MAX_SCALE = 8
@@ -29,6 +31,8 @@ export function PhotoViewer({
   const [picked, setPicked] = useState<Set<number>>(new Set())
   const [, setTick] = useState(0)
   const stageRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useModalFocus(dialogRef)
   const zoom = useRef<Zoom>({ scale: 1, tx: 0, ty: 0, last: 2 })
   const drag = useRef<{ x: number; y: number; tx: number; ty: number } | null>(null)
   const dragged = useRef(false)
@@ -122,17 +126,6 @@ export function PhotoViewer({
    * 查看器罩住全屏，底下没人会跟它抢。 */
   useEffect(() => pushEscape(onClose), [onClose])
 
-  /* 打开时记焦点、关掉还回去——从详情照片或列表缩略图进来的，
-   * 出去时手不该被丢回 body。 */
-  const opener = useRef<HTMLElement | null>(null)
-  useEffect(() => {
-    opener.current = document.activeElement as HTMLElement | null
-    return () => {
-      const el = opener.current
-      if (el && document.contains(el)) el.focus()
-    }
-  }, [])
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1) }
@@ -190,7 +183,7 @@ export function PhotoViewer({
   ].filter(Boolean).join(' ')
 
   return (
-    <div className="viewer" role="dialog" aria-label="照片查看器">
+    <div ref={dialogRef} tabIndex={-1} className="viewer" role="dialog" aria-modal="true" aria-label="照片查看器">
       <div className="viewer-top">
         <div className="viewer-meta">
           <span className="tag-chip">{TYPE_LABEL[item.type]}</span>
@@ -204,7 +197,7 @@ export function PhotoViewer({
           <button className="viewer-btn" onClick={exportPicked}>
             导出{picked.size ? ` ${picked.size} 张` : '这张'}
           </button>
-          <button className="viewer-btn" onClick={onClose} aria-label="关闭">✕</button>
+          <button className="viewer-btn icon" onClick={onClose} aria-label="关闭" title="关闭（Esc）"><Icon name="x" size="s" /></button>
         </div>
       </div>
 
@@ -220,7 +213,7 @@ export function PhotoViewer({
       >
         {n > 1 && (
           <button className="viewer-nav prev" onClick={e => { e.stopPropagation(); go(-1) }}
-            aria-label="上一张">‹</button>
+            aria-label="上一张"><Icon name="chevL" /></button>
         )}
         <div
           className="viewer-pan"
@@ -238,7 +231,7 @@ export function PhotoViewer({
         </div>
         {n > 1 && (
           <button className="viewer-nav next" onClick={e => { e.stopPropagation(); go(1) }}
-            aria-label="下一张">›</button>
+            aria-label="下一张"><Icon name="chev" /></button>
         )}
       </div>
 

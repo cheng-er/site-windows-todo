@@ -1,0 +1,479 @@
+/* P1 批次 4 · 阶段 A：归属切换、安排日、我的一天页、我的一天索引栏
+ *
+ * 钉住的语义（任务单 §3.3 / §3.4）：
+ *   · 归属切「工程 / 日常 / 全部」过滤一切列表与计数；日常下没有「问题」入口
+ *   · 「要做」＝安排日等于正在看的那一天，四象限排序、没有分组标题
+ *   · 便签列「之前安排没做完的」，逾期的写「挪过来要先写延期说明」，
+ *     「都挪到今天」阶段 A 只挪没逾期的
+ *   · 索引栏月历画点 + 日志最近 7 天，点哪天纸页换哪天，「回到今天」只在非当天出现
+ *   · 旧偏好 view=today 落到我的一天（v3-shell.test.tsx 已覆盖）
+ */
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import App from '../src/App'
+import { addDays, setToday, today } from '../src/lib/date'
+import { businessDateTimeParts, businessReminderInstant, parseReminderInstant } from '@core/domain/date.ts'
+import type { Transport } from '@core/client.ts'
+import { createMockTransport } from '../src/lib/mock-transport'
+import { dayTitle, isoWeek } from '../src/lib/nav'
+import type { Item } from '../src/types'
+import type { UiPrefs } from '../src/lib/ui-prefs'
+
+const FIRST = '补测 B 区 3 层混凝土回弹'
+
+let saves: UiPrefs[] = []
+let calls: string[] = []
+let transport: Transport
+
+function mountApi(prefs: UiPrefs = {}) {
+  transport = createMockTransport({ scenario: 'normal', net: 'instant', today })
+  saves = []
+  calls = []
+  window.api = {
+    request: async (method: string, params: unknown) => {
+      calls.push(method)
+      if (method === 'app.startupStatus') return { ok: true as const, value: { ok: true, code: 'READY', summary: '', dbPath: '', reportPath: '' } }
+      if (method === 'app.getUiState') return { ok: true as const, value: { prefs, warning: null } }
+      if (method === 'app.setUiState') { saves.push(params as UiPrefs); return { ok: true as const, value: {} } }
+      try { return { ok: true as const, value: await transport.send(method, params) } }
+      catch (e) { return { ok: false as const, code: 'ERR', message: String((e as Error).message ?? e) } }
+    },
+    subscribe: cb => transport.onChange(cb),
+    onFocusItem: () => () => {},
+    onQuickAdd: () => () => {},
+  }
+}
+
+const persisted = (): UiPrefs => Object.assign({}, ...saves)
+const rail = () => within(screen.getByRole('navigation', { name: '页面' }))
+const railBtn = (name: string) => rail().getByRole('button', { name })
+const h1 = () => screen.getByRole('heading', { level: 1 })
+const rows = () => [...document.querySelectorAll<HTMLElement>('.listpane-rows .row[data-item-id]')]
+const rowTexts = () => rows().map(r => r.querySelector('.row-title')!.textContent)
+const seg = () => screen.getByRole('group', { name: '归属' })
+
+async function ready(prefs: UiPrefs = {}) {
+  mountApi(prefs)
+  render(<App />)
+  await waitFor(() => expect(calls).toContain('items.list'))
+  await waitFor(() => expect(document.querySelector('.app-shell')).toBeTruthy())
+}
+
+/** 我的一天页要等「要做」出来再说话 */
+async function mydayReady(prefs: UiPrefs = {}) {
+  await ready(prefs)
+  await screen.findByText(FIRST)
+}
+
+beforeEach(() => {
+  Element.prototype.scrollIntoView = function () {}
+  document.documentElement.removeAttribute('data-theme')
+})
+afterEach(() => {
+  delete window.api
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+/* ─────────────────────────────── 归属切换 ─────────────────────────────── */
+
+describe('归属切换', () => {
+  test('默认工程；我的一天页上工程/日常各带今天剩几件；设置页不出', async () => {
+    await mydayReady()
+    /* normal 场景：工程今天 4 件没做完（外架/补测/纪要/回电话），日常 1 件（买打印纸） */
+    expect(within(seg()).getByRole('button', { name: /^工程 ?4$/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(seg()).getByRole('button', { name: /^日常 ?1$/ })).toBeInTheDocument()
+    expect(within(seg()).getByRole('button', { name: '全部' })).toBeInTheDocument()
+
+    /* 别的页面不显示件数 */
+    fireEvent.click(railBtn('全部事项'))
+    await waitFor(() => expect(within(seg()).getByRole('button', { name: '工程' })).toBeInTheDocument())
+    expect(within(seg()).queryByRole('button', { name: /工程 \d/ })).toBeNull()
+
+    /* 设置页不出这组切换 */
+    fireEvent.click(railBtn('设置'))
+    await waitFor(() => expect(screen.queryByRole('group', { name: '归属' })).toBeNull())
+  })
+
+  test('切归属过滤列表和眉题，存进偏好；重开恢复', async () => {
+    await mydayReady()
+    fireEvent.click(within(seg()).getByRole('button', { name: /^日常 ?1$/ }))
+    await waitFor(() => expect(persisted().domain).toBe('daily'))
+    expect(h1()).toHaveTextContent(dayTitle(today()))
+    expect(screen.getByText(new RegExp(`日常 · 第 ${isoWeek(today())} 周`))).toBeInTheDocument()
+    /* 日常「要做」只剩打印纸；工程的外架/补测不见了 */
+    await waitFor(() => expect(rowTexts()).toEqual(['买打印纸和墨盒']))
+    /* 但「记录」里是日常的宽带报修 */
+    expect(document.querySelector('.logs')!.textContent).toContain('家里宽带报修')
+
+    /* 重开恢复日常 */
+    const prefs = persisted()
+    act(() => { document.body.innerHTML = '' })
+    await ready(prefs)
+    await screen.findByText('买打印纸和墨盒')
+    expect(within(seg()).getByRole('button', { name: /^日常 ?\d+$/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(rowTexts()).toEqual(['买打印纸和墨盒'])
+  })
+
+  test('「全部」是两边一起看：工程和日常的都在', async () => {
+    await mydayReady()
+    fireEvent.click(within(seg()).getByRole('button', { name: '全部' }))
+    await waitFor(() => expect(persisted().domain).toBe('all'))
+    await waitFor(() => expect(rowTexts()).toContain('买打印纸和墨盒'))
+    expect(rowTexts()).toContain('外架安全网破损未及时更换')
+    expect(screen.getByText(new RegExp(`全部 · 第 ${isoWeek(today())} 周`))).toBeInTheDocument()
+  })
+
+  test('日常一边没有「问题」：索引栏、筛选面板都不出', async () => {
+    await ready({ page: 'all', view: 'all' })
+    const allIdx = () => within(screen.getByRole('navigation', { name: '全部事项' }))
+    expect(allIdx().getByRole('button', { name: /^问题/ })).toBeInTheDocument()
+
+    fireEvent.click(within(seg()).getByRole('button', { name: '日常' }))
+    await waitFor(() =>
+      expect(allIdx().queryByRole('button', { name: /^问题/ })).toBeNull())
+
+    /* 筛选面板里问题类型与问题专属条件都不出 */
+    fireEvent.click(screen.getByRole('button', { name: '筛选' }))
+    const dlg = await screen.findByRole('dialog')
+    expect(within(dlg).queryByRole('button', { name: '问题', exact: true })).toBeNull()
+    expect(within(dlg).queryByText('问题分类')).toBeNull()
+    expect(within(dlg).queryByText('严重度')).toBeNull()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    /* 列表里也没有问题行 */
+    expect(rowTexts().some(t => t.includes('脚手架连墙件'))).toBe(false)
+  })
+
+  test('新建事项归当前归属；「全部」下归工程', async () => {
+    await ready({ page: 'all', view: 'all' })
+    const box = () => screen.getByRole('textbox', { name: '添加待办' })
+
+    /* 日常下新建 → create 之后补一笔 setDomain daily */
+    fireEvent.click(within(seg()).getByRole('button', { name: '日常' }))
+    fireEvent.change(box(), { target: { value: '给物业打电话' } })
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    await waitFor(() => expect(calls).toContain('items.setDomain'))
+    const items = await transport.send('items.list', {}) as Item[]
+    expect(items.find(i => i.text === '给物业打电话')!.domain).toBe('daily')
+
+    /* 「全部」下新建归工程——setDomain 不再多走 */
+    calls = []
+    fireEvent.click(within(seg()).getByRole('button', { name: '全部' }))
+    fireEvent.change(box(), { target: { value: '全部下建的事' } })
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    await waitFor(() => expect(calls).toContain('items.create'))
+    await waitFor(async () =>
+      expect((await transport.send('items.list', {}) as Item[])
+        .some(i => i.text === '全部下建的事' && i.domain === 'work')).toBe(true))
+    expect(calls).not.toContain('items.setDomain')
+  })
+
+  test('找回页也吃归属：日常下搜不到工程的事', async () => {
+    await ready()
+    fireEvent.click(within(seg()).getByRole('button', { name: /^日常/ }))
+    fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true })
+    const box = await screen.findByRole('textbox', { name: '搜索事项' })
+    fireEvent.change(box, { target: { value: '打印纸' } })
+    /* 命中词被 <mark> 包起来了，按节点 textContent 对（批次 5 起命中句分节点渲染） */
+    await screen.findByText((_, el) =>
+      el?.classList.contains('t') === true && el.textContent === '买打印纸和墨盒')
+    fireEvent.change(box, { target: { value: '回弹' } })
+    await screen.findByText('没有命中')
+  })
+})
+
+/* ─────────────────────────────── 我的一天页 ─────────────────────────────── */
+
+describe('我的一天页', () => {
+  test('「要做」四象限排序：重要且紧急 → 重要 → 紧急 → 其他，不分组', async () => {
+    await mydayReady()
+    /* normal 场景要做序：补测（高优+今天截止）→ 外架（今天截止、建的早）
+       → 纪要（今天截止）→ 回电话（没截止没高优） */
+    expect(rowTexts()).toEqual([
+      '补测 B 区 3 层混凝土回弹',
+      '外架安全网破损未及时更换',
+      '整理本周监理例会纪要',
+      '给监理回电话',
+    ])
+    /* 重要的事行里带旗标，不分组标题 */
+    const first = rows()[0]!
+    expect(first.querySelector('.row-flag')).toBeTruthy()
+    expect(document.querySelector('.listpane-rows .group-head')).toBeNull()
+  })
+
+  test('导语：还剩 N 件、K 件今天截止、下一条提醒', async () => {
+    await mydayReady()
+    const lede = document.querySelector('.lede')!
+    expect(lede.textContent).toMatch(/好。还剩 4 件/)
+    expect(lede.textContent).toContain('3 件今天截止')
+    /* mock 里的 15:00 提醒可能已过点——按业务时区把它挪到一小时后（本机时区≠业务时区） */
+    const items = await transport.send('items.list', {}) as Item[]
+    const it = items.find(i => i.text === '给监理回电话')!
+    const b = businessDateTimeParts(Date.now())
+    const hm = b.hour >= 23 ? { h: 23, m: 59 } : { h: b.hour + 1, m: b.minute }
+    await transport.send('items.patch', { id: it.id, remindAt: businessReminderInstant(today(), hm.h, hm.m) })
+    await waitFor(() => expect(document.querySelector('.lede')!.textContent)
+      .toMatch(new RegExp(`${String(hm.h).padStart(2, '0')}:${String(hm.m).padStart(2, '0')} 要 给监理回电话`)))
+  })
+
+  /* 返工 r2-D3（终验复现）：已完成事项保留的今天提醒，不抢「下一条提醒」。 */
+  test('导语下一条提醒只算没做完的：完成的排掉，全做完就省掉这句', async () => {
+    await mydayReady()
+    const items = await transport.send('items.list', {}) as Item[]
+    const open = items.find(i => i.text === '给监理回电话')!           /* 未完成 */
+    const done = items.find(i => i.text === '三层回弹报告发给技术部')!   /* 「做完了」里那条 */
+    expect(done.status).toBe('DONE')
+
+    /* 完成的 23:58（更早）、没做完的 23:59——照原实现导语会指到完成的那条 */
+    await transport.send('items.patch', { id: done.id, remindAt: businessReminderInstant(today(), 23, 58) })
+    await transport.send('items.patch', { id: open.id, remindAt: businessReminderInstant(today(), 23, 59) })
+    await waitFor(() => {
+      const t = document.querySelector('.lede')!.textContent!
+      expect(t).toContain('23:59 要 给监理回电话')
+      expect(t).not.toContain('三层回弹报告')
+    })
+
+    /* 把最后一条未完成提醒也做完 → 提醒短句整句省掉 */
+    await transport.send('items.toggleDone', { id: open.id })
+    await waitFor(() => {
+      const t = document.querySelector('.lede')!.textContent!
+      expect(t).not.toMatch(/\d{2}:\d{2} 要/)
+    })
+  })
+
+  test('便签：之前安排没做完的；逾期的写明原因；「都挪到今天」只挪没逾期的', async () => {
+    await mydayReady()
+    const sticky = document.querySelector('.sticky')!
+    expect(sticky.textContent).toContain('之前安排、还没做完的 · 2')
+    expect(sticky.textContent).toContain('整理隐蔽验收影像归档')
+    expect(sticky.textContent).toContain('塔吊维保联系单回传')
+    expect(sticky.textContent).toContain('已过截止日，挪过来要先写延期说明')
+
+    fireEvent.click(within(sticky as HTMLElement).getByRole('button', { name: '都挪到今天 →' }))
+    /* 没逾期的挪进「要做」；逾期的还留在便签里 */
+    await waitFor(() => expect(rowTexts()).toContain('整理隐蔽验收影像归档'))
+    expect(document.querySelector('.sticky')!.textContent).toContain('塔吊维保联系单回传')
+    expect(document.querySelector('.sticky')!.textContent).not.toContain('整理隐蔽验收影像归档')
+    expect(rowTexts()).not.toContain('塔吊维保联系单回传')
+    await waitFor(() => expect(calls).toContain('items.setPlanDate'))
+  })
+
+  test('「做完了」一行删除线；「记录」是当天的流水', async () => {
+    await mydayReady()
+    const dn = document.querySelector('.dn')!
+    expect(dn.textContent).toContain('做完了')
+    expect(dn.textContent).toContain('三层回弹报告发给技术部')
+    const logs = document.querySelector('.logs')!
+    expect(logs.textContent).toContain('B 区 3 层顶板浇筑完成')
+    expect(logs.textContent).toContain('今日进场螺纹钢 12 吨')
+    expect(logs.textContent).not.toContain('监理巡场记录')   // 昨天的不进今天
+    /* 点日志行能开详情（正文被标签/照片计数拆成几个节点，用按钮名匹配） */
+    fireEvent.click(within(logs as HTMLElement).getByRole('button', { name: /今日进场螺纹钢 12 吨/ }))
+    await waitFor(() => expect(document.querySelector('.detailpane')?.textContent).toContain('今日进场螺纹钢 12 吨'))
+  })
+})
+
+/* ─────────────────────────────── 索引栏：月历和日志 ─────────────────────────────── */
+
+describe('我的一天索引栏', () => {
+  const idx = () => within(screen.getByRole('navigation', { name: '我的一天' }))
+
+  test('月历：今天实心、有安排或记录的日子画点、可翻月', async () => {
+    await mydayReady()
+    expect(idx().getByRole('button', { name: '上个月' })).toBeInTheDocument()
+    expect(idx().getByRole('button', { name: '下个月' })).toBeInTheDocument()
+    const todayCell = document.querySelector('.idx .mg .d.t')!
+    expect(todayCell).toBeTruthy()
+    /* 明天有安排（报下周劳务实名制人数）→ 画点 */
+    const tomorrow = addDays(today(), 1)
+    const cells = [...document.querySelectorAll<HTMLElement>('.idx .mg .d')]
+    const marked = cells.filter(c => c.classList.contains('r'))
+      .map(c => c.querySelector('.num')!.textContent)
+    expect(marked.length).toBeGreaterThan(0)
+    void tomorrow
+  })
+
+  test('点月历上的明天 → 纸页换成那天；「回到今天」回来', async () => {
+    /* 返工 r2-(b) 同款：业务日一跨月，「明天」的号数（次月 1 号）会撞本月
+     * 同名格 → 点到 9/1 而不是 10/1。钉月中固定日，断言不放宽。 */
+    setToday('2026-02-10')
+    try {
+      await mydayReady()
+      const tomorrow = addDays(today(), 1)
+      const cells = [...document.querySelectorAll<HTMLElement>('.idx .mg .d')]
+      const tcell = cells.find(c =>
+        !c.classList.contains('o') && c.querySelector('.num')!.textContent === String(Number(tomorrow.slice(8, 10))))!
+      fireEvent.click(tcell)
+      await waitFor(() => expect(h1()).toHaveTextContent(dayTitle(tomorrow)))
+      /* 那天的「要做」是劳务实名制 */
+      await waitFor(() => expect(rowTexts()).toEqual(['报下周劳务实名制人数']))
+      /* 导语只在当天出现 */
+      expect(document.querySelector('.lede')).toBeNull()
+      /* 「回到今天」出现，点它回到今天 */
+      const back = screen.getByRole('button', { name: '回到今天' })
+      fireEvent.click(back)
+      await waitFor(() => expect(h1()).toHaveTextContent(dayTitle(today())))
+      expect(screen.queryByRole('button', { name: '回到今天' })).toBeNull()
+      await waitFor(() => expect(rowTexts()).toContain(FIRST))
+    } finally {
+      setToday(null)
+    }
+  })
+
+  test('日志最近 7 天、日期+标题顿号连排；点一条换纸页', async () => {
+    await mydayReady()
+    const entries = [...document.querySelectorAll<HTMLElement>('.idx .je')]
+    expect(entries.length).toBeGreaterThan(0)
+    expect(entries.length).toBeLessThanOrEqual(7)
+    /* 最近一条是明天（有安排）；今天那条带「今天」前缀 */
+    expect(entries.some(e => e.querySelector('b')!.textContent!.startsWith('今天'))).toBe(true)
+    /* 点昨天那条（有「监理巡场记录」），纸页换成昨天 */
+    const yesterday = addDays(today(), -1)
+    const e = entries.find(e =>
+      e.querySelector('b')!.textContent!.includes(`${Number(yesterday.slice(5, 7))}/${Number(yesterday.slice(8, 10))}`))!
+    expect(e.textContent).toContain('监理巡场记录')
+    fireEvent.click(e)
+    await waitFor(() => expect(h1()).toHaveTextContent(dayTitle(yesterday)))
+    /* 昨天的记录节里看得到巡场记录 */
+    await waitFor(() => expect(document.querySelector('.logs')?.textContent).toContain('监理巡场记录'))
+  })
+
+  test('收起这一栏照旧', async () => {
+    await mydayReady()
+    fireEvent.click(screen.getByRole('button', { name: '收起这一栏' }))
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: '我的一天' })).toBeNull())
+    await waitFor(() => expect(persisted().indexCollapsed).toBe(true))
+  })
+})
+
+/* ─────────────────────────── 安排日：详情 / 右键 / 批量 ─────────────────────────── */
+
+describe('改安排日', () => {
+  const openDetail = async (text: string) => {
+    const row = rows().find(r => r.querySelector('.row-title')!.textContent === text)!
+    fireEvent.click(row)
+    await waitFor(() => expect(document.querySelector('.detailpane')).toBeTruthy())
+  }
+
+  test('详情「安排日」行：点开是同一份弹层，选项齐；晚于截止日的标「算延期」', async () => {
+    await mydayReady()
+    await openDetail('整理本周监理例会纪要')   /* 截止就是今天 → 明天起都算延期 */
+    const detail = document.querySelector('.detailpane')!
+    fireEvent.click(within(detail as HTMLElement).getByRole('button', { name: /安排日/ }))
+    const pop = await screen.findByRole('dialog')
+    /* 快捷项后面带 M/D 小字，可访问名是「明天 10/1」这种 */
+    for (const name of ['今天', '明天', '后天', '下周一', '选日期…', '不安排'])
+      expect(within(pop).getByRole('button', { name: new RegExp(`^${name}`) })).toBeInTheDocument()
+    /* 今天 = 截止日，不算；明天起都标了 */
+    expect(within(pop).getByRole('button', { name: /^今天/ }).textContent).not.toContain('算延期')
+    for (const name of ['明天', '后天', '下周一'])
+      expect(within(pop).getByRole('button', { name: new RegExp(`^${name}`) }).textContent).toContain('算延期')
+
+    /* 「不安排」不算延期——走普通 setPlanDate，弹窗不出现 */
+    fireEvent.click(within(pop).getByRole('button', { name: '不安排' }))
+    await waitFor(() => expect(calls).toContain('items.setPlanDate'))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    await waitFor(() => expect(rowTexts()).not.toContain('整理本周监理例会纪要'))
+  })
+
+  test('详情「归属」行：待办可切，问题锁死在工程', async () => {
+    await mydayReady()
+    await openDetail(FIRST)
+    let detail = document.querySelector('.detailpane')!
+    const segRow = within(detail as HTMLElement).getByText('归属').closest('.pr')!
+    fireEvent.click(within(segRow as HTMLElement).getByRole('button', { name: '日常' }))
+    await waitFor(() => expect(calls).toContain('items.setDomain'))
+    /* 工程归属下这条被切走了——详情对账把它关掉 */
+    await waitFor(() => expect(document.querySelector('.detailpane')).toBeNull())
+
+    /* 问题：固定工程 + 说明，没有可点的段选 */
+    await ready({ page: 'all', view: 'SITE_ISSUE' })
+    await screen.findByText('三层脚手架连墙件缺失，东侧 2 处')
+    const row = rows().find(r => r.textContent!.includes('三层脚手架连墙件缺失'))!
+    fireEvent.click(row)
+    await waitFor(() => expect(document.querySelector('.detailpane')).toBeTruthy())
+    detail = document.querySelector('.detailpane')!
+    const issueRow = within(detail as HTMLElement).getByText('归属').closest('.pr')!
+    expect(issueRow.textContent).toContain('问题一律归工程')
+    expect(issueRow.querySelector('button')).toBeNull()
+  })
+
+  test('右键「改日…」弹同一份选择器', async () => {
+    await mydayReady()
+    const row = rows().find(r => r.textContent!.includes('整理本周监理例会纪要'))!
+    fireEvent.contextMenu(row)
+    const menu = await screen.findByRole('menu')
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '改日…' }))
+    const pop = await screen.findByRole('dialog')
+    fireEvent.click(within(pop).getByRole('button', { name: '不安排' }))
+    await waitFor(() => expect(calls).toContain('items.setPlanDate'))
+    await waitFor(() => expect(rowTexts()).not.toContain('整理本周监理例会纪要'))
+  })
+
+  test('右键「移出我的一天」＝安排日清空；别的事「加到我的一天」＝设今天', async () => {
+    await mydayReady()
+    const row = rows().find(r => r.textContent!.includes('整理本周监理例会纪要'))!
+    fireEvent.contextMenu(row)
+    const menu = await screen.findByRole('menu')
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '移出我的一天' }))
+    await waitFor(() => expect(rowTexts()).not.toContain('整理本周监理例会纪要'))
+
+    /* 全部事项里挑一件没排的加进来 */
+    fireEvent.click(railBtn('全部事项'))
+    await screen.findByText('催甲方确认外墙涂料样板')
+    const other = rows().find(r => r.textContent!.includes('催甲方确认外墙涂料样板'))!
+    fireEvent.contextMenu(other)
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: '加到我的一天' }))
+    await waitFor(() => expect(calls).toContain('items.setPlanDate'))
+    fireEvent.click(railBtn('我的一天'))
+    await waitFor(() => expect(rowTexts()).toContain('催甲方确认外墙涂料样板'))
+  })
+
+  test('批量「加到今天」把安排日设成今天', async () => {
+    await ready({ page: 'all', view: 'WORK_TASK' })
+    await screen.findByText('催甲方确认外墙涂料样板')
+    const row = rows().find(r => r.textContent!.includes('催甲方确认外墙涂料样板'))!
+    fireEvent.click(row, { ctrlKey: true })
+    await waitFor(() => expect(document.querySelector('.batchbar')).toBeTruthy())
+    fireEvent.click(within(document.querySelector('.batchbar') as HTMLElement)
+      .getByRole('button', { name: '加到今天' }))
+    /* 阶段 B：批量加到今天走同一条 requestPlanDate 闸门——这条没截止，直接 setPlanDate */
+    await waitFor(() => expect(calls).toContain('items.setPlanDate'))
+    const items = await transport.send('items.list', {}) as Item[]
+    expect(items.find(i => i.text === '催甲方确认外墙涂料样板')!.myDayDate).toBe(today())
+  })
+
+  test('提醒在别的日子的：安排日挪走，提醒不动并弹提示', async () => {
+    await mydayReady()
+    const items = await transport.send('items.list', {}) as Item[]
+    /* 回电话没有截止日——挪安排日不构成延期，走的还是普通 setPlanDate + 提醒提示 */
+    const it = items.find(i => i.text === '给监理回电话')!
+    /* 给它一个下周的提醒（别的日子），安排日仍是今天 */
+    await transport.send('items.patch', { id: it.id, remindAt: businessReminderInstant(addDays(today(), 6), 9, 0) })
+
+    await openDetail('给监理回电话')
+    fireEvent.click(within(document.querySelector('.detailpane') as HTMLElement)
+      .getByRole('button', { name: /安排日/ }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^明天/ }))
+    await waitFor(() =>
+      expect(document.querySelector('.toast-stack')!.textContent).toContain('没跟着挪'))
+  })
+
+  test('提醒在原安排日那天的：跟着挪过去，钟点不变', async () => {
+    await mydayReady()
+    await openDetail('给监理回电话')   /* 今天 15:00 的提醒，安排日今天 */
+    fireEvent.click(within(document.querySelector('.detailpane') as HTMLElement)
+      .getByRole('button', { name: /安排日/ }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^明天/ }))
+    await waitFor(() => expect(calls).toContain('items.setPlanDate'))
+    const items = await transport.send('items.list', {}) as Item[]
+    const it = items.find(i => i.text === '给监理回电话')!
+    const inst = parseReminderInstant(it.remindAt!)!
+    const p = businessDateTimeParts(inst)
+    expect(p).toEqual({ date: addDays(today(), 1), hour: 15, minute: 0 })
+    /* 跟着挪的不弹「没跟着挪」 */
+    expect(document.querySelector('.toast-stack')!.textContent).not.toContain('没跟着挪')
+  })
+})

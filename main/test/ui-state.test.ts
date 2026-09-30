@@ -215,3 +215,86 @@ describe('parsePrefsPatch', () => {
     }
   })
 })
+
+/* P1 批次 3 · v3 外观底座：主题三态、新页面、索引栏收起 */
+const badCode = (patch: unknown): string | undefined => {
+  try { parsePrefsPatch(patch); return undefined }
+  catch (e) { return (e as { code?: string }).code }
+}
+const readTheme = (theme: unknown) =>
+  sanitizeState({ version: UI_STATE_VERSION, prefs: { theme } }).prefs.theme
+
+describe('v3 偏好字段', () => {
+  test('theme 接受 light / dark / system，拒绝其他值', () => {
+    expect(parsePrefsPatch({ theme: 'system' })).toEqual({ theme: 'system' })
+    expect(parsePrefsPatch({ theme: 'light' })).toEqual({ theme: 'light' })
+    expect(parsePrefsPatch({ theme: 'dark' })).toEqual({ theme: 'dark' })
+    for (const bad of ['auto', 'paper', 'ink', 'System', '', 1, true]) {
+      expect(badCode({ theme: bad }), `theme=${String(bad)}`).toBe('BAD_PARAMS')
+    }
+  })
+
+  test('读文件：system 保留，旧的 light / dark 照旧有效，坏值丢弃', () => {
+    expect(readTheme('system')).toBe('system')
+    expect(readTheme('light')).toBe('light')
+    expect(readTheme('dark')).toBe('dark')
+    expect(readTheme('auto')).toBeUndefined()
+  })
+
+  test('page 接受新页面：我的一天 / 四象限 / 日历 / 全部事项 / 统计 / 找回 / 设置', () => {
+    for (const page of ['myday', 'quad', 'calendar', 'all', 'stats', 'find', 'settings']) {
+      expect(parsePrefsPatch({ page })).toEqual({ page })
+      expect(sanitizeState({ version: UI_STATE_VERSION, prefs: { page } }).prefs.page).toBe(page)
+    }
+  })
+
+  test('旧的 page=list 读得出来（交给界面落到新页面），但新界面不许再写它', () => {
+    const st = sanitizeState({ version: UI_STATE_VERSION, prefs: { page: 'list', view: 'myday' } })
+    expect(st.prefs.page).toBe('list')
+    expect(st.prefs.view).toBe('myday')
+    expect(badCode({ page: 'list' })).toBe('BAD_PARAMS')
+  })
+
+  test('indexCollapsed 只认布尔', () => {
+    expect(parsePrefsPatch({ indexCollapsed: true })).toEqual({ indexCollapsed: true })
+    expect(parsePrefsPatch({ indexCollapsed: false })).toEqual({ indexCollapsed: false })
+    for (const bad of ['true', 1, null]) {
+      expect(badCode({ indexCollapsed: bad }), `indexCollapsed=${String(bad)}`).toBe('BAD_PARAMS')
+    }
+    expect(sanitizeState({ version: UI_STATE_VERSION, prefs: { indexCollapsed: true } }).prefs.indexCollapsed).toBe(true)
+    expect(sanitizeState({ version: UI_STATE_VERSION, prefs: { indexCollapsed: 'yes' } }).prefs.indexCollapsed).toBeUndefined()
+  })
+
+  test('收起状态和主题存在同一处，重开能读回来', () => {
+    const dir = tmp()
+    const s = new UiStateStore(dir)
+    s.savePrefs({ theme: 'system', page: 'all', view: 'SITE_ISSUE', indexCollapsed: true })
+    const s2 = new UiStateStore(dir)
+    expect(s2.view().prefs).toEqual({ theme: 'system', page: 'all', view: 'SITE_ISSUE', indexCollapsed: true })
+    rmSync(dir, { recursive: true, force: true })
+  })
+})
+
+/* P1 批次 4：归属偏好 + 「今天」视图撤除 */
+describe('归属与旧 today 偏好', () => {
+  test('domain 只认 work / daily / all，存了重开能读回来', () => {
+    for (const d of ['work', 'daily', 'all']) {
+      expect(parsePrefsPatch({ domain: d })).toEqual({ domain: d })
+      expect(sanitizeState({ version: UI_STATE_VERSION, prefs: { domain: d } }).prefs.domain).toBe(d)
+    }
+    for (const bad of ['mine', '', 1, true, null]) {
+      expect(badCode({ domain: bad }), `domain=${String(bad)}`).toBe('BAD_PARAMS')
+      expect(sanitizeState({ version: UI_STATE_VERSION, prefs: { domain: bad } }).prefs.domain).toBeUndefined()
+    }
+    const dir = tmp()
+    const s = new UiStateStore(dir)
+    s.savePrefs({ domain: 'daily' })
+    expect(new UiStateStore(dir).view().prefs.domain).toBe('daily')
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('旧的 view=today 读得出来（界面落到「我的一天」），但新界面不许再写', () => {
+    expect(sanitizeState({ version: UI_STATE_VERSION, prefs: { view: 'today' } }).prefs.view).toBe('today')
+    expect(badCode({ view: 'today' })).toBe('BAD_PARAMS')
+  })
+})

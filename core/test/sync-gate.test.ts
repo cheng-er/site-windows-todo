@@ -26,8 +26,9 @@ after(async () => { await dav.close() })
 
 const DIR = 'sync'
 const NOW = 1_800_000_000_000
+// 此处验写闸，沿用产品默认 HTTP 时限，避免并行启动争用造成误报。
 const raw = () => createWebdavClient({
-  baseUrl: dav.baseUrl, user: 'u', password: 'p', dir: DIR, retries: 0, timeoutMs: 2000,
+  baseUrl: dav.baseUrl, user: 'u', password: 'p', dir: DIR, retries: 0,
 })
 
 /* 上行必须先摆上去 —— 云上没有 `上行.json` 时引擎走的是 SKIPPED 分支，

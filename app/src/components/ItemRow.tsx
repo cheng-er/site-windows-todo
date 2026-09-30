@@ -1,11 +1,12 @@
 import { memo } from 'react'
 import type { Item, ViewKey } from '../types'
-import { TYPE_LABEL, SEVERITY_LABEL, closable } from '../types'
-import { dueText, type Bucket } from '../lib/date'
-import { repeatLabel } from '../lib/item'
+import { SEVERITY_LABEL, closable } from '../types'
+import { dueText, today, type Bucket } from '../lib/date'
+import { doneWord, remindChip, repeatLabel } from '../lib/item'
 import { CompletionButton } from './CompletionButton'
-import { IconCheck } from './icons'
+import { Icon, IconCheck } from './icons'
 import { PhotoThumb } from './PhotoImage'
+import { RowMeta, type MetaChip } from './RowMeta'
 
 type RowView = ViewKey | 'search' | 'filter'
 
@@ -13,14 +14,18 @@ type RowView = ViewKey | 'search' | 'filter'
 export interface RowMods { ctrl: boolean; shift: boolean }
 export interface MenuAt { x: number; y: number }
 
-/** 智能列表里才显示类型标签——在「问题」列表里每行都写"问题"是噪声 */
+/** 智能列表里才标类型——在「问题」列表里每行都挂个问题图标是噪声 */
 const showsTypeTag = (v: RowView) =>
-  v === 'myday' || v === 'today' || v === 'plan' || v === 'all'
+  v === 'myday' || v === 'plan' || v === 'all'
   || v === 'search' || v === 'filter'
 
+/* 事项行（v3 .ti）：高 38、圆角 10；悬停 --hover，选中 --selbg。
+ * 从左到右：勾选框（多选时换成圆圈，二者不同时出现）→ 类型标记 → 标题 → 重要旗 → 行尾小标 → ⋯。
+ * 行尾只放小标；⋯ 只在悬停或行内有焦点时出现，只用键盘也能操作。
+ * 带照片的行在标题下面多一排缩略图——点缩略图直接开照片查看器。 */
 export const ItemRow = memo(function ItemRow({
   item, view, group, dateGrouped = false, selected, pending, selecting, checked,
-  focusable, flashed,
+  focusable, flashed, unanswered = false,
   onSelect, onNavigate, onToggle, onCheck, onCheckRange, onEnterMulti, onMenu, onFocusRow, onOpenPhoto,
 }: {
   item: Item
@@ -36,6 +41,8 @@ export const ItemRow = memo(function ItemRow({
   focusable: boolean
   /** 通知定位过来的行闪一下——让用户知道「跳过来的就是这条」 */
   flashed?: boolean
+  /** 提醒响满次数还没理会（批次 6）——行尾挂琥珀小标，打开这条或点托盘入口才清 */
+  unanswered?: boolean
   onSelect: (id: string) => void
   /** 键盘激活/方向键：幂等选中（再按一次还是选中，不会反手关掉）。
    *  与 onSelect 分开——点击同一行「开关详情」是鼠标语义，键盘不该继承。 */
@@ -75,10 +82,10 @@ export const ItemRow = memo(function ItemRow({
     return { x: Math.min(r.right - 12, window.innerWidth - 200), y: r.top + r.height / 2 }
   }
 
-  /** 多选态下左槽换成方框；否则问题/待办是圆圈、记录是日期。
-   *  分节页里日期章与段首重复，左槽留空占位（宽度与圆圈一致），不塞别的图标。 */
+  /** 多选态下左槽换成圆圈（v3 .pk）；否则问题/待办是方形勾选框、记录是日期。
+   *  分节页里日期章与段首重复，左槽留空占位（宽度与勾选框一致），不塞别的图标。 */
   const leftSlot = selecting ? (
-    <span className={`row-check${checked ? ' on' : ''}`} aria-hidden="true"><IconCheck /></span>
+    <span className={`row-check pk${checked ? ' on' : ''}`} aria-hidden="true"><IconCheck /></span>
   ) : isNote ? (
     <div className="row-date" aria-hidden={dateGrouped || undefined}>
       {!dateGrouped && <>
@@ -92,35 +99,47 @@ export const ItemRow = memo(function ItemRow({
       follow={item.status === 'FOLLOW_UP'}
       onToggle={() => onToggle(item.id)}
       tabIndex={-1}
-      title={done ? '撤销闭环' : item.status === 'FOLLOW_UP' ? '跟进中 · 点击闭环' : '标记完成'}
+      word={doneWord(item.type)}
     />
   )
 
-  const meta: React.ReactNode[] = []
+  /* 类型标记：问题是红色警告图标，记录是 rec，待办不标 */
+  const glyph = !showsTypeTag(view) ? null
+    : item.type === 'SITE_ISSUE' ? <span className="ty p" title="问题" role="img" aria-label="问题"><Icon name="warn" size="s" /></span>
+    : item.type === 'WORK_NOTE' ? <span className="ty" title="记录" role="img" aria-label="记录"><Icon name="rec" size="s" /></span>
+    : null
+
+  /* 行尾小标（修复单 13-1）：按优先级排——截止日 → 提醒 → 严重度 → 其余。
+   * 放不下的由 RowMeta 从后往前收成「+N」，和四象限同一个函数。逾期、今天截止用红，其余中性。 */
+  const chips: MetaChip[] = []
   if (!isNote) {
     const due = done ? null : dueText(item.dueAt, group)
     const openSteps = item.steps?.filter(s => !s.done).length ?? 0
-    if (showsTypeTag(view)) meta.push(<span key="ty" className="tag-chip">{TYPE_LABEL[item.type]}</span>)
-    if (item.status === 'FOLLOW_UP') meta.push(<span key="st" className="tag-chip follow">跟进中</span>)
-    if (done) meta.push(<span key="closed" className="tag-chip">已闭环</span>)
-    if (item.type === 'SITE_ISSUE' && item.category) {
-      meta.push(
-        <span key="cat" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-          <span className={`sev-dot ${item.severity ?? 'low'}`}
-            title={item.severity ? `严重度${SEVERITY_LABEL[item.severity]}` : undefined} />
-          {item.category}
-        </span>
-      )
+    if (due) {
+      const hot = due.overdue || item.dueAt === today()
+      chips.push({ key: 'due', cls: `num${hot ? ' red' : ''}${due.overdue ? ' overdue' : ''}`, label: due.text })
     }
-    if (due) meta.push(<span key="due" className={due.overdue ? 'overdue' : undefined}>{due.text}</span>)
-    if (item.steps?.length) meta.push(<span key="stp">{item.steps.length - openSteps}/{item.steps.length} 步骤</span>)
-    if (item.repeat) meta.push(<span key="rp">{repeatLabel(item.repeat)}</span>)
-    if (item.remindAt) meta.push(<span key="rm">已设提醒</span>)
-    if (item.photos.length) meta.push(<span key="ph">{item.photos.length} 张照片</span>)
-    if (item.tags.length) meta.push(<span key="tg">{item.tags.map(t => `#${t}`).join(' ')}</span>)
-  } else if (showsTypeTag(view)) {
-    meta.push(<span key="ty" className="tag-chip">{TYPE_LABEL[item.type]}</span>)
+    const rm = remindChip(item)
+    if (rm) chips.push({ key: 'rm', cls: 'num', label: rm, icon: 'bell' })
+    /* 「提醒没回应」跟在提醒小标后面：没有它的话单看这个标看不出是没回应 */
+    if (unanswered) chips.push({ key: 'unans', cls: 'amber', label: '没回应', icon: 'bell' })
+    if (item.type === 'SITE_ISSUE' && item.severity) {
+      chips.push({ key: 'sev', cls: item.severity === 'high' ? 'red' : undefined, label: `严重 ${SEVERITY_LABEL[item.severity]}` })
+    }
+    if (item.status === 'FOLLOW_UP') chips.push({ key: 'st', label: '跟进中' })
+    /* 叫法（修复单 6-4）：待办说「完成」，问题说「闭环」 */
+    if (done) chips.push({ key: 'closed', cls: 'green', label: item.type === 'SITE_ISSUE' ? '已闭环' : '已完成' })
+    if (item.type === 'SITE_ISSUE' && item.category) chips.push({ key: 'cat', label: item.category })
+    if (item.steps?.length) chips.push({ key: 'stp', cls: 'num', label: `${item.steps.length - openSteps}/${item.steps.length} 步骤` })
+    if (item.repeat) chips.push({ key: 'rp', label: repeatLabel(item.repeat), icon: 'repeat' })
+    /* 标签拼成一枚，限宽省略；全文放 title */
+    if (item.tags.length) {
+      const tagText = item.tags.map(t => `#${t}`).join(' ')
+      chips.push({ key: 'tg', cls: 'tags', label: tagText, title: tagText })
+    }
   }
+  const rowSig = JSON.stringify([item.text, item.type, item.status, item.priority, item.dueAt, item.remindAt,
+    item.severity, item.category, item.steps?.length, item.tags, item.repeat, unanswered, group, view])
 
   return (
     <div
@@ -135,7 +154,7 @@ export const ItemRow = memo(function ItemRow({
       tabIndex={focusable ? 0 : -1}
       onFocus={() => onFocusRow(item.id)}
       onKeyDown={e => {
-        /* **嵌套控件的 Enter/Space 不归行管**——焦点在照片/⋯/圆圈上时，
+        /* **嵌套控件的 Enter/Space 不归行管**——焦点在照片/⋯/勾选框上时，
          * 那个键属于按钮自己的原生 click（它已 stopPropagation）。
          * 行再来一手就是「按按钮顺带选了行」，一次按键两个动作。 */
         if ((e.key === 'Enter' || e.key === ' ') && e.target !== e.currentTarget) return
@@ -154,47 +173,39 @@ export const ItemRow = memo(function ItemRow({
         }
       }}
     >
-      {leftSlot}
-
-      <div className="row-body">
-        <div className="row-title">{item.text}</div>
-        {meta.length > 0 && (
-          <div className="row-meta">
-            {meta.map((m, i) => (
-              <span key={i} style={{ display: 'contents' }}>
-                {i > 0 && <span className="sep" />}
-                {m}
-              </span>
-            ))}
-          </div>
+      <div className="row-line">
+        {leftSlot}
+        {glyph}
+        <div className="row-title" title={item.text}>{item.text}</div>
+        {item.priority === 'high' && !done && (
+          <span className="row-flag" title="高优先级" role="img" aria-label="高优先级"><Icon name="flagF" size="xs" /></span>
         )}
-        {item.photos.length > 0 && (
-          <div className="row-thumbs">
-            {item.photos.slice(0, 3).map((refPath, i) => (
-              <button key={i} className="thumb photo-thumb-button" aria-label={`查看第 ${i + 1} 张照片`}
-                onClick={e => { e.stopPropagation(); onOpenPhoto(item, i) }}>
-                <PhotoThumb key={`${item.id}:${refPath}:${i}`} itemId={item.id} refPath={refPath} index={i} alt={`第 ${i + 1} 张照片`} />
-              </button>
-            ))}
-            {item.photos.length > 3 && (
-              <button className="thumb-more num" aria-label="查看全部照片"
-                onClick={e => { e.stopPropagation(); onOpenPhoto(item, 3) }}>+{item.photos.length - 3}</button>
-            )}
-          </div>
-        )}
+        <RowMeta chips={chips} rowContent={rowSig} />
+        {/* 触控板没有右键——⋯ 是同一菜单的可见入口。tabIndex -1：键盘走 ContextMenu 键，
+            不让它变成第二个 tab 停靠点。 */}
+        <button
+          className="row-menu"
+          tabIndex={-1}
+          aria-label={`${item.text} 的更多操作`}
+          title="更多操作"
+          onClick={e => { e.stopPropagation(); onMenu(item.id, menuAt(e)) }}
+        ><Icon name="more" size="s" /></button>
       </div>
 
-      {item.priority === 'high' && !done && <div className="row-flag" title="高优先级">⚑</div>}
-
-      {/* 触控板没有右键——⋯ 是同一菜单的可见入口。tabIndex -1：键盘走 ContextMenu 键，
-          不让它变成第二个 tab 停靠点。 */}
-      <button
-        className="row-menu"
-        tabIndex={-1}
-        aria-label={`${item.text} 的更多操作`}
-        title="更多操作"
-        onClick={e => { e.stopPropagation(); onMenu(item.id, menuAt(e)) }}
-      >⋯</button>
+      {item.photos.length > 0 && (
+        <div className="row-thumbs">
+          {item.photos.slice(0, 3).map((refPath, i) => (
+            <button key={i} className="thumb photo-thumb-button" aria-label={`查看第 ${i + 1} 张照片`}
+              onClick={e => { e.stopPropagation(); onOpenPhoto(item, i) }}>
+              <PhotoThumb key={`${item.id}:${refPath}:${i}`} itemId={item.id} refPath={refPath} index={i} alt={`第 ${i + 1} 张照片`} />
+            </button>
+          ))}
+          {item.photos.length > 3 && (
+            <button className="thumb-more num" aria-label="查看全部照片"
+              onClick={e => { e.stopPropagation(); onOpenPhoto(item, 3) }}>+{item.photos.length - 3}</button>
+          )}
+        </div>
+      )}
     </div>
   )
 })

@@ -4,6 +4,7 @@
 
 import type { Item, IssueCategory, Severity } from '../types'
 import { addDays, today } from '../lib/date'
+import { businessReminderInstant } from '@core/domain/date.ts'
 
 export type Scenario = 'normal' | 'empty' | 'bulk' | 'longtext' | 'manyphotos'
 
@@ -31,6 +32,7 @@ function mk(p: Partial<Item> & Pick<Item, 'type' | 'text'>): Item {
     statusUpdatedAtMs: created,
     photos: [],
     tags: [],
+    domain: 'work',
     timeline: [{ id: id('t'), atMs: created, action: 'create', content: '创建' }],
     ...p,
   }
@@ -73,12 +75,29 @@ function normal(): Item[] {
     mk({ type: 'WORK_TASK', text: '安全教育台账补签', status: 'DONE' }),
     mk({ type: 'WORK_TASK', text: '联系水电班组进场时间', status: 'DONE' }),
 
+    // ── 安排日（P1 批次 4）：便签、别的日子、做完了、提醒 ──
+    /* 昨天排的没做完 → 「之前安排、还没做完」便签；这条没逾期，「都挪到今天」能挪 */
+    mk({ type: 'WORK_TASK', text: '整理隐蔽验收影像归档', myDayDate: addDays(t, -1) }),
+    /* 前天排的没做完、截止日已过 → 便签里带「挪过来要先写延期说明」 */
+    mk({ type: 'WORK_TASK', text: '塔吊维保联系单回传', myDayDate: addDays(t, -2), dueAt: addDays(t, -1) }),
+    /* 排在明天 → 月历有安排的日子，「看别的日子」有内容 */
+    mk({ type: 'WORK_TASK', text: '报下周劳务实名制人数', myDayDate: addDays(t, 1) }),
+    /* 今天 15:00 的提醒 → 导语「15:00 要 给监理回电话」 */
+    mk({ type: 'WORK_TASK', text: '给监理回电话', myDayDate: t, remindAt: businessReminderInstant(t, 15, 0) }),
+    /* 安排在今天、已做完 → 「做完了」那行 */
+    mk({ type: 'WORK_TASK', text: '三层回弹报告发给技术部', myDayDate: t, status: 'DONE' }),
+
     // ── 记录 ──
     mk({ type: 'WORK_NOTE', text: 'B 区 3 层顶板浇筑完成，实测标高正常', businessDate: t, photos: photos(3) }),
     mk({ type: 'WORK_NOTE', text: '今日进场螺纹钢 12 吨，卸货于北侧堆场', businessDate: t, photos: photos(2) }),
     mk({ type: 'WORK_NOTE', text: '监理巡场记录：模板支撑间距抽查合格', businessDate: addDays(t, -1), photos: photos(1) }),
     mk({ type: 'WORK_NOTE', text: '雨后现场排水情况', businessDate: addDays(t, -2), photos: photos(2) }),
     mk({ type: 'WORK_NOTE', text: '临时用电箱重新编号并挂牌', businessDate: addDays(t, -4) }),
+
+    // ── 日常归属：放最后——测试常抓「第一条某类型」，别抢前面的位置 ──
+    mk({ type: 'WORK_TASK', text: '买打印纸和墨盒', domain: 'daily', myDayDate: t }),
+    mk({ type: 'WORK_TASK', text: '给车续保询价', domain: 'daily', dueAt: addDays(t, 6) }),
+    mk({ type: 'WORK_NOTE', text: '家里宽带报修，已约周六上午上门', domain: 'daily', businessDate: t }),
   ]
 }
 

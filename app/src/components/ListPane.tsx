@@ -1,23 +1,49 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CanonicalStatus, CanonicalType, Item, ViewKey } from '../types'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { CanonicalStatus, Item, ViewKey } from '../types'
 import { closable, TYPE_LABEL } from '../types'
-import { BUCKET_ORDER, bucketOf, dateHeading, type Bucket } from '../lib/date'
+import { BUCKET_ORDER, bucketOf, dateHeading, today, type Bucket } from '../lib/date'
+import { businessDateTimeParts } from '@core/domain/date.ts'
 import { chips, isEmptyFilter, type Filter } from '../lib/filter'
 import { motionDuration, motionEasing, prefersReducedMotion } from '../lib/motion'
 import { isComposing } from '../lib/ime'
+import { dayTitle } from '../lib/nav'
+import { composeType } from '../lib/list-view'
+import { revealFocusRing } from '../lib/focus-ring'
+import { pageRowIndex } from '../lib/page-navigation'
 import { ItemRow, type MenuAt } from './ItemRow'
 import { BatchBar } from './BatchBar'
 import { FilterPopover } from './FilterPopover'
 import { Popover } from './Popover'
+import { Icon, IconCheck } from './icons'
 
-export const VIEW_TITLE: Record<ViewKey, string> = {
-  myday: '我的一天', today: '今天', plan: '计划内', all: '全部',
-  SITE_ISSUE: '问题', WORK_TASK: '待办', WORK_NOTE: '记录',
+/** 列表出现在哪一页：页头长得不一样，列表本身是同一套。
+ *  · myday：眉题「归属 · 第 N 周」、标题是那天日期、导语、便签、要做/做完了/记录
+ *  · all：全部事项页——标题、筛选行、多选
+ *  · find：找回页的结果——搜索框在页面上，这里只有结果摘要和结果 */
+export type ListVariant = 'myday' | 'all' | 'find'
+
+/** 「我的一天」一页要的页面数据。行列表本身在 items 里（排好序的「要做」），
+ *  这里是它周围的东西：便签、做完了、记录，以及看别的日子时的回到今天。 */
+export interface MydayProps {
+  /** 正在看的那一天 */
+  day: string
+  /** day === 今天 */
+  isToday: boolean
+  /** 眉题全文，如「工程 · 第 40 周」 */
+  eyebrow: string
+  /** 规则生成的导语；只在看今天时非空 */
+  lede: React.ReactNode | null
+  /** 安排日早于这一天、还没做完的 */
+  carried: Item[]
+  onCarryAll: () => void
+  /** 安排日是这一天、已做完的（一行删除线） */
+  doneList: Item[]
+  /** 这一天的记录（按创建时间排） */
+  logs: Item[]
+  onBackToday: () => void
+  /** 「按四象限看 ›」入口（P1 批次 5）：跳四象限页 */
+  onQuad: () => void
 }
-
-/** 在哪个列表建，就建哪个类型；智能列表默认建待办 */
-export const composeType = (v: ViewKey): CanonicalType =>
-  v === 'SITE_ISSUE' || v === 'WORK_TASK' || v === 'WORK_NOTE' ? v : 'WORK_TASK'
 
 /** 流水账 / 记录页共用：按业务日倒序，同一天一组。 */
 function groupByBusinessDate(items: Item[]): [string, Item[]][] {
@@ -101,8 +127,7 @@ function useRowLayoutMotion(
 }
 
 const EMPTY_COPY: Record<string, [string, string]> = {
-  myday: ['今天还没挑事项', '从别的列表把今天要盯的几件事加进来，明天会自动清空'],
-  today: ['今天没有到期的事项', '轻松一天'],
+  myday: ['这一天没排事', '安排过的待办会聚到这里；左边月历和日志可以翻看别的日子'],
   plan: ['没有设了截止日期的事项', '给待办设个截止，它就会出现在这里'],
   all: ['一条都没有', '在下面输入一行，回车即建'],
   SITE_ISSUE: ['没有问题记录', '在下面输入一行，回车即建'],
@@ -113,20 +138,28 @@ const EMPTY_COPY: Record<string, [string, string]> = {
 }
 
 export function ListPane({
-  view, title, items, query, filter, tags,
+  variant: variantProp, view, title, items, query, filter, tags,
   selectedId, pendingIds, loading,
   selecting, checkedIds, flashId,
   onSelect, onNavigate, onToggle, onCreate, onFilter, onSaveFilter,
   onToggleSelecting, onSetSelecting, onCheck, onCheckAll, onOpenPhoto, onMenu,
   onBatchStatus, onBatchPriority, onBatchMyDay, onBatchDelete, onBatchSaveTemplate,
-  quickAddNonce,
+  quickAddNonce, myday, domainLabel, hideIssue = false, unansweredIds,
 }: {
+  /** 不传就按 query / view 推：有搜索词是找回结果，我的一天是我的一天，其余是全部事项 */
+  variant?: ListVariant
   view: ViewKey
   title: string
   items: Item[]
   query: string
   filter: Filter
   tags: string[]
+  /** myday 形态的页面数据（见 MydayProps）；别的形态不传 */
+  myday?: MydayProps
+  /** 当前归属的中文名——全部事项页的眉题前缀，如「工程 · 全部事项」 */
+  domainLabel?: string
+  /** 日常归属下问题不出现——筛选面板里隐藏问题相关条件 */
+  hideIssue?: boolean
   selectedId: string | null
   pendingIds: Set<string>
   loading: boolean
@@ -134,6 +167,8 @@ export function ListPane({
   checkedIds: Set<string>
   /** 通知定位来的那条，行上闪一下提示「跳的就是它」 */
   flashId?: string | null
+  /** 「提醒没回应」标记集（批次 6）。App 拉一次透下来，行上挂琥珀小标。 */
+  unansweredIds?: Set<string>
   onSelect: (id: string) => void
   /** 键盘路径的幂等选中：方向键/Enter/Space 不会把已选行反手关掉 */
   onNavigate: (id: string) => void
@@ -169,6 +204,7 @@ export function ListPane({
 
   const searching = query.trim().length > 0
   const filtering = !isEmptyFilter(filter)
+  const variant: ListVariant = variantProp ?? (searching ? 'find' : view === 'myday' ? 'myday' : 'all')
   const rowView = searching ? 'search' : filtering ? 'filter' : view
   /* 哪些页按业务日分节，只在这里决定，传给 ItemRow。不要让行自己反推 view。 */
   const dateGrouped = !searching && !filtering && (view === 'all' || view === 'WORK_NOTE')
@@ -179,26 +215,36 @@ export function ListPane({
     showDone,
   )
 
-  const open = items.filter(i => i.status !== 'DONE' || !closable(i.type))
-  const done = items.filter(i => i.status === 'DONE' && closable(i.type))
+  const [open, done] = useMemo(() => {
+    const open: Item[] = [], done: Item[] = []
+    for (const item of items) (item.status === 'DONE' && closable(item.type) ? done : open).push(item)
+    return [open, done] as const
+  }, [items])
+  const dateGroups = useMemo(() => dateGrouped ? groupByBusinessDate(items) : [], [dateGrouped, items])
+  const t = today()
+  const byBucket = useMemo(() => {
+    const groups = new Map<Bucket, Item[]>()
+    if (variant === 'myday' || dateGrouped || searching || filtering) return groups
+    for (const it of open) {
+      const b = closable(it.type) ? bucketOf(it.dueAt, t) : '无日期'
+      const group = groups.get(b) ?? []
+      group.push(it); groups.set(b, group)
+    }
+    return groups
+  }, [open, variant, dateGrouped, searching, filtering, t])
 
   /* ── 渲染顺序的单一事实来源 ─────────────────────────────
    * 键盘导航、Shift 区间、游走 tabindex 都拿它当「屏幕上第几行」。
    * 必须和下面 body 的分支产出同一个顺序——两种分节方式各算各的会漂移。 */
-  const flatItems: Item[] = (() => {
+  const flatItems: Item[] = useMemo(() => {
     if (loading || items.length === 0) return []
-    if (dateGrouped) return groupByBusinessDate(items).flatMap(([, l]) => l)
+    if (variant === 'myday') return items
+    if (dateGrouped) return dateGroups.flatMap(([, l]) => l)
     if (searching || filtering) return items
-    const byBucket = new Map<Bucket, Item[]>()
-    for (const it of open) {
-      const b = closable(it.type) ? bucketOf(it.dueAt) : '无日期'
-      const g = byBucket.get(b) ?? []
-      g.push(it); byBucket.set(b, g)
-    }
     const flat = BUCKET_ORDER.filter(b => byBucket.has(b)).flatMap(b => byBucket.get(b)!)
     return showDone ? [...flat, ...done] : flat
-  })()
-  const flatIds = flatItems.map(i => i.id)
+  }, [loading, items, variant, dateGrouped, dateGroups, searching, filtering, byBucket, showDone, done])
+  const flatIds = useMemo(() => flatItems.map(i => i.id), [flatItems])
 
   /* ── 游走 tabindex 与区间锚点 ───────────────────────────
    * 整个列表只有一个 tab 停靠点：上次聚焦的行 → 选中行 → 第一行。 */
@@ -288,8 +334,11 @@ export function ListPane({
     const row = (e.target as HTMLElement).closest<HTMLElement>('[data-item-id]')
     const curId = row?.dataset['itemId'] ?? null
     const cur = curId ? ids.indexOf(curId) : -1
-    /* 翻页步长按容器高估算，行高约 48px */
-    const pageStep = Math.max(1, Math.floor((rowsRef.current?.clientHeight ?? 480) / 48))
+    const pageTarget = (direction: 1 | -1) => pageRowIndex(
+      [...rowsRef.current!.querySelectorAll<HTMLElement>('[data-item-id]')],
+      cur < 0 ? 0 : cur,
+      direction,
+    )
 
     const go = (idx: number, shift: boolean) => {
       const ni = Math.max(0, Math.min(ids.length - 1, idx))
@@ -314,17 +363,19 @@ export function ListPane({
       case 'ArrowUp': e.preventDefault(); go(cur < 0 ? 0 : cur - 1, e.shiftKey); break
       case 'Home': e.preventDefault(); go(0, e.shiftKey); break
       case 'End': e.preventDefault(); go(ids.length - 1, e.shiftKey); break
-      case 'PageDown': e.preventDefault(); go((cur < 0 ? 0 : cur) + pageStep, e.shiftKey); break
-      case 'PageUp': e.preventDefault(); go((cur < 0 ? 0 : cur) - pageStep, e.shiftKey); break
+      case 'PageDown': e.preventDefault(); go(pageTarget(1), e.shiftKey); break
+      case 'PageUp': e.preventDefault(); go(pageTarget(-1), e.shiftKey); break
     }
   }
 
-  const sub = searching
-    ? `命中 ${items.length} 条`
-    : view === 'WORK_NOTE' ? `${items.length} 条 · 按日期倒序 · 记录不参与闭环`
-    : view === 'all' ? `${items.length} 条 · 按业务日倒序`
-    : view === 'myday' ? `${open.length} 条 · 次日自动清空`
-    : `${open.length} 条未闭环 · 按截止日期分组`
+  /* 全部事项页：眉题说分组方式，前面缀当前归属；标题旁的小字是条数 */
+  const eyebrowBase = view === 'WORK_NOTE' ? '全部事项 · 按日期倒序 · 记录不参与闭环'
+    : view === 'all' ? '全部事项 · 按业务日倒序'
+    : '全部事项 · 按截止日期分组'
+  const eyebrow = domainLabel ? `${domainLabel} · ${eyebrowBase}` : eyebrowBase
+  const countText = view === 'WORK_NOTE' || view === 'all'
+    ? `${items.length} 条`
+    : `${open.length} 条未闭环`
 
   const rowOf = (it: Item, group?: Bucket) => (
     <ItemRow
@@ -339,6 +390,7 @@ export function ListPane({
       checked={checkedIds.has(it.id)}
       focusable={focusableId === it.id}
       flashed={flashId === it.id}
+      unanswered={unansweredIds?.has(it.id) ?? false}
       onSelect={handleRowSelect}
       onNavigate={onNavigate}
       onToggle={onToggle}
@@ -361,8 +413,12 @@ export function ListPane({
     const key = searching ? 'search' : filtering ? 'filter' : view
     const [t, hint] = EMPTY_COPY[key] ?? ['没有内容', '']
     body = <div className="empty-state"><strong>{t}</strong>{hint}</div>
+  } else if (variant === 'myday') {
+    /* items 已经是排好序的「要做」——四象限序在 App 侧做完，这里原样摆。
+     * 便签/做完了/记录都在主区、不进这个滚动区（纸页整页滚）。 */
+    body = <>{items.map(it => rowOf(it))}</>
   } else if (dateGrouped) {
-    body = <>{groupByBusinessDate(items).map(([d, list]) => (
+    body = <>{dateGroups.map(([d, list]) => (
       <div key={d}>
         <div className="group-head">{dateHeading(d)}</div>
         {list.map(it => rowOf(it))}
@@ -371,12 +427,6 @@ export function ListPane({
   } else if (searching || filtering) {
     body = <>{items.map(it => rowOf(it))}</>
   } else {
-    const byBucket = new Map<Bucket, Item[]>()
-    for (const it of open) {
-      const b = closable(it.type) ? bucketOf(it.dueAt) : '无日期'
-      const g = byBucket.get(b) ?? []
-      g.push(it); byBucket.set(b, g)
-    }
     body = <>
       {BUCKET_ORDER.filter(b => byBucket.has(b)).map(b => (
         <div key={b}>
@@ -387,7 +437,7 @@ export function ListPane({
       {done.length > 0 && (
         <>
           <button className="done-fold" aria-expanded={showDone} onClick={() => setShowDone(v => !v)}>
-            <span className="caret">▸</span>已闭环 {done.length}
+            <span className="caret"><Icon name="chev" size="xs" /></span>已闭环 {done.length}
           </button>
           {showDone && done.map(it => rowOf(it))}
         </>
@@ -403,7 +453,10 @@ export function ListPane({
    * true。把 searching 放进依赖：框随下一次渲染出现时补一次聚焦，
    * 否则快捷键就是一次静默的空操作。 */
   useEffect(() => {
-    if (quickAddNonce > 0 && !searching && !selecting) addRef.current?.focus()
+    if (quickAddNonce > 0 && !searching && !selecting) {
+      addRef.current?.focus()
+      revealFocusRing(addRef.current)
+    }
   }, [quickAddNonce, searching, selecting])
 
   /* 提示语从 composeType 推导，不手写。
@@ -419,43 +472,111 @@ export function ListPane({
   }
 
   const checkedCount = checkedIds.size
-  const allDone = checkedCount > 0 &&
-    items.filter(i => checkedIds.has(i.id)).every(i => i.status === 'DONE')
+  const checkedItems = items.filter(i => checkedIds.has(i.id))
+  const allDone = checkedCount > 0 && checkedItems.every(i => i.status === 'DONE')
+  const checkedKinds = {
+    task: checkedItems.filter(i => i.type === 'WORK_TASK').length,
+    issue: checkedItems.filter(i => i.type === 'SITE_ISSUE').length,
+  }
+
+  const openFilter = (e: React.MouseEvent<HTMLButtonElement>) =>
+    setFilterAnchor(e.currentTarget.getBoundingClientRect())
+
+  const multiBtn = (
+    <button type="button" className={`b sm tool${selecting ? ' pri' : ''}`} aria-pressed={selecting}
+      onClick={onToggleSelecting}>
+      {selecting ? '退出多选' : '多选'}
+    </button>
+  )
+
+  /* 筛选条件的人话 + 清除。我的一天放在小节下面；全部事项并进筛选行 */
+  const clearBtn = <button type="button" className="linkish" onClick={() => onFilter({})}>清除</button>
+
+  const selectAll = selecting && (
+    <div className="select-all">
+      <button type="button" className="linkish" onClick={() => onCheckAll(items.map(i => i.id))}>
+        全选本页 {items.length} 条
+      </button>
+    </div>
+  )
+
+  let head: React.ReactNode
+  if (variant === 'myday' && myday) {
+    head = <>
+      <header className="page-head">
+        <div className="eye num">{myday.eyebrow}</div>
+        <h1>{dayTitle(myday.day)}</h1>
+        {myday.lede && <p className="lede">{myday.lede}</p>}
+        {/* 「回到今天」只在看别的日子时出现，压在纸页右上角 */}
+        {!myday.isToday && (
+          <button type="button" className="linkish back-today" onClick={myday.onBackToday}>回到今天</button>
+        )}
+        <button type="button" className="linkish quad-link" onClick={myday.onQuad}>按四象限看 ›</button>
+      </header>
+      {/* 之前安排没做完的便签：放在纸页里、「要做」上面。
+          逾期的也能挪——只是会逐条弹延期弹窗写说明（§3.5）。 */}
+      {myday.carried.length > 0 && (
+        <aside className="sticky">
+          <h4>之前安排、还没做完的 · {myday.carried.length}</h4>
+          {myday.carried.map(it => (
+            <div className="si" key={it.id}>
+              <span className="bx" />
+              <span className="si-t">{it.text}</span>
+              {it.dueAt && it.dueAt < today() && (
+                <span className="si-note">已过截止日，挪过来要先写延期说明</span>
+              )}
+            </div>
+          ))}
+          <button type="button" className="linkish" onClick={myday.onCarryAll}>都挪到今天 →</button>
+        </aside>
+      )}
+      <h2 className="h2row">要做<small className="num">{items.length} 件</small>
+        <span className="r">
+          <button type="button" className="b sm ghost tool" aria-pressed={filtering} onClick={openFilter}>
+            筛选{filtering && <span className="dot-badge" />}
+          </button>
+          {multiBtn}
+        </span>
+      </h2>
+      {filtering && (
+        <div className="frow">
+          {chips(filter).map(c => <span key={c} className="fb on">{c}</span>)}
+          {clearBtn}
+        </div>
+      )}
+      {selectAll}
+    </>
+  } else if (variant === 'all') {
+    head = <>
+      <header className="page-head">
+        <div className="eye">{eyebrow}</div>
+        <h1>{title}<small className="num">{countText}</small></h1>
+      </header>
+      <div className="frow">
+        {filtering && chips(filter).map(c => <span key={c} className="fb on">{c}</span>)}
+        <button type="button" className="fb dash tool" aria-pressed={filtering} onClick={openFilter}>
+          <Icon name="plus" size="xs" />筛选
+        </button>
+        {filtering && clearBtn}
+        <span className="grow" />
+        {multiBtn}
+      </div>
+      {selectAll}
+    </>
+  } else {
+    head = <>
+      <div className="rsum">
+        <span>搜索「{query.trim()}」 · 命中 <b className="num">{items.length}</b> 条</span>
+        <span className="grow" />
+        {multiBtn}
+      </div>
+      {selectAll}
+    </>
+  }
 
   return (
-    <main className="listpane">
-      <div className="listpane-head">
-        <div className="listpane-head-top">
-          <div>
-            <h1>{searching ? `搜索「${query.trim()}」` : title}</h1>
-            <div className="sub">{sub}</div>
-          </div>
-          <div className="head-tools">
-            <button className="tool" aria-pressed={filtering}
-              onClick={e => setFilterAnchor(e.currentTarget.getBoundingClientRect())}>
-              筛选{filtering && <span className="dot-badge" />}
-            </button>
-            <button className="tool" aria-pressed={selecting} onClick={onToggleSelecting}>
-              {selecting ? '退出多选' : '多选'}
-            </button>
-          </div>
-        </div>
-
-        {filtering && (
-          <div className="filter-chips">
-            {chips(filter).map(c => <span key={c} className="tag-chip">{c}</span>)}
-            <button className="linkish" onClick={() => onFilter({})}>清除</button>
-          </div>
-        )}
-
-        {selecting && (
-          <div className="select-all">
-            <button className="linkish" onClick={() => onCheckAll(items.map(i => i.id))}>
-              全选本页 {items.length} 条
-            </button>
-          </div>
-        )}
-      </div>
+    <section className={`listpane listpane-${variant}`}>
+      {head}
 
       {/* tabIndex=-1：详情关掉/通知定位落空时焦点能落到这里，
           又不至于成为 tab 环里的幽灵停靠点 */}
@@ -464,10 +585,62 @@ export function ListPane({
         {body}
       </div>
 
+      {variant !== 'find' && !searching && !selecting && (
+        <div className="composer newl">
+          <Icon name="plus" size="s" />
+          <input
+            ref={addRef}
+            value={draft}
+            onChange={e => setDraft(e.target.value)}
+            onKeyDown={e => {
+              /* 组词中的 Enter 是选字，不是新建（B3）；草稿原样留着 */
+              if (e.key === 'Enter' && !isComposing(e)) submit()
+              /* Esc 在这里只负责松开焦点——详情开着时不许顺手把它关了 */
+              if (e.key === 'Escape') { e.stopPropagation(); e.currentTarget.blur() }
+            }}
+            placeholder={placeholder}
+            aria-label={placeholder}
+          />
+          <kbd>Enter</kbd>
+        </div>
+      )}
+
+      {/* 我的一天·尾部小节：「做完了」一行删除线；「记录」是当天的流水 */}
+      {variant === 'myday' && myday && myday.doneList.length > 0 && (
+        <p className="dn">
+          <IconCheck />
+          做完了：<s>{myday.doneList.map(it => it.text).join('、')}</s>
+        </p>
+      )}
+      {variant === 'myday' && myday && myday.logs.length > 0 && (
+        <>
+          <h2>记录<small className="num">{myday.logs.length} 条 · 随手记</small></h2>
+          <div className="logs">
+            {myday.logs.map(it => {
+              const at = businessDateTimeParts(it.createdAtMs)
+              return (
+                <button type="button" key={it.id} className="log" onClick={() => onSelect(it.id)}>
+                  <span className="at num">{String(at.hour).padStart(2, '0')}:{String(at.minute).padStart(2, '0')}</span>
+                  <span className="lg-text">
+                    {it.text}
+                    {it.tags.map(tg => <span key={tg} className="tag">#{tg}</span>)}
+                    {it.photos.length > 0 && (
+                      <span className="ph-n"><Icon name="photo" size="xs" />{it.photos.length}</span>
+                    )}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </>
+      )}
+
+      {/* 批量栏浮在主区底部（v3 .bbar），不随列表滚走 */}
       {selecting && checkedCount > 0 && (
         <BatchBar
           count={checkedCount}
           allDone={allDone}
+          kinds={checkedKinds}
           onStatus={onBatchStatus}
           onPriority={onBatchPriority}
           onMyDay={onBatchMyDay}
@@ -477,38 +650,18 @@ export function ListPane({
         />
       )}
 
-      {!searching && !selecting && (
-        <div className="composer">
-          <div className="composer-box">
-            <span className="plus" aria-hidden="true">＋</span>
-            <input
-              ref={addRef}
-              value={draft}
-              onChange={e => setDraft(e.target.value)}
-              onKeyDown={e => {
-                /* 组词中的 Enter 是选字，不是新建（B3）；草稿原样留着 */
-                if (e.key === 'Enter' && !isComposing(e)) submit()
-                /* Esc 在这里只负责松开焦点——详情开着时不许顺手把它关了 */
-                if (e.key === 'Escape') { e.stopPropagation(); e.currentTarget.blur() }
-              }}
-              placeholder={placeholder}
-              aria-label={placeholder}
-            />
-          </div>
-        </div>
-      )}
-
       {filterAnchor && (
         <Popover anchor={filterAnchor} onClose={() => setFilterAnchor(null)} width={300}>
           <FilterPopover
             filter={filter}
             tags={tags}
+            hideIssue={hideIssue}
             onChange={onFilter}
             onSave={name => { onSaveFilter(name); setFilterAnchor(null) }}
             onClear={() => onFilter({})}
           />
         </Popover>
       )}
-    </main>
+    </section>
   )
 }

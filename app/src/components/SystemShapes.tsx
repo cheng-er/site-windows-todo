@@ -10,6 +10,17 @@
  * 落地时整个文件删掉。 */
 
 import { useEffect } from 'react'
+/* 托盘示意用真的托盘图：定稿「日食光环」的深色任务栏那套（这块画布画的就是深色任务栏）。
+ * 与 main/src/tray-icons.ts 同源——都是 build/resources/icon/ 里的定稿原件。 */
+import trayIdle16 from '../../../build/resources/icon/png/托盘-深色任务栏-平常-16.png'
+import trayIdle32 from '../../../build/resources/icon/png/托盘-深色任务栏-平常-32.png'
+import trayFailed16 from '../../../build/resources/icon/png/托盘-深色任务栏-同步失败-16.png'
+import trayFailed32 from '../../../build/resources/icon/png/托盘-深色任务栏-同步失败-32.png'
+
+/** 16 与 32 两张，按屏幕倍率取——与真托盘的多倍率图同一个做法。 */
+function TrayGlyph({ x1, x2 }: { x1: string; x2: string }) {
+  return <img src={x1} srcSet={`${x1} 1x, ${x2} 2x`} width={16} height={16} alt="" style={{ display: 'block' }} />
+}
 
 function Spec({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -50,7 +61,7 @@ export function SystemShapes({ onClose }: { onClose: () => void }) {
               <div className="tray-icons">
                 <span className="tray-ico">▲</span>
                 <span className="tray-ico">🌐</span>
-                <span className="tray-ico app" title="工程记录">▦</span>
+                <span className="tray-ico app" title="工程记录"><TrayGlyph x1={trayIdle16} x2={trayIdle32} /></span>
                 <span className="tray-clock num">15:24<br />2026/8/22</span>
               </div>
 
@@ -87,7 +98,8 @@ export function SystemShapes({ onClose }: { onClose: () => void }) {
           <div className="shape-row">
             <div className="shape-canvas taskbar alt">
               <div className="tray-icons">
-                <span className="tray-ico app fail" title="同步失败">▦<i className="badge" /></span>
+                {/* 红点画在定稿的失败态图里，不再另叠 CSS 角标 */}
+                <span className="tray-ico app" title="同步失败"><TrayGlyph x1={trayFailed16} x2={trayFailed32} /></span>
                 <span className="tray-clock num">15:26<br />2026/8/22</span>
               </div>
               <div className="tray-menu">

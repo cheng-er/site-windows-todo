@@ -19,6 +19,7 @@
     "lint": "oxlint",
     "db:import": "node core/import/import.mjs",
     "db:verify": "node core/import/verify.mjs",
+    "db:migrate": "node --experimental-strip-types core/migrate/v1-to-v2.ts",
     "dryrun:compare": "node build/compare-dryrun.mjs",
     "soak:check": "node --experimental-strip-types build/soak-check.ts",
     "cutover:check": "node --experimental-strip-types build/cutover-precheck.ts",

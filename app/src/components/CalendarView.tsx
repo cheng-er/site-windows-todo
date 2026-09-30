@@ -1,18 +1,24 @@
 import { useMemo, useState } from 'react'
 import type { Item } from '../types'
 import { closable, TYPE_LABEL } from '../types'
-import { addMonths, dateHeading, parse, toKey, today } from '../lib/date'
+import { addMonths, parse, toKey, today } from '../lib/date'
+import { Icon } from './icons'
 
-const WEEK = ['一', '二', '三', '四', '五', '六', '日']
+const WEEK = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 const MAX_CHIPS = 3
 
-/** 日历月视图。
+/** 日历月视图（v3 .calh / .cg / .cw / .cd / .ce，修复单 15-2）。
  *  问题/待办按截止日落格，记录按业务日落格——没有截止的待办不出现在日历里，
- *  这跟「计划内」那个智能列表是同一条规则，免得两处口径不一致。 */
+ *  这跟「计划内」那个智能列表是同一条规则，免得两处口径不一致。
+ *
+ *  版式照 v3：标题右边是图标箭头和一个小的「今天」胶囊；星期表头在网格里、靠左、写「周一」；
+ *  格子 126px 高，周末格子着色，月外的日子只把日期变淡；条目是圆点加文字，逾期只有圆点变红。 */
 export function CalendarView({
-  items, selectedId, onSelect,
+  items, selectedId, onSelect, domainLabel,
 }: {
   items: Item[]
+  /** 当前归属的中文名——进眉题，如「工程 · 本月 7 条」 */
+  domainLabel?: string
   selectedId: string | null
   onSelect: (id: string) => void
 }) {
@@ -58,58 +64,54 @@ export function CalendarView({
 
   return (
     <main className="listpane calview" tabIndex={-1}>
-      <div className="listpane-head">
-        <div className="listpane-head-top">
-          <div>
-            <h1 className="num">{cursor.slice(0, 4)} 年 {Number(cursor.slice(5, 7))} 月</h1>
-            <div className="sub">本月 {total} 条 · 问题与待办按截止日，记录按业务日</div>
-          </div>
-          <div className="head-tools">
-            <button className="tool" onClick={() => setCursor(addMonths(cursor, -1))} aria-label="上个月">‹</button>
-            <button className="tool" onClick={() => setCursor(t.slice(0, 7) + '-01')}>今天</button>
-            <button className="tool" onClick={() => setCursor(addMonths(cursor, 1))} aria-label="下个月">›</button>
-          </div>
+      {/* 页头（修复单 4-3、15-5）：说明放在 h1 上方的眉题，工具和标题同一行 */}
+      <header className="page-head">
+        <div className="eye num">{domainLabel ? `${domainLabel} · ` : ''}本月 {total} 条 · 问题与待办按截止日，记录按业务日</div>
+        <div className="calh">
+          <h1 className="num">{cursor.slice(0, 4)} 年 {Number(cursor.slice(5, 7))} 月</h1>
+          <span className="nv">
+            <button type="button" className="ib" onClick={() => setCursor(addMonths(cursor, -1))} aria-label="上个月" title="上个月">
+              <Icon name="chevL" size="s" />
+            </button>
+            <button type="button" className="ib" onClick={() => setCursor(addMonths(cursor, 1))} aria-label="下个月" title="下个月">
+              <Icon name="chev" size="s" />
+            </button>
+          </span>
+          <button type="button" className="b sm" onClick={() => setCursor(t.slice(0, 7) + '-01')}>今天</button>
         </div>
-      </div>
+      </header>
 
-      <div className="cal-wrap">
-        <div className="cal-week-head">
-          {WEEK.map(w => <div key={w}>{w}</div>)}
-        </div>
-        <div className="cal-month">
-          {cells.map(k => {
-            const list = byDay.get(k) ?? []
-            const shown = list.slice(0, MAX_CHIPS)
-            return (
-              <div key={k} className={`cal-cell${inMonth(k) ? '' : ' out'}${k === t ? ' today' : ''}`}>
-                <div className="cal-cell-date num">
-                  {k === t ? <span className="cal-today-dot">{Number(k.slice(8, 10))}</span>
-                           : Number(k.slice(8, 10))}
-                </div>
-                {shown.map(it => {
-                  const overdue = closable(it.type) && it.status !== 'DONE' && it.dueAt! < t
-                  return (
-                    <button
-                      key={it.id}
-                      className={`cal-chip${it.status === 'DONE' ? ' done' : ''}${overdue ? ' overdue' : ''}${selectedId === it.id ? ' on' : ''}`}
-                      onClick={() => onSelect(it.id)}
-                      title={`${TYPE_LABEL[it.type]} · ${it.text}`}
-                    >
-                      {it.type === 'SITE_ISSUE' && <span className={`sev-dot ${it.severity ?? 'low'}`} />}
-                      <span className="cal-chip-text">{it.text}</span>
-                    </button>
-                  )
-                })}
-                {list.length > MAX_CHIPS && (
-                  <div className="cal-more num">还有 {list.length - MAX_CHIPS} 条</div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-        <div className="cal-foot">
-          今天是 {dateHeading(t)}
-        </div>
+      <div className="cg" aria-label="月历">
+        {WEEK.map(w => <div key={w} className="cw">{w}</div>)}
+        {cells.map((k, i) => {
+          const list = byDay.get(k) ?? []
+          const shown = list.slice(0, MAX_CHIPS)
+          const we = i % 7 >= 5
+          return (
+            <div key={k}
+              className={`cd${inMonth(k) ? '' : ' o'}${we ? ' we' : ''}${k === t ? ' t' : ''}`}>
+              <div className="dn num"><span>{Number(k.slice(8, 10))}</span></div>
+              {shown.map(it => {
+                const overdue = closable(it.type) && it.status !== 'DONE' && it.dueAt! < t
+                return (
+                  <button
+                    type="button"
+                    key={it.id}
+                    className={`ce cal-chip${it.status === 'DONE' ? ' done' : ''}${overdue ? ' red' : ''}${selectedId === it.id ? ' on' : ''}`}
+                    onClick={() => onSelect(it.id)}
+                    title={`${TYPE_LABEL[it.type]} · ${it.text}`}
+                  >
+                    <i aria-hidden="true" />
+                    <span className="cal-chip-text">{it.text}</span>
+                  </button>
+                )
+              })}
+              {list.length > MAX_CHIPS && (
+                <div className="ce more num">还有 {list.length - MAX_CHIPS} 条</div>
+              )}
+            </div>
+          )
+        })}
       </div>
     </main>
   )

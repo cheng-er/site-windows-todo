@@ -1,0 +1,450 @@
+/* 前端显示修复 · B、C 级的回归锁（能用 jsdom 锁的那些；布局、居中、对比度实测见实机截图）。
+ * 层叠做法见 css-cascade.ts。业务日钉死在 2026-09-29，不跟真实日期走。 */
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Item } from '../src/types'
+import { ItemRow } from '../src/components/ItemRow'
+import { DetailPane } from '../src/components/DetailPane'
+import { CalendarView } from '../src/components/CalendarView'
+import { StatsView } from '../src/components/StatsView'
+import { ConfirmDialog, Popover } from '../src/components/Popover'
+import { DatePicker, RemindPicker } from '../src/components/pickers'
+import { PhotoImage } from '../src/components/PhotoImage'
+import { dateHeading, dayLabel, dueText, md, setToday, stampLabel } from '../src/lib/date'
+import { planLabel } from '../src/lib/item'
+import { installRingReveal } from '../src/lib/focus-ring'
+import { cs, cssSource, injectAppCss } from './css-cascade'
+
+let removeCss: () => void
+beforeAll(() => { removeCss = injectAppCss(); setToday('2026-09-29') })
+afterAll(() => { removeCss(); setToday(null) })
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+const noop = () => {}
+const base: Item = {
+  id: 'bc-1', type: 'WORK_TASK', status: 'OPEN', text: '修复单测试事项', businessDate: '2026-09-29',
+  createdBy: 'pc', createdAtMs: Date.UTC(2026, 8, 29, 11, 45), updatedAtMs: 1, statusUpdatedAtMs: 1,
+  photos: [], tags: [], timeline: [], steps: [],
+}
+const renderRow = (item: Item) => render(
+  <div className="sheet">
+    <ItemRow item={item} view="all" selected={false} pending={false} selecting={false}
+      checked={false} focusable onSelect={noop} onNavigate={noop} onToggle={noop}
+      onCheck={noop} onCheckRange={noop} onEnterMulti={noop} onMenu={noop}
+      onFocusRow={noop} onOpenPhoto={noop} />
+  </div>,
+)
+const renderDetail = (item: Item) => render(
+  <div className="detail-host drawer">
+    <DetailPane item={item} onPatch={vi.fn().mockResolvedValue(true)} onToggle={noop} onStatus={noop}
+      onPlanDate={noop} onDomain={noop} onDelete={noop} onOpenPhoto={noop} onClose={noop} drafts={new Map()} />
+  </div>,
+)
+
+describe('1 图标与符号', () => {
+  test('1-1 类型图标：grid 居中，问题红色', () => {
+    const { container } = renderRow({ ...base, type: 'SITE_ISSUE' })
+    const ty = container.querySelector('.ty.p')!
+    expect(cs(ty).display).toBe('grid')
+    expect(cs(ty).color).toBe('var(--red)')
+  })
+
+  test('1-2 旗标紧跟标题：标题不吃剩余宽，旗标 -4px 贴近', () => {
+    const { container } = renderRow({ ...base, priority: 'high' })
+    expect(cs(container.querySelector('.row-title')!).flexGrow).toBe('0')
+    expect(cs(container.querySelector('.row-flag')!).marginLeft).toBe('-4px')
+  })
+
+  test('1-3 翻页用图标，不用 ‹ › 字符', () => {
+    const { container } = render(<DatePicker onPick={noop} />)
+    const head = container.querySelector('.cal-head')!
+    expect(head.textContent).not.toMatch(/[‹›]/)
+    expect(head.querySelectorAll('button svg.i')).toHaveLength(2)
+    expect(cs(head.querySelector('button')!).display).toBe('grid')
+  })
+
+  test('1-4 详情的关闭、删除是线条图标，不是 ✕ 字符和 🗑 emoji', () => {
+    const { container } = renderDetail(base)
+    expect(container.textContent).not.toMatch(/[✕🗑]/u)
+    expect(screen.getByRole('button', { name: '关闭详情' }).querySelector('svg.i')).toBeTruthy()
+    const del = screen.getByRole('button', { name: '删除' })
+    expect(del.querySelector('svg.i')).toBeTruthy()
+    expect(del).toHaveClass('b', 'ghost', 'warn')
+  })
+})
+
+describe('2 文字与按键提示', () => {
+  test('2-1 归属切换按钮内容垂直居中', () => {
+    const { container } = render(<div className="top-controls"><div className="seg"><button type="button">工程<b className="ct">5</b></button></div></div>)
+    expect(cs(container.querySelector('button')!).alignItems).toBe('center')
+    expect(cs(container.querySelector('.ct')!).lineHeight).toBe('1')
+  })
+
+  test('2-3 kbd 是小键帽', () => {
+    const { container } = render(<div className="sheet"><div className="newl"><kbd>Enter</kbd></div></div>)
+    const k = container.querySelector('kbd')!
+    expect(cs(k).height).toBe('20px')
+    expect(cs(k).borderBottomWidth).toBe('2px')
+    expect(cs(k).background).toBe('var(--sheet)')
+  })
+})
+
+describe('3 框选符号', () => {
+  test('3-2 步骤：15px 圆框，勾上墨色实心；「添加步骤」是加号', () => {
+    const { container } = renderDetail({ ...base, steps: [{ id: 's1', text: '一步', done: true }, { id: 's2', text: '两步', done: false }] })
+    const [on, off] = [...container.querySelectorAll('.step-box')]
+    expect(cs(off!).width).toBe('15px')
+    expect(cs(off!).border).toMatch(/^1\.5px solid var\(--box\)/)
+    expect(cs(on!).backgroundColor).toBe('var(--btn)')
+    expect(cs(on!).color).toBe('var(--btnfg)')
+    expect(container.querySelector('.step-add svg.i')).toBeTruthy()
+    expect(container.querySelector('.step-box.add')).toBeNull()
+  })
+
+  test('3-3 跟进中：方框里一个实心点；旧 .row-circle 死规则已删', () => {
+    const { container } = renderRow({ ...base, status: 'FOLLOW_UP' })
+    expect(container.querySelector('.row-box.follow')).toBeTruthy()
+    expect(cssSource('app.css')).toMatch(/\.row-box\.follow::after\s*\{[^}]*content:\s*''/)
+    expect(cssSource('app.css')).not.toMatch(/^\.row-circle/m)
+  })
+})
+
+describe('4 对齐和节奏', () => {
+  test('4-2 缩略图和标题对齐，和下一行留距', () => {
+    const { container } = renderRow({ ...base, photos: ['2026-09-29/原图/bc-1/01.png'] })
+    expect(cs(container.querySelector('.row-thumbs')!).margin).toBe('4px 0px 8px 29px')
+  })
+
+  test('4-3 日历、统计、设置的说明放在 h1 上方的眉题，不再是贴着内容的副行', () => {
+    for (const view of [
+      render(<div className="sheet"><CalendarView items={[]} selectedId={null} onSelect={noop} domainLabel="工程" /></div>),
+      render(<div className="sheet"><StatsView items={[]} domainLabel="工程" /></div>),
+    ]) {
+      const head = view.container.querySelector('.page-head')!
+      expect(head.firstElementChild).toHaveClass('eye')
+      expect(view.container.querySelector('.sub')).toBeNull()
+      view.unmount()
+    }
+  })
+
+  test('4-6 记录左空位与勾选框同宽 17px', () => {
+    expect(cssSource('app.css')).toMatch(/\.row-date \{\s*width: 17px;/)
+  })
+})
+
+describe('5 尺寸一致', () => {
+  test('5-1 按钮只有 32 / 28 / 38 三档胶囊；.btn 和 .b 同一套', () => {
+    const { container } = render(<div><button className="btn">a</button><button className="b sm">b</button><button className="b lg">c</button><button className="btn danger">d</button></div>)
+    const [a, b, c, d] = [...container.querySelectorAll('button')]
+    expect(cs(a!).height).toBe('32px')
+    expect(cs(a!).borderRadius).toBe('999px')
+    expect(cs(b!).height).toBe('28px')
+    expect(cs(c!).height).toBe('38px')
+    expect(cs(d!).color).toBe('var(--red)')
+  })
+
+  test('5-3 设置页「外观」是宋体 15px 的小节标题', () => {
+    const { container } = render(<section className="set-group"><h3 className="set-sub">外观</h3></section>)
+    expect(cs(container.querySelector('h3')!).font).toBe('700 15px/1.5 var(--serif)')
+  })
+})
+
+describe('6 文字', () => {
+  test('6-1 日期统一：M/D、M/D 周X、M/D HH:mm，跨年才带年份', () => {
+    expect(md('2026-10-04')).toBe('10/4')
+    expect(md('2027-01-02')).toBe('2027/1/2')
+    expect(dayLabel('2026-10-04')).toBe('10/4 周日')
+    expect(stampLabel('2026-09-29', 9, 5)).toBe('9/29 09:05')
+    expect(stampLabel('2025-12-31', 19, 45)).toBe('2025/12/31 19:45')
+    expect(dueText('2026-10-08')!.text).toBe('10/8')
+    expect(dateHeading('2026-09-27')).toBe('9/27 周日')
+    expect(planLabel('2026-09-29')).toBe('今天')
+    expect(planLabel('2026-10-05')).toBe('10/5 周一')
+  })
+
+  test('6-2 日历页脚不再写「今天是 今天」', () => {
+    const { container } = render(<CalendarView items={[]} selectedId={null} onSelect={noop} />)
+    expect(container.textContent).not.toContain('今天是')
+  })
+
+  test('6-4 待办说「完成」，问题说「闭环」', () => {
+    const { unmount } = renderRow({ ...base, status: 'DONE' })
+    expect(screen.getByText('已完成')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '撤销完成' })).toBeInTheDocument()
+    unmount()
+    renderRow({ ...base, type: 'SITE_ISSUE', status: 'OPEN' })
+    expect(screen.getByRole('button', { name: '标记闭环' })).toBeInTheDocument()
+  })
+
+  test('6-5 读不到失败体但服务有回应 → 照片文件找不到；连回应都没有 → 无法连接照片服务', async () => {
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError('cors'))   /* 普通 fetch 读不到 */
+      .mockResolvedValueOnce({ ok: false, status: 0 }) /* no-cors 探测有回应 */
+    vi.stubGlobal('fetch', fetchMock)
+    const { unmount } = render(<PhotoImage itemId="x" refPath="2026-09-29/原图/x/01.png" index={0} alt="图" />)
+    fireEvent.error(screen.getByRole('img', { name: '图' }))
+    expect(await screen.findByRole('button', { name: '照片文件找不到 · 重试' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls[1]![1]).toEqual({ mode: 'no-cors' })
+    unmount()
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('down')))
+    render(<PhotoImage itemId="x" refPath="2026-09-29/原图/x/01.png" index={0} alt="图" />)
+    fireEvent.error(screen.getByRole('img', { name: '图' }))
+    expect(await screen.findByRole('button', { name: '无法连接照片服务 · 重试' })).toBeInTheDocument()
+  })
+})
+
+describe('7 状态', () => {
+  test('7-1 索引栏滚动区四周让出 4px，焦点圈不被裁', () => {
+    const { container } = render(<div className="idx"><div className="idx-body" /></div>)
+    expect(cs(container.querySelector('.idx-body')!).padding).toBe('4px')
+    expect(cs(container.querySelector('.idx-body')!).margin).toBe('-4px')
+  })
+
+  test('7-2 新建行：里面的输入框不画框，整个虚线框聚焦时变实线加焦点圈', () => {
+    const v3 = cssSource('v3.css')
+    expect(v3).toMatch(/\.sheet \.newl input:focus-visible \{ outline: 0; \}/)
+    expect(v3).toMatch(/\.sheet \.newl:focus-within \{[^}]*border-style: solid;[^}]*outline: 2px solid var\(--ink\)/)
+  })
+
+  test('7-3 日期选择器：选中的那天墨色实心', () => {
+    const { container } = render(<DatePicker value="2026-09-30" onPick={noop} />)
+    const picked = container.querySelector('.cal-day.picked')!
+    expect(cs(picked).backgroundColor).toBe('var(--btn)')
+    expect(cs(picked).color).toBe('var(--btnfg)')
+  })
+
+  test('7-4 列表行、日志、月历日期鼠标是手形', () => {
+    const { container } = renderRow(base)
+    expect(cs(container.querySelector('.row')!).cursor).toBe('pointer')
+  })
+})
+
+describe('8 出错与提示', () => {
+  test('8-1 缩略图出错只放一个破图图标，原因进 title；小框里不给重试（点缩略图照常开查看器）', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404, text: async () => '{"status":"missing","message":"云端没有找到照片原文件"}' }))
+    const onOpenPhoto = vi.fn()
+    const { container } = render(
+      <div className="sheet">
+        <ItemRow item={{ ...base, photos: ['2026-09-29/原图/bc-1/01.png'] }} view="all" selected={false} pending={false} selecting={false}
+          checked={false} focusable onSelect={noop} onNavigate={noop} onToggle={noop}
+          onCheck={noop} onCheckRange={noop} onEnterMulti={noop} onMenu={noop}
+          onFocusRow={noop} onOpenPhoto={onOpenPhoto} />
+      </div>,
+    )
+    fireEvent.error(container.querySelector('img')!)
+    const el = await screen.findByTitle('云端没有找到照片原文件')
+    expect(el).toHaveClass('photo-compact')
+    expect(el.querySelector('svg.i')).toBeTruthy()
+    expect(within(container).queryByRole('button', { name: /重试/ })).toBeNull()
+    fireEvent.click(el)
+    expect(onOpenPhoto).toHaveBeenCalledTimes(1)
+  })
+
+  test('8-2 提示条默认中性左边，失败才红', () => {
+    const { container } = render(<div><div className="toast">备份已生成</div><div className="toast err">备份失败</div></div>)
+    const [ok, err] = [...container.querySelectorAll('.toast')]
+    expect(cs(ok!).borderLeft).toContain('var(--ink3)')
+    expect(cs(err!).borderLeftColor).toBe('var(--red)')
+  })
+})
+
+describe('9 暖墨与颜色', () => {
+  test('9-1 开关圆钮跟主题：关着 --sheet，开着 --btnfg', () => {
+    const { container } = render(<div><button className="toggle"><span className="knob" /></button><button className="toggle on"><span className="knob" /></button></div>)
+    const [off, on] = [...container.querySelectorAll('.knob')]
+    expect(cs(off!).background).toBe('var(--sheet)')
+    expect(cs(on!).background).toBe('var(--btnfg)')
+  })
+
+  test('9-3 --ink3 对纸页对比度 ≥ 3:1（两种主题）', () => {
+    const tokens = cssSource('tokens.css')
+    const pick = (block: string, name: string) => block.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, 'i'))![1]!
+    const light = tokens.slice(0, tokens.indexOf(':root[data-theme="dark"] {'))
+    const dark = tokens.slice(tokens.indexOf(':root[data-theme="dark"] {'))
+    const lum = (h: string) => {
+      const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
+        .map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!
+    }
+    const ratio = (a: string, b: string) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
+    expect(ratio(pick(light, 'ink3'), pick(light, 'sheet'))).toBeGreaterThanOrEqual(3)
+    expect(ratio(pick(dark, 'ink3'), pick(dark, 'sheet'))).toBeGreaterThanOrEqual(3)
+  })
+
+  test('9-2 图标栏标志是定稿的「日食光环」（v3 画稿里的描边标志只是占位，返工 r1）', () => {
+    const rail = readFileSync(join(process.cwd(), 'app', 'src', 'components', 'Rail.tsx'), 'utf8')
+    expect(rail).toContain("import logoUrl from '../assets/eclipse-ring-32.svg'")
+    expect(rail).not.toContain('className="mark"')
+  })
+})
+
+describe('10 动效', () => {
+  test('10-2 减少动态效果：弹层、确认框、提示条、查看器、抽屉也收', () => {
+    const app = cssSource('v3.css')
+    const block = app.slice(app.indexOf('@media (prefers-reduced-motion: reduce)'))
+    /* 必须在最后加载的样式表的最末尾，才压得过前面同优先级的动画规则 */
+    expect(app.trimEnd().endsWith('}')).toBe(true)
+    expect(app.lastIndexOf('@media (prefers-reduced-motion: reduce)')).toBe(app.indexOf('@media (prefers-reduced-motion: reduce)'))
+    for (const sel of ['.popover', '.ctx-menu', '.toast', '.viewer', '.dim', '.detail-host.drawer', '.detail-backdrop']) {
+      expect(block).toContain(sel)
+    }
+  })
+
+  test('10-3 抽屉滑入、遮罩淡入；14-4 抽屉阴影跟令牌', () => {
+    const { container } = render(<div><div className="detail-host drawer" /><div className="detail-backdrop" /></div>)
+    const d = container.querySelector('.detail-host')!
+    expect(cs(d).animationName).toMatch(/^drawer-in\b/)
+    expect(cs(d).boxShadow).toBe('var(--pop)')
+    expect(cs(container.querySelector('.detail-backdrop')!).animationName).toMatch(/^fade-in\b/)
+  })
+})
+
+describe('11 弹层', () => {
+  test('11-1 下方还有 240px 就往下开、收高度，不翻上去盖住锚点', () => {
+    vi.stubGlobal('innerHeight', 640)
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('popover') ? 500 : 0
+    })
+    const anchor = { top: 200, bottom: 230, left: 400, right: 480, width: 80, height: 30, x: 400, y: 200, toJSON: noop } as DOMRect
+    render(<Popover anchor={anchor} onClose={noop}><div>筛选</div></Popover>)
+    const pop = screen.getByRole('dialog')
+    expect(pop.style.top).toBe('236px')
+    expect(pop.style.maxHeight).toBe(`${640 - 8 - 236}px`)
+  })
+
+  test('11-2 删除确认框和延期弹窗同一套外观（.dim > .dlg、胶囊按钮、删除红字）', () => {
+    render(<ConfirmDialog title="删除这条？" body="删除不可撤销" onConfirm={noop} onCancel={noop} />)
+    const dlg = screen.getByRole('alertdialog', { name: '删除这条？' })
+    expect(dlg).toHaveClass('dlg', 'confirm')
+    expect(dlg.parentElement).toHaveClass('dim')
+    expect(within(dlg).getByRole('heading', { name: '删除这条？' }).tagName).toBe('H3')
+    expect(within(dlg).getByRole('button', { name: '删除' })).toHaveClass('b', 'warn')
+    expect(within(dlg).getByRole('button', { name: '取消' })).toHaveClass('b', 'ghost')
+  })
+})
+
+describe('12 滚动', () => {
+  test('12-3 滚动条全应用一套细条，主区不再藏', () => {
+    const v3 = cssSource('v3.css')
+    expect(v3).toMatch(/\* \{ scrollbar-width: thin; scrollbar-color: var\(--dim\) transparent; \}/)
+    expect(v3).not.toMatch(/scrollbar-width:\s*none/)
+    expect(v3).not.toMatch(/\.mainwrap::-webkit-scrollbar\s*\{\s*display:\s*none/)
+  })
+
+  test('12-4 备注按内容长高，没有拖拽手柄', () => {
+    const { container } = renderDetail({ ...base, note: '一段备注' })
+    const note = container.querySelector('.note-area')!
+    expect(cs(note).resize).toBe('none')
+    expect(cs(note).overflow).toBe('hidden')
+    expect(cssSource('v3.css')).toMatch(/\.detail-host \.note-area \{[^}]*field-sizing: content/)
+  })
+})
+
+describe('14 细节质感', () => {
+  test('14-1 设置行只有一条底细线；折叠段不是带边框和底色的盒子', () => {
+    const { container } = render(
+      <section className="set-group"><h2>常规</h2><div className="set-row">a</div>
+        <details className="set-fold"><summary className="set-fold-summary">更多</summary></details><div className="set-row">b</div></section>,
+    )
+    const rows = [...container.querySelectorAll('.set-row')]
+    for (const r of rows) {
+      expect(cs(r).borderBottom).toBe('1px solid var(--rule)')
+      expect(cs(r).borderRadius || '0').toMatch(/^0/)
+    }
+    const fold = container.querySelector('.set-fold')!
+    expect(cs(fold).background).toBe('transparent')
+    expect(cs(fold).borderBottom).toBe('1px solid var(--rule)')
+  })
+
+  test('14-3 样式里没有引用未定义的令牌', () => {
+    const all = ['tokens.css', 'app.css', 'views.css', 'v3.css', 'shapes.css'].map(cssSource).join('\n')
+    const defined = new Set([...all.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]))
+    /* 带兜底值的 var(--x, …) 不算（如 --sbw 由脚本写入，缺省 0） */
+    const used = new Set([...all.matchAll(/var\((--[\w-]+)\)/g)].map(m => m[1]))
+    const missing = [...used].filter(u => !defined.has(u))
+    expect(missing).toEqual([])
+  })
+})
+
+describe('15 页面按 v3 换装', () => {
+  test('15-2 日历：星期在网格里写「周一」，条目是圆点+文字，逾期只点变红', () => {
+    const items: Item[] = [
+      { ...base, id: 'o', text: '逾期的', dueAt: '2026-09-20' },
+      { ...base, id: 'n', text: '正常的', dueAt: '2026-09-30' },
+    ]
+    const { container } = render(<div className="sheet"><CalendarView items={items} selectedId={null} onSelect={noop} /></div>)
+    const heads = [...container.querySelectorAll('.cg > .cw')].map(e => e.textContent)
+    expect(heads).toEqual(['周一', '周二', '周三', '周四', '周五', '周六', '周日'])
+    const overdue = [...container.querySelectorAll('.ce')].find(e => e.textContent === '逾期的')!
+    expect(overdue).toHaveClass('red')
+    expect(cs(overdue.querySelector('i')!).background).toBe('var(--red)')
+    expect(cs(overdue).color).toBe('var(--ink)')
+    expect(cs(container.querySelector('.cd')!).height).toBe('126px')
+    expect(container.querySelector('.cd.t')).toBeTruthy()
+  })
+
+  test('15-3 统计：KPI 一行、宋体 34px 数字；图不套框；看图/看表是分段选择', () => {
+    const { container } = render(<div className="sheet"><StatsView items={[base]} /></div>)
+    expect(container.querySelectorAll('.kpi > div')).toHaveLength(5)
+    expect(cs(container.querySelector('.kpi .v')!).font).toBe('700 34px/1.2 var(--serif)')
+    const card = container.querySelector('.chart-card')!
+    expect(cs(card).border || 'none').toBe('none')
+    const seg = screen.getByRole('group', { name: '展示方式' })
+    expect(seg).toHaveClass('segment')
+    fireEvent.click(within(seg).getByRole('button', { name: '看表' }))
+    expect(within(seg).getByRole('button', { name: '看表' })).toHaveAttribute('aria-pressed', 'true')
+    /* 近 8 周走势紧跟 KPI */
+    act(() => { fireEvent.click(within(seg).getByRole('button', { name: '看图' })) })
+    expect(container.querySelector('.chart-card .chart-title')!.textContent).toContain('近 8 周')
+  })
+
+  test('15-4 分段选择是胶囊轨道，选中那格 --onbg 浮起', () => {
+    const { container } = render(<span className="segment"><button aria-pressed="true">a</button><button aria-pressed="false">b</button></span>)
+    expect(cs(container.querySelector('.segment')!).borderRadius).toBe('999px')
+    expect(cs(container.querySelector('.segment')!).background).toBe('var(--chip)')
+    const on = container.querySelector('[aria-pressed="true"]')!
+    expect(cs(on).background).toBe('var(--onbg)')
+    expect(cs(on).boxShadow).toBe('var(--lift)')
+  })
+})
+
+describe('返工 r2 · F2：焦点圈画在外层容器上时，整块滚进视口', () => {
+  test('新建行、找回搜索框拿到焦点：对整个容器 scrollIntoView({block:"nearest"})，并留 scroll-margin 容下焦点圈', () => {
+    const calls: { el: Element; arg: unknown }[] = []
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true, value(this: Element, arg: unknown) { calls.push({ el: this, arg }) },
+    })
+    const off = installRingReveal(document)
+    const { container } = render(<div className="sheet"><div className="newl"><input aria-label="添加待办" /></div><label className="find-search"><input aria-label="搜索" /></label><input aria-label="别的" /></div>)
+    screen.getByRole('textbox', { name: '添加待办' }).focus()
+    expect(calls.at(-1)).toEqual({ el: container.querySelector('.newl'), arg: { block: 'nearest' } })
+    screen.getByRole('textbox', { name: '搜索' }).focus()
+    expect(calls.at(-1)!.el).toBe(container.querySelector('.find-search'))
+    const n = calls.length
+    screen.getByRole('textbox', { name: '别的' }).focus()
+    expect(calls).toHaveLength(n)
+    for (const box of container.querySelectorAll('.newl, .find-search')) expect(cs(box).scrollMargin).toBe('8px')
+    off()
+    delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+  })
+})
+describe('新页面补查与追加项', () => {
+  test('Q-3 提醒选择器的说明和现状一致：到点弹出提醒卡片', () => {
+    render(<RemindPicker onPick={noop} onClear={noop} />)
+    expect(screen.getByText('到点弹出提醒卡片。')).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('Windows 通知')
+  })
+
+  test('N-2 找回页「包括做完的」开关靠右，折行时不多缩进', () => {
+    const { container } = render(<div className="sheet"><div className="find-filters"><span className="tl">x</span></div></div>)
+    expect(cs(container.querySelector('.tl')!).marginLeft).toBe('auto')
+  })
+
+  test('N-3 设置行说明文字至少占四成，控件区可以收', () => {
+    const { container } = render(<div className="set-row"><div className="set-text">a</div><div className="set-control">b</div></div>)
+    expect(cs(container.querySelector('.set-text')!).minWidth).toBe('40%')
+    expect(cs(container.querySelector('.set-control')!).flexShrink).toBe('1')
+  })
+})

@@ -4,34 +4,55 @@ import './styles/tokens.css'
 import './styles/app.css'
 import './styles/views.css'
 import './styles/shapes.css'
+import './styles/v3.css'
 
-import type { CanonicalStatus, Item, ViewKey } from './types'
+import type { CanonicalStatus, Item } from './types'
 import { closable } from './types'
 import { setToday, today as todayKey } from './lib/date'
-import { isInMyDay } from './lib/item'
-import { matches, type Filter } from './lib/filter'
+import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
+import { ClientError } from '@core/client.ts'
+import { DOMAIN_LABEL, delayOf, doneWord, isDelayPlan, isInMyDay, myDaySort, reminderDay, type DelayRecord, type DomainSel } from './lib/item'
+import { isEmptyFilter, matches, type Filter } from './lib/filter'
 import { type Scenario } from './mock/data'
 import { type NetMode } from './lib/mock-transport'
 import { createBackend } from './lib/backend'
-import { hasBridge, onFocusItem, onQuickAdd, onUiWarning } from './lib/ipc-transport'
+import { hasBridge, onFocusItem, onOpenMyDay, onQuickAdd, onUiWarning } from './lib/ipc-transport'
 
-import { useActions, useChangeSubscription, useItems, useSavedFilters, useTemplates } from './lib/queries'
+import {
+  useActions, useChangeSubscription, useDelays, useItems, useSavedFilters, useTemplates,
+  useReminderSettings, useUnansweredReminders,
+  REMINDER_SETTINGS_KEY, type ReminderSettingsView,
+} from './lib/queries'
 import { useSyncUi } from './lib/sync-ui'
 import { useRemoteUi } from './lib/remote-ui'
 import { checkSession, isRemotePage } from './lib/http-transport'
 import { loadUiPrefs, saveUiPrefs, type UiPrefsSnapshot } from './lib/ui-prefs'
 import { RemoteLogin } from './components/RemoteLogin'
 
-import { Sidebar, type Page } from './components/Sidebar'
+import { Rail } from './components/Rail'
+import { AllIndex, MydayIndex, SettingsIndex, type SettingsSection } from './components/IndexPane'
+import { Icon } from './components/icons'
+import { detailLayout, hasIndex, isoWeek, resolveNav, SHEET_WIDTH, sheetGap, showsDetail, type AllView, type Page } from './lib/nav'
+import { applyTheme, resolveTheme, systemPrefersDark, useSystemDark, type ThemePref } from './lib/theme'
 import { CalendarView } from './components/CalendarView'
+import { QuadView } from './components/QuadView'
+import { FindView } from './components/FindView'
 import { StatsView } from './components/StatsView'
 import { SettingsView } from './components/SettingsView'
-import { ListPane, VIEW_TITLE, composeType } from './components/ListPane'
+import { ListPane } from './components/ListPane'
+import { VIEW_TITLE, composeType } from './lib/list-view'
 import { DetailPane, type DraftStore } from './components/DetailPane'
 import { dismissAllLayers, escDepth } from './lib/esc-stack'
 import { ItemMenu, SEP, type MenuAction } from './components/ItemMenu'
 import { type MenuAt } from './components/ItemRow'
-import { ConfirmDialog } from './components/Popover'
+import { ConfirmDialog, Popover } from './components/Popover'
+import { installRingReveal } from './lib/focus-ring'
+
+/** 提示条是不是在报失败（修复单 8-2）：失败的左边红色，其余中性。
+ *  提示条的文案来自各处（备份、同步、保存……），统一按这几个词判断，只写这一处。 */
+const isFailureText = (text: string): boolean => /失败|没能|无法|出错|错误|不可用/.test(text)
+import { PlanPicker } from './components/pickers'
+import { DelayDialog, type DelayRequest } from './components/DelayDialog'
 import { PhotoViewer } from './components/PhotoViewer'
 import { SystemShapes } from './components/SystemShapes'
 
@@ -67,12 +88,13 @@ const EMPTY_UI: UiPrefsSnapshot = { prefs: {}, warning: null }
 /** 详情关掉（或定位落空）后焦点去哪：原行还在就回原行，不在就落列表容器。 */
 function focusRowOrList(id: string | null): void {
   if (id) {
-    const row = document.querySelector<HTMLElement>(`.listpane-rows [data-item-id="${CSS.escape(id)}"]`)
+    const row = document.querySelector<HTMLElement>(`.sheet [data-item-id="${CSS.escape(id)}"]`)
     if (row) { row.focus(); return }
   }
   const el = document.querySelector<HTMLElement>('.listpane-rows')
     ?? document.querySelector<HTMLElement>('.calview')
-    ?? document.querySelector<HTMLElement>('.sidebar-search input')
+    ?? document.querySelector<HTMLElement>('.quad-view')
+    ?? document.querySelector<HTMLElement>('.find-search input')
   el?.focus()
 }
 
@@ -127,10 +149,7 @@ function StartupGate() {
         return
       }
       /* 先铺主题再进业务树——少一帧浅色闪烁 */
-      const theme = uiSnap.prefs.theme
-      if (theme === 'dark' || theme === 'light') {
-        document.documentElement.setAttribute('data-theme', theme)
-      }
+      applyTheme(resolveTheme(uiSnap.prefs.theme ?? 'system', systemPrefersDark()))
       setUi(uiSnap)
       setStatus(env.value as StartupStatus)
     })
@@ -161,10 +180,11 @@ function StartupFailureScreen({ status }: { status: StartupStatus }) {
         <p>{status.summary}</p>
         {status.dbPath && <p className="startup-path">数据文件：{status.dbPath}</p>}
         {status.reportPath && <p className="startup-path">诊断报告：{status.reportPath}</p>}
+        {/* 全站胶囊按钮（打磨 G11）。顺序、Tab 次序照旧，只换外观 */}
         <div className="startup-actions">
-          <button onClick={() => void call('app.openDataDirectory')}>打开数据目录</button>
-          <button onClick={() => void call('app.openStartupReport')}>打开诊断报告</button>
-          <button className="danger" onClick={() => void call('app.quit')}>退出应用</button>
+          <button className="b lg" onClick={() => void call('app.openDataDirectory')}>打开数据目录</button>
+          <button className="b lg" onClick={() => void call('app.openStartupReport')}>打开诊断报告</button>
+          <button className="b ghost lg" onClick={() => void call('app.quit')}>退出应用</button>
         </div>
         {message && <div className="startup-message">{message}</div>}
       </div>
@@ -200,8 +220,14 @@ function RemoteGate({ children }: { children: React.ReactNode }) {
 function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   /* M6：主题/页面/内置列表从 ui-state.json 恢复。
    * 值在 StartupGate 已经校验过一遍，这里只管取默认。 */
-  const [view, setView] = useState<ViewKey>(initialUi.prefs.view ?? 'WORK_TASK')
-  const [page, setPage] = useState<Page>(initialUi.prefs.page ?? 'list')
+  const initialNav = resolveNav(initialUi.prefs)
+  const [view, setView] = useState<AllView>(initialNav.view)
+  const [page, setPage] = useState<Page>(initialNav.page)
+  const [indexCollapsed, setIndexCollapsed] = useState(initialUi.prefs.indexCollapsed ?? false)
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
+  const [mainWidth, setMainWidth] = useState(0)
+  const mainRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
@@ -233,10 +259,64 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   // ── DevPanel ──
   const [scenario, setScenario] = useState<Scenario>('normal')
   const [net, setNet] = useState<NetMode>('instant')
-  const [theme, setTheme] = useState<'light' | 'dark'>(initialUi.prefs.theme ?? 'light')
+  const [theme, setTheme] = useState<ThemePref>(initialUi.prefs.theme ?? 'system')
+  const systemDark = useSystemDark()
+  const shownTheme = resolveTheme(theme, systemDark)
   const [todayOverride, setTodayOverride] = useState(todayKey())
+  /* 归属（P1 批次 4）：工程 / 日常 / 全部。`all` 是「两边一起看」，
+   * 库里的归属只有 work/daily 两个值。默认工程，缺偏好按工程走。 */
+  const [domain, setDomain] = useState<DomainSel>(initialUi.prefs.domain ?? 'work')
+  /* 「我的一天」正在看哪一天：null = 跟着今天走（日期翻篇自动跟上），
+   * 点了月历/日志是具体那天，「回到今天」置回 null。 */
+  const [myDaySel, setMyDaySel] = useState<string | null>(null)
+  /* 行右键「改日…」的目标。菜单本体关掉之后弹层还要活着，所以单独存。 */
+  const [planPick, setPlanPick] = useState<{ id: string; at: MenuAt } | null>(null)
+  /* 延期弹窗队列（§3.5）：都挪到今天/批量加到今天里逾期的一条一条写说明，
+   * 中途取消整条队列作废；单条触发（改日弹层、截止行）就是长度 1 的队列。 */
+  const [delayQueue, setDelayQueue] = useState<DelayRequest[]>([])
 
-  useEffect(() => { document.documentElement.setAttribute('data-theme', theme) }, [theme])
+  useEffect(() => { applyTheme(shownTheme) }, [shownTheme])
+  useEffect(() => {
+    const node = mainRef.current
+    if (!node) return
+    const measure = () => {
+      /* 主区的细滚动条（修复单 12-3）占的宽度从右内边距里让出去（v3.css 读 --sbw），
+       * 所以布局判断用含滚动条的外宽，结果和没有滚动条时一致。 */
+      const sbw = Math.max(0, node.offsetWidth - node.clientWidth)
+      node.style.setProperty('--sbw', `${sbw}px`)
+      setMainWidth((node.clientWidth && node.clientWidth + sbw) || window.innerWidth - 68 - (hasIndex(page) && !indexCollapsed ? 236 : 0))
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(node)
+    return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
+  }, [page, indexCollapsed])
+
+  /* 焦点圈画在外层容器上的输入框：拿到焦点时整块滚进视口（返工 r2 · F2，见 lib/focus-ring） */
+  useEffect(() => installRingReveal(document), [])
+
+  /* 设置索引的高亮跟着滚动走（修复单 7-4）：取纸页上方 30% 那条带里最靠下的一节。
+   * 各节在纸页里用 CSS order 排过序，所以按实际位置比，不按 DOM 顺序。 */
+  useEffect(() => {
+    const root = mainRef.current
+    if (page !== 'settings' || !root) return
+    const pick = () => {
+      const band = root.getBoundingClientRect().top + root.clientHeight * 0.3
+      let best: { key: string; top: number } | null = null
+      let first: { key: string; top: number } | null = null
+      for (const g of root.querySelectorAll<HTMLElement>('.set-group[id^="set-"]')) {
+        const top = g.getBoundingClientRect().top
+        const key = g.id.slice(4)
+        if (!first || top < first.top) first = { key, top }
+        if (top <= band && (!best || top > best.top)) best = { key, top }
+      }
+      const hit = best ?? first
+      if (hit) setSettingsSection(prev => (prev === hit.key ? prev : hit.key as SettingsSection))
+    }
+    root.addEventListener('scroll', pick, { passive: true })
+    return () => root.removeEventListener('scroll', pick)
+  }, [page])
 
   /* 后端在这里选。scenario / net 一变就换一个 —— 换的是 transport，
    * 组件一行不动，这是 §2.1 那个「renderer 只依赖一个接口」的直接好处。 */
@@ -274,6 +354,103 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const itemsQuery = useItems(backend.client!)
   const items = useMemo(() => itemsQuery.data ?? [], [itemsQuery.data])
   const loading = itemsQuery.isPending
+  /* 本地延期记录（详情的「延期记录」节 + 统计的「延期原因」共用一路）。 */
+  const delaysQ = useDelays(backend.client!)
+  const delays = useMemo(() => delaysQ.data ?? [], [delaysQ.data])
+
+  /* 提醒（批次 6）：「没回应」标记集与设置。reminders.* 全是 local-only——
+   * 只有本机 ipc 通道才有这两扇门；远程页/假数据下保持空集，小标不出现。 */
+  const unansweredQ = useUnansweredReminders(backend.client!, backend.kind === 'ipc')
+  const unansweredIds = useMemo(() => new Set(unansweredQ.data ?? []), [unansweredQ.data])
+  const reminderSettingsQ = useReminderSettings(
+    backend.client!, backend.kind === 'ipc' && page === 'settings')
+
+  /* 归属池：我的一天/全部/日历/统计/找回都从它出（任务单 §3.3）。
+   * `all` 是「两边一起看」；问题只能是工程，日常下天然没有它。
+   * 放在 handle* 之前——新建、改安排日都要拿它。 */
+  const domItems = useMemo(
+    () => (domain === 'all' ? items : items.filter(it => (it.domain ?? 'work') === domain)),
+    [items, domain])
+  /* 四象限页的数据池：没做完的待办+问题（记录不进象限——它没有「做没做完」） */
+  const quadItems = useMemo(
+    () => domItems.filter(it => closable(it.type) && it.status !== 'DONE'),
+    [domItems])
+
+  /* 「我的一天」正在看的那一天与其周边数据。
+   * myDay 不是 state——`myDaySel` 为 null 时跟着今天走。 */
+  const myDay = myDaySel ?? todayOverride
+  /* 之前安排、还没做完的：安排日早于那一天、还没闭环的 */
+  const mydayCarried = useMemo(() => domItems.filter(it =>
+    closable(it.type) && it.status !== 'DONE' && !!it.myDayDate && it.myDayDate < myDay),
+    [domItems, myDay])
+  const mydayDone = useMemo(() => domItems.filter(it =>
+    closable(it.type) && it.status === 'DONE' && it.myDayDate === myDay)
+    .sort((a, b) => a.createdAtMs - b.createdAtMs), [domItems, myDay])
+  /* 记录按业务日落在那一天，按创建时间排 */
+  const mydayLogs = useMemo(() => domItems.filter(it =>
+    it.type === 'WORK_NOTE' && it.businessDate === myDay)
+    .sort((a, b) => a.createdAtMs - b.createdAtMs), [domItems, myDay])
+
+  /* 索引栏：有安排或有记录的日子画点；日志摆最近 7 个这样的日子 */
+  const mydayMarked = useMemo(() => {
+    const s = new Set<string>()
+    for (const it of domItems) {
+      if (closable(it.type) && it.myDayDate) s.add(it.myDayDate)
+      if (it.type === 'WORK_NOTE') s.add(it.businessDate)
+    }
+    return s
+  }, [domItems])
+  const mydayJournal = useMemo(() => {
+    /* 最近 7 个「有记录或有安排」的日子——日志是回顾，只列今天和以前；
+     * 将来的安排只在月历上打点（初验修 #1）。 */
+    const days = [...mydayMarked].filter(d => d <= todayOverride).sort().reverse().slice(0, 7)
+    return days.map(day => {
+      const recs = domItems.filter(it => it.type === 'WORK_NOTE' && it.businessDate === day)
+        .sort((a, b) => a.createdAtMs - b.createdAtMs).map(it => it.text)
+      const titles = recs.length ? recs
+        /* 有安排没记录的日子，摘要落安排的事——空行等于没写 */
+        : domItems.filter(it => closable(it.type) && it.myDayDate === day)
+            .sort((a, b) => a.createdAtMs - b.createdAtMs).map(it => it.text)
+      return { day, titles }
+    })
+  }, [domItems, mydayMarked, todayOverride])
+
+  /* 导语：只在看「今天」时出现（任务单 §3.4-3）。 */
+  const mydayLede = useMemo(() => {
+    const t = todayOverride
+    if (myDay !== t) return null
+    const { hour } = businessDateTimeParts(Date.now())
+    const hello = hour < 11 ? '早上好' : hour < 13 ? '中午好' : hour < 18 ? '下午好' : '晚上好'
+    const open = domItems.filter(it => closable(it.type) && it.status !== 'DONE' && it.myDayDate === t)
+    if (open.length === 0) return `${hello}。今天的事都做完了。`
+    const k = open.filter(it => it.dueAt === t).length
+    const nowMs = Date.now()
+    let next: { at: number; text: string } | null = null
+    for (const it of domItems) {
+      /* 「下一条提醒」只算没做完的——已完成事项留着的提醒实际不会再响（终验 D3） */
+      if (!it.remindAt || it.status === 'DONE' || !closable(it.type)) continue
+      const inst = parseReminderInstant(it.remindAt)
+      if (inst === null || inst <= nowMs || businessDateTimeParts(inst).date !== t) continue
+      if (!next || inst < next.at) next = { at: inst, text: it.text }
+    }
+    const tail = next
+      ? `；${(() => {
+          const p = businessDateTimeParts(next!.at)
+          const hhmm = `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`
+          const txt = next!.text.length > 14 ? `${next!.text.slice(0, 14)}…` : next!.text
+          return `${hhmm} 要 ${txt}`
+        })()}`
+      : ''
+    return <>{hello}。还剩 {open.length} 件{k > 0 && <>，<em>{k} 件今天截止</em></>}{tail}。</>
+  }, [domItems, myDay, todayOverride])
+
+  /* 归属切换上的小字：该归属今天还剩几件没做（只有我的一天页显示） */
+  const mydayRemain = useMemo(() => {
+    const n = (d: 'work' | 'daily') => items.filter(it =>
+      (it.domain ?? 'work') === d && closable(it.type) && it.status !== 'DONE'
+      && it.myDayDate === todayOverride).length
+    return { work: n('work'), daily: n('daily') }
+  }, [items, todayOverride])
 
   // DevPanel 场景/网络切换：client 身份已变，固定 queryKey 会被 staleTime: Infinity 判为新鲜，
   // 不能依赖订阅首次 resubscribe 的隐式失效（时序上仍可能用旧 queryFn）。显式失效当前 active 查询，
@@ -300,15 +477,30 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 3200)
   }, [])
 
+  /* 提醒设置写入：mutate 直接把最新设置视图喂回缓存，省一次拉取；
+   * 本地门面不该败，败了就提示一声。 */
+  const onReminderConfigure = useCallback((patch: Record<string, unknown>) => {
+    void backend.client!.mutate<ReminderSettingsView>('reminders.configure', patch)
+      .then(v => qc.setQueryData(REMINDER_SETTINGS_KEY, v))
+      .catch(e => toast(e instanceof ClientError ? e.message : '提醒设置没能保存'))
+  }, [backend.client, qc, toast])
+
   /* 界面偏好落盘：防抖合并，写失败也要让用户知道「没记住」而不是假记住。
    * 启动值不写回——ref 里记的就是启动值，没变就不发。 */
-  const persistedRef = useRef({ theme, page, view })
+  const persistedRef = useRef({ theme, page, view, indexCollapsed, domain })
   useEffect(() => {
     const prev = persistedRef.current
-    if (prev.theme === theme && prev.page === page && prev.view === view) return
-    persistedRef.current = { theme, page, view }
-    saveUiPrefs({ theme, page, view }, toast)
-  }, [theme, page, view, toast])
+    if (prev.theme === theme && prev.page === page && prev.view === view
+      && prev.indexCollapsed === indexCollapsed && prev.domain === domain) return
+    persistedRef.current = { theme, page, view, indexCollapsed, domain }
+    saveUiPrefs({ theme, page, view, indexCollapsed, domain }, toast)
+  }, [theme, page, view, indexCollapsed, domain, toast])
+
+  /* 日常归属下问题不出现：停在「问题」视图时切归属，一并挪到「全部」，
+   * 不然那页只剩一个空壳入口还被藏着。 */
+  useEffect(() => {
+    if (domain === 'daily' && view === 'SITE_ISSUE') setView('all')
+  }, [domain, view])
 
   /* 偏好文件损坏/写不进磁盘：启动时提示一次，不重复刷。 */
   const warnedRef = useRef(false)
@@ -333,7 +525,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   useEffect(() => onFocusItem(id => {
     dismissAllLayers()
     noticeId.current = id
-    setPage('list')
+    setPage('all')
     setView('all')
     setSavedId(null)
     setQuery('')
@@ -354,12 +546,31 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
    * 根本没有添加框，只 bump 计数的话快捷键看着毫无反应——
    * 那比不做还糟，用户不会知道是视图的问题。 */
   useEffect(() => onQuickAdd(() => {
-    setPage('list')
+    setPage('all')
     setSelecting(false)
     setChecked(new Set())
     setQuery('')
     setQuickAdd(n => n + 1)
   }), [])
+
+  /* 早上汇总卡「打开我的一天」→ 切到我的一天页（批次 6）。
+   * 窗口要不要拉起归 main 管；这里只把视图摆对、把弹层清掉。 */
+  useEffect(() => onOpenMyDay(() => {
+    dismissAllLayers()
+    setPage('myday')
+    setMyDaySel(null)
+    setQuery('')
+    setSelecting(false)
+    setChecked(new Set())
+  }), [])
+
+  /* 「打开这条」是清除没回应标记的第一条路径（§3.2）：详情打开即算看到了，
+   * 标记当场清掉，托盘小点跟着退。清不掉不追——标记还在，下次打开再清。 */
+  useEffect(() => {
+    if (backend.kind !== 'ipc' || !selectedId || !unansweredIds.has(selectedId)) return
+    void backend.client!.mutate('reminders.clearUnanswered', { ids: [selectedId] })
+      .catch(() => undefined)
+  }, [backend.kind, backend.client, selectedId, unansweredIds])
 
   /** 通知定位的目标 id。选中集被结果集对账清掉时，只有它能换来一句提示。 */
   const noticeId = useRef<string | null>(null)
@@ -384,7 +595,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     return () => document.removeEventListener('keydown', onKey)
   }, [selecting, selectedId, closeDetail])
 
-  /* Ctrl/⌘+F → 回列表页并把光标放进搜索框。全局可用，不抢输入框的正字。
+  /* Ctrl/⌘+F → 找回页并把光标放进搜索框。全局可用，不抢输入框的正字。
    * **模态开着时让位**：弹层/菜单/查看器在 esc-stack 里挂了号，
    * 这时全局抢焦点会把「框内搜索/菜单键盘流」打断。 */
   useEffect(() => {
@@ -392,9 +603,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       if (!(e.ctrlKey || e.metaKey) || (e.key !== 'f' && e.key !== 'F')) return
       if (escDepth() > 0) return
       e.preventDefault()
-      setPage('list')
+      setPage('find')
       requestAnimationFrame(() => {
-        const input = document.querySelector<HTMLInputElement>('.sidebar-search input')
+        const input = searchRef.current
         input?.focus()
         input?.select()
       })
@@ -416,6 +627,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const handleSelect = useCallback((id: string) => setSelectedId(cur => cur === id ? null : id), [])
   const handleNavigate = useCallback((id: string) => setSelectedId(id), [])
   const handleToggle = useCallback((id: string) => { void actRef.current.toggleDone([id]) }, [])
+  const handleQuadPriority = useCallback((id: string, priority: 'high' | 'normal') => {
+    void actRef.current.patch(id, { priority }, '修改优先级')
+  }, [])
   const handleCheck = useCallback((id: string) => setChecked(c => {
     const n = new Set(c)
     if (n.has(id)) n.delete(id); else n.add(id)
@@ -425,14 +639,89 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const handleOpenPhoto = useCallback((item: Item, index: number) => setViewer({ itemId: item.id, index }), [])
   const handleCreate = useCallback((text: string) => {
     void actRef.current.create({
-      type: composeType(view),
+      type: composeType(page === 'myday' ? 'myday' : view),
       text,
-      ...(view === 'myday' ? { myDayDate: todayOverride } : {}),
-      ...(view === 'today' ? { dueAt: todayOverride } : {}),
+      /* 我的一天页新建的排进「正在看的那天」——看着明天建，就是排明天。 */
+      ...(page === 'myday' ? { myDayDate: myDay } : {}),
+    },
+    /* 新建事项归当前归属；「全部」视图下归工程（任务单 §3.3） */
+    domain === 'all' ? 'work' : domain)
+  }, [page, view, myDay, domain])
+  /* 改安排日（详情「安排日」行 / 右键「改日…」/ 右键加入移出 / 批量加到今天共用）。
+   * 提醒在原安排日那天的由 core 平移过去；**在别的日子的不动**——
+   * 按任务单弹一句「提醒在 M/D，没跟着挪」，不静默跳过。 */
+  const warnUnmovedReminders = useCallback((ids: string[]) => {
+    const unmoved = [...new Set(items
+      .filter(it => ids.includes(it.id))
+      .map(it => {
+        const rd = reminderDay(it)
+        return rd !== null && rd !== it.myDayDate ? rd : null
+      })
+      .filter((d): d is string => d !== null))]
+    if (unmoved.length) {
+      toast(`提醒在 ${unmoved.map(d => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`).join('、')}，没跟着挪`)
+    }
+  }, [items, toast])
+  const handlePlanDate = useCallback((ids: string[], date: string | null) => {
+    if (date !== null) warnUnmovedReminders(ids)
+    actRef.current.setPlanDate(ids, date)
+  }, [warnUnmovedReminders])
+
+  /* 改安排日的总闸门（§3.5）：有截止日且新安排日晚于它的 → 延期队列逐条写说明；
+   * 其余的（没截止、没挪过截止、不安排）直接走 setPlanDate。 */
+  const requestPlanDate = useCallback((ids: string[], date: string | null) => {
+    if (date === null) { handlePlanDate(ids, null); return }
+    const direct: string[] = []
+    const late: DelayRequest[] = []
+    for (const id of ids) {
+      const it = items.find(x => x.id === id)
+      /* 已闭环/便签不在延期规则里（domain 也会拒），直接跳过 */
+      if (it && closable(it.type) && it.status !== 'DONE' && isDelayPlan(it, date)) {
+        late.push({ id, trigger: 'plan', plan: date })
+      } else if (it) {
+        direct.push(id)
+      }
+    }
+    if (direct.length) handlePlanDate(direct, date)
+    if (late.length) setDelayQueue(q => [...q, ...late])
+  }, [items, handlePlanDate])
+  const handleQuadPlan = useCallback((id: string, date: string | null) => {
+    requestPlanDate([id], date)
+  }, [requestPlanDate])
+
+  /* 「都挪到今天」：没逾期的直接挪；逾期的排进延期队列，逐条弹窗写说明（§3.5）。 */
+  const handleCarryAll = useCallback(() => {
+    requestPlanDate(mydayCarried.map(it => it.id), todayOverride)
+  }, [mydayCarried, todayOverride, requestPlanDate])
+
+  /* 延期弹窗：确认就调 `items.delay`（一笔事务改完截止/安排/提醒/记录），
+   * 然后队列前进一格；取消 = 这一条和后面排着的都不挪。 */
+  const handleDelayConfirm = useCallback((args: { toDue: string | null; reason: string | null; note: string }) => {
+    const req = delayQueue[0]
+    if (!req) return
+    /* plan 支路挪了安排日：异日提醒不跟着挪，和普通改日走同一个提示 */
+    if (req.trigger === 'plan') warnUnmovedReminders([req.id])
+    actRef.current.delay(req.id, {
+      trigger: req.trigger,
+      toDue: args.toDue,
+      reason: args.reason,
+      note: args.note,
+      ...(req.trigger === 'plan' ? { planDate: req.plan } : {}),
     })
-  }, [view, todayOverride])
+    setDelayQueue(q => q.slice(1))
+  }, [delayQueue, warnUnmovedReminders])
+
+  /* 队列里指着的事没了（被删/切场景）——整条收掉，别对着空弹窗。 */
+  useEffect(() => {
+    setDelayQueue(q => q.filter(r => items.some(i => i.id === r.id)))
+  }, [items])
+
   const handleFilter = useCallback((f: Filter) => { setFilter(f); setSavedId(null) }, [])
   const handleToggleSelecting = useCallback(() => { setSelecting(v => !v); setChecked(new Set()) }, [])
+  const handleSetSelecting = useCallback((value: boolean) => {
+    setSelecting(value)
+    if (!value) setChecked(new Set())
+  }, [])
   const handleSaveFilter = useCallback((name: string) => {
     void actRef.current.saveFilter({ name, filter })
     setFilter({})
@@ -464,51 +753,55 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
 
   const visible = useMemo(() => {
     const t = todayOverride
-    const q = deferredQuery.trim().toLowerCase()
     let pool: Item[]
 
-    if (q) {
-      pool = items.filter(it =>
-        it.text.toLowerCase().includes(q) ||
-        (it.note ?? '').toLowerCase().includes(q) ||
-        it.tags.some(x => x.toLowerCase().includes(q)))
+    if (page === 'find' || page === 'quad') {
+      /* 找回页的命中走 items.search（FindView 自管），四象限页直接分格——
+       * 两页都不经 visible。给归属池兜底，对账范围由 detailScope 定。 */
+      pool = domItems
+    } else if (page === 'myday') {
+      /* 「要做」＝安排日是那一天、还没做完的；四象限序在交给列表前一次排好 */
+      pool = myDaySort(domItems.filter(it =>
+        closable(it.type) && it.status !== 'DONE' && it.myDayDate === myDay))
     } else if (savedId) {
-      pool = items
+      pool = domItems
     } else {
       switch (view) {
-        case 'myday': pool = items.filter(isInMyDay); break
-        case 'today': pool = items.filter(it => it.status !== 'DONE' && it.dueAt && it.dueAt <= t); break
-        case 'plan':  pool = items.filter(it => it.status !== 'DONE' && !!it.dueAt); break
-        case 'all':   pool = items; break
-        default:      pool = items.filter(it => it.type === view)
+        case 'plan':  pool = domItems.filter(it => it.status !== 'DONE' && !!it.dueAt); break
+        case 'all':   pool = domItems; break
+        default:      pool = domItems.filter(it => it.type === view)
       }
     }
-    return pool.filter(it => matches(it, activeFilter, t))
-  }, [items, view, deferredQuery, activeFilter, savedId, todayOverride])
+    return page === 'find' ? pool : pool.filter(it => matches(it, activeFilter, t))
+  }, [domItems, page, view, activeFilter, savedId, todayOverride, myDay])
 
-  const counts = useMemo(() => {
-    const t = todayOverride
-    const alive = (it: Item) => it.status !== 'DONE' || !closable(it.type)
-    return {
-      myday: items.filter(it => isInMyDay(it) && alive(it)).length,
-      today: items.filter(it => it.status !== 'DONE' && it.dueAt && it.dueAt <= t).length,
-      plan:  items.filter(it => it.status !== 'DONE' && !!it.dueAt).length,
-      all:   items.length,
-      SITE_ISSUE: items.filter(it => it.type === 'SITE_ISSUE' && it.status !== 'DONE').length,
-      WORK_TASK:  items.filter(it => it.type === 'WORK_TASK' && it.status !== 'DONE').length,
-      WORK_NOTE:  items.filter(it => it.type === 'WORK_NOTE').length,
-    } as Record<string, number>
-  }, [items, todayOverride])
+  /* 选中对账用的范围。我的一天页上日志行点得开详情——
+   * 只拿「要做」当范围会把它反手关掉；便签/做完了算进去留着余地。 */
+  const detailScope = useMemo(() => {
+    if (page === 'myday') return [...visible, ...mydayCarried, ...mydayDone, ...mydayLogs]
+    /* 找回页命中可能来自任何字段（含已做完的）、四象限页行完成即出格——
+     * 对账范围都给归属池，别把开着详情的事项反手关掉。 */
+    if (page === 'calendar' || page === 'find' || page === 'quad') return domItems
+    return visible
+  }, [page, visible, mydayCarried, mydayDone, mydayLogs, domItems])
+
+  const counts = useMemo(() => ({
+      plan:  domItems.filter(it => it.status !== 'DONE' && !!it.dueAt).length,
+      all:   domItems.length,
+      SITE_ISSUE: domItems.filter(it => it.type === 'SITE_ISSUE' && it.status !== 'DONE').length,
+      WORK_TASK:  domItems.filter(it => it.type === 'WORK_TASK' && it.status !== 'DONE').length,
+      WORK_NOTE:  domItems.filter(it => it.type === 'WORK_NOTE').length,
+    } as Record<string, number>), [domItems])
 
   const tags = useMemo(
-    () => [...new Set(items.flatMap(it => it.tags))].sort(),
-    [items])
+    () => [...new Set(domItems.flatMap(it => it.tags))].sort(),
+    [domItems])
 
   const selected = items.find(it => it.id === selectedId) ?? null
   const viewerItem = viewer ? items.find(it => it.id === viewer.itemId) ?? null : null
   const checkedList = [...checkedIds]
 
-  const title = savedId ? (saved.find(f => f.id === savedId)?.name ?? '清单') : VIEW_TITLE[view]
+  const title = savedId ? (saved.find(f => f.id === savedId)?.name ?? '清单') : view === 'all' ? '全部事项' : VIEW_TITLE[view]
 
   /* 多选态没有详情：进入多选统一收掉选中项，退出也不自动重开——
    * 「多选+详情」是个二义性界面（批量操作对着哪一条？），不收会留脏关联。 */
@@ -516,8 +809,32 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     if (selecting) setSelectedId(null)
   }, [selecting])
 
-  const showsDetail = page === 'list' || page === 'calendar'
-  const detailOpen = showsDetail && selected !== null && !selecting
+  const canShowDetail = showsDetail(page)
+  const detailOpen = canShowDetail && selected !== null && !selecting
+  const layout = detailLayout(mainWidth, SHEET_WIDTH[page], sheetGap(page), indexCollapsed && hasIndex(page) ? 48 : 0)
+
+  /* 对账关掉详情后的替代焦点（M4）。
+   * 焦点若原本在详情里（标题框、日期弹层……），会随详情一起卸掉、掉到 body——
+   * 不只通知落空（第三轮复检 C1），数据变化让条目流出结果集
+   * （同步改了状态、被删掉）也一样（P1 批次 1）。
+   * **不在对账那一刻判**：条目只是改了状态时，那一刻详情还挂着、焦点还在标题框里；
+   * setSelectedId(null) 引起的卸载要到后面那次提交才发生，跟下一帧谁先到没有保证。
+   * 所以对账只记下 id，等 selectedId 真变成 null 的那次提交（详情已卸载）之后，
+   * 下一帧再看：焦点确实丢了才接手，按 focusRowOrList 的约定落回列表（日历页落日历）；
+   * 焦点在搜索框、筛选按钮这类还能用的控件上就不动。
+   * 切到统计/设置页的关闭不记 id，焦点归新页面管。
+   * **必须声明在对账 effect 之前**：同一次提交里 effect 按声明顺序跑——
+   * 放在后面，会在「选中刚变成通知目标」那次提交里把对账刚记下的 id 当场吃掉。 */
+  const closedByReconcile = useRef<string | null>(null)
+  useEffect(() => {
+    const lost = closedByReconcile.current
+    closedByReconcile.current = null
+    if (lost === null || selectedId !== null) return
+    requestAnimationFrame(() => {
+      const a = document.activeElement
+      if (!a || a === document.body) focusRowOrList(lost)
+    })
+  }, [selectedId])
 
   /* ── 选中与结果集对账（M4）───────────────────────────────
    * 详情面板必须属于当前结果集合：切页/换视图/改筛选/条目流出集合，
@@ -525,30 +842,23 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
    * **加载中不结算**：旧结果集先亮着，等数据到了再判，免得闪一下空。 */
   useEffect(() => {
     if (!selectedId) return
-    if (page !== 'list' && page !== 'calendar') { setSelectedId(null); return }
+    if (!showsDetail(page)) { setSelectedId(null); return }
     if (loading) return
     /* query 走 deferredQuery——通知定位「清搜索→选中」与
      * 旧 deferredQuery 还在用的那一帧会撞车：对账若抢在
      * 筛选真正清空前跑，会把刚选中的目标又关掉。
      * 等 deferredQuery 追平了再结算。 */
     if (deferredQuery !== query) return
-    const scope = page === 'calendar' ? items : visible
-    if (!scope.some(i => i.id === selectedId)) {
+    if (!detailScope.some(i => i.id === selectedId)) {
+      /* 通知定位落空：只多这一句提示。焦点处理与其它原因共用——见上面的替代焦点 effect。 */
       if (noticeId.current === selectedId) {
         noticeId.current = null
         toast('这条事项已不在列表中（可能已删除）')
-        /* 定位落空时，通知前开着的弹层已收掉；它的触发控件若长在原详情里，
-         * 也随详情一起卸掉了，弹层没处还焦点，会掉到 body（第三轮复检 C1）。
-         * M4：触发控件不在了就用明确的替代焦点——落回列表。
-         * 只在焦点确实丢了时接手，不抢用户正在用的输入框。 */
-        requestAnimationFrame(() => {
-          const a = document.activeElement
-          if (!a || a === document.body) focusRowOrList(null)
-        })
       }
+      closedByReconcile.current = selectedId
       setSelectedId(null)
     }
-  }, [page, selectedId, loading, visible, items, toast, deferredQuery, query])
+  }, [page, selectedId, loading, detailScope, toast, deferredQuery, query])
 
   /* 通知定位的行：滚到视口中央 + 闪烁提示。visible 进依赖是因为
    * 数据可能此刻才到——行渲染出来之前谈不上滚过去。 */
@@ -592,18 +902,26 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     /* 记录（WORK_NOTE）不进闭环——整组状态动作都不出现，
      * 放一个灰掉的「标记完成」是拿假入口教育用户。 */
     if (!isNote) {
-      acts.push({ key: 'done', label: done ? '撤销闭环' : '标记完成',
+      const w = doneWord(it.type)
+      acts.push({ key: 'done', label: done ? `撤销${w}` : `标记${w}`,
         disabled: pending, disabledHint: pendingHint,
         run: () => act.toggleDone([it.id]) })
       if (!done) {
-        acts.push({ key: 'follow', label: '标记为待跟进',
+        acts.push({ key: 'follow', label: '改成跟进中',
           disabled: pending || it.status === 'FOLLOW_UP',
-          disabledHint: pending ? pendingHint : '已经是待跟进',
+          disabledHint: pending ? pendingHint : '已经是跟进中',
           run: () => act.setStatus([it.id], 'FOLLOW_UP') })
       }
-      acts.push({ key: 'myday', label: isInMyDay(it) ? '移出我的一天' : '加到我的一天',
+      /* 加入/移出 = setPlanDate(今天/不安排)——和详情「安排日」同一条写路径；
+       * 挪过截止日的会被 requestPlanDate 拦进延期队列（§3.5）。 */
+      acts.push({ key: 'myday', label: isInMyDay(it, todayOverride) ? '移出我的一天' : '加到我的一天',
         disabled: pending, disabledHint: pendingHint,
-        run: () => act.toggleMyDay([it.id], todayOverride) })
+        run: () => requestPlanDate([it.id], isInMyDay(it, todayOverride) ? null : todayOverride) })
+      /* 「改日」弹的是和详情「安排日」同一个 PlanPicker。
+       * 菜单本体先关（ItemMenu 的 run 在 onClose 之后），弹层另存 planPick。 */
+      acts.push({ key: 'plan', label: '改日…',
+        disabled: pending, disabledHint: pendingHint,
+        run: () => setPlanPick({ id: it.id, at: menu.at }) })
     }
     acts.push({ key: 'prio', label: it.priority === 'high' ? '取消高优先级' : '标记为高优先级',
       disabled: pending, disabledHint: pendingHint,
@@ -619,7 +937,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     // act 每次 render 都变，但动作只在菜单打开的那一瞬间被点——
     // 用最新 act 闭包构建即可；菜单随 state 变化自然重建。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [menu, items, pendingIds, todayOverride])
+  }, [menu, items, pendingIds, todayOverride, requestPlanDate])
 
   const menuTitle = menu
     ? (items.find(i => i.id === menu.ids[0])?.text ?? '').slice(0, 40)
@@ -633,31 +951,74 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     setChecked(new Set())
   }, [])
 
+  /* 右键「改日…」的目标条目——条目没了（被删/切场景）就不弹 */
+  const planPickItem = planPick ? items.find(i => i.id === planPick.id) ?? null : null
+  /* 延期弹窗当前这一条。队首事项的条目没了由上面的清队列 effect 兜底。 */
+  const delayReq = delayQueue[0] ?? null
+  const delayItem = delayReq ? items.find(i => i.id === delayReq.id) ?? null : null
+  /* 详情「延期记录」节：这条的延期记录按时间倒序（§3.5）。 */
+  const selectedDelays = useMemo(() => delays
+    .filter(d => d.itemId === selectedId)
+    .map(d => ({ atMs: d.atMs, rec: delayOf(d.content) }))
+    .filter((d): d is { atMs: number; rec: DelayRecord } => d.rec !== null)
+    .sort((a, b) => b.atMs - a.atMs), [delays, selectedId])
+
   return (
-    <div className={`app${showsDetail ? '' : ' no-detail'}${detailOpen ? '' : ' detail-closed'}`}>
-      <Sidebar
-        view={view}
-        savedId={savedId}
-        page={page}
-        onPage={p => { setPage(p); setQuery(''); clearInteraction() }}
-        onView={v => { setPage('list'); setView(v); setSavedId(null); setQuery(''); clearInteraction() }}
-        onSaved={id => { setPage('list'); setSavedId(id); setQuery(''); clearInteraction() }}
-        counts={counts}
-        query={query}
-        onQuery={setQuery}
-        saved={saved}
-        onDeleteSaved={id => {
-          act.deleteFilter(id)
-          if (savedId === id) setSavedId(null)
-        }}
-      />
-
-      {page === 'calendar' && (
-        <CalendarView items={items} selectedId={selectedId} onSelect={setSelectedId} />
-      )}
-
-      {page === 'stats' && <StatsView items={items} />}
-
+    <div className={`app app-shell page-${page}${hasIndex(page) && !indexCollapsed ? ' with-index' : ''}`}>
+      <Rail page={page} onPage={p => { setPage(p); setQuery(''); clearInteraction() }} />
+      {hasIndex(page) && !indexCollapsed && (page === 'all' ?
+        <AllIndex view={view} savedId={savedId} counts={counts} saved={saved}
+          hideIssue={domain === 'daily'}
+          onView={v => { setView(v); setSavedId(null); setQuery(''); clearInteraction() }}
+          onSaved={id => { setSavedId(id); setQuery(''); clearInteraction() }}
+          onDeleteSaved={id => { act.deleteFilter(id); if (savedId === id) setSavedId(null) }}
+          canSaveFilter={!isEmptyFilter(filter)} suggestedName={title}
+          onSaveFilter={handleSaveFilter} onCollapse={() => setIndexCollapsed(true)} /> :
+        page === 'myday' ?
+        <MydayIndex day={myDay} marked={mydayMarked} journal={mydayJournal}
+          onDay={d => { setMyDaySel(d === todayOverride ? null : d); clearInteraction() }}
+          onCollapse={() => setIndexCollapsed(true)} /> :
+        <SettingsIndex current={settingsSection} onCollapse={() => setIndexCollapsed(true)}
+          onPick={s => {
+            setSettingsSection(s)
+            document.getElementById(`set-${s}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+          }} />)}
+      <div className="mainwrap" ref={mainRef}>
+        <div className="top-controls">
+          {/* 主区顶部的画布色渐隐带：滚动的内容从右上角控件底下穿过时淡出（打磨 G4，纯装饰） */}
+          <div className="top-fade" aria-hidden="true" />
+          {hasIndex(page) && indexCollapsed && <button type="button" className="expand-index" aria-label="展开这一栏"
+            title="展开这一栏" onClick={() => setIndexCollapsed(false)}><Icon name="layout" /></button>}
+          {/* 归属切换（v3 .seg）：主题按钮左边；设置页不显示。
+              「我的一天」上工程/日常各带「今天还剩几件」。 */}
+          {page !== 'settings' && (
+            <div className="seg" role="group" aria-label="归属">
+              {(['work', 'daily', 'all'] as DomainSel[]).map(d => (
+                <button key={d} type="button" aria-pressed={domain === d}
+                  onClick={() => setDomain(d)}>
+                  {DOMAIN_LABEL[d]}{page === 'myday' && d !== 'all' && <b className="ct num">{mydayRemain[d]}</b>}
+                </button>
+              ))}
+            </div>
+          )}
+          <button type="button" className="tbtn" aria-label={shownTheme === 'dark' ? '换成纸色' : '换成暖墨'}
+            title={shownTheme === 'dark' ? '换成纸色' : '换成暖墨'}
+            onClick={() => setTheme(shownTheme === 'dark' ? 'light' : 'dark')}>
+            <Icon name={shownTheme === 'dark' ? 'sun' : 'moon'} />
+          </button>
+        </div>
+        <div className={`sheet${page === 'calendar' || page === 'stats' || page === 'quad' ? ' wide' : ''}${page === 'all' ? ' all-sheet' : ''}`}>
+      {page === 'calendar' && <CalendarView items={domItems} domainLabel={DOMAIN_LABEL[domain]}
+        selectedId={selectedId} onSelect={setSelectedId} />}
+      {page === 'quad' && <QuadView
+        items={quadItems} domain={domain}
+        selectedId={selectedId} pendingIds={pendingIds}
+        onSelect={handleSelect} onNavigate={handleNavigate} onToggle={handleToggle}
+        onMenu={openItemMenu}
+        onPriority={handleQuadPriority}
+        onPlan={handleQuadPlan}
+        toast={toast} />}
+      {page === 'stats' && <StatsView items={domItems} domainLabel={DOMAIN_LABEL[domain]} delays={delays} />}
       {page === 'settings' && <SettingsView
         templates={templates.data ?? []}
         onTemplateApply={act.applyTemplate}
@@ -672,12 +1033,46 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         backup={backupQuery.data ?? null}
         onBackup={runBackup}
         onOpenBackupDirectory={openBackupDirectory}
+        reminder={reminderSettingsQ.data ?? null}
+        onReminderConfigure={onReminderConfigure}
+        captureClient={backend.kind === 'ipc' ? backend.client : null}
       />}
 
-      {page === 'list' && <ListPane
-        view={view}
-        title={title}
+      {page === 'find' && <div className="find-head"><div className="eye">{DOMAIN_LABEL[domain]} · 全部事项 · 搜索</div><h1>找回</h1>
+        <label className="find-search"><Icon name="search" size="s" />
+          <input ref={searchRef} value={query} onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => {
+              if (e.key !== 'Escape') return
+              e.stopPropagation()
+              if (query) setQuery(''); else e.currentTarget.blur()
+            }} aria-label="搜索事项" placeholder="搜索全部事项" />
+        </label></div>}
+      {page === 'find' && <FindView
+        client={backend.client!} items={items} stamp={itemsQuery.dataUpdatedAt}
+        query={deferredQuery} domain={domain} onDomain={setDomain}
+        selectedId={selectedId} pendingIds={pendingIds}
+        onSelect={handleSelect} onNavigate={handleNavigate}
+        onToggle={handleToggle} onMenu={openItemMenu} />}
+      {(page === 'myday' || page === 'all') && <ListPane
+        variant={page}
+        view={page === 'myday' ? 'myday' : view}
+        title={page === 'myday' ? '我的一天' : title}
         items={visible}
+        domainLabel={page === 'all' ? DOMAIN_LABEL[domain] : undefined}
+        hideIssue={domain === 'daily'}
+        myday={page === 'myday' ? {
+          day: myDay,
+          isToday: myDay === todayOverride,
+          eyebrow: `${DOMAIN_LABEL[domain]} · 第 ${isoWeek(myDay)} 周`,
+          lede: mydayLede,
+          carried: mydayCarried,
+          /* 「都挪到今天」：没逾期的直接挪，逾期的逐条弹延期弹窗（§3.5） */
+          onCarryAll: handleCarryAll,
+          doneList: mydayDone,
+          logs: mydayLogs,
+          onBackToday: () => setMyDaySel(null),
+          onQuad: () => { setPage('quad'); clearInteraction() },
+        } : undefined}
         query={deferredQuery}
         filter={savedId ? {} : filter}
         tags={tags}
@@ -687,6 +1082,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         selecting={selecting}
         checkedIds={checkedIds}
         flashId={flashId}
+        unansweredIds={unansweredIds}
         onSelect={handleSelect}
         onNavigate={handleNavigate}
         onToggle={handleToggle}
@@ -694,15 +1090,16 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onFilter={handleFilter}
         onSaveFilter={handleSaveFilter}
         onToggleSelecting={handleToggleSelecting}
-        onSetSelecting={v => { setSelecting(v); if (!v) setChecked(new Set()) }}
+        onSetSelecting={handleSetSelecting}
         onCheck={handleCheck}
         onCheckAll={handleCheckAll}
         onOpenPhoto={handleOpenPhoto}
         onMenu={openItemMenu}
         onBatchStatus={(s: CanonicalStatus) => act.batch(checkedList, 'status', { status: s })}
         onBatchPriority={p => act.batch(checkedList, 'priority', { priority: p ?? 'normal' })}
-        // **set 不是 toggle**：按钮叫「加到今天」，用 toggle 会把已经在里面的踢出去
-        onBatchMyDay={() => act.batch(checkedList, 'myDay')}
+        // **set 不是 toggle**：按钮叫「加到今天」，用 toggle 会把已经在里面的踢出去。
+        // 逾期的不能静默挪——走延期队列逐条写说明（§3.5）。
+        onBatchMyDay={() => requestPlanDate(checkedList, todayOverride)}
         onBatchDelete={() => setConfirmingBatch(true)}
         onBatchSaveTemplate={name => {
           /* 只带模板需要的三个字段过去。**不把整条 Item 塞进模板**——
@@ -713,25 +1110,30 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         }}
         quickAddNonce={quickAddNonce}
       />}
-
-      {/* 详情跟随选中态：没选中就没有这一栏（M1）。
-          窄窗（<1280）时它是浮卡，backdrop 点一下就收。 */}
-      {detailOpen && (
+        </div>
+      {/* 详情按主区宽度决定并排卡片或贴右抽屉。 */}
+      {detailOpen && layout === 'drawer' && (
         <div className="detail-backdrop" onClick={closeDetail} aria-hidden="true" />
       )}
       {detailOpen && selected && (
-        <DetailPane
+        <div className={`detail-host ${layout}`}><DetailPane
           item={selected}
           onPatch={(patch, label) => act.patch(selected.id, patch, label)}
           onToggle={() => act.toggleDone([selected.id])}
           onStatus={s => act.setStatus([selected.id], s)}
-          onToggleMyDay={() => act.toggleMyDay([selected.id], todayOverride)}
+          onPlanDate={d => requestPlanDate([selected.id], d)}
+          onDomain={d => act.setDomain([selected.id], d)}
+          /* 截止日往后改/清空 → 延期弹窗（§3.5 due 支路） */
+          onDelay={newDue => setDelayQueue(q => [...q, { id: selected.id, trigger: 'due', newDue }])}
           onDelete={() => act.remove([selected.id])}
           onOpenPhoto={i => setViewer({ itemId: selected.id, index: i })}
           onClose={closeDetail}
           drafts={draftStore}
-        />
+          delays={selectedDelays}
+          unanswered={unansweredIds.has(selected.id)}
+        /></div>
       )}
+      </div>
 
       {viewerItem && (
         <PhotoViewer
@@ -753,6 +1155,33 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         />
       )}
 
+      {/* 右键「改日…」的安排日弹层——和详情「安排日」行是同一个 PlanPicker */}
+      {planPick && planPickItem && (
+        <Popover
+          anchor={new DOMRect(planPick.at.x, planPick.at.y, 0, 0)}
+          onClose={() => setPlanPick(null)}>
+          <PlanPicker
+            value={planPickItem.myDayDate}
+            dueAt={planPickItem.dueAt}
+            onPick={d => { requestPlanDate([planPickItem.id], d); setPlanPick(null) }}
+          />
+        </Popover>
+      )}
+
+      {/* 延期弹窗：队列一次一条；取消即整队作废（§3.5）。 */}
+      {delayReq && delayItem && (
+        /* key 跟着队首走：换到下一条时原因/说明/已选日子全部归零，
+         * 上一条写的东西不能漏进下一条的延期记录。 */
+        <DelayDialog
+          key={`${delayReq.id}:${delayQueue.length}`}
+          item={delayItem}
+          req={delayReq}
+          queueRest={delayQueue.length - 1}
+          onCancel={() => setDelayQueue([])}
+          onConfirm={handleDelayConfirm}
+        />
+      )}
+
       {confirmingBatch && (
         <ConfirmDialog
           title={`删除选中的 ${checkedIds.size} 条？`}
@@ -766,14 +1195,15 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       {confirmingItem && (
         <ConfirmDialog
           title="删除这一条？"
-          body="删除不可撤销，会同时从手机端移除。闭环则随时可以撤销——如果只是做完了，用圆圈就行。"
+          body="删除不可撤销，会同时从手机端移除。闭环则随时可以撤销——如果只是做完了，点左边的方框就行。"
           onConfirm={() => { setConfirmingItem(null); act.remove([confirmingItem]); setSelectedId(cur => cur === confirmingItem ? null : cur) }}
           onCancel={() => setConfirmingItem(null)}
         />
       )}
 
       <div className="toast-stack" role="status" aria-live="polite">
-        {toasts.map(t => <div key={t.id} className="toast">{t.text}</div>)}
+        {/* 失败的提示条左边红色，其余中性（修复单 8-2） */}
+          {toasts.map(t => <div key={t.id} className={`toast${isFailureText(t.text) ? ' err' : ''}`}>{t.text}</div>)}
       </div>
 
       {import.meta.env.DEV && (
@@ -781,7 +1211,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           <DevPanel
             scenario={scenario} onScenario={setScenario}
             net={net} onNet={setNet}
-            theme={theme} onTheme={setTheme}
+            theme={shownTheme} onTheme={setTheme}
             today={todayOverride} onToday={setTodayOverride}
             onShapes={() => setShapes(true)}
           />

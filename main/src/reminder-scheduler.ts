@@ -1,83 +1,92 @@
-/* 提醒调度器 —— 「该弹哪几条」在 core，「怎么弹」在这里
+/* 提醒调度（批次 6）—— 把 ReminderService 接进真 Electron
  *
- * `00-总体规划` §2.3：到期弹 Windows 系统通知，**无按钮**，
- * 点通知打开应用并定位到该条。
- *
- * 「无按钮」是当初的选型结论：带按钮的通知在 Windows 上要一个原生 helper
- * （WinRT 的 toast activation），那是唯一需要 C# sidecar 的地方，已决定不做。
- * 无按钮的 `new Notification()` Electron 原生就支持。
+ * 批次 6 之前这里是「到期弹 Windows 通知」。现在通知退成**附加件**，
+ * 主体换成自己的置顶卡片窗（reminder-window.ts + ReminderService）。
+ * 这个文件只做依赖装配：真窗口、真通知、主窗定位、托盘小点。
+ * 「算什么」全部在 core/reminders.ts，「编排」在 reminder-service.ts。
  */
 
-import { Notification, type BrowserWindow } from 'electron'
+import { Notification, screen, type BrowserWindow } from 'electron'
 import type { Db } from '@core/db.ts'
-import { findDueReminders, markFired, pruneFired } from '@core/reminders.ts'
-
-/** 多久查一次。
- *
- *  30 秒是权衡：提醒的精度需求是「分钟级」，查得再密没有意义；
- *  而查一次就是一条带三个条件的 SELECT，96 条数据上是微秒级，
- *  再稀疏一点又会让「设成 5 分钟后」的提醒明显迟到。 */
-const POLL_MS = 30_000
+import type { ItemService } from '@core/service/items.ts'
+import { pruneFired } from '@core/reminders.ts'
+import { ReminderService } from './reminder-service.ts'
+import { createReminderWindow } from './reminder-window.ts'
 
 /** 触发账本保留多久 */
 const KEEP_FIRED_MS = 60 * 24 * 3600 * 1000
 
-export interface SchedulerDeps {
+export interface ReminderWiring {
   db: Db
-  /** 点通知时把窗口叫到前面并定位到那一条 */
-  focus: (itemId: string) => void
-  /** 开发态可以注入假通知，免得跑测试时满屏弹窗 */
-  notify?: (title: string, body: string, onClick: () => void) => void
+  items: Pick<ItemService, 'toggleDone'>
+  /** 开发态 vite 地址；打包态 undefined */
+  devUrl: string | undefined
+  /** 卡片窗底色（跟主窗同一套主题取值） */
+  themeBg: () => string
+  /** 主窗当前主题偏好（'light'|'dark'|'system'）——弹卡时现读（r2-D4） */
+  themePref: () => string
+  /** 主窗口——可能已收进托盘隐藏中；「在主窗口打开」时才碰它 */
+  mainWindow: () => BrowserWindow | undefined
+  showMainWindow: () => void
+  /** 托盘「没回应」小点：传当前标记数 */
+  trayDot: (count: number) => void
+  /** 数据账本变了 → 让主窗口重拉（没回应小标等） */
+  broadcast: () => void
 }
 
-export function startReminderScheduler(deps: SchedulerDeps): () => void {
-  const fire = deps.notify ?? defaultNotify
-  const invalidDiagnostics = new Set<string>()
-  let stopped = false
-
-  const tick = (): void => {
-    if (stopped) return
-    try {
-      const now = new Date()
-      const due = findDueReminders(deps.db, now.toISOString(), {
-        nowMs: now.getTime(),
-        onInvalid: (itemId, raw) => {
-          const key = `${itemId}\u0000${raw}`
-          if (invalidDiagnostics.has(key)) return
-          invalidDiagnostics.add(key)
-          console.warn(`提醒时间非法，跳过事项 ${itemId}：${raw}`)
-        },
-      })
-      for (const r of due) {
-        /* **先记账再弹。** 反过来的话，弹窗抛异常会让这条永远弹不出去也永远记不上，
-         * 下个周期又来一遍——变成一分钟一次的骚扰。
-         * 记了但没弹出来，最坏是漏一次提醒；顺序反了是无限骚扰。 */
-        markFired(deps.db, r, now.getTime())
-        fire('工程记录', r.text, () => deps.focus(r.itemId))
-      }
-      pruneFired(deps.db, now.getTime() - KEEP_FIRED_MS)
-    } catch (e) {
-      // 调度器炸了不能拖垮应用——它是附属功能，不是主路径
-      console.error('提醒调度出错：', e instanceof Error ? e.message : e)
-    }
+/* 等页面就绪再把「定位到这条」发过去——窗口若是刚重建的，直接 send 会丢。 */
+function sendWhenReady(win: BrowserWindow, channel: string, payload?: unknown): void {
+  if (win.webContents.isLoading()) {
+    win.webContents.once('did-finish-load', () => win.webContents.send(channel, payload))
+  } else {
+    win.webContents.send(channel, payload)
   }
-
-  // 启动时立刻查一次：应用刚开，可能有刚过点的
-  setTimeout(tick, 3000)
-  const timer = setInterval(tick, POLL_MS)
-  timer.unref?.()
-
-  return () => { stopped = true; clearInterval(timer) }
 }
 
-function defaultNotify(title: string, body: string, onClick: () => void): void {
-  if (!Notification.isSupported()) return
-  const n = new Notification({ title, body, silent: false })
-  n.on('click', onClick)
-  n.show()
+export function startReminders(d: ReminderWiring): ReminderService {
+
+  const svc = new ReminderService({
+    db: d.db,
+    items: d.items,
+    createWin: (h) => createReminderWindow(
+      { devUrl: d.devUrl, backgroundColor: d.themeBg() }, h),
+    notify: (n, onClick) => {
+      /* 附加件：系统通知不支持/被关就直接不发，卡片是主体不受影响 */
+      if (!Notification.isSupported()) return
+      const nt = new Notification({ title: n.title, body: n.body, silent: false })
+      nt.on('click', onClick)
+      nt.show()
+    },
+    focusItem: (itemId) => {
+      d.showMainWindow()
+      const w = d.mainWindow()
+      if (w && !w.isDestroyed()) {
+        if (w.isMinimized()) w.restore()
+        w.focus()
+        sendWhenReady(w, 'app:focus-item', itemId)
+      }
+    },
+    openMyDay: () => {
+      d.showMainWindow()
+      const w = d.mainWindow()
+      if (w && !w.isDestroyed()) sendWhenReady(w, 'app:open-myday')
+    },
+    trayDot: d.trayDot,
+    broadcast: d.broadcast,
+    workArea: () => screen.getPrimaryDisplay().workArea,
+    themePref: d.themePref,
+    pollMs: 30_000,
+  })
+  svc.start(3000)
+
+  /* 触发账本的卫生扫尾跟着调度走（原来在 tick 里做的事） */
+  const prune = setInterval(() => { pruneFired(d.db, Date.now() - KEEP_FIRED_MS) }, 3600_000)
+  prune.unref?.()
+
+  return svc
 }
 
-/** 把窗口叫到前面，并让 renderer 选中那一条。 */
+/** 把主窗口叫到前面，并让 renderer 选中那一条。 */
 export function focusItem(win: BrowserWindow | undefined, itemId: string): void {
   if (!win || win.isDestroyed()) return
   if (win.isMinimized()) win.restore()

@@ -5,7 +5,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { Item, ViewKey } from '../src/types'
 import { TYPE_LABEL } from '../src/types'
 import { ItemRow } from '../src/components/ItemRow'
-import { composeType, ListPane } from '../src/components/ListPane'
+import { ListPane } from '../src/components/ListPane'
+import { composeType } from '../src/lib/list-view'
 import { PhotoViewer } from '../src/components/PhotoViewer'
 import { setToday } from '../src/lib/date'
 
@@ -217,11 +218,11 @@ describe('V1 关掉原生图片拖放', () => {
   })
 })
 
-describe('V2 焦点圈例外不得拆掉全局基线', () => {
+describe('v3 墨色焦点圈与复合输入框例外', () => {
   const css = readFileSync(join(process.cwd(), 'app/src/styles/app.css'), 'utf8')
 
-  test('全局 :focus-visible 基线一个字节没动', () => {
-    expect(css).toContain(':focus-visible { outline: 0; box-shadow: var(--ring); }')
+  test('全局 :focus-visible 统一为墨色 2px，外扩 2px', () => {
+    expect(css).toContain(':focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }')
   })
 
   test('有容器焦点表达的裸输入框去掉内层圈', () => {

@@ -8,8 +8,27 @@
 
 import { openDb, type Db } from './db.ts'
 
-/** 当前代码期望的 schema 版本。与 `001-init.sql` 里 meta 表写入的值对齐。 */
-export const EXPECTED_SCHEMA_VERSION = 1
+/** 当前代码期望的 schema 版本。与 `001-init.sql` 里 meta 表写入的值对齐。
+ *
+ * **两处必须一起改**：新库在下面 `if (!hasItems)` 分支里不读 meta、直接返回这个常量，
+ * 只改一处的话会出现「第一次能开、第二次拒开」。`backup.ts` 的备份校验也引用它。
+ *
+ * v2（P1 批次 2）：items 加 `domain` 列。v1 库用 `npm run db:migrate` 迁移，见 `core/migrate/v1-to-v2.ts`。 */
+export const EXPECTED_SCHEMA_VERSION = 2
+
+/** 拒开时给人看的提示。v1 → v2 有现成的迁移命令，其余版本没有。 */
+function refuseMessage(path: string, found: number): string {
+  const head = `数据库 schema 版本是 ${found}，本版程序期望 ${EXPECTED_SCHEMA_VERSION}。不自动迁移——`
+  if (found === 1 && EXPECTED_SCHEMA_VERSION === 2) {
+    return head +
+      '请先完全退出工程记录（包括托盘图标），在项目目录用迁移命令升级（命令会先自动备份）。' +
+      `先用 --dry-run 试一遍：npm run db:migrate -- "${path}" --dry-run ；` +
+      `试运行报告无误后再正式迁移：npm run db:migrate -- "${path}"`
+  }
+  return head +
+    `迁移命令 npm run db:migrate 只支持 v1 → v2，处理不了 v${found}。` +
+    '请保留原文件、不要手工改动；如果是更新版本的程序建的库，请换用对应版本的程序打开。'
+}
 
 export interface OpenAppDbResult {
   db: Db
@@ -38,10 +57,7 @@ export function openAppDb(path: string, initSql: string): OpenAppDbResult {
    * 迁移要有自己的一步、自己的备份、自己的对拍。 */
   if (v !== EXPECTED_SCHEMA_VERSION) {
     db.close()
-    throw new Error(
-      `数据库 schema 版本是 ${v}，本版程序期望 ${EXPECTED_SCHEMA_VERSION}。` +
-      '不自动迁移——请先备份，再走迁移流程。',
-    )
+    throw new Error(refuseMessage(path, v))
   }
 
   return { db, fresh: false, schemaVersion: v }

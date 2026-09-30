@@ -48,9 +48,8 @@ const WEEK = '日一二三四五六'
 export type Bucket = '已逾期' | '今天' | '明天' | '本周' | '以后' | '无日期'
 export const BUCKET_ORDER: Bucket[] = ['已逾期', '今天', '明天', '本周', '以后', '无日期']
 
-export function bucketOf(due: string | undefined): Bucket {
+export function bucketOf(due: string | undefined, t = today()): Bucket {
   if (!due) return '无日期'
-  const t = today()
   if (due < t) return '已逾期'
   if (due === t) return '今天'
   const d = diffDays(t, due)
@@ -74,7 +73,7 @@ export function dueText(due: string | undefined, groupName?: string): { text: st
     const d = diffDays(t, due)
     if (d === 1) text = '明天'
     else if (d <= 6) text = `周${WEEK[parse(due).getDay()]}`
-    else text = `${Number(due.slice(5, 7))}月${Number(due.slice(8, 10))}日`
+    else text = md(due, t)
   }
   // 分组标题已经说了「今天／明天」，行内不再重复；
   // 逾期天数、周几、具体日期仍有信息量，保留。
@@ -82,10 +81,35 @@ export function dueText(due: string | undefined, groupName?: string): { text: st
   return { text, overdue }
 }
 
-/** 记录用的日期分组标题 */
+/* ── 统一的日期写法（修复单 6-1）──
+ * 日期一律 `M/D`，要带星期时 `M/D 周X`，时间戳 `M/D HH:mm`；
+ * 不在今年的才在前面加 `YYYY/`。今天、明天、昨天可以用词代替，由调用处决定。 */
+
+/** `9/29`；跨年 `2025/12/31` */
+export function md(key: string, t = today()): string {
+  const m = `${Number(key.slice(5, 7))}/${Number(key.slice(8, 10))}`
+  return key.slice(0, 4) === t.slice(0, 4) ? m : `${key.slice(0, 4)}/${m}`
+}
+
+/** `周二` */
+export function weekOf(key: string): string {
+  return `周${WEEK[parse(key).getDay()]}`
+}
+
+/** `9/29 周二`；跨年 `2025/12/31 周三` */
+export function dayLabel(key: string, t = today()): string {
+  return `${md(key, t)} ${weekOf(key)}`
+}
+
+/** 时间戳 `9/29 19:45`；跨年 `2025/12/31 19:45`。输入是业务日 + 时分。 */
+export function stampLabel(date: string, hour: number, minute: number, t = today()): string {
+  return `${md(date, t)} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+}
+
+/** 记录用的日期分组标题：今天 / 昨天 / `9/27 周日` */
 export function dateHeading(key: string): string {
   const t = today()
   if (key === t) return '今天'
   if (key === addDays(t, -1)) return '昨天'
-  return `${Number(key.slice(5, 7))}月${Number(key.slice(8, 10))}日 · 周${WEEK[parse(key).getDay()]}`
+  return dayLabel(key, t)
 }

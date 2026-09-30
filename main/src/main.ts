@@ -5,7 +5,7 @@
  * （`build/check-boundaries.mjs` 会拦住 main 直接碰 node:sqlite。）
  */
 
-import { app, Menu, safeStorage, BrowserWindow, dialog, globalShortcut, screen, shell } from 'electron'
+import { app, Menu, safeStorage, BrowserWindow, dialog, globalShortcut, nativeTheme, screen, shell } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { dirname, extname, join } from 'node:path'
@@ -22,12 +22,16 @@ import { runBackupCheck, runSelfCheck, type SelfCheckReport } from '@core/selfch
 import { broadcastChange, installIpc, trustWindow, type StartupStatusView } from './ipc.ts'
 import { UiStateStore, defaultUiState, planWindow } from './ui-state.ts'
 import { installWindowReveal, persistWindowBounds } from './window-restore.ts'
-import { focusItem, startReminderScheduler } from './reminder-scheduler.ts'
+import { focusItem, startReminders } from './reminder-scheduler.ts'
+import type { ReminderService } from './reminder-service.ts'
+import { startCapture } from './capture-window.ts'
+import type { CaptureService } from './capture-service.ts'
+import { loadReminderSettings, saveReminderSettings, unansweredIds, clearUnanswered, snoozeLabel } from '@core/reminders.ts'
 import { SyncScheduler } from './sync-scheduler.ts'
 import { createWebdavClient, davFor } from '@core/sync/webdav.ts'
 import { summarize } from '@core/sync/engine.ts'
 import { cleanProbeTraces } from '@core/sync/probe-cleanup.ts'
-import { AppTray, startedHidden } from './tray.ts'
+import { AppTray, hookSettingChange, startedHidden } from './tray.ts'
 import { RemoteServer } from '@core/remote/server.ts'
 import { canEnable, loadRemote, saveRemote, setRemotePassword } from '@core/remote/settings.ts'
 import { installPhotoProtocol, registerPhotoScheme } from './photo-protocol.ts'
@@ -157,7 +161,10 @@ function main(): void {
           load: () => uiState?.view() ?? { prefs: {}, warning: null },
           save: (patch) => {
             if (!uiState) return { prefs: {}, warning: null }
-            return uiState.savePrefs(patch)
+            const v = uiState.savePrefs(patch)
+            /* r2-D4：主窗主题偏好一变，弹着的提醒卡实时跟随 */
+            if (patch && typeof patch === 'object' && 'theme' in patch) reminderSvc?.pushTheme()
+            return v
           },
         },
         devUrl: DEV_URL,
@@ -165,11 +172,19 @@ function main(): void {
       })
 
     if (boot) {
-      /* 提醒调度（阶段 2e）。「该弹哪几条」的判断在 core 且有测试守着，
-       * 这里只负责按周期查、真弹通知、点了把窗口叫到前面。 */
-      startReminderScheduler({
+      /* 提醒（批次 6）：自己的置顶卡片窗取代裸系统通知。
+       * 「算什么」在 core/reminders.ts，「编排」在 reminder-service.ts，
+       * 这里只接真窗口/真通知/主窗定位/托盘小点。 */
+      reminderSvc = startReminders({
         db: boot.db,
-        focus: id => focusItem(BrowserWindow.getAllWindows()[0], id),
+        items: boot.items,
+        devUrl: DEV_URL,
+        themeBg: windowBackground,
+        themePref: () => uiState?.state.prefs.theme ?? 'system',
+        mainWindow,
+        showMainWindow,
+        trayDot: n => tray?.setReminderDot(n),
+        broadcast: () => broadcastChange(BrowserWindow.getAllWindows(), boot!.bump()),
       })
 
       /* 同步调度（阶段 3d）。配置没齐就只是待命——
@@ -180,7 +195,7 @@ function main(): void {
       /* 托盘（阶段 4）。同步状态一变就刷图标与菜单。 */
       tray = new AppTray({
         db: boot.db,
-        getWindow: () => BrowserWindow.getAllWindows()[0],
+        getWindow: () => mainWindow(),
         showWindow: () => showMainWindow(),
         syncNow: () => { void boot?.sync.runNow() },
         quit: () => { quitting = true; app.quit() },
@@ -190,6 +205,19 @@ function main(): void {
           const db = boot?.db
           if (db) saveRemote(db, { ...loadRemote(db), enabled: false })
           void remote?.stop()
+        },
+        /* 「看没回应的提醒」：打开主窗、定位到第一条，然后清掉标记——
+         * 点它这个动作本身就是「看到了」（§3.2 的第三条清除路径）。 */
+        openUnanswered: () => {
+          showMainWindow()
+          const ids = reminderSvc?.unanswered() ?? []
+          const w = mainWindow()
+          if (ids.length > 0 && w) {
+            const send = (): void => { if (!w.isDestroyed()) focusItem(w, ids[0]!) }
+            if (w.webContents.isLoading()) w.webContents.once('did-finish-load', send)
+            else send()
+          }
+          reminderSvc?.clearUnanswered({})
         },
       })
       tray.create()
@@ -205,10 +233,19 @@ function main(): void {
        * **注册失败不算错**：被别的软件占了是常事，不该让启动失败。 */
       if (!globalShortcut.register('CommandOrControl+Alt+N', () => {
         showMainWindow()
-        BrowserWindow.getAllWindows()[0]?.webContents.send('app:quick-add')
+        mainWindow()?.webContents.send('app:quick-add')
       })) {
         console.warn('  全局快捷键 Ctrl+Alt+N 注册失败（可能被别的软件占用）')
       }
+
+      /* 随手记（批次 7）：挑/注册唤起快捷键，小窗第一次按下才建。
+       * 放在快速添加之后——录制时要能认出「这个键本软件自己占着」。
+       * 小窗**不碰主窗口**：服务的依赖里就没有它。 */
+      captureSvc = startCapture({
+        db: boot.db,
+        devUrl: DEV_URL,
+        ownedElsewhere: accel => globalShortcut.isRegistered(accel),
+      })
       const s = loadSettings(boot.db)
       console.log(`  同步：${isConfigured(s) ? `已配置（每 ${s.intervalMinutes} 分钟）` : '未配置，待命'}`)
     }
@@ -243,7 +280,7 @@ function main(): void {
   })
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
+    if (!mainWindow()) {
       const w = createWindow()
       trustWindow(w)
     }
@@ -258,6 +295,9 @@ interface Boot {
   db: import('@core/db.ts').Db
   dbPath: string
   fresh: boolean
+  items: ItemService
+  /** 服务账本之外的写（提醒账本）要广播时用的 revision 发放器 */
+  bump: () => number
   sync: SyncScheduler
   backup: BackupService
   photoCache: PhotoCacheService
@@ -278,15 +318,27 @@ type BootResult =
 let boot: Boot | null = null
 let tray: AppTray | null = null
 let remote: RemoteServer | null = null
+/** 提醒卡片服务（批次 6）。库开不出来时是 null，门面那时只回兜底值。 */
+let reminderSvc: ReminderService | null = null
+/** 随手记服务（批次 7）。库开不出来时是 null，门面那时只回兜底值。 */
+let captureSvc: CaptureService | null = null
 /** ui-state.json 的唯一写者。建窗口前就存在，所以 createWindow 可以直接读。 */
 let uiState: UiStateStore | null = null
 /** 真的要退出了吗。不设这个的话托盘的「退出」会被 close 事件拦回去。 */
 let quitting = false
+/* 主窗口的稳定引用。**不能再用 `getAllWindows()[0]`**——批次 6 起还有提醒卡窗，
+ * 返回顺序不保证谁是主窗，拿错会把对话框挂到卡片上。 */
+let mainWin: BrowserWindow | null = null
+
+/** 主窗口（销毁中不算）。 */
+function mainWindow(): BrowserWindow | undefined {
+  return mainWin && !mainWin.isDestroyed() ? mainWin : undefined
+}
 
 /** 把主窗口叫到前面。窗口可能已经被关掉（收进托盘了），那就重建一个。 */
 function showMainWindow(): void {
-  const w = BrowserWindow.getAllWindows()[0]
-  if (w && !w.isDestroyed()) {
+  const w = mainWindow()
+  if (w) {
     if (w.isMinimized()) w.restore()
     w.show(); w.focus()
     return
@@ -424,8 +476,7 @@ function openDatabase(): BootResult {
        * 那条只产字符串，远程也能用。 */
       saveFile: {
         save: async (input) => {
-          const w = BrowserWindow.getAllWindows()[0]
-          const r = await dialog.showSaveDialog(w ?? ({} as BrowserWindow), {
+          const r = await dialog.showSaveDialog(mainWindow() ?? ({} as BrowserWindow), {
             defaultPath: join(app.getPath('documents'), input.filename),
             filters: [{ name: input.ext.toUpperCase(), extensions: [input.ext] }],
           })
@@ -470,6 +521,42 @@ function openDatabase(): BootResult {
         },
         abandonPendingDelivery: () => sync.abandonPendingDelivery(),
       },
+      /* 提醒卡片（批次 6）。服务在 whenReady 里才起，这里挂的是懒引用——
+       * 库开失败/服务未起时给兜底值，不让门面缺席变成 RPC 报错。 */
+      reminders: {
+        state: () => reminderSvc?.state() ?? { kind: 'none' },
+        act: (input) => reminderSvc?.act(input) ?? { ok: true },
+        settings: () => {
+          const s = reminderSvc?.settings() ?? loadReminderSettings(db)
+          const v = s as Record<string, unknown>
+          return 'snoozeLabels' in v ? v
+            /* r2-(a)：snoozeLabel 要吃当前时刻——不能 .map(snoozeLabel)，
+             * 那样 index 会被当成 nowMs 传进去 */
+            : { ...v, snoozeLabels: loadReminderSettings(db).snooze.map(o => snoozeLabel(o, Date.now())) }
+        },
+        configure: (patch) => {
+          const s = reminderSvc?.configure(patch) ?? saveReminderSettings(db, patch)
+          const v = s as Record<string, unknown>
+          return 'snoozeLabels' in v ? v
+            : { ...v, snoozeLabels: loadReminderSettings(db).snooze.map(o => snoozeLabel(o, Date.now())) }
+        },
+        unanswered: () => reminderSvc?.unanswered() ?? unansweredIds(db),
+        clearUnanswered: (input) => {
+          if (reminderSvc) return reminderSvc.clearUnanswered(input)
+          clearUnanswered(db, input.ids)
+          return { ok: true }
+        },
+      },
+      /* 随手记（批次 7）。服务在 whenReady 里才起，这里挂懒引用——
+       * 没起来时设置页读到「没注册」，小窗根本不会存在。 */
+      capture: {
+        settings: () => captureSvc?.settings() ?? { accelerator: null, status: 'all-taken', defaultSide: 'follow' },
+        configure: (patch) => captureSvc?.configure(patch) ?? null,
+        record: (input) => captureSvc?.record(input) ?? { ok: false, message: '随手记还没启动' },
+        state: () => captureSvc?.state() ?? null,
+        saveState: (input) => captureSvc?.saveState(input) ?? { ok: true },
+        hide: () => captureSvc?.hide() ?? { ok: true },
+      },
     }, revision => {
       broadcastChange(BrowserWindow.getAllWindows(), revision)
       /* 远程浏览器走 SSE 拿同一条广播。**同一份 revision**——
@@ -480,7 +567,7 @@ function openDatabase(): BootResult {
 
     void remote.sync()      // 按配置决定起不起；默认关闭，什么都不会发生
 
-      return { ok: true, boot: { rpc, db, dbPath, fresh, sync, backup, photoCache } }
+      return { ok: true, boot: { rpc, db, dbPath, fresh, items: svc, bump: () => ++svcRevisionBump, sync, backup, photoCache } }
   } catch (e) {
     const rawError = e instanceof Error ? `${e.name}: ${e.message}` : String(e)
     const failure: StartupFailure = {
@@ -541,7 +628,7 @@ async function exportPhotos(
   }
 
   if (ready.length === 0) return { saved: false, results: sortPhotoResults(results) }
-  const picked = await dialog.showOpenDialog(BrowserWindow.getAllWindows()[0] ?? ({} as BrowserWindow), {
+  const picked = await dialog.showOpenDialog(mainWindow() ?? ({} as BrowserWindow), {
     title: '选择照片导出目录', properties: ['openDirectory', 'createDirectory'],
   })
   if (picked.canceled || !picked.filePaths[0]) {
@@ -629,6 +716,12 @@ function once(win: BrowserWindow): Promise<void> {
   })
 }
 
+/** 主窗底色：跟 tokens.css 的 --canvas 一致，避免启动闪一下别的底色。 */
+function windowBackground(): string {
+  const theme = uiState?.state.prefs.theme ?? 'system'
+  return theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors) ? '#15120e' : '#f3eee5'
+}
+
 function createWindow(): BrowserWindow {
   /* ── 窗口几何恢复（任务单 M6）─────────────────────────────
    * 存下来的位置不一定还能用：外接屏拔了、分辨率降了都可能把它放成离屏。
@@ -645,8 +738,14 @@ function createWindow(): BrowserWindow {
     minWidth,
     minHeight,
     show: false,
-    backgroundColor: '#fafafa',   // 与 tokens.css 的 --bg-app 一致，避免白闪
+    /* 跟随系统（含没存过）按系统深浅取；这里只读 nativeTheme，不设 themeSource——托盘图标靠它读系统状态。 */
+    backgroundColor: windowBackground(),
     title: '工程记录',
+    /* 窗口图标只在开发态显式给：开发态跑的是 node_modules 里的 electron.exe，
+     * 不给就顶着 Electron 的原子图标。打包态不给——exe 里已经由 electron-builder
+     * 写进了 `build/resources/icon.ico`（10 个手调尺寸），窗口和任务栏直接取它；
+     * 而 build/resources 不进安装包，打包态也没有这个路径可指。 */
+    ...(app.isPackaged ? {} : { icon: join(__dirname, '..', '..', 'build', 'resources', 'icon.ico') }),
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       /* 三条安全设置写死，不许在任何窗口上放宽（`01-架构` §3.2） */
@@ -661,6 +760,10 @@ function createWindow(): BrowserWindow {
    * 最大化要在首次可见之前补——细节与「为什么 ready-to-show 不够」
    * 写在 window-restore.ts（R9），那里把顺序做成了可测的调用链。 */
   const reveal = installWindowReveal(win, { maximized: bounds.maximized, startedHidden })
+
+  /* 系统设置变了（其中包括切换任务栏深浅）叫托盘重读任务栏深浅。
+   * 托盘比窗口晚建，所以回调里现取 `tray`。窗口关掉是隐藏不是销毁，钩子一直有效。 */
+  hookSettingChange(win, () => tray?.recheckTaskbar('WM_SETTINGCHANGE'))
 
   /* ── 窗口几何保存 ─────────────────────────────────────────
    * move/resize 拖动时会连发，这里合进 UiStateStore 的防抖写。
@@ -703,6 +806,10 @@ function createWindow(): BrowserWindow {
 
   if (isDev) void win.loadURL(DEV_URL!)
   else void win.loadFile(join(__dirname, '..', 'renderer', 'index.html'))
+
+  /* 登记主窗引用——提醒卡窗不归这里管（它走 reminder-window.ts）。 */
+  mainWin = win
+  win.on('closed', () => { if (mainWin === win) mainWin = null })
 
   return win
 }
@@ -1710,8 +1817,7 @@ async function phase5Smoke(
       + ` —— ${v['created'] === 2 && v['taskDelta'] === 2 && v['left'] === 0 ? '✓ 通' : '✗ 不通'}`)
 
     // ── 快速添加：发一次 IPC，看焦点有没有真的落进添加框 ──
-    const w = BrowserWindow.getAllWindows()[0]
-    w?.webContents.send('app:quick-add')
+    mainWindow()?.webContents.send('app:quick-add')
     await wait(400)
     const focused = await js<string>(
       `(document.activeElement?.getAttribute('aria-label') ?? '(无)')`)

@@ -23,8 +23,8 @@ import { buildExport, type ExportFormat } from './service/export-file.ts'
 import { todayKey } from './domain/date.ts'
 import { normalizeReminderInstant } from './domain/date.ts'
 import { TemplateService, type TemplateRow } from './service/templates.ts'
-import { CANONICAL_STATUSES, CANONICAL_TYPES, ISSUE_CATEGORIES } from './types.ts'
-import type { BatchOp, CanonicalStatus, Priority } from './types.ts'
+import { CANONICAL_STATUSES, CANONICAL_TYPES, ISSUE_CATEGORIES, captureShortcutProblem } from './types.ts'
+import type { BatchOp, CanonicalStatus, CaptureDraftInput, Priority, SearchParams } from './types.ts'
 import type { RepeatRule, Filter } from './types.ts'
 
 /* 错误码定义在 errors.ts —— 那是个零依赖模块，
@@ -58,6 +58,48 @@ export interface Services {
   backup?: BackupFacade | null
   /** 本机照片导出；只接 itemId + indices，不让 renderer 传路径。 */
   photos?: PhotoFacade | null
+  /**
+   * 提醒卡片门面。**由 main 注入**——卡片窗口、队列、通知都是 Electron 的事。
+   * 设置与「没回应」标记的读写它内部走 db；动作语义（关卡、再响）在服务里。
+   */
+  reminders?: ReminderFacade | null
+  /**
+   * 随手记门面（P1 批次 7）。**由 main 注入**——全局快捷键、小窗窗口都是 Electron 的事；
+   * 设置与没保存的草稿存在 meta 里，只在本机。
+   */
+  capture?: CaptureFacade | null
+}
+
+/** 随手记小窗与设置的门面。**全是 local-only**：快捷键和小窗都只属于这台电脑。 */
+export interface CaptureFacade {
+  /** 设置视图：当前快捷键（及注册状态）、默认记到。 */
+  settings(): unknown
+  /** 合并写设置（现在只有「默认记到」）。 */
+  configure(patch: { defaultSide?: 'follow' | 'work' | 'daily' }): unknown
+  /** 录好一个新组合键：立刻试注册，成功才替换旧的。 */
+  record(input: { accelerator: string }): unknown
+  /** 小窗启动时拉上次没保存的字和草稿（重启后恢复）。 */
+  state(): unknown
+  /** 小窗把没保存的字和草稿存下来（不透明 JSON 串）。 */
+  saveState(input: { state: string }): unknown
+  /** 小窗自己要收起（Esc、保存成功后）。 */
+  hide(): unknown
+}
+
+/** 提醒卡片与设置的门面。**全是 local-only**：账本在本机，不该被远程碰到。 */
+export interface ReminderFacade {
+  /** 卡片窗启动时主动拉当前该渲染的卡（服务重启后窗口重载的情况）。 */
+  state(): unknown
+  /** 卡片动作：done / ack / snooze / open / ackAll / openMyDay / close。 */
+  act(input: { cardId: string; action: string; itemId?: string; option?: number }): unknown
+  /** 提醒设置视图（含「稍后」选项的可编辑预设）。 */
+  settings(): unknown
+  /** 合并写设置。 */
+  configure(patch: Record<string, unknown>): unknown
+  /** 现在还挂着「没回应」标记的事项 id。 */
+  unanswered(): unknown
+  /** 清标记：打开这条 / 托盘「看没回应的提醒」两条路共用。 */
+  clearUnanswered(input: { ids?: string[] }): unknown
 }
 
 /** main 侧实现。core 只认这个形状。 */
@@ -290,6 +332,84 @@ export const METHODS: Record<string, MethodDef> = {
     }),
     run: (svc, p: { ids: string[]; op: BatchOp; status?: CanonicalStatus; priority?: Priority }) =>
       svc.items.batch(p.ids, p.op, { status: p.status, priority: p.priority }),
+  },
+
+  /* 安排日 / 归属都是**电脑本地**概念（P1 批次 4）：手机没有，同步不带。
+   * 放进 patch 会让 remote-allowed 的方法够得着——所以不能进 patch，单开 local-only 方法。 */
+  'items.setPlanDate': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({ id: str({ min: 1, max: 128 }), date: nullable(dateKey) }),
+    run: (svc, p: { id: string; date: string | null }) => svc.items.setPlanDate(p.id, p.date),
+  },
+
+  'items.setDomain': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({ id: str({ min: 1, max: 128 }), domain: oneOf(['work', 'daily'] as const) }),
+    run: (svc, p: { id: string; domain: 'work' | 'daily' }) => svc.items.setDomain(p.id, p.domain),
+  },
+
+  /* 延期（阶段 B）。延期**记录**是本地审计，手机只看到新截止日——
+   * 所以这两条线都是 local-only；同步照常走 due 字段本身。
+   * `toDue` 允许 null：清空截止日也算延期。planDate 只在 trigger='plan' 时有意义。 */
+  'items.delay': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({
+      id: str({ min: 1, max: 128 }),
+      trigger: oneOf(['plan', 'due'] as const),
+      toDue: nullable(dateKey),
+      planDate: optional(nullable(dateKey)),
+      reason: nullable(str({ max: 40 })),
+      note: str({ max: 2000 }),
+    }),
+    run: (svc, p: { id: string } & Parameters<ItemService['delay']>[1]) => svc.items.delay(p.id, p),
+  },
+
+  /* 随手记保存（P1 批次 7）：勾选的草稿一个事务里建好。
+   * 它会定归属和安排日——两样都是电脑本地字段，所以 local-only；
+   * 字段白名单和 `items.create` / `items.patch` 同口径，版本戳一样不收。 */
+  'items.createDrafts': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({
+      /** 这一批草稿的 ID（小窗识别时生成）。同一批第二次来什么都不写（r2 F1） */
+      batchId: optional(str({ min: 1, max: 64 })),
+      drafts: arrayOf(object({
+        type: oneOf(CANONICAL_TYPES),
+        text: str({ min: 1, max: 5000 }),
+        category: optional(oneOf(ISSUE_CATEGORIES)),
+        domain: oneOf(['work', 'daily'] as const),
+        planDate: optional(nullable(dateKey)),
+        dueAt: optional(nullable(dateKey)),
+        remindAt: optional(nullable(reminderValue)),
+        businessDate: optional(dateKey),
+      }), { max: 50 }),
+    }),
+    run: (svc, p: { drafts: CaptureDraftInput[]; batchId?: string }) => svc.items.createDrafts(p.drafts, p.batchId),
+  },
+
+  'items.delays': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => svc.items.delays(),
+  },
+
+  /* 找回页搜索（P1 批次 5）。时间线是本地审计数据，所以 local-only——
+   * 远程列表搜索照旧走 `items.list({search})`，那条一个参数都没动。 */
+  'items.search': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({
+      q: str({ max: 200 }),
+      domain: oneOf(['work', 'daily', 'all'] as const),
+      types: optional(arrayOf(oneOf(CANONICAL_TYPES), { max: 3 })),
+      since: optional(oneOf(['all', '7d', '30d'] as const)),
+      includeDone: optional(bool()),
+    }),
+    run: (svc, p: SearchParams) => svc.items.search(p),
   },
 
   'filters.list': {
@@ -543,6 +663,151 @@ export const METHODS: Record<string, MethodDef> = {
       if (!svc.sync) throw new RpcError('INTERNAL', '同步未接入')
       return svc.sync.abandonPendingDelivery()
     },
+  },
+
+  /* ── 提醒卡片（P1 批次 6）────────────────────────────────────────
+   * **全部 local-only**：账本在 meta 里、动作要动窗口，
+   * 远程页连「稍后」的语义都没有，一条都不开放。
+   *
+   * `reminders.act` 标 write：它会写账本（稍后/没回应），
+   * 「完成」更是真的动事项——写后广播让别的窗口跟着刷。 */
+  'reminders.state': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => svc.reminders?.state() ?? { kind: 'none' },
+  },
+
+  'reminders.act': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({
+      cardId: str({ min: 1, max: 64 }),
+      action: oneOf(['done', 'ack', 'snooze', 'open', 'ackAll', 'openMyDay', 'close'] as const),
+      itemId: optional(str({ min: 1, max: 128 })),
+      option: optional(int({ min: 0, max: 8 })),
+    }),
+    run: (svc, p: { cardId: string; action: string; itemId?: string; option?: number }) => {
+      if (!svc.reminders) throw new RpcError('INTERNAL', '提醒未接入')
+      return svc.reminders.act(p)
+    },
+  },
+
+  'reminders.settings': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => {
+      if (!svc.reminders) throw new RpcError('INTERNAL', '提醒未接入')
+      return svc.reminders.settings()
+    },
+  },
+
+  'reminders.configure': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({
+      renotifyEveryMin: optional(int({ min: 1, max: 1440 })),
+      renotifyMax: optional(int({ min: 1, max: 10 })),
+      snooze: optional(arrayOf(object({
+        kind: oneOf(['minutes', 'todayAt', 'tomorrowAt'] as const),
+        minutes: optional(int({ min: 1, max: 43200 })),
+        hour: optional(int({ min: 0, max: 23 })),
+        minute: optional(int({ min: 0, max: 59 })),
+      }), { max: 8 })),
+      morningOn: optional(bool()),
+      morningAt: optional(str({ min: 5, max: 5, pattern: /^([01]\d|2[0-3]):[0-5]\d$/ })),
+      osNotify: optional(bool()),
+    }),
+    run: (svc, p: Record<string, unknown>) => {
+      if (!svc.reminders) throw new RpcError('INTERNAL', '提醒未接入')
+      return svc.reminders.configure(p)
+    },
+  },
+
+  'reminders.unanswered': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => svc.reminders?.unanswered() ?? [],
+  },
+
+  'reminders.clearUnanswered': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({ ids: optional(arrayOf(str({ min: 1, max: 128 }), { max: 500 })) }),
+    run: (svc, p: { ids?: string[] }) => {
+      if (!svc.reminders) throw new RpcError('INTERNAL', '提醒未接入')
+      return svc.reminders.clearUnanswered(p)
+    },
+  },
+
+  /* ── 随手记（P1 批次 7）────────────────────────────────────────
+   * **全部 local-only**：快捷键、小窗、没保存的草稿都只属于这台电脑。
+   *
+   * kind 的取法同 `export.save` 的口径（管的是「改不改事项库」）：
+   * 设置两条标 write（和提醒设置一样，写后广播让设置页跟着刷）；
+   * 小窗的存草稿/收起标 read——边打字边存，标 write 会让主窗口每几百毫秒全量重拉一次。 */
+  'capture.settings': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => {
+      if (!svc.capture) throw new RpcError('INTERNAL', '随手记未接入')
+      return svc.capture.settings()
+    },
+  },
+
+  'capture.configure': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({ defaultSide: optional(oneOf(['follow', 'work', 'daily'] as const)) }),
+    run: (svc, p: { defaultSide?: 'follow' | 'work' | 'daily' }) => {
+      if (!svc.capture) throw new RpcError('INTERNAL', '随手记未接入')
+      return svc.capture.configure(p)
+    },
+  },
+
+  'capture.record': {
+    permission: 'local-only',
+    kind: 'write',
+    /* 格式规矩只有一处（types.ts 的 captureShortcutProblem），录制界面也用它 */
+    parse: object({
+      accelerator: (raw: unknown, path = '') => {
+        const v = str({ min: 1, max: 40 })(raw, path)
+        const why = captureShortcutProblem(v)
+        if (why) throw new ValidationError(path, why)
+        return v
+      },
+    }),
+    run: (svc, p: { accelerator: string }) => {
+      if (!svc.capture) throw new RpcError('INTERNAL', '随手记未接入')
+      return svc.capture.record(p)
+    },
+  },
+
+  'capture.state': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => svc.capture?.state() ?? null,
+  },
+
+  'capture.saveState': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({ state: str({ max: 200_000 }) }),
+    run: (svc, p: { state: string }) => {
+      if (!svc.capture) throw new RpcError('INTERNAL', '随手记未接入')
+      return svc.capture.saveState(p)
+    },
+  },
+
+  'capture.hide': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => svc.capture?.hide() ?? null,
   },
 }
 

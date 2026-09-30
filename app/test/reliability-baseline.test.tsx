@@ -154,7 +154,8 @@ describe('P0/P1 renderer 回归基线（任务 A）', () => {
     test('诊断请求本身发不出去 → 可重试，不谎称缺失', async () => {
       vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
       renderViewer()
-      expect(await screen.findByRole('button', { name: '无法连接本机照片服务 · 重试' }))
+      /* 修复单 6-5：文案改成「无法连接照片服务」（只在连回应都没有时说） */
+      expect(await screen.findByRole('button', { name: '无法连接照片服务 · 重试' }))
         .toBeInTheDocument()
     })
   })

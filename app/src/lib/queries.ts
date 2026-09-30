@@ -18,12 +18,20 @@ import { ClientError } from '@core/client.ts'
 import type { BatchOp, CanonicalStatus, Filter, Item, Priority, SavedFilter, Template, TemplateRow } from '@core/types.ts'
 import type { ItemPatch } from '@core/domain/item.ts'
 import { applyOptimistic, reconcile, rollback } from '@core/optimistic.ts'
+import { delayPatch, planDatePatch, type DelayInput } from './item'
 import { isRemotePage } from './http-transport'
 import { downloadRemotePhotos } from './photo-download'
 
 export const ITEMS_KEY = ['items'] as const
 export const FILTERS_KEY = ['filters'] as const
 export const TEMPLATES_KEY = ['templates'] as const
+export const DELAYS_KEY = ['delays'] as const
+/** 提醒账本（批次 6）：设置视图与「没回应」标记。local-only——远程页调了必 FORBIDDEN。 */
+export const REMINDER_SETTINGS_KEY = ['reminder-settings'] as const
+export const REMINDER_UNANSWERED_KEY = ['reminder-unanswered'] as const
+
+/** 本地延期记录的一条（`items.delays` 返回的原始形状；content 是 JSON，用 `delayOf` 解）。 */
+export interface DelayRow { itemId: string; atMs: number; content: string }
 
 /** main 写方法的返回。**权威版本在这里**，renderer 的乐观值只用于显示。 */
 interface WriteResult { item: Item; revision: number }
@@ -60,6 +68,11 @@ export function useChangeSubscription(client: AppClient, qc: QueryClient): void 
   useEffect(() => {
     return client.subscribe(() => {
       void qc.invalidateQueries({ queryKey: ITEMS_KEY })
+      /* 写操作可能顺手写了延期记录——一起失效，这条查询便宜 */
+      void qc.invalidateQueries({ queryKey: DELAYS_KEY })
+      /* 提醒账本变更（卡片动作/再响转没回应）也走同一条广播——两个本地键一起刷 */
+      void qc.invalidateQueries({ queryKey: REMINDER_UNANSWERED_KEY })
+      void qc.invalidateQueries({ queryKey: REMINDER_SETTINGS_KEY })
     })
   }, [client, qc])
 
@@ -90,6 +103,55 @@ export function useTemplates(client: AppClient) {
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   })
+}
+
+/** 本地延期记录（详情页「延期记录」节、统计页「延期原因」共用）。
+ *  `items.delays` 是 local-only——远程页拿它必 FORBIDDEN，直接不查。 */
+export function useDelays(client: AppClient) {
+  return useQuery({
+    queryKey: DELAYS_KEY,
+    queryFn: () => client.request<DelayRow[]>('items.delays', {}),
+    enabled: !isRemotePage(),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/* ── 提醒（P1 批次 6）：全部 local-only ──────────────────────────
+ * 远程页没有卡片窗，也没有托盘——这两个查询对它一律 FORBIDDEN，
+ * `enabled` 直接挡住，而不是让它失败一次再退化。 */
+
+/** 提醒设置视图（含「稍后」预设标签）。只在打开设置页时拉——别的页面用不到。 */
+export function useReminderSettings(client: AppClient, enabled: boolean) {
+  return useQuery({
+    queryKey: REMINDER_SETTINGS_KEY,
+    queryFn: () => client.request<ReminderSettingsView>('reminders.settings', {}),
+    enabled: enabled && !isRemotePage(),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** 现在挂着「提醒没回应」标记的事项 id。小标跟着它走。 */
+export function useUnansweredReminders(client: AppClient, enabled: boolean) {
+  return useQuery({
+    queryKey: REMINDER_UNANSWERED_KEY,
+    queryFn: () => client.request<string[]>('reminders.unanswered', {}),
+    enabled: enabled && !isRemotePage(),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** reminders.settings 返回的形状（main 端 ReminderService.settings()）。 */
+export interface ReminderSettingsView {
+  renotifyEveryMin: number
+  renotifyMax: number
+  snooze: { kind: 'minutes' | 'todayAt' | 'tomorrowAt'; minutes?: number; hour?: number; minute?: number }[]
+  snoozeLabels: string[]
+  morningOn: boolean
+  morningAt: string
+  osNotify: boolean
 }
 
 /* ── 写 ──────────────────────────────────────────────────────── */
@@ -210,7 +272,14 @@ export interface Actions {
   toggleDone(ids: string[]): void
   setStatus(ids: string[], to: CanonicalStatus): void
   toggleMyDay(ids: string[], today: string): void
-  create(input: { type: Item['type']; text: string; dueAt?: string; myDayDate?: string }): void
+  /** 安排日：设成哪天，`null` = 不安排 */
+  setPlanDate(ids: string[], date: string | null): void
+  /** 归属：工程 / 日常（本地字段，问题只能是工程） */
+  setDomain(ids: string[], domain: 'work' | 'daily'): void
+  /** 延期（阶段 B）：写新截止日（plan 支路连安排日一起）＋ 本地延期记录。 */
+  delay(id: string, args: DelayInput): void
+  create(input: { type: Item['type']; text: string; dueAt?: string; myDayDate?: string },
+         domain?: 'work' | 'daily'): void
   batch(ids: string[], op: BatchOp, arg?: { status?: CanonicalStatus; priority?: Priority }): void
   saveFilter(input: { id?: string; name: string; filter: Filter }): void
   deleteFilter(id: string): void
@@ -288,13 +357,50 @@ export function useActions(
     })
   }, [m])
 
+  const setPlanDate = useCallback((ids: string[], date: string | null) => {
+    m.mutate({
+      method: 'items.setPlanDate', ids, label: '改安排日',
+      params: () => ({ date }),
+      optimistic: it => planDatePatch(it, date ?? undefined),
+    })
+  }, [m])
+
+  const setDomain = useCallback((ids: string[], domain: 'work' | 'daily') => {
+    m.mutate({
+      method: 'items.setDomain', ids, label: '改归属',
+      params: () => ({ domain }),
+      optimistic: it => ({ ...it, domain }),
+    })
+  }, [m])
+
+  const delay = useCallback((id: string, args: DelayInput) => {
+    m.mutate({
+      method: 'items.delay', ids: [id], label: '延期',
+      params: () => ({ ...args }),
+      optimistic: it => delayPatch(it, args),
+    })
+  }, [m])
+
   /* 新建与删除会改变列表的**条数**，不只是改某一条。
    * 乐观地往缓存里插一条假的会带来一堆边界（假 id 怎么办、真 id 回来后怎么换），
    * 而收益只有一次往返的延迟。**先不做乐观，等 main 回来再刷**——
-   * 本机 IPC 的往返是亚毫秒级，看不出来。 */
-  const create = useCallback((input: { type: Item['type']; text: string; dueAt?: string; myDayDate?: string }) => {
-    void mutateRaw('items.create', input, '新建')
-  }, [mutateRaw])
+   * 本机 IPC 的往返是亚毫秒级，看不出来。
+   *
+   * 归属不进 create 参数：归属是 local-only 的，`items.create` 是 remote-allowed——
+   * 给它加参等于让远程也能定归属，所以非工程的在建完之后再补一笔 setDomain（P1 批次 4）。 */
+  const create = useCallback((input: { type: Item['type']; text: string; dueAt?: string; myDayDate?: string },
+                              domain: 'work' | 'daily' = 'work') => {
+    void (async () => {
+      try {
+        const r = await client.mutate<{ item: Item }>('items.create', input)
+        if (domain !== 'work') await client.mutate('items.setDomain', { id: r.item.id, domain })
+      } catch (e) {
+        toast(e instanceof ClientError ? e.message : '新建失败')
+      } finally {
+        void qc.invalidateQueries({ queryKey: ITEMS_KEY })
+      }
+    })()
+  }, [client, qc, toast])
 
   const remove = useCallback((ids: string[]) => {
     void mutateRaw('items.delete', { id: ids[0] }, '删除', ids.slice(1))
@@ -449,7 +555,7 @@ export function useActions(
     toast(`${what}：写路径在阶段 2 实现，当前只通了闭环 / 状态 / 我的一天`)
   }, [toast])
 
-  return { toggleDone, setStatus, toggleMyDay, create, patch, remove,
+  return { toggleDone, setStatus, toggleMyDay, setPlanDate, setDomain, delay, create, patch, remove,
            batch, saveFilter, deleteFilter, exportFile, exportPhotos,
            saveTemplate, applyTemplate, deleteTemplate, notYet, pendingIds }
 }

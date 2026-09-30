@@ -14,10 +14,13 @@
  */
 
 import type {
-  Item, CanonicalStatus, RepeatRule, SyncEvent, TimelineAction,
+  Item, CanonicalStatus, ItemDomain, RepeatRule, SyncEvent, TimelineAction,
 } from '../types.ts'
 import { closable } from '../types.ts'
-import { addDays, addMonths, normalizeReminderInstant } from './date.ts'
+import {
+  addDays, addMonths, businessDateTimeParts, businessReminderInstant,
+  isDateKey, normalizeReminderInstant, parseReminderInstant,
+} from './date.ts'
 
 /** 由 service 注入。domain 自己不产生任何一个。 */
 export interface Env {
@@ -31,8 +34,10 @@ export interface Env {
 export interface ItemChange {
   /** 写回 items 的字段（camelCase，由 mapper 转成列） */
   patch: Partial<Item>
-  /** 时间线一条 */
-  timeline: { action: TimelineAction; content: string }
+  /** 时间线一条。
+   *  `linkBatch`：把这次 edit_log 的批次号写进 timeline.event_id——
+   *  延期记录用它和「截止日改了哪笔」对上（任务单 §3.5）。 */
+  timeline: { action: TimelineAction; content: string; linkBatch?: boolean }
   /**
    * 下行事件（电脑 → 手机）。**空数组 = 纯本地变更，不进发件箱。**
    *
@@ -186,16 +191,133 @@ export function isInMyDay(item: Item, today: string): boolean {
   return item.myDayDate === today
 }
 
-/** 加入 / 移出「我的一天」。纯本地字段，不进发件箱。 */
+/** 加入 / 移出「我的一天」＝安排日设为今天 / 清空（P1 批次 4）。
+ *  委托 setPlanDate：提醒跟着走（同一天的挪、别的日子的不动）同一份规则，
+ *  只把时间线措辞换回「加入/移出」。 */
 export function toggleMyDay(item: Item, env: Env): ItemChange {
-  const on = !isInMyDay(item, env.today)
+  const r = setPlanDate(item, isInMyDay(item, env.today) ? null : env.today, env)
+  return { ...r, timeline: { action: 'note', content: isInMyDay(item, env.today) ? '移出我的一天' : '加入我的一天' } }
+}
+
+/**
+ * 安排日 = 安排在哪天做这件事，由 `my_day_date` 承载；`undefined` 就是「不安排」。
+ * 普通日期语义（P1 批次 4）：可以是未来任何一天，不再次日自动失效。
+ *
+ * 提醒跟着安排日走（任务单 §3.2）：
+ *   · 提醒落在**原安排日**那天的 → 挪到新的一天、钟点不变（remind 是同步字段，
+ *     挪了要进发件箱，和 my_day_date 在同一笔写里走）；
+ *   · 提醒在别的日子的 → 不动（界面负责弹「没跟着挪」的提示）；
+ *   · 改成「不安排」时 → 提醒也不动。
+ */
+export function setPlanDate(item: Item, date: string | null, env: Env): ItemChange {
+  const next = date ?? undefined
+  if (item.myDayDate === next) throw new DomainError('NO_CHANGE', '安排日没变')
+  if (next !== undefined && !isDateKey(next)) throw new DomainError('BAD_FIELD', '安排日必须是真实日期')
+  const patch: Partial<Item> = { myDayDate: next, updatedAtMs: stamp(env.nowMs, item.updatedAtMs) }
+  const outbox: ItemChange['outbox'] = []
+  if (next !== undefined) followReminder(item, next, patch, outbox, env)
   return {
-    patch: {
-      myDayDate: on ? env.today : undefined,
-      updatedAtMs: stamp(env.nowMs, item.updatedAtMs),
-    },
-    timeline: { action: 'note', content: on ? '加入我的一天' : '移出我的一天' },
-    outbox: [],   // 「我的一天」是电脑本地字段，手机端看不到也不该看到
+    patch,
+    timeline: { action: 'note', content: next === undefined ? '改为不安排' : `安排日改为 ${next}` },
+    outbox,
+  }
+}
+
+/** 提醒跟着安排日走（setPlanDate 与 delay 的 plan 支路共用同一份规则）：
+ *  落在**原安排日**那天的提醒挪到新的一天、钟点不变、进发件箱；
+ *  在别的日子的不动。调用方保证 next 是真实日期。 */
+function followReminder(
+  item: Item, next: string, patch: Partial<Item>, outbox: ItemChange['outbox'], env: Env,
+): void {
+  if (!item.remindAt || !item.myDayDate) return
+  const inst = parseReminderInstant(item.remindAt)
+  if (inst === null) return
+  const at = businessDateTimeParts(inst)
+  if (at.date !== item.myDayDate) return
+  const remindAt = businessReminderInstant(next, at.hour, at.minute)
+  if (remindAt === item.remindAt) return   // 新安排日就是提醒本来的日子，白抬版本戳的事不做
+  const remindStamp = stamp(env.nowMs, item.remindUpdatedAtMs)
+  patch.remindAt = remindAt
+  patch.remindUpdatedAtMs = remindStamp
+  outbox.push({ event: 'remind', payload: { remind_at: remindAt, remind_updated_at_ms: remindStamp } })
+}
+
+/** 延期的参数。`trigger` 记来源：
+ *  - `'plan'`：改安排日、新安排日晚于截止日 → 安排日、截止日一起改（新截止日 ≥ 新安排日）
+ *  - `'due'`：截止日往后改或清空 → 只动截止日，安排日留在原处
+ *  `reason` 是快捷选项（「其他」视作没选），`note` 是自由说明。 */
+export interface DelayArgs {
+  trigger: 'plan' | 'due'
+  toDue: string | null
+  planDate?: string | null
+  reason: string | null
+  note: string
+}
+
+/** 延期（P1 批次 4 阶段 B，§3.5）。
+ *
+ *  和普通改截止日的区别在三处，全是**审计口径**：
+ *   1. 必须留一句「为什么」——选了快捷项可以不写正文，选「其他」或没选必须写；
+ *   2. timeline 落一条 `delay`，content 是结构化 JSON（fromDue/toDue/reason/note/trigger），
+ *      手机看不到它——同步只走 due 字段本身；
+ *   3. `linkBatch` 让这条记录和 due_at 的 edit_log 共用批次号，事后能对上。
+ *
+ *  记录（WORK_NOTE）没有截止日，谈不上延期；已闭环的也不再延。 */
+export function delay(item: Item, args: DelayArgs, env: Env): ItemChange {
+  if (item.type === 'WORK_NOTE') throw new DomainError('BAD_FIELD', '记录没有截止日，谈不上延期')
+  if (item.status === 'DONE') throw new DomainError('BAD_FIELD', '已闭环的事项不再延期')
+  if (!item.dueAt) throw new DomainError('BAD_FIELD', '没有截止日，谈不上延期')
+  const note = args.note.trim()
+  if ((!args.reason || args.reason === '其他') && !note)
+    throw new DomainError('BAD_FIELD', '不写原因就得写说明')
+
+  const patch: Partial<Item> = { updatedAtMs: stamp(env.nowMs, item.updatedAtMs) }
+  const outbox: ItemChange['outbox'] = []
+  const dueStamp = stamp(env.nowMs, item.dueUpdatedAtMs)
+  patch.dueUpdatedAtMs = dueStamp
+
+  if (args.trigger === 'plan') {
+    const plan = args.planDate ?? undefined
+    if (plan === undefined) throw new DomainError('BAD_FIELD', '改安排日引起的延期要给出新安排日')
+    if (!isDateKey(plan)) throw new DomainError('BAD_FIELD', '安排日必须是真实日期')
+    if (plan <= item.dueAt) throw new DomainError('BAD_FIELD', '安排日没超过截止日，不算延期')
+    if (args.toDue === null) throw new DomainError('BAD_FIELD', '改安排日引起的延期要定新截止日')
+    if (!isDateKey(args.toDue)) throw new DomainError('BAD_FIELD', '截止日必须是真实日期')
+    if (args.toDue < plan) throw new DomainError('BAD_FIELD', '新截止日不能早于新安排日')
+    patch.dueAt = args.toDue
+    if (item.myDayDate !== plan) patch.myDayDate = plan
+    followReminder(item, plan, patch, outbox, env)
+  } else if (args.trigger === 'due') {
+    if (args.toDue !== null && (!isDateKey(args.toDue) || args.toDue <= item.dueAt))
+      throw new DomainError('BAD_FIELD', '只有往后改或清空截止日才算延期')
+    patch.dueAt = args.toDue ?? undefined
+  } else {
+    throw new DomainError('BAD_FIELD', '未知延期触发方式')
+  }
+
+  outbox.unshift({
+    event: 'due',
+    payload: { due_at: patch.dueAt ?? '', due_updated_at_ms: dueStamp },
+  })
+  const content = JSON.stringify({
+    fromDue: item.dueAt, toDue: args.toDue, reason: args.reason, note, trigger: args.trigger,
+  })
+  return { patch, timeline: { action: 'delay', content, linkBatch: true }, outbox }
+}
+
+/**
+ * 归属：工程 / 日常。纯本地字段——column 在库里、timeline 记一笔，
+ * 但**不进发件箱**：手机没有这个概念，同步不带它走。
+ * 问题一律归工程（库里的列级 CHECK 兜同一条，这里先给出业务错误）。
+ */
+export function setDomain(item: Item, domain: ItemDomain, env: Env): ItemChange {
+  if (item.domain === domain) throw new DomainError('NO_CHANGE', '归属没变')
+  if (domain === 'daily' && item.type === 'SITE_ISSUE')
+    throw new DomainError('BAD_FIELD', '问题一律归工程')
+  return {
+    patch: { domain, updatedAtMs: stamp(env.nowMs, item.updatedAtMs) },
+    timeline: { action: 'note', content: `归属改为${domain === 'work' ? '工程' : '日常'}` },
+    outbox: [],
   }
 }
 
@@ -353,6 +475,10 @@ export function newItem(
     tags: [],
     priority: 'normal',
     myDayDate: input.myDayDate,
+    /* 归属（本地字段，不同步）。本批创建时不开放选择，三类一律「工程」。
+     * 问题无论将来开不开放选择都只能是工程——库里的列级 CHECK 兜同一条，
+     * 以后给 input 加归属时，SITE_ISSUE 仍须强制成 'work'。 */
+    domain: 'work',
     timeline: [],
   }
 

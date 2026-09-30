@@ -213,8 +213,24 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
     const LOCAL_ONLY = [
       /* 「写到指定路径」一律不给远程（`01-架构` §10.5.6）。 */
       'backup.openDirectory', 'backup.run', 'backup.status',
+      /* 随手记（P1 批次 7）整套 local-only：快捷键、小窗状态都是本机的；
+       * `items.createDrafts` 会定归属和安排日——那两样本来就是 local-only 的字段。 */
+      'capture.configure', 'capture.hide', 'capture.record', 'capture.saveState',
+      'capture.settings', 'capture.state',
       'export.save',
+      'items.createDrafts',
+      /* 安排日（my_day_date）与归属（domain）都是电脑本地概念：
+       * 手机没有这两样，同步协议里也没有它们。
+       * 不进 patch、单开 local-only 方法，就是为了让远程根本够不着（P1 批次 4）。
+       * 延期记录同理：手机只看到新截止日，记录本身是本地审计（阶段 B）。 */
+      'items.delay', 'items.delays',
+      /* `items.search` 搜时间线——时间线是本地审计数据，不对远程开放（批次 5）。 */
+      'items.search', 'items.setDomain', 'items.setPlanDate',
       'photos.export',
+      /* 提醒（P1 批次 6）整套 local-only：设置是本机的、卡片动作是本机的、
+       * 「没回应」标记也是本机的——手机上没有这套东西，同步协议里也没有。 */
+      'reminders.act', 'reminders.clearUnanswered', 'reminders.configure',
+      'reminders.settings', 'reminders.state', 'reminders.unanswered',
       /* 远程开关与口令。比 sync 三件套更硬：
        * 让远程能调它，等于让拿到一个会话的人把端口永久打开。 */
       'remote.configure', 'remote.status',

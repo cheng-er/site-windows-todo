@@ -1,19 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
-import type { CanonicalStatus, Item, IssueCategory, Severity } from '../types'
+import type { CanonicalStatus, Item, IssueCategory, ItemDomain, Severity } from '../types'
 import type { ItemPatch } from '@core/domain/item.ts'
-import { formatBusinessDateTime } from '@core/domain/date.ts'
+import { businessDateTimeParts } from '@core/domain/date.ts'
 import { ISSUE_CATEGORIES, SEVERITY_LABEL, STATUS_LABEL, TYPE_LABEL, closable } from '../types'
-import { isInMyDay, repeatLabel } from '../lib/item'
-import { IconCheck } from './icons'
+import { DOMAIN_LABEL, delayOf, doneWord, isDelayDue, md, planLabel, repeatLabel, type DelayRecord } from '../lib/item'
+import { addDays, dayLabel, stampLabel, today } from '../lib/date'
+import { Icon, IconCheck } from './icons'
 import { CompletionButton, type CompletionHandle } from './CompletionButton'
 import { Popover, ConfirmDialog } from './Popover'
-import { DatePicker, RepeatPicker, RemindPicker, dueLabel, remindLabel } from './pickers'
+import { DatePicker, PlanPicker, RepeatPicker, RemindPicker, dueLabel, remindLabel } from './pickers'
 import { PhotoThumb } from './PhotoImage'
 import { isComposing } from '../lib/ime'
 
-type PickerKind = 'due' | 'repeat' | 'remind'
+type PickerKind = 'due' | 'repeat' | 'remind' | 'plan'
 
-const stamp = formatBusinessDateTime
+/** 时间戳统一写成 `9/29 19:45`，跨年带年份（修复单 6-1） */
+const stamp = (ms: number): string => {
+  const p = businessDateTimeParts(ms)
+  return stampLabel(p.date, p.hour, p.minute)
+}
 
 /**
  * 文本框的本地草稿 —— **不要逐键写库**。
@@ -150,19 +155,28 @@ function useDraft(
 }
 
 export function DetailPane({
-  item, onPatch, onToggle, onStatus, onToggleMyDay, onDelete, onOpenPhoto, onClose, drafts,
+  item, onPatch, onToggle, onStatus, onPlanDate, onDomain, onDelay, onDelete, onOpenPhoto, onClose, drafts, delays = [],
+  unanswered = false,
 }: {
   item: Item | null
   onPatch: (patch: ItemPatch, label: string) => Promise<boolean>
   onToggle: () => void
   onStatus: (s: CanonicalStatus) => void
-  onToggleMyDay: () => void
+  /** 改安排日；null = 不安排 */
+  onPlanDate: (d: string | null) => void
+  onDomain: (d: ItemDomain) => void
+  /** 截止日往后改或清空 → 走延期弹窗（§3.5）。不传 = 本地不拦（远程页没有延期记录）。 */
+  onDelay?: (newDue: string | null) => void
   onDelete: () => void
   onOpenPhoto: (i: number) => void
   onClose: () => void
   /** 失败草稿存档（会话级，按 `id:字段` 隔离）。归 App 持有——
    *  关掉详情、切条目都不该把它弄丢。 */
   drafts: DraftStore
+  /** 这条的延期记录（新→旧序），来自 `items.delays` */
+  delays?: { atMs: number; rec: DelayRecord }[]
+  /** 「提醒没回应」标记（批次 6）：提醒行尾挂琥珀小字 */
+  unanswered?: boolean
 }) {
   /* 无选中时整块不渲染——M1 之后详情栏跟随选中态，不再常驻占位。 */
   if (!item) return null
@@ -171,8 +185,9 @@ export function DetailPane({
     <section className="detailpane" aria-label="详情">
       {/* 顶条不参与 remount：类型标签 + 关闭按钮是稳定的，不该跟着切换动一次。 */}
       <div className="detail-head">
-        <span className="tag-chip">{TYPE_LABEL[item.type]}</span>
-        <button className="detail-close" onClick={onClose} aria-label="关闭详情" title="关闭详情（Esc）">✕</button>
+        {/* 面包屑（v3 .dp-top，修复单 5-4）：归属 › 类型 */}
+        <span className="crumb">{DOMAIN_LABEL[item.domain ?? 'work']}<Icon name="chev" size="xs" />{TYPE_LABEL[item.type]}</span>
+        <button className="detail-close" onClick={onClose} aria-label="关闭详情" title="关闭详情（Esc）"><Icon name="x" size="s" /></button>
       </div>
       {/* key=item.id：换一条就重挂整棵子树——
           草稿、弹层、确认框全部按条目归零，物理上杜绝「上一条的草稿写进这一条」。 */}
@@ -182,27 +197,54 @@ export function DetailPane({
         onPatch={onPatch}
         onToggle={onToggle}
         onStatus={onStatus}
-        onToggleMyDay={onToggleMyDay}
+        onPlanDate={onPlanDate}
+        onDomain={onDomain}
+        onDelay={onDelay}
         onDelete={onDelete}
         onOpenPhoto={onOpenPhoto}
         drafts={drafts}
+        delays={delays}
+        unanswered={unanswered}
       />
     </section>
   )
 }
 
-/** 详情主体。M2 的层次：标题与主操作 → 正文（备注/照片）→ 重要属性 → 次要属性 → 操作记录。 */
+/** 延期记录的时间尾巴：`今天 17:40 写的`。 */
+function delayWhen(atMs: number): string {
+  const p = businessDateTimeParts(atMs)
+  const hm = `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`
+  const t = today()
+  const day = p.date === t ? '今天' : p.date === addDays(t, -1) ? '昨天' : md(p.date)
+  return `${day} ${hm} 写的`
+}
+
+/** 操作记录里 delay 条目的人话——content 是结构化 JSON，不原样摆。 */
+function timelineText(action: string, content: string): string {
+  if (action !== 'delay') return content
+  const r = delayOf(content)
+  if (!r) return '延期'
+  return `延期：截止 ${md(r.fromDue)} → ${r.toDue ? md(r.toDue) : '不设截止'}`
+}
+
+/** 详情主体：标题、细线属性行、无框小节、底栏。 */
 function DetailItem({
-  item, onPatch, onToggle, onStatus, onToggleMyDay, onDelete, onOpenPhoto, drafts,
+  item, onPatch, onToggle, onStatus, onPlanDate, onDomain, onDelay, onDelete, onOpenPhoto, drafts, delays,
+  unanswered = false,
 }: {
   item: Item
   onPatch: (patch: ItemPatch, label: string) => Promise<boolean>
   onToggle: () => void
   onStatus: (s: CanonicalStatus) => void
-  onToggleMyDay: () => void
+  onPlanDate: (d: string | null) => void
+  onDomain: (d: ItemDomain) => void
+  onDelay?: (newDue: string | null) => void
   onDelete: () => void
   onOpenPhoto: (i: number) => void
   drafts: DraftStore
+  delays: { atMs: number; rec: DelayRecord }[]
+  /** 「提醒没回应」标记（批次 6）：提醒行尾挂琥珀小字 */
+  unanswered?: boolean
 }) {
   const [picker, setPicker] = useState<{ kind: PickerKind; rect: DOMRect } | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -230,7 +272,7 @@ function DetailItem({
     onPatch({ steps: [...(item.steps ?? []), { id: `s${Date.now()}`, text: t, done: false }] }, '添加步骤')
   }
 
-  /* 「更多属性」有没有东西可放——没有就整张卡不渲染，不留一张只有一个字段的孤卡 */
+  /* 记录没有待办属性；其余事项保留原有的优先级、重复和日期操作。 */
   const hasMore = !isNote || item.type === 'WORK_TASK'
 
   return (
@@ -238,10 +280,10 @@ function DetailItem({
       <div className="detail-scroll motion-detail-enter">
 
         {/* ── 标题与主操作 ── */}
-        <div className="card detail-hero">
+        <div className="detail-hero">
           <div className={`detail-title${done ? ' done' : ''}`}>
             {!isNote && (
-              <CompletionButton ref={completionRef} done={done} onToggle={onToggle} />
+              <CompletionButton ref={completionRef} done={done} onToggle={onToggle} word={doneWord(item.type)} />
             )}
             <textarea
               value={title.value}
@@ -260,80 +302,35 @@ function DetailItem({
               aria-label="标题"
             />
           </div>
-
-          {item.type === 'WORK_TASK' && (
-            <>
-              {(item.steps ?? []).map(s => (
-                <div key={s.id} className={`step-row${s.done ? ' done' : ''}`}>
-                  <button className={`step-box${s.done ? ' on' : ''}`}
-                    onClick={() => setStep(s.id, { done: !s.done })}
-                    aria-label={s.done ? '取消完成' : '完成这一步'}>
-                    <IconCheck />
-                  </button>
-                  <span>{s.text}</span>
-                </div>
-              ))}
-              <div className="step-row">
-                <span className="step-box add" aria-hidden="true" />
-                <input
-                  placeholder="添加步骤"
-                  onKeyDown={e => {
-                    // 组词中的 Enter 是选字，不是「添加步骤」
-                    if (e.key === 'Enter' && !isComposing(e)) { addStep(e.currentTarget.value); e.currentTarget.value = '' }
-                  }}
-                  aria-label="添加步骤"
-                />
-              </div>
-            </>
-          )}
         </div>
-
-        {/* ── 正文：备注独立成区，不混进属性行 ── */}
-        <div className="card">
-          <div className="card-row card-note-head">
-            <span className="k">备注</span>
-            {note.pending && <span className="draft-pending">未保存</span>}
-          </div>
-          <textarea className="note-area" value={note.value}
-            placeholder="添加备注"
-            onFocus={note.onFocus}
-            onChange={e => note.onChange(e.target.value)}
-            /* Esc：放弃这次编辑并停在这一层——不穿透去关详情 */
-            onKeyDown={e => {
-              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); note.cancel(); e.currentTarget.blur() }
-            }}
-            onBlur={note.onBlur} />
-        </div>
-
-        {/* ── 照片：有就属于主内容区 ── */}
-        {item.photos.length > 0 && (
-          <div className="card">
-            <div className="card-row" style={{ borderBottom: 0, paddingBottom: 0 }}>
-              <span className="k">照片</span>
-              <span className="v num" style={{ color: 'var(--text-3)', fontSize: 'var(--fs-xs)' }}>
-                {item.photos.length} 张
+        {/* ── 属性：原有字段与操作均保留，按 v3 细线分行 ── */}
+        <div className="props">
+          {/* 归属：问题锁死在工程——`items.setDomain` 在 domain 层就拒掉，
+              界面上不给假入口，旁边写明为什么 */}
+          {item.type === 'SITE_ISSUE' ? (
+            <div className="pr">
+              <Icon name="layout" size="s" /><span className="k">归属</span>
+              <span className="v">工程<span className="hint"> · 问题一律归工程</span></span>
+            </div>
+          ) : (
+            <div className="pr">
+              <Icon name="layout" size="s" /><span className="k">归属</span>
+              <span className="v segment">
+                {(['work', 'daily'] as ItemDomain[]).map(d => (
+                  <button key={d} aria-pressed={(item.domain ?? 'work') === d}
+                    onClick={() => onDomain(d)}>{DOMAIN_LABEL[d]}</button>
+                ))}
               </span>
             </div>
-            <div className="photo-grid">
-              {item.photos.map((refPath, i) => (
-                <button key={i} className="thumb photo-thumb-button" aria-label={`查看第 ${i + 1} 张照片`}
-                  onClick={() => onOpenPhoto(i)}>
-                  <PhotoThumb key={`${item.id}:${refPath}:${i}`} itemId={item.id} refPath={refPath} index={i} alt={`第 ${i + 1} 张照片`} />
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+          )}
 
-        {/* ── 重要属性：状态、截止、提醒这类每天都动的 ── */}
-        <div className="card">
           {!isNote && (
-            <div className="card-row">
-              <span className="k">状态</span>
+            <div className="pr">
+              <Icon name="check" size="s" /><span className="k">状态</span>
               <span className="v segment">
                 {(['OPEN', 'FOLLOW_UP', 'DONE'] as CanonicalStatus[]).map(s => (
                   <button key={s} aria-pressed={item.status === s} onClick={() => { completionRef.current?.cancelPending(); onStatus(s) }}>
-                    {STATUS_LABEL[s]}
+                    {s === 'DONE' ? `已${doneWord(item.type)}` : STATUS_LABEL[s]}
                   </button>
                 ))}
               </span>
@@ -342,8 +339,8 @@ function DetailItem({
 
           {item.type === 'SITE_ISSUE' && (
             <>
-              <div className="card-row">
-                <span className="k">分类</span>
+              <div className="pr">
+                <Icon name="all" size="s" /><span className="k">分类</span>
                 <span className="v segment">
                   {ISSUE_CATEGORIES.map(c => (
                     <button key={c} aria-pressed={item.category === c}
@@ -351,13 +348,13 @@ function DetailItem({
                   ))}
                 </span>
               </div>
-              <div className="card-row">
-                <span className="k">严重度</span>
+              <div className="pr">
+                <Icon name="warn" size="s" /><span className="k">严重度</span>
                 <span className="v segment">
                   {(['high', 'mid', 'low'] as Severity[]).map(s => (
                     <button key={s} aria-pressed={item.severity === s}
                       onClick={() => onPatch({ severity: s }, '修改严重度')}>
-                      <span className={`sev-dot ${s}`} style={{ display: 'inline-block', marginRight: 5 }} />
+                      <span className={`sev-dot ${s}`} />
                       {SEVERITY_LABEL[s]}
                     </button>
                   ))}
@@ -368,51 +365,52 @@ function DetailItem({
 
           {!isNote && (
             <>
-              <button className="card-row" onClick={open('due')}>
-                <span className="k">截止</span>
+              <button className="pr" onClick={open('due')}>
+                <Icon name="due" size="s" /><span className="k">截止</span>
                 <span className={`v${item.dueAt ? '' : ' placeholder'}`}>{dueLabel(item.dueAt)}</span>
               </button>
 
-              <button className="card-row" onClick={open('remind')}>
-                <span className="k">提醒</span>
-                <span className={`v${item.remindAt ? '' : ' placeholder'}`}>{remindLabel(item.remindAt)}</span>
+              <button className="pr" onClick={open('remind')}>
+                <Icon name="bell" size="s" /><span className="k">提醒</span>
+                <span className={`v${item.remindAt ? '' : ' placeholder'}`}>
+                  {remindLabel(item.remindAt)}
+                  {unanswered && <span className="mark-unans">提醒没回应</span>}
+                </span>
               </button>
 
-              <button className="card-row" onClick={onToggleMyDay}>
-                <span className="k">我的一天</span>
-                <span className={`v${isInMyDay(item) ? '' : ' placeholder'}`}>
-                  {isInMyDay(item) ? '已加入 · 点此移出' : '加到我的一天'}
+              <button className="pr" onClick={open('plan')}>
+                <Icon name="sun" size="s" /><span className="k">安排日</span>
+                <span className={`v${item.myDayDate ? '' : ' placeholder'}`}>
+                  {planLabel(item.myDayDate) ?? '没安排'}
                 </span>
               </button>
             </>
           )}
 
           {isNote && (
-            <div className="card-row">
-              <span className="k">日期</span>
-              <span className="v num">{item.businessDate.replace(/-/g, '/')}</span>
+            <div className="pr">
+              <Icon name="cal" size="s" /><span className="k">日期</span>
+              <span className="v num">{dayLabel(item.businessDate)}</span>
             </div>
           )}
-        </div>
-
-        {/* ── 更多属性：优先级、重复这类偶尔才动的，视觉退一档 ── */}
-        {hasMore && (
-          <div className="card card-more">
+          {/* ── 其余属性原样保留 ── */}
+          {hasMore && (
+            <>
             {!isNote && (
-              <div className="card-row">
-                <span className="k">优先级</span>
+              <div className="pr">
+                <Icon name="flag" size="s" /><span className="k">优先级</span>
                 <span className="v segment">
                   <button aria-pressed={item.priority !== 'high'}
                     onClick={() => onPatch({ priority: 'normal' }, '修改优先级')}>普通</button>
                   <button aria-pressed={item.priority === 'high'}
-                    onClick={() => onPatch({ priority: 'high' }, '修改优先级')}>⚑ 高</button>
+                    onClick={() => onPatch({ priority: 'high' }, '修改优先级')}><Icon name="flagF" size="xs" />高</button>
                 </span>
               </div>
             )}
 
             {item.type === 'WORK_TASK' && (
-              <button className="card-row" onClick={open('repeat')}>
-                <span className="k">重复</span>
+              <button className="pr" onClick={open('repeat')}>
+                <Icon name="repeat" size="s" /><span className="k">重复</span>
                 <span className={`v${item.repeat ? '' : ' placeholder'}`}>
                   {item.repeat ? repeatLabel(item.repeat) : '不重复'}
                 </span>
@@ -420,22 +418,92 @@ function DetailItem({
             )}
 
             {!isNote && (
-              <div className="card-row">
-                <span className="k">日期</span>
-                <span className="v num">{item.businessDate.replace(/-/g, '/')}</span>
+              <div className="pr">
+                <Icon name="cal" size="s" /><span className="k">日期</span>
+                <span className="v num">{dayLabel(item.businessDate)}</span>
               </div>
             )}
-          </div>
+            </>
+          )}
+        </div>
+
+        <section className="dsec">
+          <h4>备注{note.pending && <span className="draft-pending">未保存</span>}</h4>
+          <textarea className="note-area" value={note.value}
+            placeholder="添加备注"
+            onFocus={note.onFocus}
+            onChange={e => note.onChange(e.target.value)}
+            /* Esc：放弃这次编辑并停在这一层——不穿透去关详情 */
+            onKeyDown={e => {
+              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); note.cancel(); e.currentTarget.blur() }
+            }}
+            onBlur={note.onBlur} />
+        </section>
+
+        {item.type === 'WORK_TASK' && (
+          <section className="dsec">
+            <h4>步骤<small className="num">{(item.steps ?? []).filter(s => s.done).length}/{item.steps?.length ?? 0}</small></h4>
+            {(item.steps ?? []).map(s => (
+              <div key={s.id} className={`step-row${s.done ? ' done' : ''}`}>
+                <button className={`step-box${s.done ? ' on' : ''}`}
+                  onClick={() => setStep(s.id, { done: !s.done })}
+                  aria-label={s.done ? '取消完成' : '完成这一步'}>
+                  <IconCheck />
+                </button>
+                <span>{s.text}</span>
+              </div>
+            ))}
+            <div className="step-row">
+              <span className="step-add" aria-hidden="true"><Icon name="plus" size="xs" /></span>
+              <input
+                placeholder="添加步骤"
+                onKeyDown={e => {
+                  // 组词中的 Enter 是选字，不是「添加步骤」
+                  if (e.key === 'Enter' && !isComposing(e)) { addStep(e.currentTarget.value); e.currentTarget.value = '' }
+                }}
+                aria-label="添加步骤"
+              />
+            </div>
+          </section>
+        )}
+
+        {item.photos.length > 0 && (
+          <section className="dsec">
+            <h4>照片<small className="num">{item.photos.length} 张</small></h4>
+            <div className="photo-grid">
+              {item.photos.map((refPath, i) => (
+                <button key={i} className="thumb photo-thumb-button" aria-label={`查看第 ${i + 1} 张照片`}
+                  onClick={() => onOpenPhoto(i)}>
+                  <PhotoThumb key={`${item.id}:${refPath}:${i}`} itemId={item.id} refPath={refPath} index={i} alt={`第 ${i + 1} 张照片`} />
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ── 延期记录（§3.5）：延期说明只在这台电脑上，手机只看到新截止日。 ── */}
+        {!isNote && delays.length > 0 && (
+          <section className="dsec">
+            <h4>延期记录<small className="num">{delays.length} 次</small></h4>
+            {delays.map(d => (
+              <div className="dly" key={d.atMs}>
+                <b>截止 {md(d.rec.fromDue)} → {d.rec.toDue ? md(d.rec.toDue) : '不设截止'}</b>
+                <span>{d.rec.reason}{d.rec.reason && d.rec.note ? '：' : ''}{d.rec.note}</span>
+                <span />
+                <span className="dly-at num">{delayWhen(d.atMs)}</span>
+              </div>
+            ))}
+          </section>
         )}
 
         {/* ── 操作记录：默认收拢，审计信息不该日常占位。
              原生 details/summary 自带键盘开关与展开态，不必再造一套。 ── */}
-        <details className="card card-log">
-          <summary className="card-log-head">操作记录</summary>
+        <details className="dsec detail-log">
+          <summary>操作记录</summary>
           {[...item.timeline].reverse().slice(0, 6).map(t => (
             <div key={t.id} className="timeline-entry">
               <time>{stamp(t.atMs)}</time>
-              <span>{t.content}</span>
+              <span>{timelineText(t.action, t.content)}</span>
             </div>
           ))}
         </details>
@@ -444,15 +512,25 @@ function DetailItem({
       <div className="detail-foot">
         <span className="num">创建于 {stamp(item.createdAtMs)}</span>
         {(title.pending || note.pending) && <span className="draft-pending">有未保存的修改</span>}
-        <button className="danger" onClick={() => setConfirming(true)} aria-label="删除">🗑 删除</button>
+        {/* v3 .dp-foot：红色文字按钮（修复单 1-4、14-4） */}
+        <button className="b ghost warn" onClick={() => setConfirming(true)} aria-label="删除"><Icon name="trash" size="xs" />删除</button>
       </div>
 
       {picker?.kind === 'due' && (
         <Popover anchor={picker.rect} onClose={close}>
           <DatePicker
             value={item.dueAt}
-            onPick={d => { onPatch({ dueAt: d }, '修改截止'); close() }}
-            onClear={() => { onPatch({ dueAt: null }, '清除截止'); close() }}
+            /* 往后改或清空都算延期——进延期弹窗写说明；提前、不变走普通 patch */
+            onPick={d => {
+              close()
+              if (onDelay && isDelayDue(item, d)) onDelay(d)
+              else void onPatch({ dueAt: d }, '修改截止')
+            }}
+            onClear={() => {
+              close()
+              if (onDelay && item.dueAt) onDelay(null)
+              else void onPatch({ dueAt: null }, '清除截止')
+            }}
           />
         </Popover>
       )}
@@ -472,6 +550,16 @@ function DetailItem({
             value={item.remindAt}
             onPick={iso => { onPatch({ remindAt: iso }, '修改提醒'); close() }}
             onClear={() => { onPatch({ remindAt: null }, '清除提醒'); close() }}
+          />
+        </Popover>
+      )}
+
+      {picker?.kind === 'plan' && (
+        <Popover anchor={picker.rect} onClose={close}>
+          <PlanPicker
+            value={item.myDayDate}
+            dueAt={item.dueAt}
+            onPick={d => { onPlanDate(d); close() }}
           />
         </Popover>
       )}

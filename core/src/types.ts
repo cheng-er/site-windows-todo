@@ -22,6 +22,10 @@ export type Severity = 'high' | 'mid' | 'low'
 /** 优先级：电脑本地字段，不同步 */
 export type Priority = 'high' | 'normal'
 
+/** 归属：'work' 工程 / 'daily' 日常。电脑本地字段，不同步（schema v2 起）。
+ *  问题（SITE_ISSUE）一律是 'work'，库里的列级 CHECK 兜底。 */
+export type ItemDomain = 'work' | 'daily'
+
 /** 重复规则：规则本身不同步，但它推进出的 due 会作为 due 事件下行 */
 export type RepeatRule =
   | { kind: 'daily' }
@@ -37,8 +41,9 @@ export interface Step {
 }
 
 /** 时间线动作。**必须与 `core/schema/001-init.sql` 的 timeline.action 注释一致。**
- *  原型漏了 'remind'（schema 认这个值），2026-08-22 补上。 */
-export type TimelineAction = 'create' | 'status' | 'note' | 'append_photo' | 'due' | 'remind'
+ *  原型漏了 'remind'（schema 认这个值），2026-08-22 补上；
+ *  'delay' 是 P1 批次 4 阶段 B 的延期记录（本地审计，不同步）。 */
+export type TimelineAction = 'create' | 'status' | 'note' | 'append_photo' | 'due' | 'remind' | 'delay'
 
 export interface TimelineEntry {
   id: string
@@ -100,6 +105,8 @@ export interface Item {
   tags: string[]
   /** 加进「我的一天」的那一天；次日自动失效 */
   myDayDate?: string
+  /** 归属：工程 / 日常。本批只读，创建与修改都还不开放选择。 */
+  domain: ItemDomain
 
   timeline: TimelineEntry[]
 }
@@ -167,3 +174,97 @@ export interface SavedFilter {
 
 /** 批量操作。**只有这四种**——它们对应界面上那四个按钮，不做通用批量。 */
 export type BatchOp = 'status' | 'priority' | 'myDay' | 'delete'
+
+/* ── 找回页搜索（P1 批次 5）───────────────────────────────────
+ * `items.search` 的参数与返回。这条是 local-only：时间线是本地审计数据，
+ * 不该从远程（阶段 4 浏览器）翻得到。
+ * 口径和 `items.list({search})` 无关——那条只搜标题/备注/标签，
+ * 是给远程列表筛选用的旧口径；这条搜五处。 */
+
+/** 命中位置 */
+export type SearchField = 'title' | 'step' | 'note' | 'tag' | 'timeline'
+
+/** 一条命中：事项 + 命中在哪个位置 + 命中的那一句 */
+export interface SearchHit {
+  /** 事项本体；timeline 一律为空数组——每条命中只带片段，不背整条时间线 */
+  item: Item
+  field: SearchField
+  /** 命中句的片段，≤80 字，截断处带 … */
+  snippet: string
+  /** 时间线命中时给条目的 atMs，meta 行要显示它发生在哪天 */
+  atMs?: number
+}
+
+/** 时间范围：'all' 不限 · '7d' 近 7 天 · '30d' 近 30 天。
+ *  筛的是**命中的位置**的日期——一条近 7 天动过的旧事项照样能命中。 */
+export type SearchSince = 'all' | '7d' | '30d'
+
+export interface SearchParams {
+  q: string
+  /** 'work' | 'daily' | 'all' */
+  domain: ItemDomain | 'all'
+  types?: CanonicalType[]
+  since?: SearchSince
+  /** 默认不含已闭环 */
+  includeDone?: boolean
+}
+
+export interface SearchResult {
+  hits: SearchHit[]
+  /** 另一边归属的命中**事项**数（同一条多位置命中算一件）；domain='all' 时恒 0 */
+  otherCount: number
+}
+
+/* ── 随手记（P1 批次 7）────────────────────────────────────────
+ * 小窗识别出草稿、用户确认后，勾选的几条经 `items.createDrafts`
+ * 在**一个事务**里建好。归属、安排日都是电脑本地字段，所以这条方法 local-only。 */
+
+/** 一条要保存的草稿。日期一律 YYYY-MM-DD，提醒是业务时刻（见 domain/date.ts）。 */
+export interface CaptureDraftInput {
+  type: CanonicalType
+  text: string
+  /** 问题必填；其余两类不传 */
+  category?: IssueCategory
+  /** 问题只能是 'work'——违反就整批失败，不悄悄改 */
+  domain: ItemDomain
+  planDate?: string | null
+  dueAt?: string | null
+  remindAt?: string | null
+  /** 记录的日期（业务日）。不传 = 今天 */
+  businessDate?: string
+}
+
+/** 小窗没保存的字和草稿（不透明 JSON，形状归小窗管）。main 读写它；
+ *  **items.createDrafts 在建事项的同一个事务里删掉它**（r2 F1：保存成功 = 暂存已清，不靠界面）。 */
+export const META_CAPTURE_STATE = 'capture_state'
+/** 已经提交过的草稿批次 ID（JSON 数组，只留最近 CAPTURE_BATCHES_KEEP 个）。同一批再来什么都不写。 */
+export const META_CAPTURE_BATCHES = 'capture_batches'
+export const CAPTURE_BATCHES_KEEP = 200
+
+/** 首次启动依次试的默认唤起快捷键（任务单 §3.1），用第一个注册成功的。 */
+export const CAPTURE_DEFAULT_SHORTCUTS = [
+  'Ctrl+Alt+Space', 'Ctrl+Shift+Space', 'Ctrl+Alt+J', 'Ctrl+Alt+K',
+] as const
+
+/** 录制时认的普通键：字母、数字、F1～F24、空格。 */
+const CAPTURE_KEY = /^(?:[A-Z]|[0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Space)$/
+const CAPTURE_MODS = ['Ctrl', 'Alt', 'Shift'] as const
+
+/**
+ * 唤起快捷键的格式规矩——**录制界面和 main 注册前共用这一处**。
+ * 必须带 Ctrl 或 Alt，再加一个普通键；修饰键按 Ctrl、Alt、Shift 的顺序写，不重复。
+ * 合格返回 null，不合格返回给人看的原因。
+ */
+export function captureShortcutProblem(accel: string): string | null {
+  const parts = accel.split('+')
+  const key = parts.pop() ?? ''
+  if (!CAPTURE_KEY.test(key)) return '要按一个字母、数字、F1～F24 或空格作为最后一个键'
+  let last = -1
+  for (const m of parts) {
+    const i = (CAPTURE_MODS as readonly string[]).indexOf(m)
+    if (i <= last) return '组合键写法不对'
+    last = i
+  }
+  if (!parts.includes('Ctrl') && !parts.includes('Alt')) return '必须带 Ctrl 或 Alt，不然打字时会误触发'
+  return null
+}

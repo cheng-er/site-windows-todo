@@ -18,6 +18,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync, existsSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const argv = process.argv.slice(2)
 const SOAK = argv.includes('--soak')
@@ -33,7 +34,9 @@ if (existsSync(NEW_PATH)) {
   process.exit(2)
 }
 
-const SCHEMA = resolve(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '../schema/001-init.sql')
+/* 用 fileURLToPath，不用 `new URL(import.meta.url).pathname`：后者是百分号编码的，
+ * 项目放在含中文字符的路径下时会找不到建表脚本。写法与 build/seed-fixture.mjs 一致。 */
+const SCHEMA = resolve(dirname(fileURLToPath(import.meta.url)), '../schema/001-init.sql')
 
 /* ════════════════════════════════════════════════════════════
  * 映射表 —— 全部来自对旧库 96 条真实数据的普查，不是猜的

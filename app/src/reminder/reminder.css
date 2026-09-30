@@ -1,0 +1,95 @@
+/* 提醒卡片窗样式（P1 批次 6）
+ *
+ * 数值照抄 `设计\渲染稿\v3-全套.html` 的 .rc / .later / .mrow / .nrow / .rsec 段
+ * （原稿在 .v3 选择器下，这里去掉前缀——这页只有卡片一个东西）。
+ * 令牌全部来自 tokens.css（main.tsx 里先引了它）。
+ *
+ * **body margin = 卡片窗的透明出血**：窗口比卡片大一圈 12px，圆角与投影画在出血里。
+ * 必须与 main/src/reminder-service.ts 的 CARD_BLEED 同步改。
+ */
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: auto; }
+body {
+  margin: 12px;
+  background: transparent;
+  color: var(--ink);
+  font: 15px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+/* 复位只取元素级优先级（:where 不计分）——公共按钮 .b（controls.css）要压得过它 */
+:where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* 图标尺寸、按键提示、按钮（.b）在 controls.css，与主窗口同一份（打磨 G8）。
+ * 守卫期（弹出 / 得焦后 600ms，r2-D5）所有按钮 disabled 防误触：这 0.6 秒不压暗，
+ * 否则每次弹卡整张卡都要闪一下；按不动靠 disabled 本身和指针保证，外观保持原样。 */
+.rc .b:disabled, .rc button:disabled { opacity: 1; cursor: default; }
+
+.c { height: 22px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: 999px;
+  font-size: 12.5px; color: var(--ink2); background: var(--chip); white-space: nowrap; flex: none; }
+.c.red { color: var(--red); background: var(--redbg); }
+.c.amber { color: var(--amber); background: var(--amberbg); }
+.c.green { color: var(--green); background: var(--greenbg); }
+
+.acts { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+/* 按钮区的两种摆法（原来是内联样式）：主操作在前的 .lead，收尾靠右的 .end；提示字靠左顶开 */
+.acts.lead { margin-top: 16px; }
+.acts.end { justify-content: flex-end; margin-top: 16px; }
+.acts .focus-hint { margin-right: auto; }
+.grow { flex: 1; }
+.mnote { font-size: 13px; line-height: 1.7; color: var(--ink2); }
+.mt { display: flex; gap: 6px; flex: none; }
+.mrows { margin-top: 6px; }
+
+/* ── 卡片 ── */
+/* 投影用装得下 12px 出血的 --float（打磨 G10）：--pop 向下伸出 80px，会被窗口边切成硬边 */
+.rc { width: 100%; padding: 16px 22px 18px; border-radius: 18px; background: var(--sheet);
+  border: 1px solid var(--fline); box-shadow: var(--float); color: var(--ink); font: 15px/1.6 var(--sans); }
+.rc-h { height: 28px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink3); }
+.rc-h .r { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.rc-h .r button { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--ink2);
+  transition: background-color var(--t-fast), color var(--t-fast); }
+.rc-h .r button:hover { background: var(--hover); color: var(--ink); }
+.rc-h .r button:active { background: var(--selbg); }
+.rc .tm { margin-top: 8px; font: 700 34px/1.2 var(--serif); font-variant-numeric: tabular-nums; }
+.rc .tl { margin-top: 4px; font-size: 18px; font-weight: 600; line-height: 1.5; }
+.rc > .mt { margin-top: 10px; flex-wrap: wrap; }
+.rc h3.big { margin-top: 6px; font: 700 26px/1.35 var(--serif); }
+
+.later { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 10px; }
+.later button { height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px; border-radius: 12px; border: 1px solid var(--rule); font-size: 13.5px;
+  font-variant-numeric: tabular-nums; transition: background-color var(--t-fast), border-color var(--t-fast); }
+.later button:hover { background: var(--hover); border-color: var(--dim); }
+.later button:active { background: var(--selbg); }
+
+.rc-f { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding-top: 12px;
+  border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--ink3); }
+.rc-f button.link { margin-left: auto; display: flex; align-items: center; gap: 4px; padding: 2px 4px; margin-right: -4px;
+  border-radius: 6px; color: var(--ink2); white-space: nowrap; transition: background-color var(--t-fast), color var(--t-fast); }
+.rc-f button.link:hover { color: var(--ink); background: var(--hover); }
+.rc-f button.link:active { background: var(--selbg); }
+
+/* 返工 r1：卡片不抢焦点时给的不显眼提示（失焦才出现） */
+.focus-hint { font-size: 12.5px; color: var(--ink3); letter-spacing: .02em; }
+
+/* 错过合并卡的行 */
+.mrow { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.mrow:last-of-type { border-bottom: 0; }
+.mrow .at { width: 50px; flex: none; font: 700 15px/1.3 var(--serif); font-variant-numeric: tabular-nums; }
+.mrow .at small { display: block; font: 400 12px/1.4 var(--sans); color: var(--ink3); }
+.mrow .t { flex: 1; min-width: 0; font-size: 14.5px; }
+.mrow .t .tt { overflow-wrap: anywhere; }
+.mrow .t .c { margin-top: 3px; margin-right: 6px; }
+.mrow .rowops { display: flex; gap: 6px; flex: none; }
+
+/* 早上汇总卡的「之前没做完」节 */
+.rsec { margin-top: 14px; }
+.rsec h5 { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; font-size: 12.5px;
+  font-weight: 400; letter-spacing: .06em; color: var(--ink3); }
+.nrow { min-height: 36px; display: flex; align-items: center; gap: 10px; font-size: 14.5px; }
+.nrow .bx { width: 17px; height: 17px; flex: none; border-radius: 5px; border: 1.5px solid var(--box); }
+.nrow .tx { flex: 0 1 auto; min-width: 0; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nrow .tx.more { color: var(--ink3); }

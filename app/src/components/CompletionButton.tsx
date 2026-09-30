@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { motionDuration, prefersReducedMotion } from '../lib/motion'
 import { IconCheck } from './icons'
+import type { DoneWord } from '../lib/item'
 
 type Intent = 'complete' | 'reopen'
 
@@ -9,7 +10,7 @@ export interface CompletionHandle {
 }
 
 /**
- * 完成圈先把动作说清楚，再让列表移位。
+ * 完成勾选框（v3 .bx：方形 17px、圆角 5，做完了填墨色、打勾）先把动作说清楚，再让列表移位。
  * 数据仍走原来的 onToggle；这里仅持有 140ms 的视觉意图，不复制领域状态。
  */
 export const CompletionButton = forwardRef<CompletionHandle, {
@@ -17,9 +18,11 @@ export const CompletionButton = forwardRef<CompletionHandle, {
   follow?: boolean
   onToggle: () => void
   title?: string
-  /** 列表行里传 -1：整行才是 tab 停靠点，圆圈靠 Enter/菜单/详情触达 */
+  /** 列表行里传 -1：整行才是 tab 停靠点，勾选框靠 Enter/菜单/详情触达 */
   tabIndex?: number
-}>(function CompletionButton({ done, follow = false, onToggle, title, tabIndex }, ref) {
+  /** 叫法（修复单 6-4）：待办说「完成」，问题说「闭环」 */
+  word?: DoneWord
+}>(function CompletionButton({ done, follow = false, onToggle, title, tabIndex, word = '完成' }, ref) {
   const [intent, setIntent] = useState<Intent | null>(null)
   const actionTimer = useRef<number | null>(null)
   const settleTimer = useRef<number | null>(null)
@@ -68,7 +71,7 @@ export const CompletionButton = forwardRef<CompletionHandle, {
   }
 
   const classes = [
-    'row-circle',
+    'row-box',
     follow ? 'follow' : '',
     done ? 'is-done' : '',
     intent === 'complete' ? 'motion-success motion-committing' : '',
@@ -81,10 +84,10 @@ export const CompletionButton = forwardRef<CompletionHandle, {
       className={classes}
       tabIndex={tabIndex}
       onClick={e => { e.stopPropagation(); activate() }}
-      aria-label={done ? '撤销闭环' : '标记完成'}
+      aria-label={done ? `撤销${word}` : `标记${word}`}
       aria-busy={intent !== null || undefined}
       data-motion-state={intent ?? 'idle'}
-      title={title ?? (done ? '撤销闭环' : follow ? '跟进中 · 点击闭环' : '标记完成')}
+      title={title ?? (done ? `撤销${word}` : follow ? `跟进中 · 点击${word}` : `标记${word}`)}
     >
       <IconCheck />
     </button>

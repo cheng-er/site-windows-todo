@@ -34,6 +34,8 @@ export interface ItemRow {
   note: string | null
   my_day_date: string | null
   repeat_rule: string | null
+  /** v2 新增。NOT NULL，取值由列级 CHECK 限定为 'work' / 'daily'。 */
+  domain: string
 }
 
 /** JSON 列解析。**坏数据不抛异常，退化成空**——
@@ -72,6 +74,7 @@ export function rowToItem(r: ItemRow, timeline: TimelineEntry[] = []): Item {
     note: undef(r.note),
     myDayDate: undef(r.my_day_date),
     repeat: r.repeat_rule ? jsonOr<RepeatRule | undefined>(r.repeat_rule, undefined) : undefined,
+    domain: r.domain as Item['domain'],
     timeline,
   }
 }
@@ -101,6 +104,7 @@ export const FIELD_TO_COLUMN: Record<string, string> = {
   note: 'note',
   myDayDate: 'my_day_date',
   repeat: 'repeat_rule',
+  domain: 'domain',
 }
 
 /** 这几个字段在库里是 JSON 文本 */

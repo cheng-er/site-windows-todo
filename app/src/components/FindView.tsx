@@ -1,0 +1,246 @@
+/* 找回页结果区（P1 批次 5）：五处命中、按位置分组、带命中的那句。
+ *
+ * 数据有两条路，语义是同一份（core/service/search.ts）：
+ *   · 本机 / DevPanel → `items.search` RPC（local-only，真库 SQL 预筛）
+ *   · 阶段 4 远程页   → `items.search` 必 FORBIDDEN，退回在已加载的
+ *     items 上跑同一套 searchItemList；远程列表不带时间线，
+ *     时间线命中自动变少——这是口径决定的，不是故障，界面明说。
+ *
+ * 高亮用 React 文本节点拼 <mark>，不走 innerHTML，查询词直接渲也不
+ * 存在注入面。 */
+
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import type { AppClient } from '@core/client.ts'
+import type {
+  CanonicalType, SearchField, SearchHit, SearchParams, SearchResult, SearchSince,
+} from '@core/types.ts'
+import { searchItemList } from '@core/service/search.ts'
+import type { Item } from '../types'
+import { closable, TYPE_LABEL } from '../types'
+import { businessDateTimeParts } from '@core/domain/date.ts'
+import { dueText, today } from '../lib/date'
+import { DOMAIN_LABEL, doneWord, md, type DomainSel } from '../lib/item'
+import { isRemotePage } from '../lib/http-transport'
+import { CompletionButton } from './CompletionButton'
+import { Icon } from './icons'
+import type { MenuAt } from './ItemRow'
+
+const menuAt = (e: React.MouseEvent | React.KeyboardEvent): MenuAt => {
+  if ('clientX' in e && (e.clientX || e.clientY)) return { x: e.clientX, y: e.clientY }
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  return { x: Math.min(r.right - 12, window.innerWidth - 200), y: r.top + r.height / 2 }
+}
+
+/** 把 text 里的 q 拼成 <mark> 节点。React 文本渲染，没有注入面。 */
+function marked(text: string, q: string): React.ReactNode {
+  const ql = q.trim().toLowerCase()
+  if (!ql) return text
+  const low = text.toLowerCase()
+  const out: React.ReactNode[] = []
+  let i = 0, k = 0
+  for (;;) {
+    const j = low.indexOf(ql, i)
+    if (j < 0) { out.push(text.slice(i)); break }
+    if (j > i) out.push(text.slice(i, j))
+    out.push(<mark key={k++}>{text.slice(j, j + ql.length)}</mark>)
+    i = j + ql.length
+  }
+  return out
+}
+
+const FIELD_GROUP: { f: SearchField; label: string }[] = [
+  { f: 'title', label: '标题里' },
+  { f: 'step', label: '步骤里' },
+  { f: 'note', label: '备注里' },
+  { f: 'tag', label: '标签里' },
+  { f: 'timeline', label: '时间线里' },
+]
+
+const TYPE_CHOICES: [CanonicalType | 'all', string][] = [
+  ['all', '全部'], ['WORK_TASK', '待办'], ['SITE_ISSUE', '问题'], ['WORK_NOTE', '记录'],
+]
+const SINCE_CHOICES: [SearchSince, string][] = [
+  ['all', '全部时间'], ['7d', '近 7 天'], ['30d', '近 30 天'],
+]
+
+export function FindView({
+  client, items, stamp, query, domain, onDomain,
+  selectedId, pendingIds, onSelect, onNavigate, onToggle, onMenu,
+}: {
+  client: AppClient
+  /** 已加载的全量事项，给远程回退用 */
+  items: Item[]
+  /** items 数据的版本戳——变了重搜（行上点完成要把命中刷掉） */
+  stamp: number
+  query: string
+  domain: DomainSel
+  onDomain: (d: DomainSel) => void
+  selectedId: string | null
+  pendingIds: Set<string>
+  onSelect: (id: string) => void
+  onNavigate: (id: string) => void
+  onToggle: (id: string) => void
+  onMenu: (id: string, at: MenuAt) => void
+}) {
+  const t = today()
+  const remote = isRemotePage()
+  const [typeF, setTypeF] = useState<CanonicalType | 'all'>('all')
+  const [since, setSince] = useState<SearchSince>('all')
+  const [incDone, setIncDone] = useState(false)
+
+  /* 日常域没有「问题」：筛选项按归属过滤；从工程切到日常时残留的
+     SITE_ISSUE 选择按「全部」生效——入口看不见了，筛选不许静默留着
+     把结果清空（终验 D1）。回到工程时原选择仍在。 */
+  const typeChoices = domain === 'daily'
+    ? TYPE_CHOICES.filter(([v]) => v !== 'SITE_ISSUE') : TYPE_CHOICES
+  const effType = domain === 'daily' && typeF === 'SITE_ISSUE' ? 'all' : typeF
+
+  const q = query.trim()
+  const params: SearchParams = {
+    q, domain,
+    types: effType === 'all' ? undefined : [effType],
+    since, includeDone: incDone,
+  }
+
+  const r = useQuery({
+    queryKey: ['items.search', q, domain, effType, since, incDone, stamp],
+    queryFn: async (): Promise<SearchResult> => {
+      if (remote) return searchItemList(items, params, t)
+      return client.request<SearchResult>('items.search', params)
+    },
+    enabled: q.length > 0,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    placeholderData: prev => prev,
+  })
+  const result: SearchResult = r.data ?? { hits: [], otherCount: 0 }
+  const groups = FIELD_GROUP
+    .map(g => ({ ...g, hits: result.hits.filter(h => h.field === g.f) }))
+    .filter(g => g.hits.length > 0)
+  const itemCount = new Set(result.hits.map(h => h.item.id)).size
+  const other = domain === 'work' ? 'daily' : 'work'
+
+  const lead = (it: Item) => closable(it.type)
+    ? <CompletionButton
+        done={it.status === 'DONE'} follow={it.status === 'FOLLOW_UP'}
+        onToggle={() => onToggle(it.id)} tabIndex={-1}
+        word={doneWord(it.type)} />
+    : <span className="ty" title="记录" role="img" aria-label="记录"><Icon name="rec" size="s" /></span>
+
+  const meta = (h: SearchHit) => {
+    const it = h.item
+    const due = it.dueAt ? dueText(it.dueAt) : null
+    return (
+      <div className="m">
+        {due && <span className={`c num${due.overdue ? ' red' : ''}`}>{due.text}</span>}
+        {domain === 'all' && <span className="c">{DOMAIN_LABEL[it.domain]}</span>}
+        <span>
+          {TYPE_LABEL[it.type]}
+          {h.field === 'timeline' && h.atMs
+            ? ` · 时间线 · ${md(businessDateTimeParts(h.atMs).date)}`
+            : it.businessDate ? ` · ${md(it.businessDate)}` : ''}
+        </span>
+      </div>
+    )
+  }
+
+  const hitRow = (h: SearchHit, idx: number) => {
+    const it = h.item
+    return (
+      <div
+        key={`${it.id}-${h.field}-${idx}`}
+        className={`hit${pendingIds.has(it.id) ? ' pending' : ''}`}
+        data-item-id={it.id}
+        role="option"
+        aria-selected={selectedId === it.id}
+        tabIndex={0}
+        onClick={() => onSelect(it.id)}
+        onContextMenu={e => { e.preventDefault(); onMenu(it.id, menuAt(e)) }}
+        onKeyDown={e => {
+          if (e.target !== e.currentTarget) return
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNavigate(it.id) }
+          if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+            e.preventDefault(); onMenu(it.id, menuAt(e))
+          }
+        }}
+      >
+        {lead(it)}
+        <div className="b0">
+          <div className="t">{marked(it.text, q)}</div>
+          {/* 标题命中的命中句就是标题本身，不重复显示（返工 r1） */}
+          {h.field !== 'title' && <div className="s">{marked(h.snippet, q)}</div>}
+          {meta(h)}
+        </div>
+        <button type="button" className="row-menu" tabIndex={-1}
+          aria-label={`${it.text} 的更多操作`} title="更多操作"
+          onClick={e => { e.stopPropagation(); onMenu(it.id, menuAt(e)) }}>
+          <Icon name="more" size="s" />
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="find-body">
+      {/* 筛选行：类型 chips + 时间 chips + 「包括做完的」开关 */}
+      <div className="find-filters">
+        <span className="ff-lab">类型</span>
+        <span className="r2">
+          {typeChoices.map(([v, label]) => (
+            <button key={v} type="button"
+              className={`ch${effType === v ? ' on' : ''}`}
+              aria-pressed={effType === v}
+              onClick={() => setTypeF(v)}>{label}</button>
+          ))}
+        </span>
+        <span className="ff-lab">时间</span>
+        <span className="r2">
+          {SINCE_CHOICES.map(([v, label]) => (
+            <button key={v} type="button"
+              className={`ch${since === v ? ' on' : ''}`}
+              aria-pressed={since === v}
+              onClick={() => setSince(v)}>{label}</button>
+          ))}
+        </span>
+        <span className="tl">
+          <button type="button" role="switch" aria-checked={incDone}
+            aria-label="包括做完的"
+            className={`tg${incDone ? ' on' : ''}`}
+            onClick={() => setIncDone(v => !v)} />
+          包括做完的
+        </span>
+      </div>
+
+      {!q ? (
+        <p className="rsum find-hint">输入关键字，搜标题、步骤、备注、标签和时间线。Esc 清空。</p>
+      ) : (
+        <>
+          <div className="rsum">
+            <span>{DOMAIN_LABEL[domain]}里 <b className="num">{itemCount}</b> 条 · 标题、步骤、备注、时间线都搜了</span>
+            {domain !== 'all' && result.otherCount > 0 && (
+              <button type="button" className="oside" onClick={() => onDomain(other)}>
+                {DOMAIN_LABEL[other]}里还有 {result.otherCount} 条<Icon name="chev" size="xs" />
+              </button>
+            )}
+          </div>
+          {remote && (
+            <div className="notice">
+              <Icon name="warn" size="s" />
+              <span>这是远程页，时间线在主机上，这里只能搜标题、备注、步骤和标签。</span>
+            </div>
+          )}
+          {groups.length === 0 && !r.isPending && (
+            <div className="empty-state find-empty"><strong>没有命中</strong>换个词试试</div>
+          )}
+          {groups.map(g => (
+            <div key={g.f} role="group" aria-label={`${g.label}命中`}>
+              <div className="hg">{g.label} · {g.hits.length}</div>
+              {g.hits.map(hitRow)}
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  )
+}

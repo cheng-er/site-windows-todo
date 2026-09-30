@@ -2,9 +2,11 @@ import { existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync } 
 import { join, relative, sep } from 'node:path'
 import type { Db } from './db.ts'
 import { openDb } from './db.ts'
+import { EXPECTED_SCHEMA_VERSION } from './open-app-db.ts'
 
 const META_KEY = 'backup_status_v1'
-const SCHEMA_VERSION = '1'
+/** 备份校验认的版本。**引用同一个常量，不写死**——写死的话升版本后每次备份都校验失败。 */
+const SCHEMA_VERSION = String(EXPECTED_SCHEMA_VERSION)
 const AUTO_RETENTION = 14
 
 export type BackupKind = 'automatic' | 'manual'

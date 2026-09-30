@@ -23,6 +23,18 @@ interface Bridge {
   onFocusItem?(cb: (itemId: string) => void): () => void
   onQuickAdd?(cb: () => void): () => void
   onUiWarning?(cb: (message: string) => void): () => void
+  /** 提醒卡片：main 推视图下来（只有卡片窗会收到） */
+  onReminderCard?(cb: (view: unknown) => void): () => void
+  /** 提醒卡片：main 推主题偏好下来（r2-D4） */
+  onReminderTheme?(cb: (pref: unknown) => void): () => void
+  /** 提醒卡片：回报内容高度 */
+  reportReminderHeight?(px: number): void
+  /** 早上汇总卡的「打开我的一天」：main 让主窗切页 */
+  onOpenMyDay?(cb: () => void): () => void
+  /** 随手记小窗：被快捷键叫出来了（只有小窗会收到） */
+  onCaptureShow?(cb: () => void): () => void
+  /** 随手记小窗：回报内容高度 */
+  reportCaptureHeight?(px: number): void
 }
 
 declare global {
@@ -57,6 +69,50 @@ export function onUiWarning(cb: (message: string) => void): () => void {
   const api = window.api
   if (!api?.onUiWarning) return () => {}
   return api.onUiWarning(cb)
+}
+
+/* ── 提醒卡片（P1 批次 6）─────────────────────────────────────
+ * 卡片窗是独立 BrowserWindow，视图由 main 主动推下来；
+ * 卡片动作走普通 RPC（reminders.act），不在这条通道里。 */
+
+/** main 推下来的卡片视图（ReminderCardView）。只在卡片窗里用。 */
+export function onReminderCard(cb: (view: unknown) => void): () => void {
+  const api = window.api
+  if (!api?.onReminderCard) return () => {}
+  return api.onReminderCard(cb)
+}
+
+/** main 推下来的主题偏好（r2-D4）。只在卡片窗里用。 */
+export function onReminderTheme(cb: (pref: unknown) => void): () => void {
+  const api = window.api
+  if (!api?.onReminderTheme) return () => {}
+  return api.onReminderTheme(cb)
+}
+
+/** 卡片报内容高度，main 换算窗口 bounds。只在卡片窗里用。 */
+export function reportReminderHeight(px: number): void {
+  window.api?.reportReminderHeight?.(px)
+}
+
+/** 「打开我的一天」：早上汇总卡点了之后，main 让主窗切到我的一天页。 */
+export function onOpenMyDay(cb: () => void): () => void {
+  const api = window.api
+  if (!api?.onOpenMyDay) return () => {}
+  return api.onOpenMyDay(cb)
+}
+
+/* ── 随手记小窗（P1 批次 7）─────────────────────────────────── */
+
+/** 小窗被快捷键叫出来了。只在小窗里用。 */
+export function onCaptureShow(cb: () => void): () => void {
+  const api = window.api
+  if (!api?.onCaptureShow) return () => {}
+  return api.onCaptureShow(cb)
+}
+
+/** 小窗报内容高度，main 换算窗口 bounds。只在小窗里用。 */
+export function reportCaptureHeight(px: number): void {
+  window.api?.reportCaptureHeight?.(px)
 }
 
 export function createIpcTransport(): Transport {
