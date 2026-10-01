@@ -1,0 +1,20 @@
+﻿[
+    {
+        "Path":  "D:\\CCSwitch\\claude\\site-windows-todo-oss\\release\\1.0.0\\gongcheng-jilu-1.0.0-x64-setup.exe",
+        "ProductName":  "工程记录",
+        "ProductVersion":  "1.0.0",
+        "FileVersion":  "1.0.0",
+        "LegalCopyright":  "Copyright (c) 2026 程环宇. All rights reserved.",
+        "FileDescription":  "工程记录 —— 三类事项的桌面 to-do，与手机端闪记 App 同步",
+        "SignatureStatus":  "NotSigned"
+    },
+    {
+        "Path":  "D:\\CCSwitch\\claude\\site-windows-todo-oss\\release\\win-unpacked\\工程记录.exe",
+        "ProductName":  "工程记录",
+        "ProductVersion":  "1.0.0.0",
+        "FileVersion":  "1.0.0",
+        "LegalCopyright":  "Copyright (c) 2026 程环宇. All rights reserved.",
+        "FileDescription":  "工程记录",
+        "SignatureStatus":  "NotSigned"
+    }
+]

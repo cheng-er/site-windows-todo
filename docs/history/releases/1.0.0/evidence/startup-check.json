@@ -1,0 +1,102 @@
+{
+  "at": "2026-10-01T10:23:23.821Z",
+  "ok": true,
+  "env": {
+    "electron": "43.4.1",
+    "node": "24.18.1",
+    "chrome": "150.0.7871.224",
+    "v8": "15.0.245.28-electron.0",
+    "platform": "win32 x64",
+    "packaged": "true",
+    "userData": "D:\\CCSwitch\\claude\\agent-tmp\\oss-tidy\\smoke\\ud",
+    "exec": "D:\\CCSwitch\\claude\\agent-tmp\\oss-tidy\\smoke\\portable\\工程记录.exe"
+  },
+  "sqlite": "3.53.1",
+  "checks": [
+    {
+      "name": "数据目录可写",
+      "ok": true,
+      "detail": "D:\\CCSwitch\\claude\\agent-tmp\\oss-tidy\\smoke\\ud\\selfcheck"
+    },
+    {
+      "name": "node:sqlite 开库",
+      "ok": true,
+      "detail": "sqlite 3.53.1"
+    },
+    {
+      "name": "schema 初始化",
+      "ok": true,
+      "detail": "25 个对象，schema_version=2"
+    },
+    {
+      "name": "journal_mode = WAL",
+      "ok": true,
+      "detail": "wal"
+    },
+    {
+      "name": "外键约束生效",
+      "ok": true,
+      "detail": "按预期抛出：FOREIGN KEY constraint failed"
+    },
+    {
+      "name": "事务回滚",
+      "ok": true,
+      "detail": "回滚干净（0 条不变）"
+    },
+    {
+      "name": "CHECK 约束生效",
+      "ok": true,
+      "detail": "按预期抛出：CHECK constraint failed: canonical_type IN ('SITE_ISSUE','WORK_TASK','WORK_NOTE')"
+    },
+    {
+      "name": "JSON1 可用",
+      "ok": true,
+      "detail": "json_extract 正常"
+    },
+    {
+      "name": "LIKE 中文子串",
+      "ok": true,
+      "detail": "2 字中文可匹配"
+    },
+    {
+      "name": "backup() 存在",
+      "ok": true,
+      "detail": "已挂到适配层，实际拷贝在下一条异步验"
+    },
+    {
+      "name": "backup() 实拷",
+      "ok": true,
+      "detail": "1 条一致，完整性 ok"
+    },
+    {
+      "name": "应用库已打开",
+      "ok": true,
+      "detail": "D:\\CCSwitch\\claude\\agent-tmp\\oss-tidy\\smoke\\ud\\data.db"
+    },
+    {
+      "name": "renderer 无 Node 能力",
+      "ok": true,
+      "detail": "require/process/module 均不可见"
+    },
+    {
+      "name": "contextBridge 暴露面",
+      "ok": true,
+      "detail": "request + subscribe，仅此两个"
+    },
+    {
+      "name": "IPC 往返（读）",
+      "ok": true,
+      "detail": "问题 0 · 待办 0 · 记录 0 · 全部 0"
+    },
+    {
+      "name": "未知方法被拒",
+      "ok": true,
+      "detail": "错误码 UNKNOWN_METHOD 已回传"
+    },
+    {
+      "name": "订阅可注销",
+      "ok": true,
+      "detail": "装/卸各两次无异常"
+    }
+  ]
+}

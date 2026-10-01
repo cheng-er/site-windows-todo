@@ -1,6 +1,6 @@
 appId: com.chenghuanyu.gongchengjilu
 productName: 工程记录
-copyright: © 程环宇
+copyright: Copyright (c) 2026 程环宇. All rights reserved.
 
 directories:
   output: release
@@ -31,11 +31,15 @@ files:
 electronDist: node_modules/electron/dist
 
 asar: true
+npmRebuild: false
 
 win:
   target:
-    - nsis
-  artifactName: gongcheng-jilu-${version}-setup.${ext}
+    - target: nsis
+      arch: [x64]
+    - target: zip
+      arch: [x64]
+  artifactName: gongcheng-jilu-${version}-${arch}-portable.${ext}
   # 显式指到那个 ico，不靠自动发现。
   # 不设的话打包日志只会轻描淡写一句 `default Electron icon is used`，
   # 结果是安装包、桌面快捷方式、任务栏全都顶着 Electron 的原子图标——
@@ -46,11 +50,16 @@ win:
   icon: build/resources/icon.ico
 
 nsis:
+  artifactName: gongcheng-jilu-${version}-${arch}-setup.${ext}
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
+  createStartMenuShortcut: true
   shortcutName: 工程记录
+  deleteAppDataOnUninstall: false
+  installerIcon: build/resources/icon.ico
+  uninstallerIcon: build/resources/icon.ico
   # 默认 true：点「完成」会冷启动刚写下、且没有签名的整份程序。
   # Windows 要在那一刻扫新文件并做 SmartScreen 查询，看着像安装器卡死。
   # 关掉之后开销还在，只是不再挂在那个按钮上。

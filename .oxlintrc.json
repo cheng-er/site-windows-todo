@@ -4,9 +4,9 @@
     "dist/**",
     "release/**",
     "node_modules/**",
-    "frontend/**",
-    "project2-style/**",
-    "设计/**"
+    "archive/**",
+    "docs/**",
+    "build/legacy/**"
   ],
   "categories": {
     "correctness": "error",

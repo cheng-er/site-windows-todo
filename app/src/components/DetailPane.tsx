@@ -25,7 +25,7 @@ const stamp = (ms: number): string => {
  *
  * 原型里这两个 textarea 是 `onChange` 直接 `onPatch(...)`。假 API 下那是免费的；
  * 接真 RPC 之后，**每敲一个字** = 一次写库 ＋ 一条 edit_log ＋ 一次广播 ＋ 一次全量重拉。
- * （`设计\01-架构` §3.4 点名的地雷。）
+ * （`docs/architecture/01-架构-进程分工与传输壳.md` §3.4 点名的地雷。）
  *
  * 它还决定了另外两件事，不只是性能：
  *   · `items.patch` 要不要做幂等合并；

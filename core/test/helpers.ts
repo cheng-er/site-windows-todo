@@ -2,7 +2,7 @@
  *
  * 这些测试用 `node --test` 跑，**不装任何测试框架**（Node 24 自带 runner ＋ 类型剥离）。
  * 顺带还证明了一件事：core/ 真的能脱离 Electron 单独跑——
- * 这正是 `设计\01-架构` §3.1 那条分层约束，测得通就说明分层真的分开了。
+ * 这正是 `docs/architecture/01-架构-进程分工与传输壳.md` §3.1 那条分层约束，测得通就说明分层真的分开了。
  */
 
 import { readFileSync } from 'node:fs'

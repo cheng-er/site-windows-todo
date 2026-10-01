@@ -1,5 +1,5 @@
 /* 前端显示修复 · A 级 7 条（3-1、10-1、12-1、12-2、12-5、13-1、15-1）的回归锁。
- * 层叠的做法见 css-cascade.ts；定位、尺寸这类要真实布局才能看的，另有实机截图（设计\前端显示修复-证据\）。 */
+ * 层叠的做法见 css-cascade.ts；定位、尺寸这类要真实布局才能看的，另有实机截图（docs/history/p1/display-fixes/前端显示修复-交付说明.md（历史证据出处））。 */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'

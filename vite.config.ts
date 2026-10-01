@@ -23,7 +23,7 @@ export default defineConfig(({ command }) => ({
     alias: [
       { find: '@core', replacement: at('./core/src') },
 
-      /* **生产构建把 DevPanel 换成空壳**（`设计\01-架构` §5.4：调试面板仅开发模式）。
+      /* **生产构建把 DevPanel 换成空壳**（`docs/architecture/01-架构-进程分工与传输壳.md` §5.4：调试面板仅开发模式）。
        *
        * 只靠 `import.meta.env.DEV && <DevPanel/>` 的条件渲染不够：
        * 它能保证不显示，但 lazy 仍会产出一个永远不会被取的孤儿 chunk 随包发出去

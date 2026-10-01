@@ -1,6 +1,6 @@
 /* 数据库适配层 —— 全项目唯一 import `node:sqlite` 的地方
  *
- * 为什么要有这一层（`设计\01-架构` §4.1）：
+ * 为什么要有这一层（`docs/architecture/01-架构-进程分工与传输壳.md` §4.1）：
  *   `node:sqlite` 在 Node 24 还是 Release Candidate，不是 Stability 2。
  *   万一它在打包态或将来某个 Electron 大版本上掉链子，换成 `better-sqlite3`
  *   应该是改这一个文件，而不是全项目搜替换。

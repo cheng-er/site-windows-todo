@@ -1,6 +1,6 @@
 /* 领域类型 —— **本文件不再定义任何类型，只是转出。**
  *
- * 事实源是 `core/src/types.ts`（`设计\01-架构` §2.3）。
+ * 事实源是 `core/src/types.ts`（`docs/architecture/01-架构-进程分工与传输壳.md` §2.3）。
  * 之前两边各有一份，1d 接真 API 时当场撞上：
  * 同名不同义的 `Item` 让 `core` 返回的东西赋不进 `app` 的组件，
  * 而两份都「看着对」，差异只在 `createdBy`、`dueUpdatedAtMs`、

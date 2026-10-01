@@ -303,7 +303,7 @@ const trim = (s: string): string => (s.length > 48 ? s.slice(0, 47) + '…' : s)
  *   · Chromium 只在应用深浅 / 透明度变化时才发通知，只改任务栏深浅可能根本收不到 'updated'；
  *   · 上游还有未关闭的 bug：https://github.com/electron/electron/issues/52308
  *     （41–43 上 'updated' 之后值反了）。需求出处：https://github.com/electron/electron/issues/46429
- * 详细证据见 `设计/图标替换-日食光环-交付说明.md` 第 2 节。
+ * 详细证据见 `docs/history/p0/icons/图标替换-日食光环-交付说明.md` 第 2 节。
  */
 
 export interface TaskbarToneSource {

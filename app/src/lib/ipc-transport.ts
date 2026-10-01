@@ -1,6 +1,6 @@
 /* Transport 适配器：Electron IPC
  *
- * `设计\01-架构` §2.1：renderer 只依赖 `AppClient`，
+ * `docs/architecture/01-架构-进程分工与传输壳.md` §2.1：renderer 只依赖 `AppClient`，
  * 桌面注入这个适配器，远程（阶段 4）注入 HTTPS ＋ event-stream 适配器。
  * **换传输时只改这一个文件，组件一行不动。**
  *

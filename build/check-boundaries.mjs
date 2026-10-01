@@ -16,9 +16,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-/** 反斜杠。**不写进字面量**——原因见下面 checkControlChars 的注释。 */
-const BS = String.fromCharCode(92)
-const DOC = (n) => `设计${BS}${n}`
+const DOC = (n) => `docs/architecture/${n === '01-架构' ? '01-架构-进程分工与传输壳.md' : n}`
 
 /** @type {{dir: string, forbid: RegExp, allow?: string[], why: string}[]} */
 const RULES = [

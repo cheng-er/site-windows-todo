@@ -4,7 +4,7 @@
  * `create` `due` `close` `status` `promote` `remind` `delete`。
  *
  * 线格式照抄金标 `core/test/fixtures/下行-全事件.json`，
- * 三条最容易漏的（`设计\01-架构` §7.2 也记了）：
+ * 三条最容易漏的（`docs/architecture/01-架构-进程分工与传输壳.md` §7.2 也记了）：
  *   1. legacy 投影与 canonical 两套都要发；
  *   2. 每个时间戳都是 ISO 串 ＋ ms 两份；
  *   3. 空值是 `""` 和 `0`，不是 null。

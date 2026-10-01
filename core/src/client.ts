@@ -1,6 +1,6 @@
 /* AppClient —— renderer 唯一依赖的接口
  *
- * `设计\01-架构` §2.1：本机走 IPC、远程走网络，是两条物理链路，共享不了。
+ * `docs/architecture/01-架构-进程分工与传输壳.md` §2.1：本机走 IPC、远程走网络，是两条物理链路，共享不了。
  * 两端共享的是**方法契约 · 运行时 schema · handler registry · service**。
  * 所以 renderer 只认下面这个接口，桌面注入 IPC adapter，远程（阶段 4）注入 HTTPS adapter。
  *

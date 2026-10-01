@@ -1,58 +1,100 @@
 # 工程记录
 
-三类事项（问题 · 待办 · 记录）的桌面 to-do，与手机端闪记 App 双向同步。
-Electron ＋ React ＋ TypeScript，**main 进程是唯一写者**。
+工程记录是一款 Windows 桌面事项管理工具，用问题、待办、记录组织工程与日常工作，并通过 WebDAV 与手机端闪记同步。
 
-> 范围与阶段：[`设计/00-总体规划.md`](设计/00-总体规划.md)
-> 架构设计参照：[`设计/01-架构-进程分工与传输壳.md`](设计/01-架构-进程分工与传输壳.md)
-> 界面与交互的事实源**是跑着的代码本身**，不是文档。
+[English](README.en.md) · 当前正式版 **1.0.0** · Windows x64
 
-## 跑起来
+## 主要功能
 
-```bash
-npm install
-npm run dev          # vite dev server + Electron，main 改动自动重启
-```
+- 工程 / 日常归属切换，我的一天、安排日、截止日与延期说明。
+- 四象限、全文搜索、筛选清单、步骤、重复待办和照片查看。
+- 随手记小窗与中文日期规则识别，确认草稿后写入。
+- 提醒卡片、稍后提醒、启动补提醒；系统通知作为附加提示。
+- 本地 SQLite、自动 / 手动备份、旧库归档导入、同步写闸和局域网远程访问。
 
-| 命令 | 干什么 |
+## 截图
+
+以下全部为合成演示数据，来源及原图指纹见[截图说明](docs/assets/screenshots/README.md)。
+
+![我的一天，纸色主题](docs/assets/screenshots/my-day-light.png)
+
+![四象限，暖墨主题](docs/assets/screenshots/quadrants-dark.png)
+
+![问题详情与合成照片](docs/assets/screenshots/item-detail-light.png)
+
+![随手记小窗](docs/assets/screenshots/capture-light.png)
+
+## 安装
+
+当前产物只在本地交付，尚无在线下载地址。
+
+| 方式 | 文件与操作 |
 | --- | --- |
-| `npm run dev` | 开发态。renderer 走 vite HMR，main/preload 改了自动重启 Electron |
-| `npm run typecheck` | 三个项目分别过一遍 `tsc --noEmit` |
-| `npm run build` | typecheck ＋ esbuild（main/preload）＋ vite build（renderer） |
-| `npm run pack` | 打成免安装目录（`release/win-unpacked/`），验打包态用 |
-| `npm run dist` | 打 NSIS 安装包 |
-| `npm run db:import <旧库> <新库>` | 老库一次性导入 |
-| `npm run db:verify <旧库> <新库>` | 新老库对拍，阶段 1 的出口验收 |
+| 安装包 | `release/1.0.0/gongcheng-jilu-1.0.0-x64-setup.exe`，运行向导并选择安装目录 |
+| 免安装版 | `release/1.0.0/gongcheng-jilu-1.0.0-x64-portable.zip`，完整解压后运行 `工程记录.exe` |
 
-## 目录
+先用同目录的 `SHA256SUMS.txt` 校验文件。安装器完成后不会自动启动，卸载保留用户数据。ZIP 版也默认使用下述数据目录；“免安装”并不表示数据跟随可执行文件。系统通知来源名称建议使用 NSIS 安装版，详见[安装与通知说明](docs/guide/安装与通知说明.md)。
 
+## 数据存在哪里，怎么备份
+
+正式版默认数据目录为 `%APPDATA%\工程记录\`，数据库为 `data.db`，照片在 `照片/`，备份在 `备份/自动/` 和 `备份/手动/`，窗口偏好在 `ui-state.json`。启动自检记录在 `startup-check.json`。开发态使用 `%APPDATA%\工程记录-dev\`。
+
+在设置中使用手动备份，保存生成的备份库；照片另行备份。要复制完整目录，请从托盘选择“退出”，确认程序结束后再复制，以免遗漏 SQLite WAL 中的数据。不要在应用运行时覆盖数据库。换电脑或 Windows 用户后，云盘凭据可能无法解密，需要重新输入；备份文件也应视为私密数据。详见[数据与备份](docs/guide/数据与备份.md)和[安全说明](SECURITY.md)。
+
+## 和手机同步
+
+电脑端和手机端闪记需要配置相同的 WebDAV 服务与同步目录。建议先在手机完成同步，再在电脑设置页检查同步配置和只试跑结果；确认切换条件满足后才关闭“只试跑”写闸。新建空库未获切换标记时，写闸会被强制锁定。
+
+下行发送成功不等于手机消费成功，桌面会等待手机明确确认。工程 / 日常归属、安排日、延期历史等本机字段目前不参加手机同步，手机仍使用现有协议。旧库切换与归档顺序见[切换手册](docs/guide/切换手册.md)、[切换方案](docs/guide/P1-切换方案.md)；不要把应用版本 1.0.0 与数据库 schema v2 混为一谈。
+
+## 开发
+
+环境：Windows x64、Node.js **24.15.0 或更高的 Node 24**、npm、Git；Electron 和其余工具版本以 `package-lock.json` 为准。首次准备环境使用 `npm ci`。项目采用 Electron + React + TypeScript；SQLite 使用 Node 内置模块，无第三方原生数据库 addon。
+
+| 命令 | 用途 |
+| --- | --- |
+| `npm run dev` | 开发服务与桌面壳，仅供开发；实机验收使用打包产物 |
+| `npm run typecheck` | 架构边界与 core / main / app 类型检查 |
+| `npm test` | Node core 测试及 Vitest app / main 测试 |
+| `npm run build` | 类型检查 → 全部测试 → main/preload 与 renderer 编译 |
+| `npm run lint` | oxlint；1.0.0 存量基线为 65 条警告 |
+| `npm run docs:check` | Markdown 相对文件链接扫描 |
+| `npm run pack` | 生成 `release/win-unpacked/` 验证目录 |
+| `npm run dist` | 构建并生成 NSIS 与 ZIP |
+| `npm run release` | 构建、打包、生成版本目录和 SHA-256 / 发版说明 |
+| `npm run db:import -- <旧库> <新库> [--archive] [--soak]` | 旧版一次性导入，直接生成 schema v2 |
+| `npm run db:verify -- <旧库> <新库> [--archive]` | 校验导入结果；归档导入须带 --archive，浸泡模式由新库标记识别 |
+| `npm run db:migrate -- <库路径> [--dry-run]` | 已有新版 v1 库迁到 v2，先备份并正常退出 |
+| `npm run soak:check -- [存档目录]` | 历史离线对拍工具，依赖脚本指定的旧库；执行前核对输入，不属于发版门禁 |
+
+## 构建与发版
+
+运行 `npm run release` 后，`release/1.0.0/` 包含 NSIS、ZIP、`SHA256SUMS.txt` 和从[变更日志](CHANGELOG.md)提取的 `RELEASE_NOTES.md`。构建必须先通过测试，打包禁用 npmRebuild 和自动发布，安装 / 卸载图标使用定稿“日食光环”。完整流程见[构建与发版](docs/guide/构建与发版.md)。
+
+CI 已配置 Windows 构建、lint 与文档检查；仓库当前没有远端，因此不会运行托管 CI。版本号仅在 `package.json` 和锁文件根包信息维护，界面与安装包从这里取值。
+
+## 目录结构
+
+```text
+app/                 React 界面与 renderer 测试
+core/                业务、SQLite 适配、schema、同步协议与测试
+main/                Electron 壳、preload、IPC、凭据与多窗口
+build/               构建、发版、检查脚本和定稿图标
+  legacy/            无运行引用的一次性脚本
+docs/                使用手册、架构、ADR、交付历史与设计资产
+archive/             已脱离构建与测试的历史参考资料
+.github/             CI、issue 和 PR 模板
+release/             本地构建产物，Git 忽略
 ```
-core/    业务与数据。**不依赖 Electron**，可用系统 Node 单独跑
-  src/       db 适配层、自检、（1b 起）domain / service / RPC 契约
-  schema/    建库 DDL —— 新库 schema 的事实源
-  import/    一次性导入器 ＋ 对拍脚本
-main/    Electron 主进程 ＋ preload。**只做壳，不放业务**
-app/     renderer（React）。界面与设计令牌的事实源
-build/   构建脚本（esbuild / dev 启动器）
-设计/    规划与架构文档
-```
 
-三个 `tsconfig.json`（core / main / app）刻意分开，**边界是靠 `types` 划的**：
-`core/tsconfig.json` 里没有 electron，谁在 `core/` 里 `import 'electron'`，`tsc` 当场报错。
+main 是唯一写者；renderer 通过受限 IPC 请求操作，core 可脱离 Electron 独立测试。
 
-## 两条一直有效的红线
+## 文档索引
 
-1. **单写者**：只有 main 持数据库句柄，只有 main 写云盘。
-   `app.requestSingleInstanceLock()` ＋ 句柄不外传，靠架构保证，不靠纪律。
-2. **所有时间戳、id、版本戳只由 main 铸造。**
-   `statusUpdatedAtMs` 是协议的字段级 LWW 版本戳，renderer 铸出来的只能用于乐观显示，
-   落库值一律以 main 返回 / 广播的为准。
+- [全部文档](docs/README.md)、[用户手册](docs/guide/README.md)、[架构](docs/architecture/README.md)、[决策记录](docs/adr/README.md)。
+- [交付与验收历史](docs/history/README.md)、[设计资产](docs/assets/README.md)、[历史参考](archive/README.md)。
+- [参与开发](CONTRIBUTING.md)、[安全边界](SECURITY.md)、[变更日志](CHANGELOG.md)。
 
-## 数据库
+## 许可
 
-`node:sqlite`（Node 内置），**零第三方原生 addon**——没有 `electron-rebuild`，换机器直接构建。
-全项目只有 [`core/src/db.ts`](core/src/db.ts) 一处 `import 'node:sqlite'`，
-万一要换回 `better-sqlite3`，改那一个文件。
-
-每次启动跑一遍自检（[`core/src/selfcheck.ts`](core/src/selfcheck.ts)），
-结果写 `<userData>/startup-check.json`——打包后是 GUI 程序看不到 stdout，那个文件是唯一出口。
+Copyright (c) 2026 程环宇. All rights reserved. 本仓库参照成熟开源项目整理，保留所有权利，未授予开源许可，尚未公开发布。详见 [LICENSE](LICENSE)。第三方资料仍受各自权利约束。

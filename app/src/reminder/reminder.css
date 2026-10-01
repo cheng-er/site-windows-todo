@@ -1,6 +1,6 @@
 /* 提醒卡片窗样式（P1 批次 6）
  *
- * 数值照抄 `设计\渲染稿\v3-全套.html` 的 .rc / .later / .mrow / .nrow / .rsec 段
+ * 数值照抄 `docs/assets/mockups/v3-全套.html` 的 .rc / .later / .mrow / .nrow / .rsec 段
  * （原稿在 .v3 选择器下，这里去掉前缀——这页只有卡片一个东西）。
  * 令牌全部来自 tokens.css（main.tsx 里先引了它）。
  *

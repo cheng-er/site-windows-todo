@@ -1,9 +1,9 @@
 /* 领域类型 —— 跨进程契约的事实源
  *
  * 从 `app/src/types.ts` 迁来。之前那份在 renderer 里，main 反过来依赖 renderer 是倒的
- * （`设计\01-架构` §2.3）。现在 app 与 main 都从这里 import。
+ * （`docs/architecture/01-架构-进程分工与传输壳.md` §2.3）。现在 app 与 main 都从这里 import。
  *
- * 命名跟着 `设计\契约\item-pool-contract.json` 的常量走——协议锁死的字段不改名，
+ * 命名跟着 `site-windows-r2\设计\契约\item-pool-contract.json` 的常量走——协议锁死的字段不改名，
  * 免得接同步时还要翻译一层。
  */
 

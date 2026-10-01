@@ -2,7 +2,7 @@
  *
  *   拉上行 → 摄取 → 组下行 → pending → PUT → 手机 ACK → 标 delivered
  *
- * **所有网络 I/O 都在事务之外**（`设计\01-架构` §3.1 的硬约束）。
+ * **所有网络 I/O 都在事务之外**（`docs/architecture/01-架构-进程分工与传输壳.md` §3.1 的硬约束）。
  * 摄取那一步自己开事务；组装是只读；推送在事务外；
  * merged settlement 与 pending 在 PUT 前一个事务；真正 rowIds 在手机 ACK 后另一个事务。
  *

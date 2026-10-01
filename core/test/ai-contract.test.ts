@@ -968,7 +968,7 @@ describe('返工 r1 · maxTokens', () => {
   })
 })
 
-/* ─────────────── 返工 r2：终验 D1～D3 的复现（设计\P2-AI接口层-终验.md §2） ─────────────── */
+/* ─────────────── 返工 r2：终验 D1～D3 的复现（docs/history/p2/api-layer/P2-AI接口层-终验.md §2） ─────────────── */
 
 /** 终验报告里的虚构 key，足够长，截断后仍留得下可辨认的片段 */
 const K = 'SYNTHETIC_KEY_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmno'

@@ -1,6 +1,6 @@
 /* 传输壳 A：Electron IPC
  *
- * `设计\01-架构` §3.1：壳只搬运字节，**不做任何业务判断**。
+ * `docs/architecture/01-架构-进程分工与传输壳.md` §3.1：壳只搬运字节，**不做任何业务判断**。
  * 业务在 core/service，校验与权限在 core/rpc 的 registry。
  * 阶段 4 的 HTTP 壳会是另一个文件，调同一个 registry。
  *
