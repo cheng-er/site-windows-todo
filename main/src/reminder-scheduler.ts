@@ -21,8 +21,6 @@ export interface ReminderWiring {
   items: Pick<ItemService, 'toggleDone'>
   /** 开发态 vite 地址；打包态 undefined */
   devUrl: string | undefined
-  /** 卡片窗底色（跟主窗同一套主题取值） */
-  themeBg: () => string
   /** 主窗当前主题偏好（'light'|'dark'|'system'）——弹卡时现读（r2-D4） */
   themePref: () => string
   /** 主窗口——可能已收进托盘隐藏中；「在主窗口打开」时才碰它 */
@@ -48,8 +46,7 @@ export function startReminders(d: ReminderWiring): ReminderService {
   const svc = new ReminderService({
     db: d.db,
     items: d.items,
-    createWin: (h) => createReminderWindow(
-      { devUrl: d.devUrl, backgroundColor: d.themeBg() }, h),
+    createWin: (h) => createReminderWindow({ devUrl: d.devUrl }, h),
     notify: (n, onClick) => {
       /* 附加件：系统通知不支持/被关就直接不发，卡片是主体不受影响 */
       if (!Notification.isSupported()) return

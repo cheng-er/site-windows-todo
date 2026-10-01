@@ -1,0 +1,898 @@
+{
+  "phase": "before",
+  "exe": "D:\\CCSwitch\\claude\\site-windows-todo-card\\release\\win-unpacked\\工程记录.exe",
+  "userData": "D:\\CCSwitch\\claude\\agent-tmp\\card-bg\\before-1790856236686",
+  "processCwd": "D:/CCSwitch/claude/agent-tmp/card-bg",
+  "exeSha256": "e965a194d84b29dd32cc9e7495e52e3a993b6c49369c31a7effc00110ca308ae",
+  "shots": [
+    {
+      "name": "1440x900-due-light",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1440x900-due-light.png",
+      "cardHandle": "8719236",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 984,
+        "y": 557,
+        "width": 484,
+        "height": 371
+      },
+      "kind": "due",
+      "style": {
+        "theme": "light",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(255, 253, 248)",
+        "radius": "18px",
+        "shadow": "rgba(50, 35, 10, 0.28) 0px 10px 22px -8px, rgba(50, 35, 10, 0.1) 0px 2px 6px 0px",
+        "height": 346.796875
+      },
+      "y": 557,
+      "width": 484,
+      "desktopCapture": true,
+      "height": 371,
+      "x": 984,
+      "topEdge": [
+        "FFF3EEE5",
+        "FFF2EDE4",
+        "FFF2EDE4",
+        "FFEFEAE1",
+        "FFE2D8C6",
+        "FFFFFDF8",
+        "FFFFFDF8"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5"
+      ],
+      "sha256": "2bf54159c0ca0ff36dbdf115ef6152ccdb620c133d6b01a126151af89dd9a05f"
+    },
+    {
+      "name": "1440x900-due-light-tall",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1440x900-due-light-tall.png",
+      "cardHandle": "8719236",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 984,
+        "y": 422,
+        "width": 484,
+        "height": 506
+      },
+      "kind": "due",
+      "style": {
+        "theme": "light",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(255, 253, 248)",
+        "radius": "18px",
+        "shadow": "rgba(50, 35, 10, 0.28) 0px 10px 22px -8px, rgba(50, 35, 10, 0.1) 0px 2px 6px 0px",
+        "height": 481.796875
+      },
+      "y": 422,
+      "width": 484,
+      "desktopCapture": true,
+      "height": 506,
+      "x": 984,
+      "topEdge": [
+        "FFF3EEE5",
+        "FFF2EDE4",
+        "FFF2EDE4",
+        "FFEFEAE1",
+        "FFE2D8C6",
+        "FFFFFDF8",
+        "FFFFFDF8"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5"
+      ],
+      "sha256": "2adde2b22dac9f183af84e43ff694c07945de50ab97bcb3f15c36238d5bf7247"
+    },
+    {
+      "name": "1440x900-due-light-short",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1440x900-due-light-short.png",
+      "cardHandle": "8719236",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 984,
+        "y": 557,
+        "width": 484,
+        "height": 371
+      },
+      "kind": "due",
+      "style": {
+        "theme": "light",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(255, 253, 248)",
+        "radius": "18px",
+        "shadow": "rgba(50, 35, 10, 0.28) 0px 10px 22px -8px, rgba(50, 35, 10, 0.1) 0px 2px 6px 0px",
+        "height": 346.796875
+      },
+      "y": 557,
+      "width": 484,
+      "desktopCapture": true,
+      "height": 371,
+      "x": 984,
+      "topEdge": [
+        "FFF3EEE5",
+        "FFF2EDE4",
+        "FFF2EDE4",
+        "FFEFEAE1",
+        "FFE2D8C6",
+        "FFFFFDF8",
+        "FFFFFDF8"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5"
+      ],
+      "sha256": "b7c04cf00fee68f5944a344ec95842813d177952c1292bf5e16dcbf49f91efb0"
+    },
+    {
+      "name": "1440x900-missed-light",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1440x900-missed-light.png",
+      "cardHandle": "4982052",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 904,
+        "y": 515,
+        "width": 564,
+        "height": 413
+      },
+      "kind": "missed",
+      "style": {
+        "theme": "light",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(255, 253, 248)",
+        "radius": "18px",
+        "shadow": "rgba(50, 35, 10, 0.28) 0px 10px 22px -8px, rgba(50, 35, 10, 0.1) 0px 2px 6px 0px",
+        "height": 388.3125
+      },
+      "y": 515,
+      "width": 564,
+      "desktopCapture": true,
+      "height": 413,
+      "x": 904,
+      "topEdge": [
+        "FFF3EEE5",
+        "FFF2EDE4",
+        "FFF2EDE4",
+        "FFEFEAE1",
+        "FFE2D8C6",
+        "FFFFFDF8",
+        "FFFFFDF8"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5"
+      ],
+      "sha256": "ccd44ef93f22660c7ec95d8d033332ccf5e123d6676d551094aa40685ed9b86f"
+    },
+    {
+      "name": "1440x900-morning-light",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1440x900-morning-light.png",
+      "cardHandle": "5047588",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 944,
+        "y": 656,
+        "width": 524,
+        "height": 272
+      },
+      "kind": "morning",
+      "style": {
+        "theme": "light",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(255, 253, 248)",
+        "radius": "18px",
+        "shadow": "rgba(50, 35, 10, 0.28) 0px 10px 22px -8px, rgba(50, 35, 10, 0.1) 0px 2px 6px 0px",
+        "height": 247.1875
+      },
+      "y": 656,
+      "width": 524,
+      "desktopCapture": true,
+      "height": 272,
+      "x": 944,
+      "topEdge": [
+        "FFF3EEE5",
+        "FFF2EDE4",
+        "FFF2EDE4",
+        "FFEFEAE1",
+        "FFE2D8C6",
+        "FFFFFDF8",
+        "FFFFFDF8"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5"
+      ],
+      "sha256": "db1f8677ccd44ab6071202812bf4bfcd54bf88660070fed10f8b50dd2be8f600"
+    },
+    {
+      "name": "1440x900-due-dark",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1440x900-due-dark.png",
+      "cardHandle": "5113124",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 984,
+        "y": 557,
+        "width": 484,
+        "height": 371
+      },
+      "kind": "due",
+      "style": {
+        "theme": "dark",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(31, 27, 22)",
+        "radius": "18px",
+        "shadow": "rgba(0, 0, 0, 0.7) 0px 10px 22px -8px, rgba(0, 0, 0, 0.35) 0px 2px 6px 0px",
+        "height": 346.796875
+      },
+      "y": 557,
+      "width": 484,
+      "desktopCapture": true,
+      "height": 371,
+      "x": 984,
+      "topEdge": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF38322A",
+        "FF1F1B16",
+        "FF1F1B16"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212"
+      ],
+      "sha256": "d54e77970db8b02bd4ad46b860e94157e7e19f50cd605e51073b40a0d3e5b4bb"
+    },
+    {
+      "name": "1440x900-due-dark-tall",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1440x900-due-dark-tall.png",
+      "cardHandle": "5113124",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 984,
+        "y": 422,
+        "width": 484,
+        "height": 506
+      },
+      "kind": "due",
+      "style": {
+        "theme": "dark",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(31, 27, 22)",
+        "radius": "18px",
+        "shadow": "rgba(0, 0, 0, 0.7) 0px 10px 22px -8px, rgba(0, 0, 0, 0.35) 0px 2px 6px 0px",
+        "height": 481.796875
+      },
+      "y": 422,
+      "width": 484,
+      "desktopCapture": true,
+      "height": 506,
+      "x": 984,
+      "topEdge": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF38322A",
+        "FF1F1B16",
+        "FF1F1B16"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212"
+      ],
+      "sha256": "7b58ebef9303b943915fb4039ca78fcd9026ebdc6a5e583390fa7b2a7f0cf225"
+    },
+    {
+      "name": "1440x900-due-dark-short",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1440x900-due-dark-short.png",
+      "cardHandle": "5113124",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 984,
+        "y": 557,
+        "width": 484,
+        "height": 371
+      },
+      "kind": "due",
+      "style": {
+        "theme": "dark",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(31, 27, 22)",
+        "radius": "18px",
+        "shadow": "rgba(0, 0, 0, 0.7) 0px 10px 22px -8px, rgba(0, 0, 0, 0.35) 0px 2px 6px 0px",
+        "height": 346.796875
+      },
+      "y": 557,
+      "width": 484,
+      "desktopCapture": true,
+      "height": 371,
+      "x": 984,
+      "topEdge": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF38322A",
+        "FF1F1B16",
+        "FF1F1B16"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212"
+      ],
+      "sha256": "2b72acb6d5d6c4ed1bb57d77004b5a9ef0f89d3d23345e9d88195ffbd8c76837"
+    },
+    {
+      "name": "1440x900-missed-dark",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1440x900-missed-dark.png",
+      "cardHandle": "5178660",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 904,
+        "y": 515,
+        "width": 564,
+        "height": 413
+      },
+      "kind": "missed",
+      "style": {
+        "theme": "dark",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(31, 27, 22)",
+        "radius": "18px",
+        "shadow": "rgba(0, 0, 0, 0.7) 0px 10px 22px -8px, rgba(0, 0, 0, 0.35) 0px 2px 6px 0px",
+        "height": 388.3125
+      },
+      "y": 515,
+      "width": 564,
+      "desktopCapture": true,
+      "height": 413,
+      "x": 904,
+      "topEdge": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF38322A",
+        "FF1F1B16",
+        "FF1F1B16"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212"
+      ],
+      "sha256": "38847eb5fa6a50d220db3da123cf0a51478bc4188a12711667a46dba59e853c4"
+    },
+    {
+      "name": "1440x900-morning-dark",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1440x900-morning-dark.png",
+      "cardHandle": "5244196",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 944,
+        "y": 656,
+        "width": 524,
+        "height": 272
+      },
+      "kind": "morning",
+      "style": {
+        "theme": "dark",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(31, 27, 22)",
+        "radius": "18px",
+        "shadow": "rgba(0, 0, 0, 0.7) 0px 10px 22px -8px, rgba(0, 0, 0, 0.35) 0px 2px 6px 0px",
+        "height": 247.1875
+      },
+      "y": 656,
+      "width": 524,
+      "desktopCapture": true,
+      "height": 272,
+      "x": 944,
+      "topEdge": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF38322A",
+        "FF1F1B16",
+        "FF1F1B16"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212"
+      ],
+      "sha256": "4d9bbae0b8d12eb8b4ab4e4c4a5576d4c24702b055a9eb2192abd7479050f5cc"
+    },
+    {
+      "name": "1024x640-due-light",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1024x640-due-light.png",
+      "cardHandle": "5309732",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 568,
+        "y": 297,
+        "width": 484,
+        "height": 371
+      },
+      "kind": "due",
+      "style": {
+        "theme": "light",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(255, 253, 248)",
+        "radius": "18px",
+        "shadow": "rgba(50, 35, 10, 0.28) 0px 10px 22px -8px, rgba(50, 35, 10, 0.1) 0px 2px 6px 0px",
+        "height": 346.796875
+      },
+      "y": 297,
+      "width": 484,
+      "desktopCapture": true,
+      "height": 371,
+      "x": 568,
+      "topEdge": [
+        "FFF3EEE5",
+        "FFF2EDE4",
+        "FFF2EDE4",
+        "FFEFEAE1",
+        "FFE2D8C6",
+        "FFFFFDF8",
+        "FFFFFDF8"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5"
+      ],
+      "sha256": "2bf54159c0ca0ff36dbdf115ef6152ccdb620c133d6b01a126151af89dd9a05f"
+    },
+    {
+      "name": "1024x640-due-light-tall",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1024x640-due-light-tall.png",
+      "cardHandle": "5309732",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 568,
+        "y": 162,
+        "width": 484,
+        "height": 506
+      },
+      "kind": "due",
+      "style": {
+        "theme": "light",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(255, 253, 248)",
+        "radius": "18px",
+        "shadow": "rgba(50, 35, 10, 0.28) 0px 10px 22px -8px, rgba(50, 35, 10, 0.1) 0px 2px 6px 0px",
+        "height": 481.796875
+      },
+      "y": 162,
+      "width": 484,
+      "desktopCapture": true,
+      "height": 506,
+      "x": 568,
+      "topEdge": [
+        "FFF3EEE5",
+        "FFF2EDE4",
+        "FFF2EDE4",
+        "FFEFEAE1",
+        "FFE2D8C6",
+        "FFFFFDF8",
+        "FFFFFDF8"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5"
+      ],
+      "sha256": "2adde2b22dac9f183af84e43ff694c07945de50ab97bcb3f15c36238d5bf7247"
+    },
+    {
+      "name": "1024x640-due-light-short",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1024x640-due-light-short.png",
+      "cardHandle": "5309732",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 568,
+        "y": 297,
+        "width": 484,
+        "height": 371
+      },
+      "kind": "due",
+      "style": {
+        "theme": "light",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(255, 253, 248)",
+        "radius": "18px",
+        "shadow": "rgba(50, 35, 10, 0.28) 0px 10px 22px -8px, rgba(50, 35, 10, 0.1) 0px 2px 6px 0px",
+        "height": 346.796875
+      },
+      "y": 297,
+      "width": 484,
+      "desktopCapture": true,
+      "height": 371,
+      "x": 568,
+      "topEdge": [
+        "FFF3EEE5",
+        "FFF2EDE4",
+        "FFF2EDE4",
+        "FFEFEAE1",
+        "FFE2D8C6",
+        "FFFFFDF8",
+        "FFFFFDF8"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5"
+      ],
+      "sha256": "b7c04cf00fee68f5944a344ec95842813d177952c1292bf5e16dcbf49f91efb0"
+    },
+    {
+      "name": "1024x640-missed-light",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1024x640-missed-light.png",
+      "cardHandle": "5375268",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 488,
+        "y": 255,
+        "width": 564,
+        "height": 413
+      },
+      "kind": "missed",
+      "style": {
+        "theme": "light",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(255, 253, 248)",
+        "radius": "18px",
+        "shadow": "rgba(50, 35, 10, 0.28) 0px 10px 22px -8px, rgba(50, 35, 10, 0.1) 0px 2px 6px 0px",
+        "height": 388.3125
+      },
+      "y": 255,
+      "width": 564,
+      "desktopCapture": true,
+      "height": 413,
+      "x": 488,
+      "topEdge": [
+        "FFF3EEE5",
+        "FFF2EDE4",
+        "FFF2EDE4",
+        "FFEFEAE1",
+        "FFE2D8C6",
+        "FFFFFDF8",
+        "FFFFFDF8"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5"
+      ],
+      "sha256": "ccd44ef93f22660c7ec95d8d033332ccf5e123d6676d551094aa40685ed9b86f"
+    },
+    {
+      "name": "1024x640-morning-light",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1024x640-morning-light.png",
+      "cardHandle": "10029984",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 528,
+        "y": 396,
+        "width": 524,
+        "height": 272
+      },
+      "kind": "morning",
+      "style": {
+        "theme": "light",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(255, 253, 248)",
+        "radius": "18px",
+        "shadow": "rgba(50, 35, 10, 0.28) 0px 10px 22px -8px, rgba(50, 35, 10, 0.1) 0px 2px 6px 0px",
+        "height": 247.1875
+      },
+      "y": 396,
+      "width": 524,
+      "desktopCapture": true,
+      "height": 272,
+      "x": 528,
+      "topEdge": [
+        "FFF3EEE5",
+        "FFF2EDE4",
+        "FFF2EDE4",
+        "FFEFEAE1",
+        "FFE2D8C6",
+        "FFFFFDF8",
+        "FFFFFDF8"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5",
+        "FFF3EEE5"
+      ],
+      "sha256": "db1f8677ccd44ab6071202812bf4bfcd54bf88660070fed10f8b50dd2be8f600"
+    },
+    {
+      "name": "1024x640-due-dark",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1024x640-due-dark.png",
+      "cardHandle": "10095520",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 568,
+        "y": 297,
+        "width": 484,
+        "height": 371
+      },
+      "kind": "due",
+      "style": {
+        "theme": "dark",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(31, 27, 22)",
+        "radius": "18px",
+        "shadow": "rgba(0, 0, 0, 0.7) 0px 10px 22px -8px, rgba(0, 0, 0, 0.35) 0px 2px 6px 0px",
+        "height": 346.796875
+      },
+      "y": 297,
+      "width": 484,
+      "desktopCapture": true,
+      "height": 371,
+      "x": 568,
+      "topEdge": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF38322A",
+        "FF1F1B16",
+        "FF1F1B16"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212"
+      ],
+      "sha256": "d54e77970db8b02bd4ad46b860e94157e7e19f50cd605e51073b40a0d3e5b4bb"
+    },
+    {
+      "name": "1024x640-due-dark-tall",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1024x640-due-dark-tall.png",
+      "cardHandle": "10095520",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 568,
+        "y": 162,
+        "width": 484,
+        "height": 506
+      },
+      "kind": "due",
+      "style": {
+        "theme": "dark",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(31, 27, 22)",
+        "radius": "18px",
+        "shadow": "rgba(0, 0, 0, 0.7) 0px 10px 22px -8px, rgba(0, 0, 0, 0.35) 0px 2px 6px 0px",
+        "height": 481.796875
+      },
+      "y": 162,
+      "width": 484,
+      "desktopCapture": true,
+      "height": 506,
+      "x": 568,
+      "topEdge": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF38322A",
+        "FF1F1B16",
+        "FF1F1B16"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212"
+      ],
+      "sha256": "7b58ebef9303b943915fb4039ca78fcd9026ebdc6a5e583390fa7b2a7f0cf225"
+    },
+    {
+      "name": "1024x640-due-dark-short",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1024x640-due-dark-short.png",
+      "cardHandle": "10095520",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 568,
+        "y": 297,
+        "width": 484,
+        "height": 371
+      },
+      "kind": "due",
+      "style": {
+        "theme": "dark",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(31, 27, 22)",
+        "radius": "18px",
+        "shadow": "rgba(0, 0, 0, 0.7) 0px 10px 22px -8px, rgba(0, 0, 0, 0.35) 0px 2px 6px 0px",
+        "height": 346.796875
+      },
+      "y": 297,
+      "width": 484,
+      "desktopCapture": true,
+      "height": 371,
+      "x": 568,
+      "topEdge": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF38322A",
+        "FF1F1B16",
+        "FF1F1B16"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212"
+      ],
+      "sha256": "2b72acb6d5d6c4ed1bb57d77004b5a9ef0f89d3d23345e9d88195ffbd8c76837"
+    },
+    {
+      "name": "1024x640-missed-dark",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1024x640-missed-dark.png",
+      "cardHandle": "10161056",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 488,
+        "y": 255,
+        "width": 564,
+        "height": 413
+      },
+      "kind": "missed",
+      "style": {
+        "theme": "dark",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(31, 27, 22)",
+        "radius": "18px",
+        "shadow": "rgba(0, 0, 0, 0.7) 0px 10px 22px -8px, rgba(0, 0, 0, 0.35) 0px 2px 6px 0px",
+        "height": 388.3125
+      },
+      "y": 255,
+      "width": 564,
+      "desktopCapture": true,
+      "height": 413,
+      "x": 488,
+      "topEdge": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF38322A",
+        "FF1F1B16",
+        "FF1F1B16"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212"
+      ],
+      "sha256": "38847eb5fa6a50d220db3da123cf0a51478bc4188a12711667a46dba59e853c4"
+    },
+    {
+      "name": "1024x640-morning-dark",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\before\\1024x640-morning-dark.png",
+      "cardHandle": "10226592",
+      "backdropHandle": "1313880",
+      "bounds": {
+        "x": 528,
+        "y": 396,
+        "width": 524,
+        "height": 272
+      },
+      "kind": "morning",
+      "style": {
+        "theme": "dark",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(31, 27, 22)",
+        "radius": "18px",
+        "shadow": "rgba(0, 0, 0, 0.7) 0px 10px 22px -8px, rgba(0, 0, 0, 0.35) 0px 2px 6px 0px",
+        "height": 247.1875
+      },
+      "y": 396,
+      "width": 524,
+      "desktopCapture": true,
+      "height": 272,
+      "x": 528,
+      "topEdge": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF38322A",
+        "FF1F1B16",
+        "FF1F1B16"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FF121212",
+        "FF121212",
+        "FF121212",
+        "FF121212"
+      ],
+      "sha256": "4d9bbae0b8d12eb8b4ab4e4c4a5576d4c24702b055a9eb2192abd7479050f5cc"
+    }
+  ],
+  "startup": {
+    "isPackaged": true,
+    "version": "1.0.0",
+    "userData": "D:\\CCSwitch\\claude\\agent-tmp\\card-bg\\before-1790856236686",
+    "dbPath": "D:\\CCSwitch\\claude\\agent-tmp\\card-bg\\before-1790856236686\\data.db",
+    "cwd": "D:\\CCSwitch\\claude\\agent-tmp\\card-bg"
+  },
+  "ok": true,
+  "exitCode": 0
+}

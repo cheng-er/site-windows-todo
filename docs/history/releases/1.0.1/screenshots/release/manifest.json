@@ -1,0 +1,440 @@
+{
+  "phase": "release",
+  "exe": "D:\\CCSwitch\\claude\\agent-tmp\\card-bg\\release-zip\\工程记录.exe",
+  "userData": "D:\\CCSwitch\\claude\\agent-tmp\\card-bg\\release-1790857047669",
+  "processCwd": "D:/CCSwitch/claude/agent-tmp/card-bg",
+  "exeSha256": "0cf7599bbc6964682f6cb72e1cd45713144629eb7f58b03918b3e197f667c798",
+  "shots": [
+    {
+      "name": "keyboard-focus-light",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\release\\keyboard-focus-light.png",
+      "cardHandle": "1312580",
+      "backdropHandle": "9964420",
+      "bounds": {
+        "x": 528,
+        "y": 396,
+        "width": 524,
+        "height": 272
+      },
+      "kind": "morning",
+      "style": {
+        "theme": "light",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(255, 253, 248)",
+        "radius": "18px",
+        "shadow": "rgba(50, 35, 10, 0.28) 0px 10px 22px -8px, rgba(50, 35, 10, 0.1) 0px 2px 6px 0px",
+        "height": 247.1875
+      },
+      "y": 396,
+      "width": 524,
+      "desktopCapture": true,
+      "height": 272,
+      "x": 528,
+      "topEdge": [
+        "FFFF00FF",
+        "FFFE00FE",
+        "FFFE00FE",
+        "FFFB00FB",
+        "FFE2D8C6",
+        "FFFFFDF8",
+        "FFFFFDF8"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFFF00FF",
+        "FFFF00FF",
+        "FFFF00FF",
+        "FFFF00FF"
+      ],
+      "sha256": "6a171bcb6e7fe3b5ffbeeda7cae4f4ab4457c486c1ef4fdf513d287a6b3688f9"
+    },
+    {
+      "name": "pointer-hover-light",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\release\\pointer-hover-light.png",
+      "cardHandle": "1312580",
+      "backdropHandle": "9964420",
+      "bounds": {
+        "x": 528,
+        "y": 396,
+        "width": 524,
+        "height": 272
+      },
+      "kind": "morning",
+      "style": {
+        "theme": "light",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(255, 253, 248)",
+        "radius": "18px",
+        "shadow": "rgba(50, 35, 10, 0.28) 0px 10px 22px -8px, rgba(50, 35, 10, 0.1) 0px 2px 6px 0px",
+        "height": 247.1875
+      },
+      "y": 396,
+      "width": 524,
+      "desktopCapture": true,
+      "height": 272,
+      "x": 528,
+      "topEdge": [
+        "FFFF00FF",
+        "FFFE00FE",
+        "FFFE00FE",
+        "FFFB00FB",
+        "FFE2D8C6",
+        "FFFFFDF8",
+        "FFFFFDF8"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFFF00FF",
+        "FFFF00FF",
+        "FFFF00FF",
+        "FFFF00FF"
+      ],
+      "sha256": "a799ef5424acfaf03739e0adfb0399fc28ad1a2c949397d0165eb8f22ace7e93"
+    },
+    {
+      "name": "pointer-pressed-light",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\release\\pointer-pressed-light.png",
+      "cardHandle": "1312580",
+      "backdropHandle": "9964420",
+      "bounds": {
+        "x": 528,
+        "y": 396,
+        "width": 524,
+        "height": 272
+      },
+      "kind": "morning",
+      "style": {
+        "theme": "light",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(255, 253, 248)",
+        "radius": "18px",
+        "shadow": "rgba(50, 35, 10, 0.28) 0px 10px 22px -8px, rgba(50, 35, 10, 0.1) 0px 2px 6px 0px",
+        "height": 247.1875
+      },
+      "y": 396,
+      "width": 524,
+      "desktopCapture": true,
+      "height": 272,
+      "x": 528,
+      "topEdge": [
+        "FFFF00FF",
+        "FFFE00FE",
+        "FFFE00FE",
+        "FFFB00FB",
+        "FFE2D8C6",
+        "FFFFFDF8",
+        "FFFFFDF8"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFFF00FF",
+        "FFFF00FF",
+        "FFFF00FF",
+        "FFFF00FF"
+      ],
+      "sha256": "dd7481650a6eaa3ee29e961f06e36ba1214f8f9e6e1d76adbe22d9a15895e64c"
+    },
+    {
+      "name": "theme-live-light-to-dark",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\release\\theme-live-light-to-dark.png",
+      "cardHandle": "1312580",
+      "backdropHandle": "9964420",
+      "bounds": {
+        "x": 528,
+        "y": 396,
+        "width": 524,
+        "height": 272
+      },
+      "kind": "morning",
+      "style": {
+        "theme": "dark",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(31, 27, 22)",
+        "radius": "18px",
+        "shadow": "rgba(0, 0, 0, 0.7) 0px 10px 22px -8px, rgba(0, 0, 0, 0.35) 0px 2px 6px 0px",
+        "height": 247.1875
+      },
+      "y": 396,
+      "width": 524,
+      "desktopCapture": true,
+      "height": 272,
+      "x": 528,
+      "topEdge": [
+        "FFFE00FE",
+        "FFFE00FE",
+        "FFFC00FC",
+        "FFF300F3",
+        "FF38322A",
+        "FF1F1B16",
+        "FF1F1B16"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFFF00FF",
+        "FFFF00FF",
+        "FFFE00FE",
+        "FFFE00FE"
+      ],
+      "sha256": "c489ddf826b612b7e9179c7830774c0eea3002ea7187102326f65ce4c0caf59c"
+    },
+    {
+      "name": "keyboard-focus-dark",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\release\\keyboard-focus-dark.png",
+      "cardHandle": "1378116",
+      "backdropHandle": "9964420",
+      "bounds": {
+        "x": 528,
+        "y": 396,
+        "width": 524,
+        "height": 272
+      },
+      "kind": "morning",
+      "style": {
+        "theme": "dark",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(31, 27, 22)",
+        "radius": "18px",
+        "shadow": "rgba(0, 0, 0, 0.7) 0px 10px 22px -8px, rgba(0, 0, 0, 0.35) 0px 2px 6px 0px",
+        "height": 247.1875
+      },
+      "y": 396,
+      "width": 524,
+      "desktopCapture": true,
+      "height": 272,
+      "x": 528,
+      "topEdge": [
+        "FFFE00FE",
+        "FFFE00FE",
+        "FFFC00FC",
+        "FFF300F3",
+        "FF38322A",
+        "FF1F1B16",
+        "FF1F1B16"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFFF00FF",
+        "FFFF00FF",
+        "FFFE00FE",
+        "FFFE00FE"
+      ],
+      "sha256": "c489ddf826b612b7e9179c7830774c0eea3002ea7187102326f65ce4c0caf59c"
+    },
+    {
+      "name": "pointer-hover-dark",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\release\\pointer-hover-dark.png",
+      "cardHandle": "1378116",
+      "backdropHandle": "9964420",
+      "bounds": {
+        "x": 528,
+        "y": 396,
+        "width": 524,
+        "height": 272
+      },
+      "kind": "morning",
+      "style": {
+        "theme": "dark",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(31, 27, 22)",
+        "radius": "18px",
+        "shadow": "rgba(0, 0, 0, 0.7) 0px 10px 22px -8px, rgba(0, 0, 0, 0.35) 0px 2px 6px 0px",
+        "height": 247.1875
+      },
+      "y": 396,
+      "width": 524,
+      "desktopCapture": true,
+      "height": 272,
+      "x": 528,
+      "topEdge": [
+        "FFFE00FE",
+        "FFFE00FE",
+        "FFFC00FC",
+        "FFF300F3",
+        "FF38322A",
+        "FF1F1B16",
+        "FF1F1B16"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFFF00FF",
+        "FFFF00FF",
+        "FFFE00FE",
+        "FFFE00FE"
+      ],
+      "sha256": "f9832dd5080c858f2ecb4852b922975273404a331d5bd00b3eba5a1fcae3fb51"
+    },
+    {
+      "name": "pointer-pressed-dark",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\release\\pointer-pressed-dark.png",
+      "cardHandle": "1378116",
+      "backdropHandle": "9964420",
+      "bounds": {
+        "x": 528,
+        "y": 396,
+        "width": 524,
+        "height": 272
+      },
+      "kind": "morning",
+      "style": {
+        "theme": "dark",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(31, 27, 22)",
+        "radius": "18px",
+        "shadow": "rgba(0, 0, 0, 0.7) 0px 10px 22px -8px, rgba(0, 0, 0, 0.35) 0px 2px 6px 0px",
+        "height": 247.1875
+      },
+      "y": 396,
+      "width": 524,
+      "desktopCapture": true,
+      "height": 272,
+      "x": 528,
+      "topEdge": [
+        "FFFE00FE",
+        "FFFE00FE",
+        "FFFC00FC",
+        "FFF300F3",
+        "FF38322A",
+        "FF1F1B16",
+        "FF1F1B16"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFFF00FF",
+        "FFFF00FF",
+        "FFFE00FE",
+        "FFFE00FE"
+      ],
+      "sha256": "ea14543c6f8a37f7a8d798a71089fd8da232f312b6a96f47ab9da8ba52a8cec6"
+    },
+    {
+      "name": "theme-live-dark-to-light",
+      "path": "D:\\CCSwitch\\claude\\site-windows-todo-card\\docs\\history\\releases\\1.0.1\\screenshots\\release\\theme-live-dark-to-light.png",
+      "cardHandle": "1378116",
+      "backdropHandle": "9964420",
+      "bounds": {
+        "x": 528,
+        "y": 396,
+        "width": 524,
+        "height": 272
+      },
+      "kind": "morning",
+      "style": {
+        "theme": "light",
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "rgba(0, 0, 0, 0)",
+        "card": "rgb(255, 253, 248)",
+        "radius": "18px",
+        "shadow": "rgba(50, 35, 10, 0.28) 0px 10px 22px -8px, rgba(50, 35, 10, 0.1) 0px 2px 6px 0px",
+        "height": 247.1875
+      },
+      "y": 396,
+      "width": 524,
+      "desktopCapture": true,
+      "height": 272,
+      "x": 528,
+      "topEdge": [
+        "FFFF00FF",
+        "FFFE00FE",
+        "FFFE00FE",
+        "FFFB00FB",
+        "FFE2D8C6",
+        "FFFFFDF8",
+        "FFFFFDF8"
+      ],
+      "zOrderVerified": true,
+      "corners": [
+        "FFFF00FF",
+        "FFFF00FF",
+        "FFFF00FF",
+        "FFFF00FF"
+      ],
+      "sha256": "6a171bcb6e7fe3b5ffbeeda7cae4f4ab4457c486c1ef4fdf513d287a6b3688f9"
+    }
+  ],
+  "startup": {
+    "isPackaged": true,
+    "version": "1.0.1",
+    "userData": "D:\\CCSwitch\\claude\\agent-tmp\\card-bg\\release-1790857047669",
+    "dbPath": "D:\\CCSwitch\\claude\\agent-tmp\\card-bg\\release-1790857047669\\data.db",
+    "cwd": "D:\\CCSwitch\\claude\\agent-tmp\\card-bg"
+  },
+  "appRpc": {
+    "ok": true,
+    "value": {
+      "ok": true,
+      "code": "READY",
+      "summary": "数据库已打开",
+      "dbPath": "D:\\CCSwitch\\claude\\agent-tmp\\card-bg\\release-1790857047669\\data.db",
+      "reportPath": "D:\\CCSwitch\\claude\\agent-tmp\\card-bg\\release-1790857047669\\startup-check.json"
+    }
+  },
+  "interactions": [
+    {
+      "theme": "light",
+      "guarded": {
+        "buttons": 3,
+        "disabled": 3,
+        "cursor": "default"
+      },
+      "guardTab": "BODY",
+      "focus": {
+        "tag": "BUTTON",
+        "outline": "solid",
+        "width": "2px",
+        "offset": "2px",
+        "rect": {
+          "x": 461,
+          "y": 29,
+          "width": 28,
+          "height": 28,
+          "top": 29,
+          "right": 489,
+          "bottom": 57,
+          "left": 461
+        }
+      },
+      "normal": "rgba(0, 0, 0, 0)",
+      "hover": "rgb(248, 243, 234)",
+      "pressed": "rgb(241, 232, 216)",
+      "themeLiveSameWindow": true
+    },
+    {
+      "theme": "dark",
+      "guarded": {
+        "buttons": 3,
+        "disabled": 3,
+        "cursor": "default"
+      },
+      "guardTab": "BODY",
+      "focus": {
+        "tag": "BUTTON",
+        "outline": "solid",
+        "width": "2px",
+        "offset": "2px",
+        "rect": {
+          "x": 461,
+          "y": 29,
+          "width": 28,
+          "height": 28,
+          "top": 29,
+          "right": 489,
+          "bottom": 57,
+          "left": 461
+        }
+      },
+      "normal": "rgba(0, 0, 0, 0)",
+      "hover": "rgb(37, 33, 27)",
+      "pressed": "rgb(44, 38, 30)",
+      "themeLiveSameWindow": true
+    }
+  ],
+  "ok": true,
+  "exitCode": 0
+}
