@@ -51,7 +51,7 @@ describe('随手记规则识别', () => {
   })
 
   test('楼号不当日期；外架缺件判为安全问题并锁定工程', () => {
-    const draft = one('5号楼外架连墙件缺两处', { side: 'daily' })
+    const draft = one('5号楼外架连墙件缺两处', { side: 'all' })
     assert.equal(draft.type, 'SITE_ISSUE')
     assert.equal(draft.typeBy, 'rule')
     assert.equal(draft.category, '安全')

@@ -1,0 +1,204 @@
+[
+  {
+    "theme": "light",
+    "width": 1440,
+    "height": 900,
+    "tempDaily": {
+      "rows": [],
+      "labels": [
+        "问题"
+      ],
+      "text": "全部事项\n全部\n3\n待办\n2\n记录\n1\n按日期\n计划内\n清单\n全部事项回归清单-light-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n日常 · 全部事项 · 按业务日倒序\n全部事项\n0 条\n问题\n筛选\n清除\n多选\n没有符合条件的事项\n放宽一点筛选条件试试\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "tempBack": {
+      "rows": [
+        "合成：外架安全网破损\n严重 中\n安全"
+      ],
+      "labels": [
+        "问题"
+      ],
+      "text": "全部事项\n全部\n1\n待办\n问题\n1\n记录\n按日期\n计划内\n清单\n全部事项回归清单-light-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n工程 · 全部事项 · 按业务日倒序\n全部事项\n1 条\n问题\n筛选\n清除\n多选\n合成：外架安全网破损\n严重 中\n安全\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "savedDaily": {
+      "rows": [],
+      "labels": [],
+      "text": "全部事项\n全部\n3\n待办\n2\n记录\n1\n按日期\n计划内\n清单\n全部事项回归清单-light-1440\n回归清单-light-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n日常 · 全部事项 · 按业务日倒序\n回归清单-light-1440\n0 条\n筛选\n多选\n一条都没有\n在下面输入一行，回车即建\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "savedBack": {
+      "rows": [
+        "合成：外架安全网破损\n严重 中\n安全"
+      ],
+      "labels": [],
+      "text": "全部事项\n全部\n1\n待办\n问题\n1\n记录\n按日期\n计划内\n清单\n全部事项回归清单-light-1440\n回归清单-light-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n工程 · 全部事项 · 按业务日倒序\n回归清单-light-1440\n1 条\n筛选\n多选\n今天\n合成：外架安全网破损\n严重 中\n安全\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "savedBefore": {
+      "ok": true,
+      "value": [
+        {
+          "id": "f-mupqq8od-k",
+          "name": "全部事项回归清单-light-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 0
+        },
+        {
+          "id": "f-mupqws3m-l",
+          "name": "回归清单-light-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 1
+        }
+      ]
+    },
+    "savedAfter": {
+      "ok": true,
+      "value": [
+        {
+          "id": "f-mupqq8od-k",
+          "name": "全部事项回归清单-light-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 0
+        },
+        {
+          "id": "f-mupqws3m-l",
+          "name": "回归清单-light-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 1
+        }
+      ]
+    }
+  },
+  {
+    "theme": "dark",
+    "width": 1440,
+    "height": 900,
+    "tempDaily": {
+      "rows": [],
+      "labels": [
+        "问题"
+      ],
+      "text": "全部事项\n全部\n3\n待办\n2\n记录\n1\n按日期\n计划内\n清单\n全部事项回归清单-light-1440\n回归清单-light-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n日常 · 全部事项 · 按业务日倒序\n全部事项\n0 条\n问题\n筛选\n清除\n多选\n没有符合条件的事项\n放宽一点筛选条件试试\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "tempBack": {
+      "rows": [
+        "合成：外架安全网破损\n严重 中\n安全"
+      ],
+      "labels": [
+        "问题"
+      ],
+      "text": "全部事项\n全部\n1\n待办\n问题\n1\n记录\n按日期\n计划内\n清单\n全部事项回归清单-light-1440\n回归清单-light-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n工程 · 全部事项 · 按业务日倒序\n全部事项\n1 条\n问题\n筛选\n清除\n多选\n合成：外架安全网破损\n严重 中\n安全\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "savedDaily": {
+      "rows": [],
+      "labels": [],
+      "text": "全部事项\n全部\n3\n待办\n2\n记录\n1\n按日期\n计划内\n清单\n全部事项回归清单-light-1440\n回归清单-light-1440\n回归清单-dark-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n日常 · 全部事项 · 按业务日倒序\n回归清单-dark-1440\n0 条\n筛选\n多选\n一条都没有\n在下面输入一行，回车即建\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "savedBack": {
+      "rows": [
+        "合成：外架安全网破损\n严重 中\n安全"
+      ],
+      "labels": [],
+      "text": "全部事项\n全部\n1\n待办\n问题\n1\n记录\n按日期\n计划内\n清单\n全部事项回归清单-light-1440\n回归清单-light-1440\n回归清单-dark-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n工程 · 全部事项 · 按业务日倒序\n回归清单-dark-1440\n1 条\n筛选\n多选\n今天\n合成：外架安全网破损\n严重 中\n安全\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "savedBefore": {
+      "ok": true,
+      "value": [
+        {
+          "id": "f-mupqq8od-k",
+          "name": "全部事项回归清单-light-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 0
+        },
+        {
+          "id": "f-mupqws3m-l",
+          "name": "回归清单-light-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 1
+        },
+        {
+          "id": "f-mupqwsz6-m",
+          "name": "回归清单-dark-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 2
+        }
+      ]
+    },
+    "savedAfter": {
+      "ok": true,
+      "value": [
+        {
+          "id": "f-mupqq8od-k",
+          "name": "全部事项回归清单-light-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 0
+        },
+        {
+          "id": "f-mupqws3m-l",
+          "name": "回归清单-light-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 1
+        },
+        {
+          "id": "f-mupqwsz6-m",
+          "name": "回归清单-dark-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 2
+        }
+      ]
+    }
+  }
+]

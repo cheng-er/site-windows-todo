@@ -1,0 +1,20 @@
+﻿ M CHANGELOG.md
+ M app/src/App.tsx
+ M app/src/capture/CaptureApp.tsx
+ M app/src/capture/logic.ts
+ M app/src/components/FilterPopover.tsx
+ M app/src/components/FindView.tsx
+ M app/src/components/IndexPane.tsx
+ M app/src/components/ListPane.tsx
+ M app/src/components/StatsView.tsx
+ M app/src/lib/list-view.ts
+ M app/test/capture-logic.test.ts
+ M app/test/capture-window.test.tsx
+ M core/src/capture/parse.ts
+ M core/test/capture-parse.test.ts
+ M package-lock.json
+ M package.json
+?? app/test/daily-no-issue.test.tsx
+?? core/src/domain/item-types.ts
+?? core/test/daily-no-issue.test.ts
+?? docs/history/releases/1.0.2/

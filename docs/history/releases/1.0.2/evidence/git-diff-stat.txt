@@ -1,0 +1,17 @@
+﻿ CHANGELOG.md                         |  6 ++++++
+ app/src/App.tsx                      | 11 ++++++-----
+ app/src/capture/CaptureApp.tsx       | 33 +++++++++++++++++++--------------
+ app/src/capture/logic.ts             | 36 +++++++++++++++++++++++++++++-------
+ app/src/components/FilterPopover.tsx |  6 +++---
+ app/src/components/FindView.tsx      |  6 +++---
+ app/src/components/IndexPane.tsx     |  3 ++-
+ app/src/components/ListPane.tsx      |  2 +-
+ app/src/components/StatsView.tsx     | 13 ++++++++-----
+ app/src/lib/list-view.ts             |  5 +++--
+ app/test/capture-logic.test.ts       |  6 +++---
+ app/test/capture-window.test.tsx     |  4 ++--
+ core/src/capture/parse.ts            | 11 ++++++++---
+ core/test/capture-parse.test.ts      |  2 +-
+ package-lock.json                    |  4 ++--
+ package.json                         |  2 +-
+ 16 files changed, 97 insertions(+), 53 deletions(-)

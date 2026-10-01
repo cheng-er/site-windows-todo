@@ -1,0 +1,9 @@
+﻿{
+    "diffCheckExitCode":  0,
+    "temporaryDatabasesStillPresent":  [
+                                           true,
+                                           true
+                                       ],
+    "reason":  "Automatic approval rejected deletion: blocked by policy",
+    "processesClosed":  true
+}

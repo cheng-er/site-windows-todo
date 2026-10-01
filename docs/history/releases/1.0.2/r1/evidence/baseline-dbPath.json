@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "value": {
+    "ok": true,
+    "code": "READY",
+    "summary": "数据库已打开",
+    "dbPath": "D:\\CCSwitch\\claude\\agent-tmp\\dni\\r1\\baseline-20261001\\data.db",
+    "reportPath": "D:\\CCSwitch\\claude\\agent-tmp\\dni\\r1\\baseline-20261001\\startup-check.json"
+  }
+}

@@ -1,4 +1,5 @@
 import type { CanonicalType, ViewKey } from '../types'
+import { typeForSide, type ItemSide } from '@core/domain/item-types.ts'
 
 export const VIEW_TITLE: Record<ViewKey, string> = {
   myday: '我的一天', plan: '计划内', all: '全部',
@@ -6,5 +7,5 @@ export const VIEW_TITLE: Record<ViewKey, string> = {
 }
 
 /** 在哪个列表建，就建哪个类型；智能列表默认建待办。 */
-export const composeType = (v: ViewKey): CanonicalType =>
-  v === 'SITE_ISSUE' || v === 'WORK_TASK' || v === 'WORK_NOTE' ? v : 'WORK_TASK'
+export const composeType = (v: ViewKey, side: ItemSide = 'all'): CanonicalType =>
+  typeForSide(v === 'SITE_ISSUE' || v === 'WORK_TASK' || v === 'WORK_NOTE' ? v : 'WORK_TASK', side).type

@@ -61,8 +61,8 @@ describe('识别 → 草稿行', () => {
     expect(u.why.domain).toMatch(/看不出/)
   })
 
-  test('问题一律归工程：即使选了日常', () => {
-    const r = recognize('三楼卫生间渗水', { side: 'daily', type: 'WORK_TASK', typeManual: false }, NOW)[0]!
+  test('全部模式识别的问题一律归工程', () => {
+    const r = recognize('三楼卫生间渗水', { side: 'all', type: 'WORK_TASK', typeManual: false }, NOW)[0]!
     expect(r.type).toBe('SITE_ISSUE')
     expect(r.domain).toBe('work')
     expect(r.domainLocked).toBe(true)
@@ -168,7 +168,7 @@ describe('草稿行 → 保存参数', () => {
   })
 
   test('问题：带分类、归工程', () => {
-    const r = recognize('三楼卫生间渗水', { side: 'daily', type: 'WORK_TASK', typeManual: false }, NOW)[0]!
+    const r = recognize('三楼卫生间渗水', { side: 'all', type: 'WORK_TASK', typeManual: false }, NOW)[0]!
     expect(toDraftInput(r)).toMatchObject({ type: 'SITE_ISSUE', category: '质量', domain: 'work' })
   })
 

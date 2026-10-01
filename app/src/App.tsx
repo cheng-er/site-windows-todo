@@ -11,8 +11,9 @@ import { closable } from './types'
 import { setToday, today as todayKey } from './lib/date'
 import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
 import { ClientError } from '@core/client.ts'
+import { typesForSide } from '@core/domain/item-types.ts'
 import { DOMAIN_LABEL, delayOf, doneWord, isDelayPlan, isInMyDay, myDaySort, reminderDay, type DelayRecord, type DomainSel } from './lib/item'
-import { isEmptyFilter, matches, type Filter } from './lib/filter'
+import { filterForSide, isEmptyFilter, matches, type Filter } from './lib/filter'
 import { type Scenario } from './mock/data'
 import { type NetMode } from './lib/mock-transport'
 import { createBackend } from './lib/backend'
@@ -499,7 +500,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   /* 日常归属下问题不出现：停在「问题」视图时切归属，一并挪到「全部」，
    * 不然那页只剩一个空壳入口还被藏着。 */
   useEffect(() => {
-    if (domain === 'daily' && view === 'SITE_ISSUE') setView('all')
+    if (view === 'SITE_ISSUE' && !typesForSide(domain).includes(view)) setView('all')
   }, [domain, view])
 
   /* 偏好文件损坏/写不进磁盘：启动时提示一次，不重复刷。 */
@@ -639,7 +640,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const handleOpenPhoto = useCallback((item: Item, index: number) => setViewer({ itemId: item.id, index }), [])
   const handleCreate = useCallback((text: string) => {
     void actRef.current.create({
-      type: composeType(page === 'myday' ? 'myday' : view),
+      type: composeType(page === 'myday' ? 'myday' : view, domain),
       text,
       /* 我的一天页新建的排进「正在看的那天」——看着明天建，就是排明天。 */
       ...(page === 'myday' ? { myDayDate: myDay } : {}),
@@ -748,8 +749,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   // ── 视图筛选 ──
   // 不 memo 的话每次 render 都是新对象，下面 visible 的 useMemo 等于失效
   const activeFilter = useMemo(
-    () => (savedId ? saved.find(f => f.id === savedId)?.filter ?? {} : filter),
-    [savedId, saved, filter])
+    () => filterForSide(savedId ? saved.find(f => f.id === savedId)?.filter ?? {} : filter, domain),
+    [savedId, saved, filter, domain])
 
   const visible = useMemo(() => {
     const t = todayOverride
@@ -968,7 +969,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       <Rail page={page} onPage={p => { setPage(p); setQuery(''); clearInteraction() }} />
       {hasIndex(page) && !indexCollapsed && (page === 'all' ?
         <AllIndex view={view} savedId={savedId} counts={counts} saved={saved}
-          hideIssue={domain === 'daily'}
+          hideIssue={!typesForSide(domain).includes('SITE_ISSUE')}
           onView={v => { setView(v); setSavedId(null); setQuery(''); clearInteraction() }}
           onSaved={id => { setSavedId(id); setQuery(''); clearInteraction() }}
           onDeleteSaved={id => { act.deleteFilter(id); if (savedId === id) setSavedId(null) }}
@@ -1018,7 +1019,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onPriority={handleQuadPriority}
         onPlan={handleQuadPlan}
         toast={toast} />}
-      {page === 'stats' && <StatsView items={domItems} domainLabel={DOMAIN_LABEL[domain]} delays={delays} />}
+      {page === 'stats' && <StatsView items={domItems} domain={domain} domainLabel={DOMAIN_LABEL[domain]} delays={delays} />}
       {page === 'settings' && <SettingsView
         templates={templates.data ?? []}
         onTemplateApply={act.applyTemplate}
@@ -1059,7 +1060,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         title={page === 'myday' ? '我的一天' : title}
         items={visible}
         domainLabel={page === 'all' ? DOMAIN_LABEL[domain] : undefined}
-        hideIssue={domain === 'daily'}
+        hideIssue={!typesForSide(domain).includes('SITE_ISSUE')}
         myday={page === 'myday' ? {
           day: myDay,
           isToday: myDay === todayOverride,
@@ -1074,7 +1075,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           onQuad: () => { setPage('quad'); clearInteraction() },
         } : undefined}
         query={deferredQuery}
-        filter={savedId ? {} : filter}
+        filter={activeFilter}
+        editorFilter={savedId ? {} : filter}
         tags={tags}
         selectedId={selectedId}
         pendingIds={pendingIds}

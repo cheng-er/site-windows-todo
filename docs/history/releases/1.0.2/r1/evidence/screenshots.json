@@ -1,0 +1,177 @@
+[
+  {
+    "name": "screenshots\\after-dark-1024x640-find-daily.png",
+    "bytes": 33625,
+    "sha256": "dfa0c048376ffc08a35e95f03623475620ae6a64dc0ab19ca9c845d06aeb1b0e"
+  },
+  {
+    "name": "screenshots\\after-dark-1024x640-mixed-daily.png",
+    "bytes": 48558,
+    "sha256": "6c887f6787a67547c2e29e0f0c890fc24f6fa3a7e5e6b749f1eb27f2c79f2e3f"
+  },
+  {
+    "name": "screenshots\\after-dark-1024x640-saved-daily.png",
+    "bytes": 53483,
+    "sha256": "60160c65bb1dd5f53578cb15a7a5a24106731e767fa631332e49ccff10e7731e"
+  },
+  {
+    "name": "screenshots\\after-dark-1024x640-saved-returned-work.png",
+    "bytes": 51737,
+    "sha256": "e24aa849a4e20591cede30befcc8acdabae3d968afaf1a46d69ba741170f9ec6"
+  },
+  {
+    "name": "screenshots\\after-dark-1024x640-temporary-daily.png",
+    "bytes": 49467,
+    "sha256": "9b5191a4053d2757d44851346672d06e310f07600f7c27d30d3e366012bb7c72"
+  },
+  {
+    "name": "screenshots\\after-dark-1024x640-temporary-returned-work.png",
+    "bytes": 47989,
+    "sha256": "40106259a66cdd06406d6ea87872e2265371e4fd199402852b5fb171cb813fb8"
+  },
+  {
+    "name": "screenshots\\after-dark-1024x640-temporary-work.png",
+    "bytes": 49102,
+    "sha256": "4ad8a789ca77bc3a56961b30e7fda9c8d59b4234f544dfc59df88e18802f2bdb"
+  },
+  {
+    "name": "screenshots\\after-dark-1440x900-filter-keyboard.png",
+    "bytes": 73412,
+    "sha256": "897b114a5b96f498f9bdbd527625b057c52ad26a1bdc2336143ccc7bd60f1497"
+  },
+  {
+    "name": "screenshots\\after-dark-1440x900-find-daily.png",
+    "bytes": 37481,
+    "sha256": "cf90cbe3fb99cc72aeceba5c9823044cf77449782498d03fef110619548d2f8d"
+  },
+  {
+    "name": "screenshots\\after-dark-1440x900-mixed-daily.png",
+    "bytes": 50718,
+    "sha256": "e122287a272aaf38306a6b147bf6755fe1f086ee27f662b060672ee75754601c"
+  },
+  {
+    "name": "screenshots\\after-dark-1440x900-saved-daily.png",
+    "bytes": 55436,
+    "sha256": "1a8956bd22f5e80e4c3b9105a365e4cd3c2bdf0b794f06d97c6c28eea3904cf1"
+  },
+  {
+    "name": "screenshots\\after-dark-1440x900-saved-returned-work.png",
+    "bytes": 53782,
+    "sha256": "fb4b5c61ff728ff54f74766e3d074ae048cedcf2c52fbaa2099c9b25a749b3c0"
+  },
+  {
+    "name": "screenshots\\after-dark-1440x900-temporary-daily.png",
+    "bytes": 51814,
+    "sha256": "9d58e7a6660d99bf4f9ab7304792fab22df41a30377e9e1eb73152ab48c0bfec"
+  },
+  {
+    "name": "screenshots\\after-dark-1440x900-temporary-returned-work.png",
+    "bytes": 50182,
+    "sha256": "8764348e75d228515e681a348877e09b38d82fff98cc957ca5840ffbdfda2408"
+  },
+  {
+    "name": "screenshots\\after-dark-1440x900-temporary-work.png",
+    "bytes": 51336,
+    "sha256": "78b953a4dd0caf77d138cd68b806c83198fe5a94e8a248e4a24f003a642d286a"
+  },
+  {
+    "name": "screenshots\\after-light-1024x640-find-daily.png",
+    "bytes": 36551,
+    "sha256": "b8649b5e207d71119075012a87f6a303c8f5b08e700200d90931a9eba567c15c"
+  },
+  {
+    "name": "screenshots\\after-light-1024x640-mixed-daily.png",
+    "bytes": 47854,
+    "sha256": "e45bb41535932e8d347604da258764226f0d88f12260031b76864a205bb09363"
+  },
+  {
+    "name": "screenshots\\after-light-1024x640-saved-daily.png",
+    "bytes": 52246,
+    "sha256": "ec348977cf2bdae1b9a27afabd89a0c6e1a8f50f6a4345eb8748ea0101d257fc"
+  },
+  {
+    "name": "screenshots\\after-light-1024x640-saved-returned-work.png",
+    "bytes": 50879,
+    "sha256": "bd093d96eec30075a4ae6ba50c2ed391d4f783f2310959ffe4197e713f217430"
+  },
+  {
+    "name": "screenshots\\after-light-1024x640-temporary-daily.png",
+    "bytes": 48626,
+    "sha256": "1a00ad97260f6dc8f9d9b2ff043a5e5172f214f11d01d3fe0c5091b24278ba94"
+  },
+  {
+    "name": "screenshots\\after-light-1024x640-temporary-returned-work.png",
+    "bytes": 47256,
+    "sha256": "5ed1dcc25e13ea0310b423d339393c99f44aac41e1489a4606d8b545198ef409"
+  },
+  {
+    "name": "screenshots\\after-light-1024x640-temporary-work.png",
+    "bytes": 48333,
+    "sha256": "2b430672bee7a61955162d8336e418eda8837911ee478b31771bb2747554f850"
+  },
+  {
+    "name": "screenshots\\after-light-1440x900-filter-keyboard.png",
+    "bytes": 80904,
+    "sha256": "be007f2bdfc8a66042e871fe3e49ff1b6399f4fa7d3a19ed8270a2aba0e63349"
+  },
+  {
+    "name": "screenshots\\after-light-1440x900-find-daily.png",
+    "bytes": 40399,
+    "sha256": "b85cc2ed0b0d1161f6dee82159d41cfa4dcabb368536805d843375eae59f1770"
+  },
+  {
+    "name": "screenshots\\after-light-1440x900-mixed-daily.png",
+    "bytes": 49858,
+    "sha256": "635e8b22089af741d252c60fa715415713951d96251b7898dafca1543a496603"
+  },
+  {
+    "name": "screenshots\\after-light-1440x900-saved-daily.png",
+    "bytes": 54381,
+    "sha256": "abf9568c2dd99a6bb23b600cc860fee93c895de89fe3140e422c282fafc55586"
+  },
+  {
+    "name": "screenshots\\after-light-1440x900-saved-returned-work.png",
+    "bytes": 52767,
+    "sha256": "bf3a83962590a55b27bb6cbb1d614298553e89df1fbd7449f758c42af8226176"
+  },
+  {
+    "name": "screenshots\\after-light-1440x900-temporary-daily.png",
+    "bytes": 51196,
+    "sha256": "bb4e16fab141036514ccde9d20dfe10518980a72bba03f9c9c371b0e677f091e"
+  },
+  {
+    "name": "screenshots\\after-light-1440x900-temporary-returned-work.png",
+    "bytes": 49316,
+    "sha256": "3df02ebbf3ce1e35573fa9e6943f11b9fb44c6cf8aac7a240abb86b1059318c5"
+  },
+  {
+    "name": "screenshots\\after-light-1440x900-temporary-work.png",
+    "bytes": 50332,
+    "sha256": "7294c69cf78ad305b4627988e05304dbc2abcbceae0118fbc688414bfe457da1"
+  },
+  {
+    "name": "screenshots\\before-dark-1440x900-saved-daily.png",
+    "bytes": 50467,
+    "sha256": "c0c5299dca7aacb264f85b6f4299b0bc078ecce572011e8daa039df039ada4f4"
+  },
+  {
+    "name": "screenshots\\before-dark-1440x900-temporary-daily.png",
+    "bytes": 49148,
+    "sha256": "7c4f5e2aa00d32622fce147b9bae74d91d368b5a97c8e116c749a8c78cebb2b1"
+  },
+  {
+    "name": "screenshots\\before-light-1440x900-saved-daily.png",
+    "bytes": 51113,
+    "sha256": "1f765fb6dfb15fbc48343a00e6f0d3d4b390bc665e2666ac9260f7f47953fce0"
+  },
+  {
+    "name": "screenshots\\before-light-1440x900-temporary-daily.png",
+    "bytes": 49986,
+    "sha256": "f147cd5836ff75bd612a1b9de88592ceabc8b68f7820b22c818a1c8e5d17a900"
+  },
+  {
+    "name": "screenshots\\portable-version-1.0.2.png",
+    "bytes": 50071,
+    "sha256": "d3face7949b36c2f03bed88a4638ee70e1ce6ed964ff8b8f11241dd9e96f9b85"
+  }
+]
