@@ -179,7 +179,6 @@ function main(): void {
         db: boot.db,
         items: boot.items,
         devUrl: DEV_URL,
-        themeBg: windowBackground,
         themePref: () => uiState?.state.prefs.theme ?? 'system',
         mainWindow,
         showMainWindow,

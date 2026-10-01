@@ -24,8 +24,6 @@ import { pinFloatingWindow } from './capture-topmost.ts'
 export interface ReminderWindowOpts {
   /** 开发态 vite 地址；打包态 undefined → loadFile */
   devUrl: string | undefined
-  /** 窗口底色（透明窗其实用不到，但给个底色兜底闪烁） */
-  backgroundColor: string
 }
 
 export function createReminderWindow(
@@ -47,7 +45,8 @@ export function createReminderWindow(
     /* 弹出用 showInactive 不抢焦点，但用户点击卡片要能拿到焦点——
      * Esc/数字键只在聚焦后生效，所以 focusable 必须是 true。 */
     focusable: true,
-    backgroundColor: opts.backgroundColor,
+    /* 不透明主题色会填满 Windows 透明出血；纸色/暖墨只由卡片 CSS 绘制。 */
+    backgroundColor: '#00000000',
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,
