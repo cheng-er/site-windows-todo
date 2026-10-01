@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { typesForSide, type ItemSide } from '@core/domain/item-types.ts'
 import type { Item, Severity } from '../types'
 import { ISSUE_CATEGORIES, SEVERITY_LABEL, closable } from '../types'
 import { parse, today } from '../lib/date'
@@ -55,13 +56,15 @@ function HBars({ title, bars, note, emptyText = '还没有数据' }: {
   )
 }
 
-export function StatsView({ items, domainLabel, delays = [] }: {
+export function StatsView({ items, domain = 'all', domainLabel, delays = [] }: {
   items: Item[]
+  domain?: ItemSide
   domainLabel?: string
   /** 本地延期记录（`items.delays`）。远程页没有这一路，传空即可。 */
   delays?: DelayRow[]
 }) {
   const [tableView, setTableView] = useState(false)
+  const showIssues = typesForSide(domain).includes('SITE_ISSUE')
   const t = today()
 
   const s = useMemo(() => {
@@ -185,10 +188,10 @@ export function StatsView({ items, domainLabel, delays = [] }: {
                   <tr key={`w${w.label}`}><td>周（{w.label} 起）</td><td>新增 / 闭环</td>
                     <td className="num">{w.created} / {w.closed}</td></tr>
                 ))}
-                {s.byCategory.map(b => (
+                {showIssues && s.byCategory.map(b => (
                   <tr key={`c${b.key}`}><td>问题分类</td><td>{b.label}</td><td className="num">{b.value}</td></tr>
                 ))}
-                {s.bySeverity.map(b => (
+                {showIssues && s.bySeverity.map(b => (
                   <tr key={`s${b.key}`}><td>严重度</td><td>{b.label}</td><td className="num">{b.value}</td></tr>
                 ))}
                 {s.byDelayReason.map(b => (
@@ -230,10 +233,10 @@ export function StatsView({ items, domainLabel, delays = [] }: {
               </div>
             </section>
 
-            <HBars title="问题按分类" bars={s.byCategory}
+            {showIssues && <><HBars title="问题按分类" bars={s.byCategory}
               note={`共 ${s.issuesTotal} 条问题。分类是必填项，会同步到手机。`} />
             <HBars title="问题按严重度" bars={s.bySeverity}
-              note="严重度只存在这台电脑上，不同步到手机。" />
+              note="严重度只存在这台电脑上，不同步到手机。" /></>}
             {/* 延期原因（§3.5）：本地审计口径——记录不同步，所以这里明说在哪台机器上 */}
             <HBars title={`延期原因（近 30 天 ${s.delayTotal} 次）`} bars={s.byDelayReason}
               emptyText="近 30 天没有延期"

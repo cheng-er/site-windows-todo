@@ -1,0 +1,542 @@
+[
+  {
+    "theme": "light",
+    "width": 1440,
+    "height": 900,
+    "tempDaily": {
+      "rows": [
+        "合成：买菜",
+        "合成：修理家里漏水",
+        "合成：家庭维修记录"
+      ],
+      "labels": [],
+      "text": "全部事项\n全部\n3\n待办\n2\n记录\n1\n按日期\n计划内\n清单\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n日常 · 全部事项 · 按业务日倒序\n全部事项\n3 条\n筛选\n多选\n今天\n合成：买菜\n合成：修理家里漏水\n昨天\n合成：家庭维修记录\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "tempBack": {
+      "rows": [
+        "合成：外架安全网破损\n严重 中\n安全"
+      ],
+      "labels": [
+        "问题"
+      ],
+      "text": "全部事项\n全部\n1\n待办\n问题\n1\n记录\n按日期\n计划内\n清单\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n工程 · 全部事项 · 按业务日倒序\n全部事项\n1 条\n问题\n筛选\n清除\n多选\n合成：外架安全网破损\n严重 中\n安全\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "savedDaily": {
+      "rows": [
+        "合成：买菜",
+        "合成：修理家里漏水",
+        "合成：家庭维修记录"
+      ],
+      "labels": [],
+      "text": "全部事项\n全部\n3\n待办\n2\n记录\n1\n按日期\n计划内\n清单\n回归清单-light-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n日常 · 全部事项 · 按业务日倒序\n回归清单-light-1440\n3 条\n筛选\n多选\n今天\n合成：买菜\n合成：修理家里漏水\n昨天\n合成：家庭维修记录\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "savedBack": {
+      "rows": [
+        "合成：外架安全网破损\n严重 中\n安全"
+      ],
+      "labels": [
+        "问题"
+      ],
+      "text": "全部事项\n全部\n1\n待办\n问题\n1\n记录\n按日期\n计划内\n清单\n回归清单-light-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n工程 · 全部事项 · 按业务日倒序\n回归清单-light-1440\n1 条\n问题\n筛选\n清除\n多选\n合成：外架安全网破损\n严重 中\n安全\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "savedBefore": {
+      "ok": true,
+      "value": [
+        {
+          "id": "f-mupr1e7x-k",
+          "name": "回归清单-light-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 0
+        }
+      ]
+    },
+    "savedAfter": {
+      "ok": true,
+      "value": [
+        {
+          "id": "f-mupr1e7x-k",
+          "name": "回归清单-light-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 0
+        }
+      ]
+    },
+    "mixed": {
+      "rows": [
+        "合成：买菜",
+        "合成：修理家里漏水"
+      ],
+      "labels": [
+        "待办"
+      ],
+      "text": "全部事项\n全部\n3\n待办\n2\n记录\n1\n按日期\n计划内\n清单\n回归清单-light-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n日常 · 全部事项 · 按业务日倒序\n全部事项\n2 条\n待办\n筛选\n清除\n多选\n合成：买菜\n合成：修理家里漏水\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "findOptions": [
+      {
+        "text": "全部",
+        "selected": "true"
+      },
+      {
+        "text": "待办",
+        "selected": "false"
+      },
+      {
+        "text": "记录",
+        "selected": "false"
+      }
+    ]
+  },
+  {
+    "theme": "light",
+    "width": 1024,
+    "height": 640,
+    "tempDaily": {
+      "rows": [
+        "合成：买菜",
+        "合成：修理家里漏水",
+        "合成：家庭维修记录"
+      ],
+      "labels": [],
+      "text": "全部事项\n全部\n3\n待办\n2\n记录\n1\n按日期\n计划内\n清单\n回归清单-light-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n日常 · 全部事项 · 按业务日倒序\n全部事项\n3 条\n筛选\n多选\n今天\n合成：买菜\n合成：修理家里漏水\n昨天\n合成：家庭维修记录\nEnter",
+      "outerWidth": 1024,
+      "outerHeight": 640
+    },
+    "tempBack": {
+      "rows": [
+        "合成：外架安全网破损\n严重 中\n安全"
+      ],
+      "labels": [
+        "问题"
+      ],
+      "text": "全部事项\n全部\n1\n待办\n问题\n1\n记录\n按日期\n计划内\n清单\n回归清单-light-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n工程 · 全部事项 · 按业务日倒序\n全部事项\n1 条\n问题\n筛选\n清除\n多选\n合成：外架安全网破损\n严重 中\n安全\nEnter",
+      "outerWidth": 1024,
+      "outerHeight": 640
+    },
+    "savedDaily": {
+      "rows": [
+        "合成：买菜",
+        "合成：修理家里漏水",
+        "合成：家庭维修记录"
+      ],
+      "labels": [],
+      "text": "全部事项\n全部\n3\n待办\n2\n记录\n1\n按日期\n计划内\n清单\n回归清单-light-1440\n回归清单-light-1024\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n日常 · 全部事项 · 按业务日倒序\n回归清单-light-1024\n3 条\n筛选\n多选\n今天\n合成：买菜\n合成：修理家里漏水\n昨天\n合成：家庭维修记录\nEnter",
+      "outerWidth": 1024,
+      "outerHeight": 640
+    },
+    "savedBack": {
+      "rows": [
+        "合成：外架安全网破损\n严重 中\n安全"
+      ],
+      "labels": [
+        "问题"
+      ],
+      "text": "全部事项\n全部\n1\n待办\n问题\n1\n记录\n按日期\n计划内\n清单\n回归清单-light-1440\n回归清单-light-1024\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n工程 · 全部事项 · 按业务日倒序\n回归清单-light-1024\n1 条\n问题\n筛选\n清除\n多选\n合成：外架安全网破损\n严重 中\n安全\nEnter",
+      "outerWidth": 1024,
+      "outerHeight": 640
+    },
+    "savedBefore": {
+      "ok": true,
+      "value": [
+        {
+          "id": "f-mupr1e7x-k",
+          "name": "回归清单-light-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 0
+        },
+        {
+          "id": "f-mupr1g47-l",
+          "name": "回归清单-light-1024",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 1
+        }
+      ]
+    },
+    "savedAfter": {
+      "ok": true,
+      "value": [
+        {
+          "id": "f-mupr1e7x-k",
+          "name": "回归清单-light-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 0
+        },
+        {
+          "id": "f-mupr1g47-l",
+          "name": "回归清单-light-1024",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 1
+        }
+      ]
+    },
+    "mixed": {
+      "rows": [
+        "合成：买菜",
+        "合成：修理家里漏水"
+      ],
+      "labels": [
+        "待办"
+      ],
+      "text": "全部事项\n全部\n3\n待办\n2\n记录\n1\n按日期\n计划内\n清单\n回归清单-light-1440\n回归清单-light-1024\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n日常 · 全部事项 · 按业务日倒序\n全部事项\n2 条\n待办\n筛选\n清除\n多选\n合成：买菜\n合成：修理家里漏水\nEnter",
+      "outerWidth": 1024,
+      "outerHeight": 640
+    },
+    "findOptions": [
+      {
+        "text": "全部",
+        "selected": "true"
+      },
+      {
+        "text": "待办",
+        "selected": "false"
+      },
+      {
+        "text": "记录",
+        "selected": "false"
+      }
+    ]
+  },
+  {
+    "theme": "dark",
+    "width": 1440,
+    "height": 900,
+    "tempDaily": {
+      "rows": [
+        "合成：买菜",
+        "合成：修理家里漏水",
+        "合成：家庭维修记录"
+      ],
+      "labels": [],
+      "text": "全部事项\n全部\n3\n待办\n2\n记录\n1\n按日期\n计划内\n清单\n回归清单-light-1440\n回归清单-light-1024\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n日常 · 全部事项 · 按业务日倒序\n全部事项\n3 条\n筛选\n多选\n今天\n合成：买菜\n合成：修理家里漏水\n昨天\n合成：家庭维修记录\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "tempBack": {
+      "rows": [
+        "合成：外架安全网破损\n严重 中\n安全"
+      ],
+      "labels": [
+        "问题"
+      ],
+      "text": "全部事项\n全部\n1\n待办\n问题\n1\n记录\n按日期\n计划内\n清单\n回归清单-light-1440\n回归清单-light-1024\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n工程 · 全部事项 · 按业务日倒序\n全部事项\n1 条\n问题\n筛选\n清除\n多选\n合成：外架安全网破损\n严重 中\n安全\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "savedDaily": {
+      "rows": [
+        "合成：买菜",
+        "合成：修理家里漏水",
+        "合成：家庭维修记录"
+      ],
+      "labels": [],
+      "text": "全部事项\n全部\n3\n待办\n2\n记录\n1\n按日期\n计划内\n清单\n回归清单-light-1440\n回归清单-light-1024\n回归清单-dark-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n日常 · 全部事项 · 按业务日倒序\n回归清单-dark-1440\n3 条\n筛选\n多选\n今天\n合成：买菜\n合成：修理家里漏水\n昨天\n合成：家庭维修记录\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "savedBack": {
+      "rows": [
+        "合成：外架安全网破损\n严重 中\n安全"
+      ],
+      "labels": [
+        "问题"
+      ],
+      "text": "全部事项\n全部\n1\n待办\n问题\n1\n记录\n按日期\n计划内\n清单\n回归清单-light-1440\n回归清单-light-1024\n回归清单-dark-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n工程 · 全部事项 · 按业务日倒序\n回归清单-dark-1440\n1 条\n问题\n筛选\n清除\n多选\n合成：外架安全网破损\n严重 中\n安全\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "savedBefore": {
+      "ok": true,
+      "value": [
+        {
+          "id": "f-mupr1e7x-k",
+          "name": "回归清单-light-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 0
+        },
+        {
+          "id": "f-mupr1g47-l",
+          "name": "回归清单-light-1024",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 1
+        },
+        {
+          "id": "f-mupr1i2o-m",
+          "name": "回归清单-dark-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 2
+        }
+      ]
+    },
+    "savedAfter": {
+      "ok": true,
+      "value": [
+        {
+          "id": "f-mupr1e7x-k",
+          "name": "回归清单-light-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 0
+        },
+        {
+          "id": "f-mupr1g47-l",
+          "name": "回归清单-light-1024",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 1
+        },
+        {
+          "id": "f-mupr1i2o-m",
+          "name": "回归清单-dark-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 2
+        }
+      ]
+    },
+    "mixed": {
+      "rows": [
+        "合成：买菜",
+        "合成：修理家里漏水"
+      ],
+      "labels": [
+        "待办"
+      ],
+      "text": "全部事项\n全部\n3\n待办\n2\n记录\n1\n按日期\n计划内\n清单\n回归清单-light-1440\n回归清单-light-1024\n回归清单-dark-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n日常 · 全部事项 · 按业务日倒序\n全部事项\n2 条\n待办\n筛选\n清除\n多选\n合成：买菜\n合成：修理家里漏水\nEnter",
+      "outerWidth": 1440,
+      "outerHeight": 900
+    },
+    "findOptions": [
+      {
+        "text": "全部",
+        "selected": "true"
+      },
+      {
+        "text": "待办",
+        "selected": "false"
+      },
+      {
+        "text": "记录",
+        "selected": "false"
+      }
+    ]
+  },
+  {
+    "theme": "dark",
+    "width": 1024,
+    "height": 640,
+    "tempDaily": {
+      "rows": [
+        "合成：买菜",
+        "合成：修理家里漏水",
+        "合成：家庭维修记录"
+      ],
+      "labels": [],
+      "text": "全部事项\n全部\n3\n待办\n2\n记录\n1\n按日期\n计划内\n清单\n回归清单-light-1440\n回归清单-light-1024\n回归清单-dark-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n日常 · 全部事项 · 按业务日倒序\n全部事项\n3 条\n筛选\n多选\n今天\n合成：买菜\n合成：修理家里漏水\n昨天\n合成：家庭维修记录\nEnter",
+      "outerWidth": 1024,
+      "outerHeight": 640
+    },
+    "tempBack": {
+      "rows": [
+        "合成：外架安全网破损\n严重 中\n安全"
+      ],
+      "labels": [
+        "问题"
+      ],
+      "text": "全部事项\n全部\n1\n待办\n问题\n1\n记录\n按日期\n计划内\n清单\n回归清单-light-1440\n回归清单-light-1024\n回归清单-dark-1440\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n工程 · 全部事项 · 按业务日倒序\n全部事项\n1 条\n问题\n筛选\n清除\n多选\n合成：外架安全网破损\n严重 中\n安全\nEnter",
+      "outerWidth": 1024,
+      "outerHeight": 640
+    },
+    "savedDaily": {
+      "rows": [
+        "合成：买菜",
+        "合成：修理家里漏水",
+        "合成：家庭维修记录"
+      ],
+      "labels": [],
+      "text": "全部事项\n全部\n3\n待办\n2\n记录\n1\n按日期\n计划内\n清单\n回归清单-light-1440\n回归清单-light-1024\n回归清单-dark-1440\n回归清单-dark-1024\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n日常 · 全部事项 · 按业务日倒序\n回归清单-dark-1024\n3 条\n筛选\n多选\n今天\n合成：买菜\n合成：修理家里漏水\n昨天\n合成：家庭维修记录\nEnter",
+      "outerWidth": 1024,
+      "outerHeight": 640
+    },
+    "savedBack": {
+      "rows": [
+        "合成：外架安全网破损\n严重 中\n安全"
+      ],
+      "labels": [
+        "问题"
+      ],
+      "text": "全部事项\n全部\n1\n待办\n问题\n1\n记录\n按日期\n计划内\n清单\n回归清单-light-1440\n回归清单-light-1024\n回归清单-dark-1440\n回归清单-dark-1024\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n工程 · 全部事项 · 按业务日倒序\n回归清单-dark-1024\n1 条\n问题\n筛选\n清除\n多选\n合成：外架安全网破损\n严重 中\n安全\nEnter",
+      "outerWidth": 1024,
+      "outerHeight": 640
+    },
+    "savedBefore": {
+      "ok": true,
+      "value": [
+        {
+          "id": "f-mupr1e7x-k",
+          "name": "回归清单-light-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 0
+        },
+        {
+          "id": "f-mupr1g47-l",
+          "name": "回归清单-light-1024",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 1
+        },
+        {
+          "id": "f-mupr1i2o-m",
+          "name": "回归清单-dark-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 2
+        },
+        {
+          "id": "f-mupr1k2e-n",
+          "name": "回归清单-dark-1024",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 3
+        }
+      ]
+    },
+    "savedAfter": {
+      "ok": true,
+      "value": [
+        {
+          "id": "f-mupr1e7x-k",
+          "name": "回归清单-light-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 0
+        },
+        {
+          "id": "f-mupr1g47-l",
+          "name": "回归清单-light-1024",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 1
+        },
+        {
+          "id": "f-mupr1i2o-m",
+          "name": "回归清单-dark-1440",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 2
+        },
+        {
+          "id": "f-mupr1k2e-n",
+          "name": "回归清单-dark-1024",
+          "filter": {
+            "types": [
+              "SITE_ISSUE"
+            ]
+          },
+          "sortOrder": 3
+        }
+      ]
+    },
+    "mixed": {
+      "rows": [
+        "合成：买菜",
+        "合成：修理家里漏水"
+      ],
+      "labels": [
+        "待办"
+      ],
+      "text": "全部事项\n全部\n3\n待办\n2\n记录\n1\n按日期\n计划内\n清单\n回归清单-light-1440\n回归清单-light-1024\n回归清单-dark-1440\n回归清单-dark-1024\n把当前筛选存成清单\n收起这一栏\n工程\n日常\n全部\n日常 · 全部事项 · 按业务日倒序\n全部事项\n2 条\n待办\n筛选\n清除\n多选\n合成：买菜\n合成：修理家里漏水\nEnter",
+      "outerWidth": 1024,
+      "outerHeight": 640
+    },
+    "findOptions": [
+      {
+        "text": "全部",
+        "selected": "true"
+      },
+      {
+        "text": "待办",
+        "selected": "false"
+      },
+      {
+        "text": "记录",
+        "selected": "false"
+      }
+    ]
+  }
+]

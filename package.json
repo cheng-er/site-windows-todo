@@ -1,7 +1,7 @@
 {
   "name": "gongcheng-jilu",
   "productName": "工程记录",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "工程记录 —— 三类事项的桌面 to-do，与手机端闪记 App 同步",
   "author": "程环宇",

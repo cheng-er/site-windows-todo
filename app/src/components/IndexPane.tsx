@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { typesForSide } from '@core/domain/item-types.ts'
+import { TYPE_OPTION } from '../lib/type-options'
 import type { SavedFilter } from '../lib/filter'
 import type { AllView } from '../lib/nav'
 import { isComposing } from '../lib/ime'
@@ -33,12 +35,6 @@ function Item({ icon, label, count, on, onClick, danger }: {
   )
 }
 
-const TYPES: { key: AllView; label: string; icon: IconName }[] = [
-  { key: 'all', label: '全部', icon: 'all' },
-  { key: 'WORK_TASK', label: '待办', icon: 'check' },
-  { key: 'SITE_ISSUE', label: '问题', icon: 'warn' },
-  { key: 'WORK_NOTE', label: '记录', icon: 'rec' },
-]
 const BY_DATE: { key: AllView; label: string; icon: IconName }[] = [
   /* 「今天」视图随 P1 批次 4 撤除：按天安排归「我的一天」管，这里只剩计划内。 */
   { key: 'plan', label: '计划内', icon: 'cal' },
@@ -77,7 +73,8 @@ export function AllIndex({
 
   return (
     <Frame title="全部事项" onCollapse={onCollapse}>
-      {TYPES.filter(t => !(hideIssue && t.key === 'SITE_ISSUE')).map(item)}
+      {item({ key: 'all', label: '全部', icon: 'all' })}
+      {typesForSide(hideIssue ? 'daily' : 'all').map(type => item({ key: type, ...TYPE_OPTION[type] }))}
       <div className="isec">按日期</div>
       {BY_DATE.map(item)}
       <div className="isec">清单</div>

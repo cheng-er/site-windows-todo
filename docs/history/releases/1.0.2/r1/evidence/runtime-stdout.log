@@ -1,0 +1,25 @@
+
+  托盘：任务栏深浅（启动时读注册表）→ light
+  同步：未配置，待命
+
+══ 启动自检 全过 ══
+  electron 43.4.1 · node 24.18.1 · sqlite 3.53.1 · packaged=true
+  ✓ 数据目录可写                 D:\CCSwitch\claude\agent-tmp\dni\r1\runtime-20261001\selfcheck
+  ✓ node:sqlite 开库         sqlite 3.53.1
+  ✓ schema 初始化             25 个对象，schema_version=2
+  ✓ journal_mode = WAL     wal
+  ✓ 外键约束生效                 按预期抛出：FOREIGN KEY constraint failed
+  ✓ 事务回滚                   回滚干净（0 条不变）
+  ✓ CHECK 约束生效             按预期抛出：CHECK constraint failed: canonical_type IN ('SITE_ISSUE','WORK_TASK','WORK_NOTE')
+  ✓ JSON1 可用               json_extract 正常
+  ✓ LIKE 中文子串              2 字中文可匹配
+  ✓ backup() 存在            已挂到适配层，实际拷贝在下一条异步验
+  ✓ backup() 实拷            1 条一致，完整性 ok
+  ✓ 应用库已打开                 D:\CCSwitch\claude\agent-tmp\dni\r1\runtime-20261001\data.db（新建）
+  ✓ renderer 无 Node 能力     require/process/module 均不可见
+  ✓ contextBridge 暴露面      request + subscribe，仅此两个
+  ✓ IPC 往返（读）              问题 0 · 待办 0 · 记录 0 · 全部 0
+  ✓ 未知方法被拒                 错误码 UNKNOWN_METHOD 已回传
+  ✓ 订阅可注销                  装/卸各两次无异常
+  报告：D:\CCSwitch\claude\agent-tmp\dni\r1\runtime-20261001\startup-check.json
+

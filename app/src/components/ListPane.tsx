@@ -138,7 +138,7 @@ const EMPTY_COPY: Record<string, [string, string]> = {
 }
 
 export function ListPane({
-  variant: variantProp, view, title, items, query, filter, tags,
+  variant: variantProp, view, title, items, query, filter, editorFilter = filter, tags,
   selectedId, pendingIds, loading,
   selecting, checkedIds, flashId,
   onSelect, onNavigate, onToggle, onCreate, onFilter, onSaveFilter,
@@ -153,6 +153,8 @@ export function ListPane({
   items: Item[]
   query: string
   filter: Filter
+  /** 编辑保留原条件，避免改其他字段时丢掉当前归属隐藏的类型。 */
+  editorFilter?: Filter
   tags: string[]
   /** myday 形态的页面数据（见 MydayProps）；别的形态不传 */
   myday?: MydayProps
@@ -462,7 +464,7 @@ export function ListPane({
   /* 提示语从 composeType 推导，不手写。
    * 手写会漂——「全部」页写着「添加事项」其实建的是待办，
    * 程环宇 2026-08-27 就是被这一处问住的。推导出来的东西漂不了。 */
-  const placeholder = `添加${TYPE_LABEL[composeType(view)]}`
+  const placeholder = `添加${TYPE_LABEL[composeType(view, hideIssue ? 'daily' : 'all')]}`
 
   const submit = () => {
     const t = draft.trim()
@@ -653,7 +655,7 @@ export function ListPane({
       {filterAnchor && (
         <Popover anchor={filterAnchor} onClose={() => setFilterAnchor(null)} width={300}>
           <FilterPopover
-            filter={filter}
+            filter={editorFilter}
             tags={tags}
             hideIssue={hideIssue}
             onChange={onFilter}

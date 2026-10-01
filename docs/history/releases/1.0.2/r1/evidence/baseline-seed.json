@@ -1,0 +1,133 @@
+{
+  "ok": true,
+  "value": {
+    "items": [
+      {
+        "id": "pc-mupqq849-0",
+        "type": "WORK_TASK",
+        "status": "OPEN",
+        "text": "合成：修理家里漏水",
+        "businessDate": "2026-10-02",
+        "createdBy": "pc",
+        "createdAtMs": 1790871628185,
+        "updatedAtMs": 1790871628186,
+        "statusUpdatedAtMs": 1790871628185,
+        "photos": [],
+        "priority": "normal",
+        "tags": [],
+        "steps": [],
+        "myDayDate": "2026-10-01",
+        "domain": "daily",
+        "timeline": [
+          {
+            "id": "1",
+            "atMs": 1790871628185,
+            "action": "create",
+            "content": "创建"
+          },
+          {
+            "id": "2",
+            "atMs": 1790871628185,
+            "action": "note",
+            "content": "归属改为日常"
+          }
+        ]
+      },
+      {
+        "id": "pc-mupqq84a-5",
+        "type": "WORK_TASK",
+        "status": "OPEN",
+        "text": "合成：买菜",
+        "businessDate": "2026-10-02",
+        "createdBy": "pc",
+        "createdAtMs": 1790871628185,
+        "updatedAtMs": 1790871628186,
+        "statusUpdatedAtMs": 1790871628185,
+        "photos": [],
+        "priority": "normal",
+        "tags": [],
+        "steps": [],
+        "myDayDate": "2026-10-02",
+        "domain": "daily",
+        "timeline": [
+          {
+            "id": "3",
+            "atMs": 1790871628185,
+            "action": "create",
+            "content": "创建"
+          },
+          {
+            "id": "4",
+            "atMs": 1790871628185,
+            "action": "note",
+            "content": "归属改为日常"
+          }
+        ]
+      },
+      {
+        "id": "pc-mupqq84b-a",
+        "type": "WORK_NOTE",
+        "status": "OPEN",
+        "text": "合成：家庭维修记录",
+        "businessDate": "2026-10-01",
+        "createdBy": "pc",
+        "createdAtMs": 1790871628185,
+        "updatedAtMs": 1790871628187,
+        "statusUpdatedAtMs": 1790871628185,
+        "photos": [],
+        "priority": "normal",
+        "tags": [],
+        "steps": [],
+        "domain": "daily",
+        "timeline": [
+          {
+            "id": "5",
+            "atMs": 1790871628185,
+            "action": "create",
+            "content": "创建"
+          },
+          {
+            "id": "6",
+            "atMs": 1790871628185,
+            "action": "note",
+            "content": "归属改为日常"
+          },
+          {
+            "id": "7",
+            "atMs": 1790871628185,
+            "action": "note",
+            "content": "业务日改为 2026-10-01"
+          }
+        ]
+      },
+      {
+        "id": "pc-mupqq84b-h",
+        "type": "SITE_ISSUE",
+        "status": "OPEN",
+        "text": "合成：外架安全网破损",
+        "businessDate": "2026-10-02",
+        "createdBy": "pc",
+        "createdAtMs": 1790871628185,
+        "updatedAtMs": 1790871628185,
+        "statusUpdatedAtMs": 1790871628185,
+        "photos": [],
+        "category": "安全",
+        "severity": "mid",
+        "priority": "normal",
+        "tags": [],
+        "steps": [],
+        "myDayDate": "2026-10-01",
+        "domain": "work",
+        "timeline": [
+          {
+            "id": "8",
+            "atMs": 1790871628185,
+            "action": "create",
+            "content": "创建"
+          }
+        ]
+      }
+    ],
+    "revision": 1
+  }
+}

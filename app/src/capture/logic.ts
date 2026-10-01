@@ -8,6 +8,7 @@
  */
 
 import { parseCapture, type Draft } from '@core/capture/parse.ts'
+import { typeForSide, typesForSide } from '@core/domain/item-types.ts'
 import {
   businessDateTimeParts, businessReminderInstant, parseReminderInstant, todayKey,
 } from '@core/domain/date.ts'
@@ -19,7 +20,7 @@ export type Side = 'work' | 'daily' | 'all'
 export type DefaultSide = 'follow' | 'work' | 'daily'
 
 /** 界面上的类型顺序与 Alt+1～3 的键位（任务单 §3.3：待办 / 问题 / 记录） */
-export const TYPE_ORDER: CanonicalType[] = ['WORK_TASK', 'SITE_ISSUE', 'WORK_NOTE']
+export const TYPE_ORDER = typesForSide('all')
 
 /** 能点开改的字段 */
 export type RowField = 'type' | 'category' | 'domain' | 'plan' | 'due' | 'remind' | 'date'
@@ -30,6 +31,7 @@ export interface DraftRow {
   title: string
   type: CanonicalType
   typeBy: 'user' | 'rule' | 'default'
+  typeHint?: string
   category?: IssueCategory
   domain: ItemDomain
   /** 问题一律归工程——锁住 */
@@ -106,6 +108,7 @@ function fromDraft(d: Draft, today: string): DraftRow {
     title: d.title,
     type: d.type,
     typeBy: d.typeBy,
+    ...(d.typeHint ? { typeHint: d.typeHint } : {}),
     ...(d.category ? { category: d.category } : {}),
     domain: d.domain,
     domainLocked: d.domainLocked,
@@ -187,7 +190,8 @@ export function editRow(row: DraftRow, e: RowEdit): DraftRow {
 }
 
 /** 改类型。选了问题：锁工程、分类默认用识别出的（识别模块按原话再判一次）。 */
-export function retype(row: DraftRow, type: CanonicalType, nowMs: number): DraftRow {
+export function retype(row: DraftRow, type: CanonicalType, nowMs: number, side: Side = 'all'): DraftRow {
+  if (!typesForSide(side).includes(type)) return row
   const why = { ...row.why }
   if (type === 'SITE_ISSUE') {
     let category = row.category
@@ -197,13 +201,13 @@ export function retype(row: DraftRow, type: CanonicalType, nowMs: number): Draft
       if (d?.categoryUnsure) why.category = d.categoryReason
     }
     delete why.domain
-    return { ...row, type, typeBy: 'user', category, domain: 'work', domainLocked: true, domainBy: 'rule', why }
+    return { ...row, type, typeBy: 'user', typeHint: undefined, category, domain: 'work', domainLocked: true, domainBy: 'rule', why }
   }
   delete why.category
   const { category: _drop, ...rest } = row
   void _drop
   return {
-    ...rest, type, typeBy: 'user', domainLocked: false,
+    ...rest, type, typeBy: 'user', typeHint: undefined, domainLocked: false,
     date: type === 'WORK_NOTE' ? (row.planDate ?? row.date) : row.date,
     why,
   }
@@ -265,7 +269,7 @@ export function serializeState(s: CaptureState): string {
   return JSON.stringify({ v: STATE_VERSION, ...s })
 }
 
-const TYPES = new Set<string>(['WORK_TASK', 'SITE_ISSUE', 'WORK_NOTE'])
+const TYPES = new Set<string>(typesForSide('all'))
 const isStr = (v: unknown): v is string => typeof v === 'string'
 const isStrOrNull = (v: unknown): v is string | null => v === null || typeof v === 'string'
 
@@ -299,11 +303,29 @@ export function restoreState(raw: string | null | undefined): CaptureState | nul
     || (phase !== 'input' && phase !== 'draft') || !Array.isArray(rows) || !rows.every(validRow)) {
     return null
   }
-  return {
+  return stateForSide({
     text: o['text'], type: o['type'] as CanonicalType, typeManual: o['typeManual'],
     side, sideManual: o['sideManual'], phase: rows.length ? phase : 'input', rows,
     rowsFor: isStr(o['rowsFor']) ? o['rowsFor'] : '',
     /* 旧存盘没有批次：有草稿就补一个新的，保存照样能拦重复 */
     batchId: isStr(o['batchId']) && o['batchId'] ? o['batchId'] : rows.length ? newBatchId() : '',
-  }
+  }, side)
+}
+
+/** 切边、跟随主窗口和恢复存盘共用；保留用户修改、时间字段、勾选与批次。 */
+export function stateForSide(state: CaptureState, side: Side): CaptureState {
+  const type = typeForSide(state.type, side).type
+  const rows = state.rows.map(row => {
+    const normalized = typeForSide(row.type, side === 'daily' ? side : row.domain)
+    if (normalized.type === row.type) return row
+    const { category: _category, ...rest } = row
+    void _category
+    const why = { ...row.why }
+    delete why.category
+    delete why.domain
+    return { ...rest, ...normalized, typeBy: 'default' as const, domain: 'daily' as const,
+      domainLocked: false, domainBy: 'side' as const, why }
+  })
+  return { ...state, side, type, rows,
+    rowsFor: state.rowsFor === draftKey(state) ? draftKey({ ...state, side, type }) : state.rowsFor }
 }

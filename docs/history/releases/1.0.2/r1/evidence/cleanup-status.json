@@ -1,0 +1,12 @@
+{
+  "ownProcessesClosed": true,
+  "baselinePid": 29592,
+  "runtimePid": 33044,
+  "cleanup": "rejected",
+  "reason": "blocked by policy",
+  "retainedDirectories": [
+    "D:\\CCSwitch\\claude\\agent-tmp\\dni\\r1\\baseline-20261001",
+    "D:\\CCSwitch\\claude\\agent-tmp\\dni\\r1\\runtime-20261001"
+  ],
+  "otherRunDirectoriesUntouched": true
+}

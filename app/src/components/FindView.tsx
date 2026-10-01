@@ -10,6 +10,8 @@
  * 存在注入面。 */
 
 import { useState } from 'react'
+import { effectiveTypesForSide, typesForSide } from '@core/domain/item-types.ts'
+import { TYPE_OPTION } from '../lib/type-options'
 import { useQuery } from '@tanstack/react-query'
 import type { AppClient } from '@core/client.ts'
 import type {
@@ -57,9 +59,6 @@ const FIELD_GROUP: { f: SearchField; label: string }[] = [
   { f: 'timeline', label: '时间线里' },
 ]
 
-const TYPE_CHOICES: [CanonicalType | 'all', string][] = [
-  ['all', '全部'], ['WORK_TASK', '待办'], ['SITE_ISSUE', '问题'], ['WORK_NOTE', '记录'],
-]
 const SINCE_CHOICES: [SearchSince, string][] = [
   ['all', '全部时间'], ['7d', '近 7 天'], ['30d', '近 30 天'],
 ]
@@ -92,9 +91,10 @@ export function FindView({
   /* 日常域没有「问题」：筛选项按归属过滤；从工程切到日常时残留的
      SITE_ISSUE 选择按「全部」生效——入口看不见了，筛选不许静默留着
      把结果清空（终验 D1）。回到工程时原选择仍在。 */
-  const typeChoices = domain === 'daily'
-    ? TYPE_CHOICES.filter(([v]) => v !== 'SITE_ISSUE') : TYPE_CHOICES
-  const effType = domain === 'daily' && typeF === 'SITE_ISSUE' ? 'all' : typeF
+  const typeChoices: [CanonicalType | 'all', string][] = [
+    ['all', '全部'], ...typesForSide(domain).map<[CanonicalType, string]>(type => [type, TYPE_OPTION[type].label]),
+  ]
+  const effType = effectiveTypesForSide(typeF === 'all' ? undefined : [typeF], domain)?.[0] ?? 'all'
 
   const q = query.trim()
   const params: SearchParams = {

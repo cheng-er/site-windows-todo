@@ -1,0 +1,211 @@
+{
+  "runs": [
+    {
+      "run": 1,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 2,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 3,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 4,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 5,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 6,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 7,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 8,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 9,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 10,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 11,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 12,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 13,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 14,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 15,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 16,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 17,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 18,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 19,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 20,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 21,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 22,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 23,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 24,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 25,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 26,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 27,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 28,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 29,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    },
+    {
+      "run": 30,
+      "core": 4,
+      "app": 8,
+      "passed": true
+    }
+  ],
+  "builds": [
+    {
+      "run": 1,
+      "coreTests": 913,
+      "rendererAndMainTests": 719,
+      "passed": true
+    },
+    {
+      "run": 2,
+      "coreTests": 913,
+      "rendererAndMainTests": 719,
+      "passed": true
+    }
+  ],
+  "lint": {
+    "warnings": 65,
+    "errors": 0
+  },
+  "release": "1.0.2",
+  "cleanup": {
+    "processesClosed": true,
+    "temporaryDatabaseDeletion": "blocked by policy",
+    "retained": [
+      "D:\\CCSwitch\\claude\\agent-tmp\\dni\\runtime-20261001",
+      "D:\\CCSwitch\\claude\\agent-tmp\\dni\\baseline-20261001"
+    ]
+  }
+}

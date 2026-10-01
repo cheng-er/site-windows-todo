@@ -1,0 +1,53 @@
+{
+  "results": [
+    {
+      "theme": "light",
+      "focus": {
+        "text": "未处理",
+        "visible": true,
+        "outline": "solid",
+        "width": "2px",
+        "rect": {
+          "x": 381,
+          "y": 319,
+          "width": 65,
+          "height": 30
+        },
+        "innerWidth": 1424,
+        "innerHeight": 861
+      },
+      "dailyLabels": [
+        "未处理"
+      ],
+      "workLabels": [
+        "问题",
+        "未处理"
+      ]
+    },
+    {
+      "theme": "dark",
+      "focus": {
+        "text": "未处理",
+        "visible": true,
+        "outline": "solid",
+        "width": "2px",
+        "rect": {
+          "x": 381,
+          "y": 319,
+          "width": 65,
+          "height": 30
+        },
+        "innerWidth": 1424,
+        "innerHeight": 861
+      },
+      "dailyLabels": [
+        "未处理"
+      ],
+      "workLabels": [
+        "问题",
+        "未处理"
+      ]
+    }
+  ],
+  "exceptions": []
+}

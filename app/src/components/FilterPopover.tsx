@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import type { CanonicalStatus, CanonicalType, IssueCategory, Priority, Severity } from '../types'
+import { typesForSide } from '@core/domain/item-types.ts'
+import type { CanonicalStatus, IssueCategory, Priority, Severity } from '../types'
 import { ISSUE_CATEGORIES, SEVERITY_LABEL, STATUS_LABEL, TYPE_LABEL } from '../types'
 import type { Filter } from '../lib/filter'
 import { isEmptyFilter, suggestName } from '../lib/filter'
 import { isComposing } from '../lib/ime'
 import { Icon } from './icons'
 
-const TYPES: CanonicalType[] = ['SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE']
 const STATUSES: CanonicalStatus[] = ['OPEN', 'FOLLOW_UP', 'DONE']
 const SEVS: Severity[] = ['high', 'mid', 'low']
 
@@ -39,7 +39,7 @@ export function FilterPopover({
       <div className="filter-group">
         <div className="filter-label">类型</div>
         <div className="segment">
-          {TYPES.filter(t => !(hideIssue && t === 'SITE_ISSUE')).map(t => (
+          {typesForSide(hideIssue ? 'daily' : 'all').map(t => (
             <button key={t} {...seg(!!filter.types?.includes(t))}
               onClick={() => set({ types: toggle(filter.types, t) })}>{TYPE_LABEL[t]}</button>
           ))}

@@ -1,4 +1,5 @@
 /** 随手记的规则版识别：只使用输入和调用方给出的时间、视图上下文。 */
+import { typeForSide } from '../domain/item-types.ts'
 
 export type CaptureType = 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'
 export type CaptureCategory = '安全' | '质量' | '进度' | '协调'
@@ -20,6 +21,7 @@ export interface Draft {
   title: string
   type: CaptureType
   typeBy: 'user' | 'rule' | 'default'
+  typeHint?: string
   category?: CaptureCategory
   categoryUnsure?: true
   categoryReason?: string
@@ -271,13 +273,16 @@ function parseOne(raw: string, ctx: ParseContext): Draft {
   const wantRemind = /提醒我?/.test(rest)
   rest = rest.replace(/提醒我?/, ' ')
 
-  const type: CaptureType = ctx.typeManual && ctx.type
-    ? ctx.type : RE_ISSUE.test(original) ? 'SITE_ISSUE' : 'WORK_TASK'
+  const issueWords = RE_ISSUE.test(original)
+  const candidate: CaptureType = ctx.typeManual && ctx.type
+    ? ctx.type : issueWords ? 'SITE_ISSUE' : 'WORK_TASK'
+  const { type } = typeForSide(candidate, ctx.side)
+  const typeHint = typeForSide(candidate !== 'WORK_NOTE' && issueWords ? 'SITE_ISSUE' : candidate, ctx.side).typeHint
   const typeBy: Draft['typeBy'] = ctx.typeManual && ctx.type
     ? 'user' : type === 'SITE_ISSUE' ? 'rule' : 'default'
   const issue = type === 'SITE_ISSUE'
   const draft: Draft = {
-    original, title: original, type, typeBy,
+    original, title: original, type, typeBy, ...(typeHint ? { typeHint } : {}),
     domain: 'work', domainLocked: issue, domainBy: issue ? 'rule' : 'side',
     planDate: null, due: null, remind: null,
   }

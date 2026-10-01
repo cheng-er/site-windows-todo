@@ -1,0 +1,498 @@
+{
+  "version": "1.0.2",
+  "newR1Tests": 9,
+  "repeatRounds": 30,
+  "r1Executions": 270,
+  "totalRepeatExecutions": 630,
+  "repeats": [
+    {
+      "round": 1,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 2,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 3,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 4,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 5,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 6,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 7,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 8,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 9,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 10,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 11,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 12,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 13,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 14,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 15,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 16,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 17,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 18,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 19,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 20,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 21,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 22,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 23,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 24,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 25,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 26,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 27,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 28,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 29,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    },
+    {
+      "round": 30,
+      "core": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0
+      },
+      "app": {
+        "pass": 14,
+        "fail": 0
+      }
+    }
+  ],
+  "builds": [
+    {
+      "name": "build-1.log",
+      "core": {
+        "tests": 916,
+        "pass": 916,
+        "fail": 0
+      },
+      "app": {
+        "pass": 725,
+        "fail": 0
+      }
+    },
+    {
+      "name": "build-2.log",
+      "core": {
+        "tests": 916,
+        "pass": 916,
+        "fail": 0
+      },
+      "app": {
+        "pass": 725,
+        "fail": 0
+      }
+    }
+  ],
+  "release": {
+    "core": {
+      "tests": 916,
+      "pass": 916,
+      "fail": 0
+    },
+    "app": {
+      "pass": 725,
+      "fail": 0
+    }
+  },
+  "lint": {
+    "warnings": 65,
+    "errors": 0
+  },
+  "artifacts": [
+    {
+      "name": "gongcheng-jilu-1.0.2-x64-setup.exe",
+      "bytes": 104561639,
+      "sha256": "53fe979daa734373fa3b7365896397a0d7f07aeade572a0102d4b48bab122064"
+    },
+    {
+      "name": "gongcheng-jilu-1.0.2-x64-portable.zip",
+      "bytes": 145895927,
+      "sha256": "a8e65a4caf46fdb4d08d22df1ef0b9998457a5c4ad9cf99322c2c3b7856d8afb"
+    }
+  ],
+  "sourceCompared": 328,
+  "sourceRunnerMatch": true,
+  "r1Delta": [
+    {
+      "path": "app\\src\\App.tsx",
+      "prior": "4c8f54327f58139efdc59049011f38815abc7b10006146ef65519fa07dfe7b2b",
+      "sha256": "d09f2f3c0c323d9d1cb99d9e4551e62772446dc385cd936328aa7058bd9a2b09"
+    },
+    {
+      "path": "app\\src\\components\\FindView.tsx",
+      "prior": "5c0ba890c06c415eb7e5db5426ce849aa09c6566d6385f306c5a5174890b6083",
+      "sha256": "1d5995c647b149e7cb61c769fa787b4522e3089280b850230ef44a79da5bf01a"
+    },
+    {
+      "path": "app\\src\\components\\IndexPane.tsx",
+      "prior": "8b21fd5438f68c0915d2236726af4e00dcc3334df318cc9a278c5b91b7bcba1d",
+      "sha256": "b445e46c315a2a43369ba0c41c6d5490228ce39c3ab8cfcdd1eaca3962d88847"
+    },
+    {
+      "path": "app\\src\\components\\ListPane.tsx",
+      "prior": "55c5a577f62c23c96d7c897e81305e3b0e881e8062c9ed0af7ab30922ef7b68f",
+      "sha256": "07d86c5f06d5e52d4fae2a64e3bf9a4c3fcb8649d379c9862c6d4805d5608d7c"
+    },
+    {
+      "path": "app\\src\\lib\\filter.ts",
+      "prior": "c4ed4986be968702e724c905bddd0de57e974a619f41281d2bd319289188ba5e",
+      "sha256": "e294417134dee6e29f540768f583c76c3900d709655af092ba63aa21b58bbd54"
+    },
+    {
+      "path": "app\\src\\lib\\type-options.ts",
+      "prior": null,
+      "sha256": "98f5a14a2f8f53d4de11303bb8cb668178d32adf5f0be7a84fbad6fa3be04c24"
+    },
+    {
+      "path": "app\\test\\daily-no-issue-r1.test.tsx",
+      "prior": null,
+      "sha256": "21e9906acdbc641d9c8613ab648dfdb81d69aa954e5787f8d0e29de4707f82ca"
+    },
+    {
+      "path": "core\\src\\domain\\item-types.ts",
+      "prior": "45fdf5bdf3ae065458b9913b34ad7b7aa48cb21d9a737928d7b39c84c07ac6ec",
+      "sha256": "00777360f90336001b168961d51f8ad3ec8a6b7e5d73e4b7b0ab7ee26ed75435"
+    },
+    {
+      "path": "core\\test\\item-types-r1.test.ts",
+      "prior": null,
+      "sha256": "156fe0403a105428159786a1e4c4515c31278085cf37d11bce4ab3e0e7a0da1e"
+    }
+  ],
+  "uiCases": {
+    "before": 2,
+    "after": 4,
+    "allPreservedSavedFilters": true,
+    "runtimeExceptions": 0
+  },
+  "startupChecks": 17,
+  "acceptanceReportSha256": "d04f2edc23af2b57a573100d6e92256096a6687587d7f9997dd68d1d518af01f",
+  "docsCheck": {
+    "markdown": 177,
+    "localLinks": 743,
+    "external": 603,
+    "broken": 0,
+    "exitCode": 0
+  },
+  "cleanup": {
+    "ownProcessesClosed": true,
+    "baselinePid": 29592,
+    "runtimePid": 33044,
+    "cleanup": "rejected",
+    "reason": "blocked by policy",
+    "retainedDirectories": [
+      "D:\\CCSwitch\\claude\\agent-tmp\\dni\\r1\\baseline-20261001",
+      "D:\\CCSwitch\\claude\\agent-tmp\\dni\\r1\\runtime-20261001"
+    ],
+    "otherRunDirectoriesUntouched": true
+  }
+}

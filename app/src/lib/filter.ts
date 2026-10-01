@@ -3,6 +3,7 @@
 
 import type { CanonicalStatus, CanonicalType, IssueCategory, Item, Priority, Severity } from '../types'
 import { TYPE_LABEL, STATUS_LABEL, SEVERITY_LABEL } from '../types'
+import { effectiveTypesForSide, type ItemSide } from '@core/domain/item-types.ts'
 
 export interface Filter {
   types?: CanonicalType[]
@@ -20,6 +21,10 @@ export interface SavedFilter {
   name: string
   filter: Filter
 }
+
+/** 生效条件和标签共用此结果；编辑、保存仍使用原条件。 */
+export const filterForSide = (filter: Filter, side: ItemSide): Filter =>
+  ({ ...filter, types: effectiveTypesForSide(filter.types, side) })
 
 export const isEmptyFilter = (f: Filter) =>
   !f.types?.length && !f.statuses?.length && !f.categories?.length &&

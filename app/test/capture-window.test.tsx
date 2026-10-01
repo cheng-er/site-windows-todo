@@ -264,8 +264,8 @@ describe('默认记到', () => {
     expect(document.activeElement).toBe(input())
   })
 
-  test('问题一律归工程：记到日常也锁在工程，旁边写明', async () => {
-    prefs = { domain: 'daily' }
+  test('全部模式的问题锁在工程，旁边写明', async () => {
+    prefs = { domain: 'all' }
     await mount()
     await typeText('三楼卫生间渗水')
     await key('Enter')

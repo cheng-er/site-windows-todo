@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createClient, ClientError } from '@core/client.ts'
 import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
+import { typesForSide } from '@core/domain/item-types.ts'
 import { createIpcTransport, hasBridge, onCaptureShow, reportCaptureHeight } from '../lib/ipc-transport'
 import { applyTheme, resolveTheme, useSystemDark, type ThemePref } from '../lib/theme'
 import { loadUiPrefs } from '../lib/ui-prefs'
@@ -28,7 +29,7 @@ import { Icon } from '../components/icons'
 import { ISSUE_CATEGORIES, TYPE_LABEL, type CanonicalType, type ItemDomain } from '../types'
 import {
   EMPTY_STATE, TYPE_ORDER, draftKey, editRow, newBatchId, initialSide, recognize, restoreState, retype, serializeState,
-  toDraftInput, type CaptureState, type DefaultSide, type DraftRow, type RowEdit, type RowField,
+  toDraftInput, stateForSide, type CaptureState, type DefaultSide, type DraftRow, type RowEdit, type RowField, type Side,
 } from './logic'
 
 /** 窗口四周的透明出血——与 main capture-service 的 CAPTURE_BLEED、capture.css 的 body margin 同步改 */
@@ -89,7 +90,7 @@ export default function CaptureApp() {
     ])
     if (snap.prefs.theme) setThemePref(snap.prefs.theme)
     const side = initialSide(settings?.defaultSide ?? 'follow', snap.prefs.domain)
-    setS(cur => (cur.sideManual || cur.side === side ? cur : { ...cur, side }))
+    setS(cur => (cur.sideManual || cur.side === side ? cur : stateForSide(cur, side)))
   }, [client])
 
   /* ── 存盘：边打边存（防抖），失焦立刻存；内容没变不发 ── */
@@ -172,8 +173,11 @@ export default function CaptureApp() {
     void client?.request('capture.hide').catch(() => { /* main 收不了也无害：失焦还会收 */ })
   }, [client, persistNow])
 
-  const setType = (type: CanonicalType): void => setS(cur => ({ ...cur, type, typeManual: true }))
-  const setSide = (side: ItemDomain): void => setS(cur => ({ ...cur, side, sideManual: true }))
+  const setType = (type: CanonicalType): void => setS(cur => typesForSide(cur.side).includes(type) ? { ...cur, type, typeManual: true } : cur)
+  const setSide = (side: ItemDomain): void => {
+    setEditing(null)
+    setS(cur => stateForSide({ ...cur, sideManual: true }, side))
+  }
 
   const doRecognize = (): void => {
     const cur = stateRef.current
@@ -243,7 +247,7 @@ export default function CaptureApp() {
   const edit = (i: number, e: RowEdit): void =>
     setS(cur => ({ ...cur, rows: cur.rows.map((r, k) => (k === i ? editRow(r, e) : r)) }))
   const changeType = (i: number, t: CanonicalType): void =>
-    setS(cur => ({ ...cur, rows: cur.rows.map((r, k) => (k === i ? retype(r, t, Date.now()) : r)) }))
+    setS(cur => ({ ...cur, rows: cur.rows.map((r, k) => (k === i ? retype(r, t, Date.now(), cur.side) : r)) }))
 
   /* ── 键盘：窗口层统一接（Esc 栈在它之前拦下弹层的 Esc） ── */
   const actRef = useRef({ doRecognize, save, hide, setType, backToInput, done })
@@ -311,9 +315,9 @@ export default function CaptureApp() {
         <>
           <div className="qc-bar">
             <span className="sg" role="group" aria-label="类型">
-              {TYPE_ORDER.map((t, i) => (
+              {typesForSide(s.side).map(t => (
                 <button key={t} type="button" aria-pressed={s.type === t} className={s.type === t ? 'on' : ''}
-                  title={`Alt+${i + 1}`} onClick={() => setType(t)}>{TYPE_LABEL[t]}</button>
+                  title={`Alt+${TYPE_ORDER.indexOf(t) + 1}`} onClick={() => setType(t)}>{TYPE_LABEL[t]}</button>
               ))}
             </span>
             <span className="grow" />
@@ -324,7 +328,7 @@ export default function CaptureApp() {
           </div>
           <div className="qc-hint">
             <span><kbd>Enter</kbd>识别</span>
-            <span><kbd>Alt</kbd>+<kbd>1</kbd>～<kbd>3</kbd>选类型</span>
+            <span><kbd>Alt</kbd>+<kbd>1</kbd>{s.side === 'daily' ? ' / ' : '～'}<kbd>3</kbd>选类型</span>
           </div>
         </>
       )}
@@ -338,7 +342,7 @@ export default function CaptureApp() {
           </div>
 
           {!multi && s.rows[0] && (
-            <RowFields row={s.rows[0]} index={0} editing={editing} setEditing={setEditing}
+            <RowFields row={s.rows[0]} side={s.side} index={0} editing={editing} setEditing={setEditing}
               edit={edit} changeType={changeType} />
           )}
 
@@ -355,7 +359,7 @@ export default function CaptureApp() {
                   <b>{r.title}</b>
                 </button>
                 {expanded === i
-                  ? <RowFields row={r} index={i} editing={editing} setEditing={setEditing}
+                  ? <RowFields row={r} side={s.side} index={i} editing={editing} setEditing={setEditing}
                       edit={edit} changeType={changeType} />
                   : <RowChips row={r} />}
               </div>
@@ -387,8 +391,9 @@ export default function CaptureApp() {
 
 /* ── 一条草稿的逐行字段（一条时直接显示；多条时点开那一条显示） ── */
 
-function RowFields({ row, index, editing, setEditing, edit, changeType }: {
+function RowFields({ row, side, index, editing, setEditing, edit, changeType }: {
   row: DraftRow
+  side: Side
   index: number
   editing: { row: number; field: RowField } | null
   setEditing: (e: { row: number; field: RowField } | null) => void
@@ -400,7 +405,7 @@ function RowFields({ row, index, editing, setEditing, edit, changeType }: {
   const close = useCallback(() => setEditing(null), [setEditing])
   const isNote = row.type === 'WORK_NOTE'
 
-  const typeWhy = row.typeBy === 'user' ? '你选的' : row.typeBy === 'rule' ? '看内容像问题' : '默认；点一下可改'
+  const typeWhy = row.typeHint ?? (row.typeBy === 'user' ? '你选的' : row.typeBy === 'rule' ? '看内容像问题' : '默认；点一下可改')
   const domainWhy = row.why.domain ?? (row.domainBy === 'side' ? '按你当前所在的一边' : row.domainBy === 'rule' ? '按内容判断' : '')
   const remindDay = remindDayOf(row.remindAt)
 
@@ -419,7 +424,7 @@ function RowFields({ row, index, editing, setEditing, edit, changeType }: {
       {open('type') && (
         <Editor testId="edit-type" onClose={close}>
           <span className="sg">
-            {TYPE_ORDER.map(t => (
+            {typesForSide(side).map(t => (
               <button key={t} type="button" aria-pressed={row.type === t} className={row.type === t ? 'on' : ''}
                 onClick={() => { if (t !== row.type) changeType(index, t); close() }}>{TYPE_LABEL[t]}</button>
             ))}
@@ -561,7 +566,7 @@ function Editor({ testId, onClose, children }: { testId: string; onClose: () => 
 
 /** 多条时每条下面的小标：类型、归属、日期；拿不准的标黄，原因写在下面一行。 */
 function RowChips({ row }: { row: DraftRow }) {
-  const reasons = Object.values(row.why).filter(Boolean)
+  const reasons = [row.typeHint, ...Object.values(row.why)].filter(Boolean)
   const chips: { key: string; text: string; uns?: boolean }[] = [
     { key: 'ty', text: TYPE_LABEL[row.type] + (row.type === 'SITE_ISSUE' && row.category ? ` · ${row.category}` : ''), uns: !!row.why.category },
     { key: 'dm', text: SIDE_TEXT[row.domain], uns: !!row.why.domain },
