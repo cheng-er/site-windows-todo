@@ -71,6 +71,8 @@ test('导入器放在中文目录下也能找到 001-init.sql 并导入成功', 
     mkdirSync(join(root, 'core', 'import'), { recursive: true })
     mkdirSync(join(root, 'core', 'schema'), { recursive: true })
     copyFileSync(join(REPO, 'core', 'import', 'import.mjs'), join(root, 'core', 'import', 'import.mjs'))
+    /* 导入器与 verify 共用的规则（返工 r1 抽出），导入器 import 它，必须一起摆过去 */
+    copyFileSync(join(REPO, 'core', 'import', 'rules.mjs'), join(root, 'core', 'import', 'rules.mjs'))
     copyFileSync(join(REPO, 'core', 'schema', '001-init.sql'), join(root, 'core', 'schema', '001-init.sql'))
     assert.ok([...root].some(ch => ch.codePointAt(0)! > 0x7f), '前提：路径里必须有非 ASCII 字符，否则复现不了')
 

@@ -1,9 +1,13 @@
 /* 一次性导入：旧库 schema 2.4 → 新库 schema v1
  *
- *   node core/import/import.mjs <旧库路径> <新库路径> [--soak]
+ *   node core/import/import.mjs <旧库路径> <新库路径> [--soak] [--archive]
  *
  * `--soak` 是**阶段 6 浸泡对拍**专用的模式，见文件末尾 soakOutbox() 的长注释。
  * 不带它就是切换用的正常导入。两者的差别只有一处：未投递的 outbox 搬不搬。
+ *
+ * `--archive` 是**切换 · 旧库归档导入**（设计\切换-旧库归档导入-任务单.md），
+ * 可以和 `--soak` 叠加。它只多做一件事：把可闭环类型里没做完的事项改成 DONE，
+ * 作为历史归档；还在进行中的事项以手机同步过来的为准。规则见 archiveClose() 的长注释。
  *
  * 红线：
  *   · 旧库以 read-only 打开，全程只读，一个字节都不改
@@ -16,13 +20,20 @@
  */
 
 import { DatabaseSync } from 'node:sqlite'
-import { readFileSync, existsSync, mkdirSync } from 'node:fs'
+import { readFileSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  TYPE_ALIAS, STATUS_ALIAS, ARCHIVE_CLOSED_BY, STATUS_LABEL, isArchiveTarget,
+  archiveClosedAtMs, archiveTraceText, planSoakOutbox,
+} from './rules.mjs'
 
 const argv = process.argv.slice(2)
 const SOAK = argv.includes('--soak')
+const ARCHIVE = argv.includes('--archive')
 const [OLD_PATH, NEW_PATH] = argv.filter(a => !a.startsWith('--'))
+/* 参数处理与用法提示保持 HEAD 原样：不认识的参数照旧忽略（返工 r1 · F3，设计方决定）。
+ * 后果：拼错 --archive 会得到一次不归档的正常导入——核对报告里有没有「归档闭环清单」。 */
 if (!OLD_PATH || !NEW_PATH) {
   console.error('用法: node core/import/import.mjs <旧库> <新库> [--soak]')
   console.error('  --soak  浸泡对拍模式：连未投递的 outbox 一起搬，并把新库永久钉成只试跑')
@@ -58,9 +69,53 @@ const PRIORITY = { '督办': 'high', '跟进': null, '记录': null }
 
 const TYPES = new Set(['SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE'])
 const STATUSES = new Set(['OPEN', 'FOLLOW_UP', 'DONE'])
-/** 契约的兼容读取：只读不写，老数据可能带这些 */
-const TYPE_ALIAS = { DAILY_REMINDER: 'WORK_TASK', SITE_FACT: 'WORK_NOTE' }
-const STATUS_ALIAS = { IN_PROGRESS: 'FOLLOW_UP', WAITING: 'FOLLOW_UP', CANCELLED: 'DONE' }
+/* 契约的兼容读取别名 TYPE_ALIAS / STATUS_ALIAS 在 rules.mjs，verify 也要用 */
+
+/* ════════════════════════════════════════════════════════════
+ * 归档闭环（--archive）
+ * ════════════════════════════════════════════════════════════ */
+
+/* 可闭环类型、留痕正文、闭环时刻的规则都在 rules.mjs —— verify 用同一份核对 */
+
+/** 被归档闭环的事项，报告与时间线留痕都从这里取 */
+const archived = []
+
+/**
+ * 把一条没做完的问题/任务记成归档闭环。
+ *
+ * ## 时间戳：一个都不盖「现在」，版本戳一个都不动
+ *
+ * 同步合并（core/src/sync/ingest.ts）是字段级 LWW，判据各管各的：
+ *   · canonical_status → status_updated_at_ms，**对端严格大于本地才赢**
+ *   · text / photos    → updated_at_ms
+ *   · due_at           → due_updated_at_ms
+ *   · remind_at        → remind_updated_at_ms
+ *
+ * 所以这四个戳全部**原样沿用旧库的值**（和不带 --archive 的正常导入逐字节相同）。
+ * 手机上 8/21 以后改过的状态，戳一定比旧库新，同步时手机赢；
+ * 手机上已经没有的事项，没有任何上行能碰它，于是保持归档闭环。
+ *
+ * closed_at_ms 不是合并判据，只给界面显示「哪天闭的」。它取这条事项在旧库里
+ * 最后一次修改的时刻：max(created_at_ms, updated_at_ms, status_updated_at_ms)，
+ * 不会晚于旧库数据。时间线留痕用同一个时刻。
+ *
+ * ## 不写 outbox
+ *
+ * 归档是本地口径的整理，不是用户动作——它不走 domain/item.ts 的 statusChange，
+ * 所以不会产生 close 事件，切换后也就不会往手机发 close 误关手机上的事项。
+ * 导入末尾另有一道自检，见 assertArchiveWroteNoOutbox()。
+ */
+function archiveClose(o, type, fromStatus) {
+  const closedAtMs = archiveClosedAtMs(o)
+  if (closedAtMs === null) throw new Error(`${o.id} 没有任何可用的旧时间戳，归档闭环无法定时刻`)
+  archived.push({
+    id: o.id, type, fromStatus, text: o.text ?? '',
+    statusUpdatedAtMs: o.status_updated_at_ms ?? o.created_at_ms,
+    updatedAtMs: o.updated_at_ms ?? o.created_at_ms,
+    closedAtMs,
+  })
+  return { closedAtMs }
+}
 
 const report = { moved: [], lossy: [], attention: [], counts: {} }
 const note = (bucket, msg) => report[bucket].push(msg)
@@ -112,6 +167,17 @@ for (const o of oldItems) {
   let status = o.canonical_status
   if (STATUS_ALIAS[status]) { note('moved', `${o.id} 状态 ${status} → ${STATUS_ALIAS[status]}（契约兼容读取）`); status = STATUS_ALIAS[status] }
   if (!STATUSES.has(status)) throw new Error(`${o.id} 状态越界且无别名: ${status}`)
+
+  // ── 归档闭环（只在 --archive 下）：不改任何版本戳，见 archiveClose() ──
+  const statusStampMs = o.status_updated_at_ms ?? o.created_at_ms
+  let closedAtMs = o.closed_at_ms ?? null
+  let closedBy = blank(o.closed_by) ? null : o.closed_by
+  if (ARCHIVE && isArchiveTarget(type, status)) {
+    const a = archiveClose(o, type, status)
+    status = 'DONE'
+    closedAtMs = a.closedAtMs
+    closedBy = ARCHIVE_CLOSED_BY
+  }
 
   // ── 问题分类（协议，四值封闭） ──
   let category = null
@@ -169,9 +235,9 @@ for (const o of oldItems) {
 
   insItem.run(
     o.id, type, status, o.text ?? '', toDay(o.business_date) ?? toDay(o.created_at), o.created_by || 'pc',
-    o.created_at_ms, o.updated_at_ms ?? o.created_at_ms, o.status_updated_at_ms ?? o.created_at_ms,
+    o.created_at_ms, o.updated_at_ms ?? o.created_at_ms, statusStampMs,
     toDay(o.due_at), o.due_updated_at_ms ?? null, blank(o.remind_at) ? null : o.remind_at, o.remind_updated_at_ms ?? null,
-    JSON.stringify(photos), category, blank(o.result) ? null : o.result, o.closed_at_ms ?? null, blank(o.closed_by) ? null : o.closed_by,
+    JSON.stringify(photos), category, blank(o.result) ? null : o.result, closedAtMs, closedBy,
     blank(o.promoted_to) ? null : o.promoted_to, blank(o.promoted_from) ? null : o.promoted_from,
     blank(o.origin_ref) ? null : o.origin_ref, o.archived ? 1 : 0,
     o.sync_rev ?? 0, blank(o.sj_last_status) ? null : o.sj_last_status,
@@ -194,6 +260,16 @@ for (const t of oldDb.prepare('SELECT * FROM timeline ORDER BY id').all()) {
 }
 if (tlSkipped) note('attention', `时间线有 ${tlSkipped} 条挂在已不存在的事项上 → 丢弃`)
 
+/* 归档留痕：排在旧时间线之后插入，同一 at_ms 下按自增 id 也排在最后。
+ * at_ms 用 archiveClose() 定的闭环时刻，不用导入时刻。 */
+for (const a of archived) {
+  insTl.run(a.id, a.closedAtMs, 'status', archiveTraceText(a.fromStatus), null)
+}
+if (ARCHIVE) {
+  note('attention', `归档模式：${archived.length} 条没做完的问题/任务改为已完成（DONE），`
+    + '版本戳全部沿用旧值、不写 outbox；工作记录不参与闭环，保持原样。清单见下方')
+}
+
 // ── 对端关系与手机墓碑：同步要用，原样搬 ──
 for (const r of oldDb.prepare('SELECT * FROM mobile_counterparts').all()) {
   newDb.prepare('INSERT OR REPLACE INTO mobile_counterparts VALUES (?,?,?,?)')
@@ -206,6 +282,7 @@ for (const r of oldDb.prepare('SELECT * FROM mobile_tombstones').all()) {
 
 // ── 未投递的 outbox ──────────────────────────────────────────
 const pending = oldDb.prepare('SELECT COUNT(*) n FROM sync_outbox WHERE delivered = 0').get().n
+let soakMoved = 0
 if (SOAK) soakOutbox()
 else if (pending) {
   /* 切换用的正常导入：**不搬**。旧版仍在跑，它的发件箱归它管；
@@ -222,7 +299,27 @@ if (!SOAK) {
 
 newDb.exec(`INSERT INTO meta (k,v) VALUES ('imported_at_ms','${IMPORT_MS}')`)
 newDb.exec(`INSERT INTO meta (k,v) VALUES ('imported_from','${OLD_PATH.replace(/'/g, "''")}')`)
+if (ARCHIVE) assertArchiveWroteNoOutbox()
 newDb.exec('COMMIT')
+
+/**
+ * 归档模式的结构自检：outbox 里只能有 `--soak` 搬进来的旧行，归档本身一行都不能写。
+ * 不成立就整库回滚、删掉半成品并以非零退出——宁可导不出来，也不交出一个会往手机发 close 的库。
+ */
+function assertArchiveWroteNoOutbox() {
+  const n = newDb.prepare('SELECT COUNT(*) n FROM sync_outbox').get().n
+  const allowed = SOAK ? soakMoved : 0
+  if (n !== allowed) {
+    newDb.exec('ROLLBACK')
+    newDb.close()
+    oldDb.close()
+    for (const p of [NEW_PATH, `${NEW_PATH}-wal`, `${NEW_PATH}-shm`, `${NEW_PATH}-journal`]) {
+      try { rmSync(p, { force: true }) } catch { /* 删不掉就留着，由人处理 */ }
+    }
+    console.error(`归档自检失败：outbox 有 ${n} 行（只允许 ${allowed} 行 --soak 搬入的旧行），已回滚，新库未生成`)
+    process.exit(1)
+  }
+}
 
 report.counts = {
   事项: newDb.prepare('SELECT COUNT(*) n FROM items').get().n,
@@ -267,16 +364,14 @@ function soakOutbox() {
   const rows = oldDb.prepare('SELECT * FROM sync_outbox WHERE delivered = 0 ORDER BY id').all()
   const ins = newDb.prepare(
     'INSERT INTO sync_outbox (at_ms, event, item_id, payload, delivered) VALUES (?,?,?,?,0)')
-  let moved = 0
-  for (const r of rows) {
-    const ms = Date.parse(r.at)
-    if (!Number.isFinite(ms)) {
-      note('lossy', `outbox #${r.id} 的时间「${r.at}」解不出毫秒 → 丢弃（不塞 NaN 进库）`)
-      continue
-    }
-    ins.run(ms, r.event, r.item_id, r.payload)
-    moved++
+  /* 搬哪几行由 rules.mjs 的 planSoakOutbox 决定，verify 用同一个函数算「应搬入」 */
+  const plan = planSoakOutbox(rows)
+  for (const r of plan.dropped) {
+    note('lossy', `outbox #${r.id} 的时间「${r.at}」解不出毫秒 → 丢弃（不塞 NaN 进库）`)
   }
+  for (const m of plan.move) ins.run(m.at_ms, m.event, m.item_id, m.payload)
+  const moved = plan.move.length
+  soakMoved = moved
   newDb.exec(`INSERT INTO meta (k,v) VALUES ('soak_import_at_ms','${IMPORT_MS}')`)
   note('attention',
     `浸泡模式：搬入 ${moved}/${rows.length} 条未投递 outbox。`
@@ -304,7 +399,17 @@ if (report.moved.length) {
   report.moved.forEach(m => line('   · ' + m))
   line('')
 }
-line('下一步：node core/import/verify.mjs <旧库> <新库>')
+if (ARCHIVE) {
+  /* 全量列出，不截断：这份清单就是归档的留痕，切换后要拿它和手机对账。 */
+  line(`归档闭环清单（${archived.length} 条，全部列出）`)
+  for (const a of archived) {
+    const text = a.text.replace(/\s+/g, ' ').slice(0, 40)
+    line(`   · ${a.id} | ${a.type} | 原状态 ${a.fromStatus}（${STATUS_LABEL[a.fromStatus] ?? a.fromStatus}）→ DONE`
+      + ` | closed_at_ms ${a.closedAtMs}（${new Date(a.closedAtMs).toISOString()}）| status_updated_at_ms 沿用 ${a.statusUpdatedAtMs} | ${text}`)
+  }
+  line('')
+}
+line(`下一步：node core/import/verify.mjs <旧库> <新库>${ARCHIVE ? ' --archive' : ''}`)
 
 oldDb.close()
 newDb.close()
