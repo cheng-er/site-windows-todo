@@ -3,7 +3,7 @@
  * 最先加载的公共 CSS 块，排到 app.css 前面，.tool 之类的旧规则就会反过来盖住 .b。
  * 挂在这里，主窗口和随手记里它永远紧跟 app.css；提醒卡不加载 v3，在自己的入口直接引。 */
 @import './controls.css';
-/* v3 外壳与组件：尺寸和颜色取自 设计/渲染稿/v3-全套.html。旧组件的业务结构保留。 */
+/* v3 外壳与组件：尺寸和颜色取自 docs/assets/mockups/v3-全套.html。旧组件的业务结构保留。 */
 html, body, #root { min-width: 0; }
 body { background: var(--canvas); font-family: var(--sans); font-size: 15px; }
 /* 图标尺寸、按钮、按键提示、分段选择在 controls.css（三扇窗共用，打磨 G8） */
@@ -661,7 +661,7 @@ button, a[href], input, textarea, select, summary, [tabindex]:not(.row) { scroll
 /* 栏浮在列表上：列表底部让出栏的高度，滚到底时最后一行不被压住 */
 .sheet .listpane:has(> .bbar) { padding-bottom: 48px; }
 
-/* ══ P1 · 前端质感打磨（清单见 设计\P1-前端质感打磨-交付说明.md）════════════ */
+/* ══ P1 · 前端质感打磨（清单见 docs/history/p1/visual-polish/P1-前端质感打磨-交付说明.md）════════════ */
 
 /* G3：并排详情是 sticky，自成层叠上下文；里面弹出的删除确认框、日期弹层只能在这一层里比高低，
  * 原来遮罩盖不住 z-index 8 的右上角顶栏。详情这一层提到顶栏之上（它本身吸在 116px，碰不到顶栏）。 */

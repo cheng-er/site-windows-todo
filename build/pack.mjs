@@ -84,9 +84,10 @@ const MIRRORS = {
 }
 
 const dist = process.argv.includes('--dist')
-const args = dist ? [] : ['--dir']
+// 此仓库只生成本地产物，禁止 builder 根据环境或 CI 自动上传。
+const args = dist ? ['--win', 'nsis', 'zip', '--x64', '--publish', 'never'] : ['--dir', '--win', '--x64', '--publish', 'never']
 
-console.log(`  electron-builder ${dist ? '（NSIS 安装包）' : '（免安装目录）'}`)
+console.log(`  electron-builder ${dist ? '（NSIS 安装包与 ZIP）' : '（免安装目录）'}`)
 for (const [k, v] of Object.entries(MIRRORS)) console.log(`  ${k}=${v}`)
 
 const bin = process.platform === 'win32' ? 'electron-builder.cmd' : 'electron-builder'

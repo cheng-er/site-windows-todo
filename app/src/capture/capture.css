@@ -1,6 +1,6 @@
 /* 随手记小窗样式（P1 批次 7）
  *
- * 数值照 `设计\渲染稿\v3-全套.html` 的 .qc / .qc-h / .qc-in / .qc-bar / .qc-hint /
+ * 数值照 `docs/assets/mockups/v3-全套.html` 的 .qc / .qc-h / .qc-in / .qc-bar / .qc-hint /
  * .draft / .fg / .qc-foot / .mr 段，以及它们用到的 .sg / .b / .c / .bx / kbd。
  * 原稿挂在 .v3 下，这里一律挂在 .qc 下——**不碰 v3.css**，也不漏到主窗口。
  * 令牌全部来自 tokens.css。

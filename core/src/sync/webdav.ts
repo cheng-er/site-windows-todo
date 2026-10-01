@@ -187,7 +187,7 @@ export function createWebdavClient(
 /**
  * 只读包装 —— **dry-run 的架构保证**。
  *
- * `设计\01-架构` §3.5 那条经验在这里复用：
+ * `docs/architecture/01-架构-进程分工与传输壳.md` §3.5 那条经验在这里复用：
  * **红线要靠架构，不靠纪律。**
  * 阶段 6 并行期要求「同步 dry-run 只读不写云盘」，
  * 如果只是在调用点加一个 `if (!dryRun) put(...)`，

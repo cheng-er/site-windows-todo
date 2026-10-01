@@ -1,7 +1,7 @@
 {
   "name": "gongcheng-jilu",
   "productName": "工程记录",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "private": true,
   "description": "工程记录 —— 三类事项的桌面 to-do，与手机端闪记 App 同步",
   "author": "程环宇",
@@ -24,7 +24,9 @@
     "soak:check": "node --experimental-strip-types build/soak-check.ts",
     "cutover:check": "node --experimental-strip-types build/cutover-precheck.ts",
     "remote:shot": "node build/run-remote-shot.mjs",
-    "sync:check": "cross-env SYNCCHECK=1 npm run dev"
+    "sync:check": "cross-env SYNCCHECK=1 npm run dev",
+    "release": "node build/release.mjs",
+    "docs:check": "node build/check-doc-links.mjs"
   },
   "dependencies": {},
   "devDependencies": {
@@ -45,5 +47,6 @@
     "vite": "^8.2.2",
     "vitest": "^4.0.16",
     "jsdom": "^27.1.0"
-  }
+  },
+  "license": "UNLICENSED"
 }

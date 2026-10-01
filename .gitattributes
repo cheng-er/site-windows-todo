@@ -1,0 +1,3 @@
+# 手机契约金标逐字节对拍：仓库现有字节为 LF，Windows 检出也必须保持 LF。
+# 不设全仓库 text=auto，不进行全仓库 renormalize。
+core/test/fixtures/**/*.json text eol=lf

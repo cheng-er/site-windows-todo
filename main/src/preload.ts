@@ -1,6 +1,6 @@
 /* preload —— contextBridge 的全部暴露面
  *
- * 约束（`设计\01-架构` §3.2）：
+ * 约束（`docs/architecture/01-架构-进程分工与传输壳.md` §3.2）：
  *   · 必须打包成 **CommonJS**。`sandbox: true` 的 preload 跑在受限上下文里，
  *     只能 require 少数几个内置模块，**不支持 ESM import**。
  *     build/esbuild.mjs 因此把它单独编成 .cjs。

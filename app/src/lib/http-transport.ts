@@ -1,6 +1,6 @@
 /* 远程浏览器用的 transport —— HTTPS ＋ SSE
  *
- * `设计\01-架构` §2.1 那条的兑现：**两端共享方法契约、schema、registry、service，
+ * `docs/architecture/01-架构-进程分工与传输壳.md` §2.1 那条的兑现：**两端共享方法契约、schema、registry、service，
  * 但 transport 是两条物理链路**。桌面注入 IPC 适配器，这里注入 HTTP 的。
  * 组件对此一无所知，它们只拿到一个 `AppClient`。
  *

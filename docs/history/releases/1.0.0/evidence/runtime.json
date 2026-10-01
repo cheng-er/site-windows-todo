@@ -1,0 +1,14 @@
+{
+  "version": "1.0.0",
+  "userData": "D:\\CCSwitch\\claude\\agent-tmp\\oss-tidy\\smoke\\ud",
+  "packaged": true,
+  "name": "工程记录",
+  "execPath": "D:\\CCSwitch\\claude\\agent-tmp\\oss-tidy\\smoke\\portable\\工程记录.exe",
+  "windows": [
+    {
+      "title": "工程记录",
+      "visible": true,
+      "destroyed": false
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-/* 1b 出口验收 —— `设计\01-架构` §五那一行的逐条落地
+/* 1b 出口验收 —— `docs/architecture/01-架构-进程分工与传输壳.md` §五那一行的逐条落地
  *
  *   成功事务 · 故障回滚 · 非法参数 · 未知 method · 重复 requestId ·
  *   items/timeline/edit_log/outbox 四表原子性
