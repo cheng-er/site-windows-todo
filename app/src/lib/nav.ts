@@ -35,12 +35,13 @@ export const isAllView = (v: unknown): v is AllView => typeof v === 'string' && 
  *  旧版（批次 3 之前）存的是 page = list / calendar / stats / settings 加一个 view：
  *   · list + 我的一天        → 我的一天
  *   · list + 其他视图        → 全部事项下的对应项
- *   · 日历、统计、设置        → 照旧
+ *   · 日历、统计              → 照旧；设置 → 我的一天（设置已改成对话框）
  *  批次 4：`view = today` 只从旧文件里读得出来——它对应的就是「我的一天」页。
  *  没存过、或者不认识的值    → 我的一天（默认页） */
 export function resolveNav(prefs: UiPrefs): { page: Page; view: AllView } {
   const view: AllView = isAllView(prefs.view) ? prefs.view : 'all'
   const page: unknown = prefs.page
+  if (page === 'settings') return { page: 'myday', view }
   if (page === 'list') {
     return isAllView(prefs.view) ? { page: 'all', view: prefs.view } : { page: 'myday', view: 'all' }
   }
@@ -63,9 +64,8 @@ export const showsDetail = (p: Page): boolean =>
 /* ── 详情停靠的尺寸（v4 §5.4） ─────────────────────────── */
 
 /** 列表栏至少要留的宽度；放不下「列表最小宽 + 详情宽」就改抽屉 */
-export const LIST_MIN: Record<Page, number> = {
-  /* 规格给的表里没有 settings——统计 9999 表示永不停靠；设置页本批不会打开详情，取与「全部」同值仅为补全 Record */
-  myday: 420, all: 400, find: 420, quad: 600, calendar: 600, stats: 9999, settings: 400,
+export const LIST_MIN: Record<Exclude<Page, 'settings'>, number> = {
+  myday: 420, all: 400, find: 420, quad: 600, calendar: 600, stats: 9999,
 }
 /** 窄窗断点（v4 §5.1）：CSS 与 JS 两边一致，都只有这一个 */
 export const NARROW_QUERY = '(max-width: 1279px)'
@@ -76,6 +76,8 @@ export const detailWidth = (narrow: boolean): number => (narrow ? 360 : 400)
  *  放得下「列表最小宽 + 详情宽」就靠右停靠（细线分隔）；放不下就从右侧滑出抽屉。
  *  量 `.work` 不量 `.mainwrap`——详情停靠后 mainwrap 会变窄，量它会让两种形态来回翻。 */
 export function detailLayout(workWidth: number, page: Page, narrow: boolean): 'inline' | 'drawer' {
+  // settings 仅是旧偏好值，没有页面宽度，也不会停靠详情。
+  if (page === 'settings') return 'drawer'
   return workWidth >= LIST_MIN[page] + detailWidth(narrow) ? 'inline' : 'drawer'
 }
 

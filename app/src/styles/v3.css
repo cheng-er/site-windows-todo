@@ -165,8 +165,8 @@ button, a[href], input, textarea, select, summary, [tabindex]:not(.row) { scroll
 .side-collapsed .side-dom .full, .side-collapsed .side-dom .ct { display: none; }
 .side-collapsed .side-dom .short { display: inline; }
 .side-collapsed .side-dom button { height: 24px; padding: 0; }
-.side-collapsed .sn { width: 36px; padding: 0; justify-content: center; margin: 0 auto; }
-.side-collapsed .sn .label, .side-collapsed .sn .n, .side-collapsed .sn kbd, .side-collapsed .side-ctx { display: none; }
+.side-collapsed .side .sn { width: 36px; padding: 0; justify-content: center; margin: 0 auto; }
+.side-collapsed .side .sn .label, .side-collapsed .side .sn .n, .side-collapsed .side .sn kbd, .side-collapsed .side-ctx { display: none; }
 .side-collapsed .side-sync { width: 36px; padding: 0; justify-content: center; margin: 0 auto 2px; }
 .side-collapsed .side-sync .label { display: none; }
 
@@ -184,7 +184,7 @@ button, a[href], input, textarea, select, summary, [tabindex]:not(.row) { scroll
 .sheet .lede { margin-top: 6px; font-size: var(--fs-base); color: var(--ink2); }
 .sheet .lede em { font-style: normal; color: var(--red); }
 .sheet .eye { font-size: var(--fs-xs); color: var(--ink3); }
-.sheet .set-group > h2, .sheet .chart-title {
+.sheet .chart-title {
   font: 700 19px/1.5 var(--sans); color: var(--ink);
 }
 .sheet .h2row, .sheet .listpane-myday > h2 {
@@ -286,18 +286,8 @@ button, a[href], input, textarea, select, summary, [tabindex]:not(.row) { scroll
 .sheet .newl input:focus-visible { outline: 0; }
 .sheet .newl:focus-within { border-style: solid; border-color: var(--ink); outline: 2px solid var(--ink); outline-offset: 2px; }
 /* 按键提示（v3 kbd，修复单 2-3）在 controls.css */
-.sheet .set-scroll, .sheet .stats-scroll, .sheet .cal-wrap { padding: 0; overflow: visible; }
-.sheet .set-scroll { display: flex; flex-direction: column; }
-.sheet #set-general { order: 0; }
-.sheet #set-remind { order: 1; }
-.sheet #set-sync { order: 2; }
-.sheet #set-remote { order: 3; }
-.sheet #set-backup { order: 4; }
-.sheet #set-templates { order: 5; }
-.sheet #set-status { order: 6; }
-.sheet #set-danger { order: 7; }
+.sheet .stats-scroll, .sheet .cal-wrap { padding: 0; overflow: visible; }
 .sheet .set-group { scroll-margin-top: 24px; }
-.sheet .set-group > h2 { margin: 24px 0 7px; padding-bottom: 7px; border-bottom: 1px solid var(--rule); }
 .find-search { display: flex; align-items: center; gap: 10px; margin-top: 22px; padding: 12px 16px; border-radius: 22px; border: 1px solid var(--fline); background: var(--field); box-shadow: var(--fshadow); }
 .find-search input { width: 100%; border: 0; background: transparent; outline: 0; font-size: 15px; }
 .find-search:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }

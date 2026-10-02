@@ -118,9 +118,8 @@ export function Sidebar({
             <span className="label num">{row.text}</span>
           </button>
         )}
-        <button type="button" className={`sn${page === 'settings' ? ' on' : ''}`}
+        <button type="button" className="sn"
           title="设置（Ctrl+,）" aria-label="设置" aria-haspopup="dialog"
-          aria-current={page === 'settings' ? 'page' : undefined}
           onClick={onOpenSettings}>
           <Icon name="gear" size="s" />
           <span className="label">设置</span>

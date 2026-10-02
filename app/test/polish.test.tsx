@@ -401,11 +401,11 @@ describe('S6 / S7 设置', () => {
     expect(csv.closest('.segment')).toBeNull()
     expect(csv).toHaveClass('b')
   })
-  test('输入框：高 32、圆角 8、输入底色', () => {
+  test('输入框：高 30、圆角令牌（v4 为 6）、输入底色', () => {
     const { container } = render(<input className="set-input" />)
     const el = container.querySelector('input')!
-    expect(cs(el).height).toBe('32px')
-    expect(cs(el).borderRadius).toBe('8px')
+    expect(cs(el).height).toBe('30px')
+    expect(cs(el).borderRadius).toBe('var(--r-sm)')
     expect(cs(el).background).toBe('var(--field)')
   })
 })

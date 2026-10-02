@@ -118,7 +118,7 @@ describe('4 对齐和节奏', () => {
     expect(cs(container.querySelector('.row-thumbs')!).margin).toBe('4px 0px 8px 29px')
   })
 
-  test('4-3 日历、统计、设置的说明进标题栏带副标题（.tb-sub），不再是贴着内容的眉题/副行', () => {
+  test('4-3 日历、统计的说明进标题栏带副标题（.tb-sub），不再是贴着内容的眉题/副行', () => {
     /* v4 S2：页头搬进 .tb，说明文字是 .tb-sub；S5：副标题不带归属前缀 */
     for (const node of [
       <CalendarView key="c" items={[]} selectedId={null} onSelect={noop} />,
@@ -152,9 +152,9 @@ describe('5 尺寸一致', () => {
     expect(cs(d!).color).toBe('var(--red)')
   })
 
-  test('5-3 设置页「外观」小节标题是黑体（v4 §3：宋体只留问候与提醒卡）', () => {
+  test('5-3 设置「外观」是黑体 12px、600 字重的小节标题', () => {
     const { container } = render(<section className="set-group"><h3 className="set-sub">外观</h3></section>)
-    expect(cs(container.querySelector('h3')!).font).toBe('700 15px/1.5 var(--sans)')
+    expect(cs(container.querySelector('h3')!).font).toBe('600 12px/1.5 var(--sans)')
   })
 })
 

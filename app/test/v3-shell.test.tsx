@@ -191,9 +191,9 @@ describe('侧栏：每个页面', () => {
       expect(screen.getByRole('textbox', { name: '搜索事项' })).toBeInTheDocument()
     }],
     ['设置', () => {
-      /* v4 批次 1：设置仍是整页；设置索引随侧栏合并撤掉 */
-      expect(h1()).toHaveTextContent('设置')
-      expect(screen.queryByRole('navigation', { name: '设置' })).toBeNull()
+      expect(screen.getByRole('dialog', { name: '常规' })).toBeInTheDocument()
+      expect(screen.getByRole('navigation', { name: '设置分组' })).toBeInTheDocument()
+      expect(h1()).toHaveTextContent('我的一天')
     }],
     ['我的一天', () => expect(document.querySelector('.greet')).toHaveTextContent(dayTitle(today()))],
   ] as const)('点「%s」进到对应页面，按钮带 aria-current，展开态图标加名字', async (name, check) => {
@@ -203,10 +203,13 @@ describe('侧栏：每个页面', () => {
     expect(btn.getAttribute('title')).toMatch(new RegExp(`^${name}`))  // 设置的 title 带「（Ctrl+,）」尾巴
     expect(btn.querySelector('.label')).toHaveTextContent(name)   // v4：侧栏展开时图标带名字
     fireEvent.click(btn)
-    await waitFor(() => expect(railBtn(name)).toHaveAttribute('aria-current', 'page'))
+    if (name === '设置') {
+      expect(btn).not.toHaveAttribute('aria-current')
+      expect(document.querySelector('.side [aria-current="page"]')).toHaveAttribute('aria-label', '我的一天')
+    } else await waitFor(() => expect(railBtn(name)).toHaveAttribute('aria-current', 'page'))
     check()
     /* 同一时刻只有一个选中 */
-    expect(rail().getAllByRole('button').filter(b => b.getAttribute('aria-current') === 'page')).toHaveLength(1)
+    expect(document.querySelectorAll('.side button[aria-current="page"]')).toHaveLength(1)
   })
 
   test('没有上下文内容的页面那段不渲染，留白把底栏顶下去', async () => {
@@ -266,14 +269,14 @@ describe('侧栏上下文：全部事项的每一项', () => {
   })
 })
 
-describe('设置页（v4 批次 1 仍是整页，索引已撤）', () => {
-  test('分节齐全，整页长滚动；主题在「常规」', async () => {
-    await ready({ page: 'settings' })
-    /* 设置索引随侧栏合并撤掉——侧栏上下文段不渲染 */
-    expect(document.querySelector('.side-ctx')).toBeNull()
-    expect(screen.queryByRole('navigation', { name: '设置' })).toBeNull()
-    /* 分节标题与锚点照旧（批次 3 才换对话框导航） */
-    for (const id of ['set-general', 'set-capture', 'set-remind', 'set-sync', 'set-remote', 'set-backup', 'set-templates']) {
+describe('设置对话框（v4 批次 3）', () => {
+  test('分组齐全，保留原页上下文；主题在「常规」', async () => {
+    await ready({ page: 'all' })
+    fireEvent.click(railBtn('设置'))
+    expect(document.querySelector('.side-ctx')).toBeTruthy()
+    expect(screen.getByRole('navigation', { name: '设置分组' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '常规' })).toBeInTheDocument()
+    for (const id of ['set-general', 'set-capture', 'set-remind', 'set-sync', 'set-remote', 'set-backup', 'set-templates', 'set-status', 'set-danger']) {
       expect(document.getElementById(id), `#${id}`).toBeTruthy()
     }
     /* 主题开关在「常规」 */
@@ -310,7 +313,6 @@ describe('旧的界面偏好落到新页面', () => {
   test.each([
     ['calendar', '日历'],
     ['stats', '统计'],
-    ['settings', '设置'],
   ] as const)('旧的 %s 照旧', async (page, label) => {
     await ready({ page, view: 'WORK_TASK' })
     expect(railBtn(label)).toHaveAttribute('aria-current', 'page')

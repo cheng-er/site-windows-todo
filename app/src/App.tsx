@@ -41,7 +41,8 @@ import { CalendarView } from './components/CalendarView'
 import { QuadView } from './components/QuadView'
 import { FindView } from './components/FindView'
 import { StatsView } from './components/StatsView'
-import { SettingsView } from './components/SettingsView'
+import { SettingsDialog, type SettingsSection } from './components/SettingsDialog'
+import { useSettingsShortcut } from './lib/use-settings-shortcut'
 import { ListPane } from './components/ListPane'
 import { VIEW_TITLE, composeType } from './lib/list-view'
 import { DetailPane, type DraftStore } from './components/DetailPane'
@@ -245,6 +246,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const initialNav = resolveNav(initialUi.prefs)
   const [view, setView] = useState<AllView>(initialNav.view)
   const [page, setPage] = useState<Page>(initialNav.page)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
   const [indexCollapsed, setIndexCollapsed] = useState(initialUi.prefs.indexCollapsed ?? false)
   /* v4：量 `.work`（侧栏右边那一整段，含详情），不量 `.mainwrap`——
    * 详情停靠后 mainwrap 会变窄，量它会让 inline/drawer 来回翻（§5.4）。 */
@@ -360,7 +363,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const unansweredQ = useUnansweredReminders(backend.client!, backend.kind === 'ipc')
   const unansweredIds = useMemo(() => new Set(unansweredQ.data ?? []), [unansweredQ.data])
   const reminderSettingsQ = useReminderSettings(
-    backend.client!, backend.kind === 'ipc' && page === 'settings')
+    backend.client!, backend.kind === 'ipc' && settingsOpen)
 
   /* 归属池：我的一天/全部/日历/统计/找回都从它出（任务单 §3.3）。
    * `all` 是「两边一起看」；问题只能是工程，日常下天然没有它。
@@ -948,31 +951,19 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     setChecked(new Set())
   }, [])
 
-  /* 设置本批仍是页面（批次 3 才变对话框）：侧栏底部按钮 = 翻到设置页。 */
+  /* 设置覆盖当前页面，分组只保存在本次运行的内存中。 */
   const openSettings = useCallback(() => {
-    setPage('settings')
-    setQuery('')
-    clearInteraction()
-  }, [clearInteraction])
+    setSettingsOpen(true)
+  }, [])
+  const closeSettings = useCallback(() => setSettingsOpen(false), [])
 
-  /* 同步状态行（S11）：开设置并直接滚到「与手机同步」一节。 */
+  /* 同步状态行指定打开「与手机同步」。 */
   const openSyncSettings = useCallback(() => {
+    setSettingsSection('sync')
     openSettings()
-    requestAnimationFrame(() =>
-      document.getElementById('set-sync')?.scrollIntoView({ block: 'start' }))
   }, [openSettings])
 
-  /* Ctrl+, → 设置页（D2）：输入框里也生效；弹层/菜单开着时不抢（esc-stack 挂着号）。 */
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.key !== ',') return
-      if (escDepth() > 0) return
-      e.preventDefault()
-      openSettings()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [openSettings])
+  useSettingsShortcut(openSettings)
 
   /* 右键「改日…」的目标条目——条目没了（被删/切场景）就不弹 */
   const planPickItem = planPick ? items.find(i => i.id === planPick.id) ?? null : null
@@ -1027,25 +1018,6 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onPlan={handleQuadPlan}
         toast={toast} />}
       {page === 'stats' && <StatsView items={domItems} domain={domain} delays={delays} />}
-      {page === 'settings' && <SettingsView
-        templates={templates.data ?? []}
-        onTemplateApply={act.applyTemplate}
-        onTemplateDelete={act.deleteTemplate}
-        remote={remoteUi.status}
-        onRemoteConfigure={remoteUi.configure}
-        theme={theme} onTheme={setTheme}
-        sync={syncUi.settings} syncStatus={syncUi.status}
-        onSyncConfigure={syncUi.configure} onSyncNow={syncUi.runNow}
-        onAbandonPendingDelivery={syncUi.abandonPendingDelivery}
-        onExport={act.exportFile}
-        backup={backupQuery.data ?? null}
-        onBackup={runBackup}
-        onOpenBackupDirectory={openBackupDirectory}
-        reminder={reminderSettingsQ.data ?? null}
-        onReminderConfigure={onReminderConfigure}
-        captureClient={backend.kind === 'ipc' ? backend.client : null}
-      />}
-
       {page === 'find' && (
         /* v4 S2：「找回」标题和说明进标题栏带；内容区只剩搜索框 */
         <TbSlot>
@@ -1151,6 +1123,22 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         /></aside>
       )}
       </div>
+
+      {settingsOpen && <SettingsDialog
+        section={settingsSection} onSectionChange={setSettingsSection} onClose={closeSettings}
+        templates={templates.data ?? []}
+        onTemplateApply={act.applyTemplate} onTemplateDelete={act.deleteTemplate}
+        remote={remoteUi.status} onRemoteConfigure={remoteUi.configure}
+        theme={theme} onTheme={setTheme}
+        sync={syncUi.settings} syncStatus={syncUi.status}
+        onSyncConfigure={syncUi.configure} onSyncNow={syncUi.runNow}
+        onAbandonPendingDelivery={syncUi.abandonPendingDelivery}
+        onExport={act.exportFile}
+        backup={backupQuery.data ?? null} onBackup={runBackup}
+        onOpenBackupDirectory={openBackupDirectory}
+        reminder={reminderSettingsQ.data ?? null} onReminderConfigure={onReminderConfigure}
+        captureClient={backend.kind === 'ipc' ? backend.client : null}
+      />}
 
       {viewerItem && (
         <PhotoViewer
