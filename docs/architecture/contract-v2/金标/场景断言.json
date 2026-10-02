@@ -1,0 +1,2214 @@
+{
+  "contract": "事项池同步协议 v2 草案（P4-0）",
+  "fixture_kind": "静态输入与预期，不是当前实现的测试结果",
+  "business_timezone": "+08:00",
+  "version_time_ms": 1790812800000,
+  "case_count": 45,
+  "conventions": {
+    "null_ack": "expected.acked_delivery_id=null 表示不得 ACK 本批；可继续重发更早已完成批次的 ACK。",
+    "record_fields": "records 仅列关键字段；未列的已有字段须保持原值，未列的新字段版本不可凭接收时间补齐。",
+    "outcome": "同步操作状态；resolved_conflicts/migration_backup 非空时 UI 为 PARTIAL、诊断可见；单纯重复/陈旧为 SUCCESS。",
+    "active_session": "除协商/兼容与旧端反例外，precondition.session 表示已持久激活的共同会话。",
+    "replay": "相同输入文件按场景前置状态再处理一次；必须核对账本，不能把原 REJECTED 洗成成功。"
+  },
+  "cases": [
+    {
+      "id": "上行-01-旧手机到新电脑-1",
+      "input": "上行-01-旧手机到新电脑.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "records": [
+          {
+            "id": "sj-existing",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-05"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "records": [
+          {
+            "id": "sj-existing",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-05"
+          },
+          {
+            "id": "sj-new",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null
+          }
+        ],
+        "new_field_writes": 0
+      }
+    },
+    {
+      "id": "上行-02-新手机兼容到旧电脑-1",
+      "input": "上行-02-新手机兼容到旧电脑.json",
+      "reader": "旧电脑-1.1",
+      "precondition": {
+        "records": []
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "inserted_ids": [
+          "sj-compat"
+        ],
+        "protocol_used": "1.1"
+      }
+    },
+    {
+      "id": "下行-01-旧电脑到新手机-1",
+      "input": "下行-01-旧电脑到新手机.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "records": [],
+        "v2_state": "INACTIVE"
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "inserted_ids": [
+          "pc-compat"
+        ],
+        "records": [
+          {
+            "id": "pc-compat",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null
+          }
+        ],
+        "acked_delivery_id": "pcd-legacy",
+        "v2_state": "INACTIVE"
+      }
+    },
+    {
+      "id": "下行-02-新电脑兼容到旧手机-1",
+      "input": "下行-02-新电脑兼容到旧手机.json",
+      "reader": "旧手机-0.27.2",
+      "precondition": {
+        "records": []
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "inserted_ids": [
+          "pc-compat"
+        ],
+        "acked_delivery_id": "pcd-legacy",
+        "v2_accept_absent": true
+      }
+    },
+    {
+      "id": "下行-03-协商OFFER-1",
+      "input": "下行-03-协商OFFER.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "v2_state": "INACTIVE",
+        "migrations_complete": true
+      },
+      "expected": {
+        "v2_state": "ACCEPT_SAVED",
+        "next_upload_schema": "1.0",
+        "next_v2_accept": {
+          "offer_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ]
+        },
+        "business_writes": 0,
+        "acked_delivery_id": null
+      }
+    },
+    {
+      "id": "下行-03-协商OFFER-2",
+      "input": "下行-03-协商OFFER.json",
+      "reader": "旧手机-0.27.2",
+      "precondition": {},
+      "expected": {
+        "business_writes": 0,
+        "acked_delivery_id": null,
+        "v2_accept_absent": true
+      }
+    },
+    {
+      "id": "上行-03-协商ACCEPT-1",
+      "input": "上行-03-协商ACCEPT.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "offer_id": "p4-session-golden",
+        "offered_features": [
+          "domain_v1",
+          "my_day_date_v1"
+        ],
+        "pending": null
+      },
+      "expected": {
+        "v2_state": "ACTIVE_WAIT_UPLINK",
+        "next_downlink_schema": "2.0",
+        "business_writes": 0
+      }
+    },
+    {
+      "id": "上行-03-协商ACCEPT-2",
+      "input": "上行-03-协商ACCEPT.json",
+      "reader": "旧电脑-1.1",
+      "precondition": {},
+      "expected": {
+        "protocol_used": "1.1",
+        "business_writes": 0
+      }
+    },
+    {
+      "id": "下行-04-协商ACTIVE-1",
+      "input": "下行-04-协商ACTIVE.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "v2_state": "ACCEPT_SAVED",
+        "accepted_offer_id": "p4-session-golden",
+        "accepted_features": [
+          "domain_v1",
+          "my_day_date_v1"
+        ]
+      },
+      "expected": {
+        "v2_state": "ACTIVE",
+        "next_upload_schema": "2.0",
+        "acked_delivery_id": null,
+        "business_writes": 0
+      }
+    },
+    {
+      "id": "下行-04-协商ACTIVE-2",
+      "input": "下行-04-协商ACTIVE.json",
+      "reader": "旧手机-0.27.2",
+      "precondition": {},
+      "expected": {
+        "outcome": "FAILURE",
+        "reason": "BAD_SCHEMA_VERSION",
+        "business_writes": 0,
+        "acked_delivery_id": null
+      }
+    },
+    {
+      "id": "上行-04-v2新字段-1",
+      "input": "上行-04-v2新字段.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-05",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj"
+          }
+        ],
+        "uplink_receipt_outcome": "APPLIED"
+      }
+    },
+    {
+      "id": "上行-04-v2新字段-2",
+      "input": "上行-04-v2新字段.json",
+      "reader": "旧电脑-1.1",
+      "precondition": {},
+      "expected": {
+        "outcome": "FAILURE",
+        "reason": "BAD_SCHEMA_VERSION",
+        "business_writes": 0
+      }
+    },
+    {
+      "id": "下行-05-v2新事件-1",
+      "input": "下行-05-v2新事件.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-06",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "pc",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "pc"
+          }
+        ],
+        "acked_delivery_id": "pcd-fields",
+        "delivery_receipt": {
+          "delivery_id": "pcd-fields",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-domain",
+              "item_id": "sj-v2",
+              "event": "domain",
+              "outcome": "APPLIED"
+            },
+            {
+              "event_index": 1,
+              "event_id": "pce-plan",
+              "item_id": "sj-v2",
+              "event": "my_day",
+              "outcome": "APPLIED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "下行-05-v2新事件-2",
+      "input": "下行-05-v2新事件.json",
+      "reader": "旧手机-0.27.2",
+      "precondition": {},
+      "expected": {
+        "outcome": "FAILURE",
+        "reason": "BAD_SCHEMA_VERSION",
+        "business_writes": 0,
+        "acked_delivery_id": null
+      }
+    },
+    {
+      "id": "上行-05-v2缺字段-1",
+      "input": "上行-05-v2缺字段.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-existing",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-08"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "records": [
+          {
+            "id": "sj-existing",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-08"
+          },
+          {
+            "id": "sj-new",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null
+          }
+        ],
+        "new_field_writes": 0
+      }
+    },
+    {
+      "id": "下行-06-v2缺字段-1",
+      "input": "下行-06-v2缺字段.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-existing",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-08"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "records": [
+          {
+            "id": "sj-existing",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-08"
+          },
+          {
+            "id": "pc-new",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null
+          }
+        ],
+        "acked_delivery_id": "pcd-absent",
+        "new_field_writes": 0,
+        "delivery_receipt": {
+          "delivery_id": "pcd-absent",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-create-absent",
+              "item_id": "pc-new",
+              "event": "create",
+              "outcome": "APPLIED"
+            },
+            {
+              "event_index": 1,
+              "event_id": "pce-create-existing",
+              "item_id": "sj-existing",
+              "event": "create",
+              "outcome": "IDEMPOTENT"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "上行-06-v2清空-1",
+      "input": "上行-06-v2清空.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-clear",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-08",
+            "domain_updated_at_ms": 1790812799999,
+            "my_day_updated_at_ms": 1790812799999,
+            "domain_updated_by": "pc",
+            "my_day_updated_by": "pc"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "records": [
+          {
+            "id": "sj-clear",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null,
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj"
+          }
+        ]
+      }
+    },
+    {
+      "id": "下行-07-v2清空-1",
+      "input": "下行-07-v2清空.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-clear",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-08",
+            "domain_updated_at_ms": 1790812799999,
+            "my_day_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_by": "sj"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "records": [
+          {
+            "id": "sj-clear",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null,
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "pc",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "pc"
+          }
+        ],
+        "acked_delivery_id": "pcd-clear",
+        "delivery_receipt": {
+          "delivery_id": "pcd-clear",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-clear-domain",
+              "item_id": "sj-clear",
+              "event": "domain",
+              "outcome": "APPLIED"
+            },
+            {
+              "event_index": 1,
+              "event_id": "pce-clear-plan",
+              "item_id": "sj-clear",
+              "event": "my_day",
+              "outcome": "APPLIED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "上行-07-v2同毫秒冲突-1",
+      "input": "上行-07-v2同毫秒冲突.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-conflict",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-07",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "pc",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "pc"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "records": [
+          {
+            "id": "sj-conflict",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-07",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "pc",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "pc"
+          }
+        ],
+        "field_outcomes": {
+          "domain": "STALE",
+          "my_day_date": "STALE"
+        },
+        "resolved_conflicts": 2,
+        "echo_events": [
+          "domain",
+          "my_day"
+        ]
+      }
+    },
+    {
+      "id": "下行-08-v2同毫秒冲突-1",
+      "input": "下行-08-v2同毫秒冲突.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-conflict",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-08",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "records": [
+          {
+            "id": "sj-conflict",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-07",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "pc",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "pc"
+          }
+        ],
+        "acked_delivery_id": "pcd-tie",
+        "resolved_conflicts": 2,
+        "delivery_receipt": {
+          "delivery_id": "pcd-tie",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-tie-domain",
+              "item_id": "sj-conflict",
+              "event": "domain",
+              "outcome": "APPLIED",
+              "conflict_resolved": true
+            },
+            {
+              "event_index": 1,
+              "event_id": "pce-tie-plan",
+              "item_id": "sj-conflict",
+              "event": "my_day",
+              "outcome": "APPLIED",
+              "conflict_resolved": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "上行-08-迁移保留手机安排日-1",
+      "input": "上行-08-迁移保留手机安排日.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-migrate",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 0,
+            "domain_updated_by": "pc",
+            "my_day_updated_at_ms": 0,
+            "my_day_updated_by": "pc"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "records": [
+          {
+            "id": "sj-migrate",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-04",
+            "domain_updated_at_ms": 0,
+            "domain_updated_by": "pc",
+            "my_day_updated_at_ms": 0,
+            "my_day_updated_by": "sj"
+          }
+        ],
+        "migration_backup": {
+          "my_day_date": "2026-10-03"
+        },
+        "reason": "MIGRATION_MOBILE_PLAN_PREFERRED"
+      }
+    },
+    {
+      "id": "下行-09-迁移电脑基线-1",
+      "input": "下行-09-迁移电脑基线.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-migrate",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-04",
+            "my_day_updated_at_ms": 0,
+            "my_day_updated_by": "sj"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "records": [
+          {
+            "id": "sj-migrate",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-04",
+            "domain_updated_at_ms": 0,
+            "domain_updated_by": "pc",
+            "my_day_updated_at_ms": 0,
+            "my_day_updated_by": "sj"
+          }
+        ],
+        "acked_delivery_id": "pcd-baseline",
+        "event_outcomes": [
+          "APPLIED",
+          "STALE"
+        ],
+        "migration_backup": {
+          "my_day_date": "2026-10-03"
+        },
+        "delivery_receipt": {
+          "delivery_id": "pcd-baseline",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-baseline-domain",
+              "item_id": "sj-migrate",
+              "event": "domain",
+              "outcome": "APPLIED"
+            },
+            {
+              "event_index": 1,
+              "event_id": "pce-baseline-plan",
+              "item_id": "sj-migrate",
+              "event": "my_day",
+              "outcome": "STALE",
+              "conflict_resolved": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "上行-09-畸形日期和合法兄弟-1",
+      "input": "上行-09-畸形日期和合法兄弟.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-bad",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null
+          },
+          {
+            "id": "sj-good",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "records": [
+          {
+            "id": "sj-bad",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null
+          },
+          {
+            "id": "sj-good",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": null,
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj"
+          }
+        ],
+        "malformed_count": 1,
+        "uplink_receipt_outcomes": [
+          "MALFORMED",
+          "APPLIED"
+        ]
+      }
+    },
+    {
+      "id": "下行-10-畸形日期和合法兄弟-1",
+      "input": "下行-10-畸形日期和合法兄弟.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-bad",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null
+          },
+          {
+            "id": "sj-good",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "records": [
+          {
+            "id": "sj-bad",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null
+          },
+          {
+            "id": "sj-good",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": null,
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "pc"
+          }
+        ],
+        "acked_delivery_id": null,
+        "malformed_count": 1,
+        "durable_event_ids": [
+          "pce-good-domain"
+        ]
+      }
+    },
+    {
+      "id": "下行-11-未知事件-1",
+      "input": "下行-11-未知事件.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-unknown",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null
+          },
+          {
+            "id": "sj-good",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "acked_delivery_id": null,
+        "unsupported_event_count": 1,
+        "durable_event_ids": [
+          "pce-unknown-sibling"
+        ],
+        "records": [
+          {
+            "id": "sj-unknown",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null
+          },
+          {
+            "id": "sj-good",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": null,
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "pc"
+          }
+        ]
+      }
+    },
+    {
+      "id": "下行-12-永久拒绝REJECTED-1",
+      "input": "下行-12-永久拒绝REJECTED.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-issue",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null,
+            "category": "安全"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "records": [
+          {
+            "id": "sj-issue",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null,
+            "category": "安全"
+          }
+        ],
+        "acked_delivery_id": "pcd-v2-rejected",
+        "delivery_receipt": {
+          "delivery_id": "pcd-v2-rejected",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-rejected",
+              "item_id": "sj-issue",
+              "event": "domain",
+              "outcome": "REJECTED",
+              "reason": "ISSUE_MUST_BE_WORK"
+            }
+          ]
+        },
+        "rejected_visible": true
+      }
+    },
+    {
+      "id": "上行-10-问题归日常被拒绝-1",
+      "input": "上行-10-问题归日常被拒绝.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-issue",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null,
+            "category": "安全"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "field_outcomes": {
+          "domain": "REJECTED"
+        },
+        "reason": "ISSUE_MUST_BE_WORK",
+        "uplink_receipt_required": true
+      }
+    },
+    {
+      "id": "上行-11-REJECTED完整ACK-1",
+      "input": "上行-11-REJECTED完整ACK.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "pending": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-v2-rejected",
+          "events": [
+            {
+              "event_id": "pce-rejected",
+              "event": "domain",
+              "item_id": "sj-issue",
+              "payload": {
+                "domain": "daily",
+                "domain_updated_at_ms": 1790812800000,
+                "domain_updated_by": "pc"
+              }
+            }
+          ]
+        },
+        "outbox_event_ids": [
+          "pce-rejected"
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "pending": null,
+        "settled_delivery_id": "pcd-v2-rejected",
+        "business_success_count": 0,
+        "rejected_event_ids": [
+          "pce-rejected"
+        ]
+      }
+    },
+    {
+      "id": "上行-12-ACK缺结果-1",
+      "input": "上行-12-ACK缺结果.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "pending": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-v2-rejected",
+          "events": [
+            {
+              "event_id": "pce-rejected",
+              "event": "domain",
+              "item_id": "sj-issue",
+              "payload": {
+                "domain": "daily",
+                "domain_updated_at_ms": 1790812800000,
+                "domain_updated_by": "pc"
+              }
+            }
+          ]
+        },
+        "outbox_event_ids": [
+          "pce-rejected"
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "pending_retained": true,
+        "outbox_writes": 0,
+        "reason": "INCOMPLETE_DELIVERY_RECEIPT"
+      }
+    },
+    {
+      "id": "下行-13-重复投递-1",
+      "input": "下行-13-重复投递.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-06",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "pc",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "pc"
+          }
+        ],
+        "completed_delivery_receipt": {
+          "delivery_id": "pcd-fields",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-domain",
+              "item_id": "sj-v2",
+              "event": "domain",
+              "outcome": "APPLIED"
+            },
+            {
+              "event_index": 1,
+              "event_id": "pce-plan",
+              "item_id": "sj-v2",
+              "event": "my_day",
+              "outcome": "APPLIED"
+            }
+          ]
+        },
+        "stored_events": [
+          {
+            "event_id": "pce-domain",
+            "event": "domain",
+            "item_id": "sj-v2",
+            "payload": {
+              "domain": "daily",
+              "domain_updated_at_ms": 1790812800000,
+              "domain_updated_by": "pc"
+            }
+          },
+          {
+            "event_id": "pce-plan",
+            "event": "my_day",
+            "item_id": "sj-v2",
+            "payload": {
+              "my_day_date": "2026-10-06",
+              "my_day_updated_at_ms": 1790812800000,
+              "my_day_updated_by": "pc"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "business_writes": 0,
+        "notification_calls": 0,
+        "acked_delivery_id": "pcd-fields",
+        "delivery_receipt": {
+          "delivery_id": "pcd-fields",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-domain",
+              "item_id": "sj-v2",
+              "event": "domain",
+              "outcome": "APPLIED"
+            },
+            {
+              "event_index": 1,
+              "event_id": "pce-plan",
+              "item_id": "sj-v2",
+              "event": "my_day",
+              "outcome": "APPLIED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "上行-13-重复拒绝ACK-1",
+      "input": "上行-13-重复拒绝ACK.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "settled_receipts": [
+          {
+            "delivery_id": "pcd-v2-rejected",
+            "sync_session_id": "p4-session-golden",
+            "results": [
+              {
+                "event_index": 0,
+                "event_id": "pce-rejected",
+                "item_id": "sj-issue",
+                "event": "domain",
+                "outcome": "REJECTED",
+                "reason": "ISSUE_MUST_BE_WORK"
+              }
+            ]
+          }
+        ],
+        "pending_delivery_id": "pcd-another",
+        "stored_snapshot_id": "sjs-ack"
+      },
+      "expected": {
+        "new_pending_retained": true,
+        "outbox_writes": 0,
+        "new_rejection_records": 0,
+        "old_rejected_visible": true
+      }
+    },
+    {
+      "id": "上行-14-重复快照-1",
+      "input": "上行-14-重复快照.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-05",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj"
+          }
+        ],
+        "stored_snapshot": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "snapshot_id": "sjs-fields",
+          "items": [
+            {
+              "id": "sj-v2",
+              "item_type": "task",
+              "canonical_type": "WORK_TASK",
+              "text": "金标：检查工作安排",
+              "status": "未处理",
+              "canonical_status": "OPEN",
+              "business_date": "2026-10-01",
+              "created_by": "sj",
+              "created_at": "2026-09-30T23:58:20.000Z",
+              "created_at_ms": 1790812700000,
+              "updated_at": "2026-09-30T23:59:59.000Z",
+              "updated_at_ms": 1790812799000,
+              "status_updated_at_ms": 1790812799000,
+              "domain": "daily",
+              "domain_updated_at_ms": 1790812800000,
+              "domain_updated_by": "sj",
+              "my_day_date": "2026-10-05",
+              "my_day_updated_at_ms": 1790812800000,
+              "my_day_updated_by": "sj"
+            }
+          ],
+          "recent_closed": [],
+          "tombstones": []
+        }
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "business_writes": 0,
+        "duplicate_audit_writes": 0,
+        "resend_original_uplink_receipt": true
+      }
+    },
+    {
+      "id": "下行-14-已闭环陈旧幂等-1",
+      "input": "下行-14-已闭环陈旧幂等.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-closed",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "DONE",
+            "domain": "work",
+            "my_day_date": null,
+            "due_at": "2026-10-02",
+            "due_at_ms": 1790870400000,
+            "due_updated_at_ms": 1790812800000
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "business_writes": 0,
+        "acked_delivery_id": "pcd-stale-closed",
+        "event_outcomes": [
+          "STALE"
+        ],
+        "delivery_receipt": {
+          "delivery_id": "pcd-stale-closed",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-stale-closed",
+              "item_id": "sj-closed",
+              "event": "due",
+              "outcome": "STALE"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "下行-15-已闭环真实改期拒绝-1",
+      "input": "下行-15-已闭环真实改期拒绝.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-closed",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "DONE",
+            "domain": "work",
+            "my_day_date": null,
+            "due_at": "2026-10-02",
+            "due_at_ms": 1790870400000,
+            "due_updated_at_ms": 1790812800000
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "business_writes": 0,
+        "acked_delivery_id": "pcd-closed-change",
+        "delivery_receipt": {
+          "delivery_id": "pcd-closed-change",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-closed-change",
+              "item_id": "sj-closed",
+              "event": "due",
+              "outcome": "REJECTED",
+              "reason": "TARGET_CLOSED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "下行-16-值在场缺版本-1",
+      "input": "下行-16-值在场缺版本.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-version",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "business_writes": 0,
+        "acked_delivery_id": null,
+        "reason": "MISSING_FIELD_VERSION"
+      }
+    },
+    {
+      "id": "下行-17-完整版本碰撞-1",
+      "input": "下行-17-完整版本碰撞.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-collision",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-06",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "business_writes": 0,
+        "acked_delivery_id": "pcd-collision",
+        "delivery_receipt": {
+          "delivery_id": "pcd-collision",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-collision",
+              "item_id": "sj-collision",
+              "event": "my_day",
+              "outcome": "REJECTED",
+              "reason": "VERSION_COLLISION"
+            }
+          ]
+        },
+        "conflict_visible": true
+      }
+    },
+    {
+      "id": "下行-18-能力撤回兼容帧-1",
+      "input": "下行-18-能力撤回兼容帧.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-keep",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-09"
+          }
+        ]
+      },
+      "expected": {
+        "v2_state": "INACTIVE",
+        "next_upload_schema": "1.0",
+        "business_writes": 0,
+        "new_fields_preserved": true,
+        "acked_delivery_id": null
+      }
+    },
+    {
+      "id": "上行-15-旧包回退兼容帧-1",
+      "input": "上行-15-旧包回退兼容帧.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "pending": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-fields",
+          "events": [
+            {
+              "event_id": "pce-domain",
+              "event": "domain",
+              "item_id": "sj-v2",
+              "payload": {
+                "domain": "daily",
+                "domain_updated_at_ms": 1790812800000,
+                "domain_updated_by": "pc"
+              }
+            },
+            {
+              "event_id": "pce-plan",
+              "event": "my_day",
+              "item_id": "sj-v2",
+              "payload": {
+                "my_day_date": "2026-10-06",
+                "my_day_updated_at_ms": 1790812800000,
+                "my_day_updated_by": "pc"
+              }
+            }
+          ]
+        },
+        "records": [
+          {
+            "id": "sj-keep",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-09"
+          }
+        ]
+      },
+      "expected": {
+        "v2_state": "INACTIVE",
+        "v2_pending_paused": true,
+        "next_downlink_schema": "1.0",
+        "new_fields_preserved": true,
+        "no_v2_outbox_settlement": true
+      }
+    },
+    {
+      "id": "下行-19-错误会话-1",
+      "input": "下行-19-错误会话.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": null
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "FAILURE",
+        "reason": "BAD_SYNC_SESSION",
+        "business_writes": 0,
+        "acked_delivery_id": null
+      }
+    },
+    {
+      "id": "下行-20-仅改protocol反例-1",
+      "input": "下行-20-仅改protocol反例.json",
+      "reader": "旧手机-0.27.2",
+      "precondition": {
+        "records": []
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "inserted_ids": [
+          "pc-compat"
+        ],
+        "acked_delivery_id": "pcd-legacy",
+        "unsafe_for_v2": true
+      }
+    },
+    {
+      "id": "下行-21-共享提醒-1",
+      "input": "下行-21-共享提醒.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-remind",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-05",
+            "due_at": "2026-10-09"
+          }
+        ],
+        "alarm_api_fails": true
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "acked_delivery_id": "pcd-shared-remind",
+        "remind_at": "2026-10-01T03:30:00.000Z",
+        "due_at": "2026-10-09",
+        "my_day_date": "2026-10-05",
+        "reminder_status": "SCHEDULING_FAILED_VISIBLE",
+        "durable_schedule_retry": true,
+        "delivery_receipt": {
+          "delivery_id": "pcd-shared-remind",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-shared-remind",
+              "item_id": "sj-remind",
+              "event": "remind",
+              "outcome": "APPLIED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "上行-16-共享提醒-1",
+      "input": "上行-16-共享提醒.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-remind",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-05",
+            "due_at": "2026-10-09"
+          }
+        ],
+        "local_reminder_enabled": false
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "remind_at": "2026-10-01T03:30:00.000Z",
+        "due_at": "2026-10-09",
+        "my_day_date": "2026-10-05",
+        "notification_calls": 0
+      }
+    },
+    {
+      "id": "上行-17-有版本无值-1",
+      "input": "上行-17-有版本无值.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-version",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-08"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "new_field_writes": 0,
+        "reason": "VERSION_WITHOUT_VALUE",
+        "my_day_date": "2026-10-08"
+      }
+    },
+    {
+      "id": "下行-22-缺特性越界事件-1",
+      "input": "下行-22-缺特性越界事件.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "records": [
+          {
+            "id": "sj-unnegotiated",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "business_writes": 0,
+        "acked_delivery_id": null,
+        "reason": "UNNEGOTIATED_FEATURE"
+      }
+    },
+    {
+      "id": "下行-23-上行业务拒绝回执-1",
+      "input": "下行-23-上行业务拒绝回执.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          }
+        },
+        "last_uploaded_snapshot_id": "sjs-issue-rejected"
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "business_writes": 0,
+        "acked_delivery_id": null,
+        "rejected_visible": true,
+        "reason": "ISSUE_MUST_BE_WORK"
+      }
+    }
+  ]
+}
