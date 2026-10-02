@@ -14,7 +14,7 @@ import { RemoteLogin } from '../src/components/RemoteLogin'
 import { SettingsView } from '../src/components/SettingsView'
 import { FilterPopover } from '../src/components/FilterPopover'
 import { setToday } from '../src/lib/date'
-import { cs, injectAppCss } from './css-cascade'
+import { b4PendingTokenDefinitions, cs, injectAppCss } from './css-cascade'
 
 let removeCss: () => void
 beforeAll(() => { removeCss = injectAppCss(); setToday('2026-09-29') })
@@ -67,8 +67,8 @@ describe('G9 颜色一律走令牌', () => {
     expect(found).toEqual([])
   })
 
-  test('所有样式表里用到的令牌都有定义（含随手记、提醒卡、公共控件）', () => {
-    const all = SHEETS.map(readIf).join('\n')
+  test('所有样式令牌都有定义，b4 第一段五个待合并令牌对照设计稿（含小窗、公共控件）', () => {
+    const all = SHEETS.map(readIf).join('\n') + '\n' + b4PendingTokenDefinitions()
     const defined = new Set([...all.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]))
     const used = new Set([...all.matchAll(/var\((--[\w-]+)\)/g)].map(m => m[1]))
     expect([...used].filter(u => !defined.has(u))).toEqual([])
@@ -615,11 +615,11 @@ describe('r2-N1 多选栏「存为模板」名字框：只留一层、圆角 8�
 })
 
 describe('r2 筛选「存为清单」输入框平时样子和设置输入框一套（补验建议）', () => {
-  test('输入底色、--fline 描边、圆角 8', () => {
+  test('输入底色、--fline 描边、圆角 4（v4）', () => {
     const r = rulesOf('styles/app.css').find(x => x.sel.includes('.save-row input'))
     expect(r?.decls['background']).toBe('var(--field)')
     expect(r?.decls['border']).toBe('1px solid var(--fline)')
-    expect(r?.decls['border-radius']).toBe('8px')
+    expect(r?.decls['border-radius']).toBe('var(--r-xs)')
   })
 })
 

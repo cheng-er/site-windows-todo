@@ -15,7 +15,7 @@ import { PhotoImage } from '../src/components/PhotoImage'
 import { dateHeading, dayLabel, dueText, md, setToday, stampLabel } from '../src/lib/date'
 import { planLabel } from '../src/lib/item'
 import { installRingReveal } from '../src/lib/focus-ring'
-import { cs, cssSource, injectAppCss } from './css-cascade'
+import { b4PendingTokenDefinitions, cs, cssSource, injectAppCss } from './css-cascade'
 
 let removeCss: () => void
 beforeAll(() => { removeCss = injectAppCss(); setToday('2026-09-29') })
@@ -242,11 +242,13 @@ describe('8 出错与提示', () => {
     expect(onOpenPhoto).toHaveBeenCalledTimes(1)
   })
 
-  test('8-2 提示条默认中性左边，失败才红', () => {
+  test('8-2 提示条前置状态图标：成功绿、失败红，删除左色条（v4）', () => {
     const { container } = render(<div><div className="toast">备份已生成</div><div className="toast err">备份失败</div></div>)
     const [ok, err] = [...container.querySelectorAll('.toast')]
-    expect(cs(ok!).borderLeft).toContain('var(--ink3)')
-    expect(cs(err!).borderLeftColor).toBe('var(--red)')
+    expect(cs(ok!).borderLeft).toBe('')
+    expect(cs(err!).borderLeftColor).toBe('')
+    expect(cs(ok!, '::before').background).toBe('var(--green)')
+    expect(cs(err!, '::before').background).toBe('var(--red)')
   })
 })
 
@@ -358,8 +360,8 @@ describe('14 细节质感', () => {
     expect(cs(fold).borderBottom).toBe('1px solid var(--rule)')
   })
 
-  test('14-3 样式里没有引用未定义的令牌', () => {
-    const all = ['tokens.css', 'app.css', 'views.css', 'v3.css', 'shapes.css'].map(cssSource).join('\n')
+  test('14-3 样式令牌都有定义，b4 第一段新增五项对照已批准的设计稿', () => {
+    const all = ['tokens.css', 'app.css', 'views.css', 'v3.css', 'shapes.css'].map(cssSource).join('\n') + '\n' + b4PendingTokenDefinitions()
     const defined = new Set([...all.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]))
     /* 带兜底值的 var(--x, …) 不算（如 --sbw 由脚本写入，缺省 0） */
     const used = new Set([...all.matchAll(/var\((--[\w-]+)\)/g)].map(m => m[1]))

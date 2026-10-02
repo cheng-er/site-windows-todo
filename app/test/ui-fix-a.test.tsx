@@ -263,25 +263,25 @@ describe('13-1 行尾小标：按优先级露出、放不下收成「+N」，和
   })
 })
 
-describe('15-1 批量栏：v3 精简版，底部悬浮的墨色胶囊，对准纸页中线、不进索引栏', () => {
+describe('15-1 批量栏：v4 浅色浮条，对准主区中线、不进索引栏', () => {
   const props = {
     count: 3, allDone: false, onStatus: vi.fn(), onPriority: vi.fn(), onMyDay: noop,
     onDelete: noop, onClear: noop, onSaveTemplate: noop,
   }
 
-  test('fixed、bottom 26px、墨色底、按钮 34px 胶囊', () => {
+  test('fixed、bottom 20px、raise 底、按钮 30px 圆角 6（v4）', () => {
     const { container } = render(<div className="sheet"><section className="listpane"><BatchBar {...props} /></section></div>)
     const bar = container.querySelector('.bbar')!
     expect(cs(bar).position).toBe('fixed')
-    expect(cs(bar).bottom).toBe('26px')
+    expect(cs(bar).bottom).toBe('20px')
     expect(cs(bar).transform).toBe('translateX(-50%)')
-    expect(cs(bar).backgroundColor).toBe('var(--btn)')
-    expect(cs(bar).color).toBe('var(--btnfg)')
-    expect(cs(bar).borderRadius).toBe('999px')
+    expect(cs(bar).backgroundColor).toBe('var(--raise)')
+    expect(cs(bar).color).toBe('var(--ink)')
+    expect(cs(bar).borderRadius).toBe('var(--r-md)')
     expect(cs(bar).whiteSpace).toBe('nowrap')
     const btn = bar.querySelector('button')!
-    expect(cs(btn).height).toBe('34px')
-    expect(cs(btn).borderRadius).toBe('999px')
+    expect(cs(btn).height).toBe('30px')
+    expect(cs(btn).borderRadius).toBe('var(--r-sm)')
     expect(cs(bar.querySelector('.sep')!).width).toBe('1px')
     /* 旧的静态 .batchbar 样式已删，不再和 .bbar 打架 */
     expect(cssSource('app.css')).not.toMatch(/^\.batchbar\s*\{/m)
