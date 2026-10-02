@@ -45,7 +45,7 @@ ul { list-style: none; }
   box-shadow: var(--shadow-2);
 }
 .startup-code { color: var(--text-3); font-size: var(--fs-xs); letter-spacing: .08em; font-variant-numeric: tabular-nums; }
-.startup-card h1 { margin: var(--sp-2) 0 var(--sp-3); font: 700 var(--fs-xl-list)/var(--lh-tight) var(--serif); }
+.startup-card h1 { margin: var(--sp-2) 0 var(--sp-3); font: 700 var(--fs-xl-list)/var(--lh-tight) var(--sans); }
 .startup-card p { color: var(--text-2); }
 .startup-path { margin-top: var(--sp-2); font-size: var(--fs-xs); word-break: break-all; }
 .startup-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-6); }
@@ -437,10 +437,11 @@ button.card-row:hover { background: var(--fill-hover); }
 }
 .photo-image img { display: block; width: 100%; height: 100%; object-fit: cover; transition: opacity var(--t-fast); }
 .photo-loading img { opacity: .35; }
+/* opt M6（v4 ② 详情段）：字号 11.5 → 11、颜色改 --ink3、底改 --ph1；文案与重试逻辑在 PhotoImage.tsx */
 .photo-state {
   position: absolute; inset: 0; display: grid; place-items: center;
-  padding: var(--sp-2); text-align: center; font-size: 11.5px; line-height: 1.35;
-  color: var(--text-3); background: color-mix(in srgb, var(--bg-inset) 88%, transparent);
+  padding: 6px; text-align: center; font-size: 11px; line-height: 1.35; font-style: normal;
+  color: var(--ink3); background: color-mix(in srgb, var(--ph1) 88%, transparent);
 }
 .photo-retry { cursor: pointer; color: var(--text-2); text-decoration: underline; }
 .photo-compact { color: var(--ink3); }
@@ -689,20 +690,11 @@ button.card-row:hover { background: var(--fill-hover); }
 /* ============================================================
  * 页头工具、筛选 chips、多选、批量条
  * ============================================================ */
+/* 页头工具按钮：v4 统一走 v3.css 的 .tbb（标题栏带）。
+ * `.tool` 类名保留在元素上作行为/测试钩子，外观规则撤掉——否则描边会跟 .tbb 打架。 */
 .listpane-head-top { display: flex; align-items: flex-start; gap: var(--sp-3); }
 .listpane-head-top > div:first-child { flex: 1; min-width: 0; }
 .head-tools { display: flex; gap: var(--sp-2); flex: none; padding-top: 2px; }
-.tool {
-  position: relative;
-  padding: 5px var(--sp-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  font-size: var(--fs-xs); color: var(--text-2);
-  transition: background var(--t-fast), color var(--t-fast);
-}
-.tool:hover { background: var(--fill-hover); color: var(--text-1); }
-.tool:active { background: var(--fill-pressed); }
-.tool[aria-pressed="true"] { background: var(--fill-nav-selected); color: var(--text-1); border-color: transparent; }
 .dot-badge {
   display: inline-block; width: 5px; height: 5px; border-radius: var(--r-full);
   background: var(--ink); margin-left: 5px; vertical-align: middle;

@@ -4,8 +4,7 @@
  * v4-全套.html 的第 ④ 段（.qc* .rc* .later .mrow .rsec .nrow）。
  *
  * 做法同 css-cascade.ts：把每扇小窗实际加载的样式表按入口顺序注进 jsdom，
- * 断言节点层叠后拿到的声明值。var() 不解析——--raise / --r-xs / --r-md 等新令牌
- * 由批次 1 的 tokens.css 提供，本副本里还没落地，所以这里锁「声明写的是谁」。
+ * 断言节点层叠后拿到的声明值。var() 不解析，令牌取值另检查产品 tokens.css。
  * §8 的透明像素检查是实机步骤，归第二段；这里锁样式源与层叠。
  */
 import { render } from '@testing-library/react'
@@ -47,11 +46,19 @@ const decl = (file: string, sel: string, prop: string): string | undefined =>
   rulesOf(file).find(r => r.sels.includes(sel) && prop in r.decls)?.decls[prop]
 
 describe('§8 卡片外壳：圆角 12（--r-lg）、--raise 底、--float 投影、1px --fline 边', () => {
+  test('产品令牌提供 12px 圆角及两主题浮窗投影', () => {
+    expect(decl('styles/tokens.css', ':root', '--r-lg')).toBe('12px')
+    for (const sel of [':root', ':root[data-theme="dark"]']) {
+      expect(decl('styles/tokens.css', sel, '--raise')).toBeTruthy()
+      expect(decl('styles/tokens.css', sel, '--float')).toBeTruthy()
+    }
+  })
+
   test('随手记 .qc 层叠结果', () => {
     const off = inject(CAPTURE_SHEETS)
     const { container } = render(<div className="qc" />)
     const qc = container.querySelector('.qc')!
-    expect(cs(qc).borderRadius).toBe('var(--r-lg)') /* = 12px（tokens §2.1；批次 1 合并前本副本里仍是旧值 10px） */
+    expect(cs(qc).borderRadius).toBe('var(--r-lg)') /* = 12px（tokens §2.1） */
     expect(cs(qc).boxShadow).toBe('var(--float)')
     expect(cs(qc).background).toBe('var(--raise)')
     expect(cs(qc).border).toBe('1px solid var(--fline)')

@@ -163,7 +163,11 @@ function main(): void {
             if (!uiState) return { prefs: {}, warning: null }
             const v = uiState.savePrefs(patch)
             /* r2-D4：主窗主题偏好一变，弹着的提醒卡实时跟随 */
-            if (patch && typeof patch === 'object' && 'theme' in patch) reminderSvc?.pushTheme()
+            if (patch && typeof patch === 'object' && 'theme' in patch) {
+              reminderSvc?.pushTheme()
+              /* v4：系统按钮底色、窗口底色跟着换（§6.4） */
+              applyChrome()
+            }
             return v
           },
         },
@@ -715,10 +719,34 @@ function once(win: BrowserWindow): Promise<void> {
   })
 }
 
+/** 标题栏带底色与系统按钮符号色：与 tokens.css 的 --canvas / --ink2 对应（暖墨符号用 --ink 略压暗） */
+const CHROME = {
+  light: { color: '#faf9f6', symbolColor: '#5c554b' },
+  dark:  { color: '#1c1a17', symbolColor: '#cfc8bb' },
+} as const
+const TITLEBAR_H = 40   // = tokens.css --tb-h
+
+function shownTheme(): 'light' | 'dark' {
+  const theme = uiState?.state.prefs.theme ?? 'system'
+  return theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors) ? 'dark' : 'light'
+}
+function titleBarOverlay(): Electron.TitleBarOverlayOptions {
+  /* opt S4：系统按钮区比标题栏带矮 1px，让出带底那条 1px 分隔线。
+   * 原因：Electron #52208（PR #52242 未合并）——自定义高度在 150% / 175% 缩放下，系统按钮区会比设定值高 1 个物理像素，
+   * 设成 40 就会把右上角那段分隔线盖掉；设成 39 即使多 1 物理像素也还在分隔线上方。 */
+  return { ...CHROME[shownTheme()], height: TITLEBAR_H - 1 }
+}
+/** 主题变了（手动切换或跟随系统时系统深浅变了）：系统按钮底色、窗口底色跟着换 */
+function applyChrome(): void {
+  const win = mainWindow()
+  if (!win || win.isDestroyed()) return
+  win.setTitleBarOverlay(titleBarOverlay())
+  win.setBackgroundColor(windowBackground())
+}
+
 /** 主窗底色：跟 tokens.css 的 --canvas 一致，避免启动闪一下别的底色。 */
 function windowBackground(): string {
-  const theme = uiState?.state.prefs.theme ?? 'system'
-  return theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors) ? '#15120e' : '#f3eee5'
+  return shownTheme() === 'dark' ? '#1c1a17' : '#faf9f6'
 }
 
 function createWindow(): BrowserWindow {
@@ -739,6 +767,11 @@ function createWindow(): BrowserWindow {
     show: false,
     /* 跟随系统（含没存过）按系统深浅取；这里只读 nativeTheme，不设 themeSource——托盘图标靠它读系统状态。 */
     backgroundColor: windowBackground(),
+    /* v4 自绘标题栏（§6）：系统只画右上角三颗按钮（titleBarOverlay），
+     * 双击最大化 / 拖动 / 贴靠布局 / Alt+Space 全由系统负责，不自己造。
+     * **不加 frame:false / thickFrame:false / transparent**——那些会丢掉贴靠与边框拉伸。 */
+    titleBarStyle: 'hidden',
+    titleBarOverlay: titleBarOverlay(),
     title: '工程记录',
     /* 窗口图标只在开发态显式给：开发态跑的是 node_modules 里的 electron.exe，
      * 不给就顶着 Electron 的原子图标。打包态不给——exe 里已经由 electron-builder
@@ -808,6 +841,11 @@ function createWindow(): BrowserWindow {
 
   /* 登记主窗引用——提醒卡窗不归这里管（它走 reminder-window.ts）。 */
   mainWin = win
+  /* v4：跟随系统时系统深浅一变，系统按钮底色跟着换（§6.4）。
+   * 不设置 nativeTheme.themeSource——托盘靠它读系统深浅，沿用现有约定。 */
+  const onNativeTheme = (): void => { if ((uiState?.state.prefs.theme ?? 'system') === 'system') applyChrome() }
+  nativeTheme.on('updated', onNativeTheme)
+  win.on('closed', () => nativeTheme.off('updated', onNativeTheme))
   win.on('closed', () => { if (mainWin === win) mainWin = null })
 
   return win

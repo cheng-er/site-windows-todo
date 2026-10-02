@@ -47,7 +47,9 @@ function mountApi(prefs: UiPrefs = {}) {
 const persisted = (): UiPrefs => Object.assign({}, ...saves)
 const rail = () => within(screen.getByRole('navigation', { name: '页面' }))
 const railBtn = (name: string) => rail().getByRole('button', { name })
-const h1 = () => screen.getByRole('heading', { level: 1 })
+/* v4 S2：页面标题在标题栏带；「正在看哪天」的日期是内容区的 .greet */
+const h1 = () => document.querySelector<HTMLElement>('.greet')!
+const sideCtx = () => within(document.querySelector<HTMLElement>('.side-ctx')!)
 const rows = () => [...document.querySelectorAll<HTMLElement>('.listpane-rows .row[data-item-id]')]
 const rowTexts = () => rows().map(r => r.querySelector('.row-title')!.textContent)
 const seg = () => screen.getByRole('group', { name: '归属' })
@@ -90,9 +92,10 @@ describe('归属切换', () => {
     await waitFor(() => expect(within(seg()).getByRole('button', { name: '工程' })).toBeInTheDocument())
     expect(within(seg()).queryByRole('button', { name: /工程 \d/ })).toBeNull()
 
-    /* 设置页不出这组切换 */
+    /* v4 S1：归属切换钉在侧栏顶部，所有页面都在（设置页也在）；件数仍只我的一天显示 */
     fireEvent.click(railBtn('设置'))
-    await waitFor(() => expect(screen.queryByRole('group', { name: '归属' })).toBeNull())
+    await waitFor(() => expect(within(seg()).getByRole('button', { name: '工程' })).toBeInTheDocument())
+    expect(within(seg()).queryByRole('button', { name: /工程 \d/ })).toBeNull()
   })
 
   test('切归属过滤列表和眉题，存进偏好；重开恢复', async () => {
@@ -100,7 +103,10 @@ describe('归属切换', () => {
     fireEvent.click(within(seg()).getByRole('button', { name: /^日常 ?1$/ }))
     await waitFor(() => expect(persisted().domain).toBe('daily'))
     expect(h1()).toHaveTextContent(dayTitle(today()))
-    expect(screen.getByText(new RegExp(`日常 · 第 ${isoWeek(today())} 周`))).toBeInTheDocument()
+    /* v4 S5：标题栏带副标题不带归属——归属只看侧栏分段的按下态 */
+    const sub = document.querySelector('.tb .tb-sub')!
+    expect(sub).toHaveTextContent(`第 ${isoWeek(today())} 周`)
+    expect(sub.textContent).not.toMatch(/日常 ·|工程 ·|全部 ·/)
     /* 日常「要做」只剩打印纸；工程的外架/补测不见了 */
     await waitFor(() => expect(rowTexts()).toEqual(['买打印纸和墨盒']))
     /* 但「记录」里是日常的宽带报修 */
@@ -121,12 +127,13 @@ describe('归属切换', () => {
     await waitFor(() => expect(persisted().domain).toBe('all'))
     await waitFor(() => expect(rowTexts()).toContain('买打印纸和墨盒'))
     expect(rowTexts()).toContain('外架安全网破损未及时更换')
-    expect(screen.getByText(new RegExp(`全部 · 第 ${isoWeek(today())} 周`))).toBeInTheDocument()
+    /* v4 S5：副标题不带归属 */
+    expect(document.querySelector('.tb .tb-sub')).toHaveTextContent(`第 ${isoWeek(today())} 周`)
   })
 
   test('日常一边没有「问题」：索引栏、筛选面板都不出', async () => {
     await ready({ page: 'all', view: 'all' })
-    const allIdx = () => within(screen.getByRole('navigation', { name: '全部事项' }))
+    const allIdx = () => sideCtx()
     expect(allIdx().getByRole('button', { name: /^问题/ })).toBeInTheDocument()
 
     fireEvent.click(within(seg()).getByRole('button', { name: '日常' }))
@@ -277,18 +284,18 @@ describe('我的一天页', () => {
 
 /* ─────────────────────────────── 索引栏：月历和日志 ─────────────────────────────── */
 
-describe('我的一天索引栏', () => {
-  const idx = () => within(screen.getByRole('navigation', { name: '我的一天' }))
+describe('我的一天侧栏上下文（v4：原索引栏并进 .side-ctx）', () => {
+  const idx = () => sideCtx()
 
   test('月历：今天实心、有安排或记录的日子画点、可翻月', async () => {
     await mydayReady()
     expect(idx().getByRole('button', { name: '上个月' })).toBeInTheDocument()
     expect(idx().getByRole('button', { name: '下个月' })).toBeInTheDocument()
-    const todayCell = document.querySelector('.idx .mg .d.t')!
+    const todayCell = document.querySelector('.side-ctx .mg .d.t')!
     expect(todayCell).toBeTruthy()
     /* 明天有安排（报下周劳务实名制人数）→ 画点 */
     const tomorrow = addDays(today(), 1)
-    const cells = [...document.querySelectorAll<HTMLElement>('.idx .mg .d')]
+    const cells = [...document.querySelectorAll<HTMLElement>('.side-ctx .mg .d')]
     const marked = cells.filter(c => c.classList.contains('r'))
       .map(c => c.querySelector('.num')!.textContent)
     expect(marked.length).toBeGreaterThan(0)
@@ -302,7 +309,7 @@ describe('我的一天索引栏', () => {
     try {
       await mydayReady()
       const tomorrow = addDays(today(), 1)
-      const cells = [...document.querySelectorAll<HTMLElement>('.idx .mg .d')]
+      const cells = [...document.querySelectorAll<HTMLElement>('.side-ctx .mg .d')]
       const tcell = cells.find(c =>
         !c.classList.contains('o') && c.querySelector('.num')!.textContent === String(Number(tomorrow.slice(8, 10))))!
       fireEvent.click(tcell)
@@ -324,7 +331,7 @@ describe('我的一天索引栏', () => {
 
   test('日志最近 7 天、日期+标题顿号连排；点一条换纸页', async () => {
     await mydayReady()
-    const entries = [...document.querySelectorAll<HTMLElement>('.idx .je')]
+    const entries = [...document.querySelectorAll<HTMLElement>('.side-ctx .je')]
     expect(entries.length).toBeGreaterThan(0)
     expect(entries.length).toBeLessThanOrEqual(7)
     /* 最近一条是明天（有安排）；今天那条带「今天」前缀 */
@@ -340,10 +347,10 @@ describe('我的一天索引栏', () => {
     await waitFor(() => expect(document.querySelector('.logs')?.textContent).toContain('监理巡场记录'))
   })
 
-  test('收起这一栏照旧', async () => {
+  test('收起侧栏照旧', async () => {
     await mydayReady()
-    fireEvent.click(screen.getByRole('button', { name: '收起这一栏' }))
-    await waitFor(() => expect(screen.queryByRole('navigation', { name: '我的一天' })).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: '收起侧栏' }))
+    await waitFor(() => expect(document.querySelector('.side-ctx')).toBeNull())
     await waitFor(() => expect(persisted().indexCollapsed).toBe(true))
   })
 })

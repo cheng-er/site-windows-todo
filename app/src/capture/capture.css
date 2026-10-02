@@ -3,7 +3,7 @@
  * 数值照 `docs/assets/mockups/v4-opt/v4-全套.html` 第 ④ 段的
  * .qc / .qc-h / .qc-in / .qc-bar / .qc-hint / .draft / .fg / .qc-foot / .mr 规则；
  * 小标 .c 取同稿 ② 段（弹层小标与卡片共用一档）。令牌全部来自 tokens.css——
- * --raise / --r-xs / --r-md 是 v4 新令牌，批次 1 合并后才有值。
+ * --raise / --r-xs / --r-md 等 v4 令牌已由批次 1 提供。
  * 规则一律挂在 .qc / body.capture-body 下，不漏到主窗口。
  *
  * **body margin = 窗口的透明出血**：窗口比小窗大一圈，圆角与投影画在出血里。

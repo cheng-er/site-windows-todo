@@ -15,6 +15,7 @@ import { PhotoImage } from '../src/components/PhotoImage'
 import { dateHeading, dayLabel, dueText, md, setToday, stampLabel } from '../src/lib/date'
 import { planLabel } from '../src/lib/item'
 import { installRingReveal } from '../src/lib/focus-ring'
+import { TbContext } from '../src/components/TbContext'
 import { cs, cssSource, injectAppCss } from './css-cascade'
 
 let removeCss: () => void
@@ -76,8 +77,8 @@ describe('1 图标与符号', () => {
 })
 
 describe('2 文字与按键提示', () => {
-  test('2-1 归属切换按钮内容垂直居中', () => {
-    const { container } = render(<div className="top-controls"><div className="seg"><button type="button">工程<b className="ct">5</b></button></div></div>)
+  test('2-1 归属切换按钮内容垂直居中（v4：.top-controls .seg → 侧栏 .side-dom.segment）', () => {
+    const { container } = render(<div className="side-dom segment"><button type="button">工程<b className="ct">5</b></button></div>)
     expect(cs(container.querySelector('button')!).alignItems).toBe('center')
     expect(cs(container.querySelector('.ct')!).lineHeight).toBe('1')
   })
@@ -117,13 +118,19 @@ describe('4 对齐和节奏', () => {
     expect(cs(container.querySelector('.row-thumbs')!).margin).toBe('4px 0px 8px 29px')
   })
 
-  test('4-3 日历、统计、设置的说明放在 h1 上方的眉题，不再是贴着内容的副行', () => {
-    for (const view of [
-      render(<div className="sheet"><CalendarView items={[]} selectedId={null} onSelect={noop} domainLabel="工程" /></div>),
-      render(<div className="sheet"><StatsView items={[]} domainLabel="工程" /></div>),
+  test('4-3 日历、统计、设置的说明进标题栏带副标题（.tb-sub），不再是贴着内容的眉题/副行', () => {
+    /* v4 S2：页头搬进 .tb，说明文字是 .tb-sub；S5：副标题不带归属前缀 */
+    for (const node of [
+      <CalendarView key="c" items={[]} selectedId={null} onSelect={noop} />,
+      <StatsView key="s" items={[]} domain="work" />,
     ]) {
-      const head = view.container.querySelector('.page-head')!
-      expect(head.firstElementChild).toHaveClass('eye')
+      const host = document.createElement('div')
+      const view = render(<TbContext.Provider value={host}><div className="sheet">{node}</div></TbContext.Provider>)
+      const sub = host.querySelector('.tb-sub')
+      expect(sub).toBeTruthy()
+      expect(sub!.textContent).not.toMatch(/工程 ·|日常 ·|全部 ·/)
+      /* 内容区不再有旧眉题/副行 */
+      expect(view.container.querySelector('.page-head .eye')).toBeNull()
       expect(view.container.querySelector('.sub')).toBeNull()
       view.unmount()
     }
@@ -145,9 +152,9 @@ describe('5 尺寸一致', () => {
     expect(cs(d!).color).toBe('var(--red)')
   })
 
-  test('5-3 设置页「外观」是宋体 15px 的小节标题', () => {
+  test('5-3 设置页「外观」小节标题是黑体（v4 §3：宋体只留问候与提醒卡）', () => {
     const { container } = render(<section className="set-group"><h3 className="set-sub">外观</h3></section>)
-    expect(cs(container.querySelector('h3')!).font).toBe('700 15px/1.5 var(--serif)')
+    expect(cs(container.querySelector('h3')!).font).toBe('700 15px/1.5 var(--sans)')
   })
 })
 
@@ -196,10 +203,10 @@ describe('6 文字', () => {
 })
 
 describe('7 状态', () => {
-  test('7-1 索引栏滚动区四周让出 4px，焦点圈不被裁', () => {
-    const { container } = render(<div className="idx"><div className="idx-body" /></div>)
-    expect(cs(container.querySelector('.idx-body')!).padding).toBe('4px')
-    expect(cs(container.querySelector('.idx-body')!).margin).toBe('-4px')
+  test('7-1 侧栏上下文滚动区有内边距，项的焦点圈不被容器边裁掉', () => {
+    /* v4：.idx/.idx-body 合成一段 .side-ctx（padding 4px 8px 8px，盖过 2px 焦点圈） */
+    const { container } = render(<div className="side"><div className="side-ctx" /></div>)
+    expect(cs(container.querySelector('.side-ctx')!).padding).toBe('4px 8px 8px')
   })
 
   test('7-2 新建行：里面的输入框不画框，整个虚线框聚焦时变实线加焦点圈', () => {
@@ -273,10 +280,10 @@ describe('9 暖墨与颜色', () => {
     expect(ratio(pick(dark, 'ink3'), pick(dark, 'sheet'))).toBeGreaterThanOrEqual(3)
   })
 
-  test('9-2 图标栏标志是定稿的「日食光环」（v3 画稿里的描边标志只是占位，返工 r1）', () => {
-    const rail = readFileSync(join(process.cwd(), 'app', 'src', 'components', 'Rail.tsx'), 'utf8')
-    expect(rail).toContain("import logoUrl from '../assets/eclipse-ring-32.svg'")
-    expect(rail).not.toContain('className="mark"')
+  test('9-2 侧栏标志是定稿的「日食光环」（v4：标志从图标栏挪进 .side-tb，Sidebar.tsx）', () => {
+    const side = readFileSync(join(process.cwd(), 'app', 'src', 'components', 'Sidebar.tsx'), 'utf8')
+    expect(side).toContain("import logoUrl from '../assets/eclipse-ring-32.svg'")
+    expect(side).not.toContain('className="mark"')
   })
 })
 
@@ -385,13 +392,15 @@ describe('15 页面按 v3 换装', () => {
     expect(container.querySelector('.cd.t')).toBeTruthy()
   })
 
-  test('15-3 统计：KPI 一行、宋体 34px 数字；图不套框；看图/看表是分段选择', () => {
-    const { container } = render(<div className="sheet"><StatsView items={[base]} /></div>)
+  test('15-3 统计：KPI 一行、黑体 34px 数字（v4 §3 宋体只留两处；28px 阶梯属批次 2）；图不套框；看图/看表是分段选择', () => {
+    /* v4 S2：「看图/看表」分段进了标题栏带的 .tb-tools——给它挂个宿主 */
+    const tbHost = document.createElement('div')
+    const { container } = render(<TbContext.Provider value={tbHost}><div className="sheet"><StatsView items={[base]} /></div></TbContext.Provider>)
     expect(container.querySelectorAll('.kpi > div')).toHaveLength(5)
-    expect(cs(container.querySelector('.kpi .v')!).font).toBe('700 34px/1.2 var(--serif)')
+    expect(cs(container.querySelector('.kpi .v')!).font).toBe('700 34px/1.2 var(--sans)')
     const card = container.querySelector('.chart-card')!
     expect(cs(card).border || 'none').toBe('none')
-    const seg = screen.getByRole('group', { name: '展示方式' })
+    const seg = within(tbHost).getByRole('group', { name: '展示方式' })
     expect(seg).toHaveClass('segment')
     fireEvent.click(within(seg).getByRole('button', { name: '看表' }))
     expect(within(seg).getByRole('button', { name: '看表' })).toHaveAttribute('aria-pressed', 'true')

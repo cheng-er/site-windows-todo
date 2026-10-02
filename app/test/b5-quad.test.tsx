@@ -154,17 +154,17 @@ describe('四象限页', () => {
     expect(body).toContain('quadrant(')
   })
 
-  test('图标栏顺序：四象限在我的一天后面、日历前面', async () => {
+  test('侧栏导航顺序：四象限在我的一天后面、日历前面', async () => {
     await ready()
-    const labels = [...document.querySelectorAll<HTMLElement>('.rail button')]
+    const labels = [...document.querySelectorAll<HTMLElement>('.side-nav .sn')]
       .map(b => b.getAttribute('aria-label'))
-    expect(labels.slice(0, 6)).toEqual(['我的一天', '四象限', '日历', '全部事项', '统计', '找回'])
+    expect(labels).toEqual(['我的一天', '四象限', '日历', '全部事项', '统计', '找回'])
   })
 
-  test('「我的一天」页头有「按四象限看 ›」，点了进四象限', async () => {
+  test('「我的一天」标题栏带有「按四象限看」，点了进四象限', async () => {
     await ready()
     await screen.findByText('补测 B 区 3 层混凝土回弹')
-    fireEvent.click(screen.getByRole('button', { name: '按四象限看 ›' }))
+    fireEvent.click(screen.getByRole('button', { name: '按四象限看' }))
     await waitFor(() => expect(document.querySelector('.qd')).toBeTruthy())
     expect(document.querySelector('.app-shell')!.className).toContain('page-quad')
   })
@@ -548,7 +548,8 @@ describe('四象限页', () => {
 
   test('切到日常归属：四象限只列日常事项，工程/记录/完成项都不进（终验 T1·DOM）', async () => {
     await goQuad({ domain: 'daily' })
-    expect(document.querySelector('.eye')!.textContent).toContain('日常')
+    /* v4：归属只看侧栏分段按下态（副标题 S5 不带归属） */
+    expect(screen.getByRole('button', { name: '日常' })).toHaveAttribute('aria-pressed', 'true')
     const titles = [...document.querySelectorAll('.qrow .row-title')].map(el => el.textContent)
     /* 日常域未闭环待办就这两条；记录（宽带报修）与工程项不许出现 */
     expect(titles.toSorted()).toEqual(['买打印纸和墨盒', '给车续保询价'].toSorted())

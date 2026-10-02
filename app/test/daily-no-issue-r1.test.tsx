@@ -44,7 +44,7 @@ const side = async (name: '工程' | '日常') => {
   fireEvent.click(within(screen.getByRole('group', { name: '归属' })).getByRole('button', { name }))
   await flush()
 }
-const labels = () => [...document.querySelectorAll('.frow .fb.on')].map(e => e.textContent)
+const labels = () => [...document.querySelectorAll('.frow .fb')].map(e => e.textContent)
 const rows = () => [...document.querySelectorAll('.listpane [data-item-id]')]
 const dailyTexts = ['买打印纸和墨盒', '给车续保询价', '家里宽带报修，已约周六上午上门']
 const choose = (name: '问题' | '待办' | '跟进中' | '未处理') => {
@@ -116,7 +116,8 @@ test('DNI-R1-7 日常编辑其他条件不顺带丢失隐藏的原问题类型',
 
 test('DNI-R1-8 索引和找回选项顺序遵循公共规则，找回切边保留原条件', async () => {
   render(<App />); await flush()
-  const index = screen.getByRole('navigation', { name: '全部事项' })
+  /* v4：索引并进侧栏 .side-ctx，选项类名 .ni 不变 */
+  const index = document.querySelector<HTMLElement>('.side-ctx')!
   expect([...index.querySelectorAll('.ni .label')].slice(0, 4).map(e => e.textContent)).toEqual(['全部', '待办', '问题', '记录'])
   fireEvent.click(within(screen.getByRole('navigation', { name: '页面' })).getByRole('button', { name: '找回' })); await flush()
   const types = () => document.querySelector<HTMLElement>('.find-filters .r2')!

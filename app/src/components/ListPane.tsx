@@ -14,6 +14,7 @@ import { ItemRow, type MenuAt } from './ItemRow'
 import { BatchBar } from './BatchBar'
 import { FilterPopover } from './FilterPopover'
 import { Popover } from './Popover'
+import { TbSlot } from './TbSlot'
 import { Icon, IconCheck } from './icons'
 
 /** 列表出现在哪一页：页头长得不一样，列表本身是同一套。
@@ -29,7 +30,7 @@ export interface MydayProps {
   day: string
   /** day === 今天 */
   isToday: boolean
-  /** 眉题全文，如「工程 · 第 40 周」 */
+  /** 标题栏带副标题，如「第 40 周」（v4 S5：不带归属前缀） */
   eyebrow: string
   /** 规则生成的导语；只在看今天时非空 */
   lede: React.ReactNode | null
@@ -144,7 +145,7 @@ export function ListPane({
   onSelect, onNavigate, onToggle, onCreate, onFilter, onSaveFilter,
   onToggleSelecting, onSetSelecting, onCheck, onCheckAll, onOpenPhoto, onMenu,
   onBatchStatus, onBatchPriority, onBatchMyDay, onBatchDelete, onBatchSaveTemplate,
-  quickAddNonce, myday, domainLabel, hideIssue = false, unansweredIds,
+  quickAddNonce, myday, hideIssue = false, unansweredIds,
 }: {
   /** 不传就按 query / view 推：有搜索词是找回结果，我的一天是我的一天，其余是全部事项 */
   variant?: ListVariant
@@ -158,8 +159,6 @@ export function ListPane({
   tags: string[]
   /** myday 形态的页面数据（见 MydayProps）；别的形态不传 */
   myday?: MydayProps
-  /** 当前归属的中文名——全部事项页的眉题前缀，如「工程 · 全部事项」 */
-  domainLabel?: string
   /** 日常归属下问题不出现——筛选面板里隐藏问题相关条件 */
   hideIssue?: boolean
   selectedId: string | null
@@ -370,11 +369,12 @@ export function ListPane({
     }
   }
 
-  /* 全部事项页：眉题说分组方式，前面缀当前归属；标题旁的小字是条数 */
-  const eyebrowBase = view === 'WORK_NOTE' ? '全部事项 · 按日期倒序 · 记录不参与闭环'
-    : view === 'all' ? '全部事项 · 按业务日倒序'
-    : '全部事项 · 按截止日期分组'
-  const eyebrow = domainLabel ? `${domainLabel} · ${eyebrowBase}` : eyebrowBase
+  /* 全部事项页的副标题（v4 S2：搬去标题栏带）。**不带归属前缀**（opt S5：
+   * 侧栏顶部的归属切换每页都看得见）；「全部事项」四个字是标题本身，
+   * 副标题里再写一遍就是重复——剥掉前缀只留分组说明。 */
+  const subBase = view === 'WORK_NOTE' ? '按日期倒序 · 记录不参与闭环'
+    : view === 'all' ? '按业务日倒序'
+    : '按截止日期分组'
   const countText = view === 'WORK_NOTE' || view === 'all'
     ? `${items.length} 条`
     : `${open.length} 条未闭环`
@@ -484,10 +484,11 @@ export function ListPane({
   const openFilter = (e: React.MouseEvent<HTMLButtonElement>) =>
     setFilterAnchor(e.currentTarget.getBoundingClientRect())
 
+  /* v4 S2：页头按钮统一 `.tbb tool`（图标 + 字）；`tool` 类名保留（现有逻辑按它找按钮） */
   const multiBtn = (
-    <button type="button" className={`b sm tool${selecting ? ' pri' : ''}`} aria-pressed={selecting}
+    <button type="button" className="tbb tool" aria-pressed={selecting}
       onClick={onToggleSelecting}>
-      {selecting ? '退出多选' : '多选'}
+      <Icon name="multi" size="s" />{selecting ? '退出多选' : '多选'}
     </button>
   )
 
@@ -505,15 +506,25 @@ export function ListPane({
   let head: React.ReactNode
   if (variant === 'myday' && myday) {
     head = <>
+      {/* 页头搬进标题栏带（v4 S2）：标题 + 「第 N 周」副标题 + 回到今天 / 按四象限看 */}
+      <TbSlot>
+        <h1 className="tb-title">我的一天</h1>
+        <span className="tb-sub">{myday.eyebrow}</span>
+        <span className="tb-tools">
+          {!myday.isToday && (
+            <button type="button" className="tbb tool" onClick={myday.onBackToday}>
+              <Icon name="sun" size="s" />回到今天
+            </button>
+          )}
+          <button type="button" className="tbb tool" onClick={myday.onQuad}>
+            <Icon name="grid" size="s" />按四象限看
+          </button>
+        </span>
+      </TbSlot>
+      {/* 内容区只剩日期问候（宋体 26）和导语——眉题挪进标题栏带，.eye 不再渲染 */}
       <header className="page-head">
-        <div className="eye num">{myday.eyebrow}</div>
-        <h1>{dayTitle(myday.day)}</h1>
+        <h1 className="greet">{dayTitle(myday.day)}</h1>
         {myday.lede && <p className="lede">{myday.lede}</p>}
-        {/* 「回到今天」只在看别的日子时出现，压在纸页右上角 */}
-        {!myday.isToday && (
-          <button type="button" className="linkish back-today" onClick={myday.onBackToday}>回到今天</button>
-        )}
-        <button type="button" className="linkish quad-link" onClick={myday.onQuad}>按四象限看 ›</button>
       </header>
       {/* 之前安排没做完的便签：放在纸页里、「要做」上面。
           逾期的也能挪——只是会逐条弹延期弹窗写说明（§3.5）。 */}
@@ -534,15 +545,16 @@ export function ListPane({
       )}
       <h2 className="h2row">要做<small className="num">{items.length} 件</small>
         <span className="r">
-          <button type="button" className="b sm ghost tool" aria-pressed={filtering} onClick={openFilter}>
-            筛选{filtering && <span className="dot-badge" />}
+          <button type="button" className="tbb tool" aria-pressed={filtering} onClick={openFilter}>
+            <Icon name="filter" size="s" />筛选{filtering && <span className="dot-badge" />}
           </button>
           {multiBtn}
         </span>
       </h2>
       {filtering && (
         <div className="frow">
-          {chips(filter).map(c => <span key={c} className="fb on">{c}</span>)}
+          <span className="fl-lab">筛选</span>
+          {chips(filter).map(c => <span key={c} className="fb">{c}</span>)}
           {clearBtn}
         </div>
       )}
@@ -550,19 +562,25 @@ export function ListPane({
     </>
   } else if (variant === 'all') {
     head = <>
-      <header className="page-head">
-        <div className="eye">{eyebrow}</div>
-        <h1>{title}<small className="num">{countText}</small></h1>
-      </header>
-      <div className="frow">
-        {filtering && chips(filter).map(c => <span key={c} className="fb on">{c}</span>)}
-        <button type="button" className="fb dash tool" aria-pressed={filtering} onClick={openFilter}>
-          <Icon name="plus" size="xs" />筛选
-        </button>
-        {filtering && clearBtn}
-        <span className="grow" />
-        {multiBtn}
-      </div>
+      {/* 页头搬进标题栏带（v4 S2）：标题是视图名，副标题「条数 · 分组说明」；
+          筛选/多选按钮挪进 .tb-tools，内容区只在筛选生效时留一行条件小标 */}
+      <TbSlot>
+        <h1 className="tb-title">{title}</h1>
+        <span className="tb-sub">{countText} · {subBase}</span>
+        <span className="tb-tools">
+          <button type="button" className="tbb tool" aria-pressed={filtering} onClick={openFilter}>
+            <Icon name="filter" size="s" />筛选{filtering && <span className="dot-badge" />}
+          </button>
+          {multiBtn}
+        </span>
+      </TbSlot>
+      {filtering && (
+        <div className="frow">
+          <span className="fl-lab">筛选</span>
+          {chips(filter).map(c => <span key={c} className="fb">{c}</span>)}
+          {clearBtn}
+        </div>
+      )}
       {selectAll}
     </>
   } else {

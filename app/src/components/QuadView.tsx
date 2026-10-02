@@ -23,6 +23,7 @@ import { Icon } from './icons'
 import { RowMeta, type MetaChip } from './RowMeta'
 import { Popover } from './Popover'
 import { PlanPicker } from './pickers'
+import { TbSlot } from './TbSlot'
 import type { MenuAt } from './ItemRow'
 
 const CELL_META = {
@@ -228,11 +229,12 @@ export function QuadView({
 
   return (
     <article className="quad-view" tabIndex={-1}>
-      <header className="page-head">
-        <div className="eye">{DOMAIN_LABEL[domain]} · 没做完的都在这里</div>
-        <h1>四象限</h1>
-        <p className="lede">紧急看截止日（今明两天或已逾期），重要看优先级。格子之间只能上下拖——改的是重要不重要，不动日期。</p>
-      </header>
+      {/* 页头搬进标题栏带（v4 S2）；说明句留在内容区一行（opt M3） */}
+      <TbSlot>
+        <h1 className="tb-title">四象限</h1>
+        <span className="tb-sub">没做完的都在这里</span>
+      </TbSlot>
+      <p className="lede">紧急看截止日（今明两天或已逾期），重要看优先级。格子之间只能上下拖——改的是重要不重要，不动日期。</p>
 
       {!hidden && (findings.length === 0 ? (
         <p className="chk-line chk-zero">体检：没发现要调整的</p>

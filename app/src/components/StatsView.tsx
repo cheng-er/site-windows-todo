@@ -5,6 +5,7 @@ import { ISSUE_CATEGORIES, SEVERITY_LABEL, closable } from '../types'
 import { parse, today } from '../lib/date'
 import { delayOf } from '../lib/item'
 import type { DelayRow } from '../lib/queries'
+import { TbSlot } from './TbSlot'
 
 /* 图表决策记录（改之前先读）：
  *
@@ -56,10 +57,9 @@ function HBars({ title, bars, note, emptyText = '还没有数据' }: {
   )
 }
 
-export function StatsView({ items, domain = 'all', domainLabel, delays = [] }: {
+export function StatsView({ items, domain = 'all', delays = [] }: {
   items: Item[]
   domain?: ItemSide
-  domainLabel?: string
   /** 本地延期记录（`items.delays`）。远程页没有这一路，传空即可。 */
   delays?: DelayRow[]
 }) {
@@ -139,16 +139,17 @@ export function StatsView({ items, domain = 'all', domainLabel, delays = [] }: {
    * 分组靠留白和细线；近 8 周走势紧跟 KPI；看图 / 看表是标题同一行的分段选择。 */
   return (
     <main className="listpane statsview">
-      <header className="page-head">
-        <div className="eye">{domainLabel ? `${domainLabel} · ` : ''}全部事项概览</div>
-        <div className="calh">
-          <h1>统计</h1>
+      {/* 页头搬进标题栏带（v4 S2）：「看图 / 看表」分段也挪进 .tb-tools */}
+      <TbSlot>
+        <h1 className="tb-title">统计</h1>
+        <span className="tb-sub">全部事项概览</span>
+        <span className="tb-tools">
           <span className="segment" role="group" aria-label="展示方式">
             <button type="button" aria-pressed={!tableView} onClick={() => setTableView(false)}>看图</button>
             <button type="button" aria-pressed={tableView} onClick={() => setTableView(true)}>看表</button>
           </span>
-        </div>
-      </header>
+        </span>
+      </TbSlot>
 
       <div className="stats-scroll">
         {/* ── KPI：一个数就是一个数，不画图 ── */}

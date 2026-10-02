@@ -3,7 +3,7 @@
  * 数值照 `docs/assets/mockups/v4-opt/v4-全套.html` 第 ④ 段的
  * .rc / .rc-h / .tm / .tl / .mt / h3.big / .mnote / .acts / .later / .rc-f / .mrow / .rsec / .nrow；
  * 小标 .c 取同稿 ② 段。令牌全部来自 tokens.css（main.tsx 里先引了它）——
- * --raise / --r-xs / --r-md 是 v4 新令牌，批次 1 合并后才有值。
+ * --raise / --r-xs / --r-md 等 v4 令牌已由批次 1 提供。
  *
  * **body margin = 卡片窗的透明出血**：窗口比卡片大一圈 12px，圆角与投影画在出血里。
  * 必须与 main/src/reminder-service.ts 的 CARD_BLEED 同步改。
