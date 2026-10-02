@@ -35,6 +35,7 @@ export interface MydayProps {
   /** 安排日早于这一天、还没做完的 */
   carried: Item[]
   onCarryAll: () => void
+  onCarry?: (id: string) => void
   /** 创建于这一天、未闭环且未安排的问题和待办（按创建时间排） */
   newItems: Item[]
   onAddNew: (ids: string[]) => void
@@ -546,9 +547,11 @@ export function ListPane({
           <h4><Icon name="hist" size="xs" />之前安排、还没做完的<small className="num">· {myday.carried.length}</small>
             <button type="button" className="tbb carry-all" onClick={myday.onCarryAll}>都挪到今天</button></h4>
           {myday.carried.map(it => (
-            <div className="si" key={it.id}>
-              <span className="bx" />
-              <span className="si-t">{it.text}</span>
+            <div className="si" key={it.id} data-item-id={it.id}>
+              <span className="bx" aria-hidden="true" />
+              <button type="button" className="si-t si-open" onClick={() => onSelect(it.id)}>{it.text}</button>
+              <button type="button" className="tbb si-move" disabled={pendingIds.has(it.id)}
+                onClick={() => myday.onCarry?.(it.id)}>挪到今天</button>
             </div>
           ))}
         </aside>

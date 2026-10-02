@@ -19,6 +19,7 @@ import { join } from 'node:path'
 import { app, Menu, nativeImage, nativeTheme, Tray, type BrowserWindow, type NativeImage } from 'electron'
 import { TRAY_ICON_PNG_BASE64, type TrayIconState, type TrayTaskbar } from './tray-icons.ts'
 import type { Db } from '@core/db.ts'
+import { inDayTodo, type DayItem } from '@core/domain/day-pools.ts'
 import { todayKey } from '@core/domain/date.ts'
 import type { SyncStatus } from './sync-scheduler.ts'
 import type { RemoteStatus } from '@core/remote/server.ts'
@@ -269,12 +270,13 @@ export class AppTray {
   #counts(): { today: number; overdue: number } {
     try {
       const t = todayKey(Date.now())
-      const r = this.#deps.db.get<{ today: number; overdue: number }>(
-        `SELECT
-           SUM(CASE WHEN my_day_date = ? AND canonical_type <> 'WORK_NOTE' AND canonical_status <> 'DONE' THEN 1 ELSE 0 END) AS today,
-           SUM(CASE WHEN due_at IS NOT NULL AND due_at <  ? AND canonical_status <> 'DONE' THEN 1 ELSE 0 END) AS overdue
-         FROM items`, t, t)
-      return { today: r?.today ?? 0, overdue: r?.overdue ?? 0 }
+      const rows = this.#deps.db.all<DayItem>(
+        `SELECT canonical_type AS type, canonical_status AS status,
+                my_day_date AS myDayDate, due_at AS dueAt FROM items`)
+      return {
+        today: rows.filter(item => inDayTodo(item, t, t)).length,
+        overdue: rows.filter(item => inDayTodo(item, t, t) && !!item.dueAt && item.dueAt < t).length,
+      }
     } catch {
       // 托盘读不到数不该让托盘消失
       return { today: 0, overdue: 0 }

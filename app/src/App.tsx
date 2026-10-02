@@ -14,7 +14,7 @@ import { setToday, today as todayKey } from './lib/date'
 import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
 import { ClientError } from '@core/client.ts'
 import { typesForSide } from '@core/domain/item-types.ts'
-import { delayOf, doneWord, inDayTodo, inDayDone, isInMyDay, myDaySort, reminderDay, type DelayRecord, type DomainSel } from './lib/item'
+import { delayOf, doneWord, inDayTodo, inDayCarried, inDayDone, isInMyDay, myDaySort, reminderDay, type DelayRecord, type DomainSel } from './lib/item'
 import { filterForSide, isEmptyFilter, matches, type Filter } from './lib/filter'
 import { type Scenario } from './mock/data'
 import { type NetMode } from './lib/mock-transport'
@@ -29,6 +29,7 @@ import {
 import { useSyncUi } from './lib/sync-ui'
 import { useRemoteUi } from './lib/remote-ui'
 import { checkSession, isRemotePage } from './lib/http-transport'
+import { restoreCheckupPrefs } from './lib/quad'
 import { loadUiPrefs, saveUiPrefs, type UiPrefsSnapshot } from './lib/ui-prefs'
 import { RemoteLogin } from './components/RemoteLogin'
 
@@ -174,6 +175,7 @@ function StartupGate() {
       }
       /* 先铺主题再进业务树——少一帧浅色闪烁 */
       applyTheme(resolveTheme(uiSnap.prefs.theme ?? 'system', systemPrefersDark()))
+      restoreCheckupPrefs(uiSnap.prefs.checkup)
       setUi(uiSnap)
       setStatus(env.value as StartupStatus)
     })
@@ -305,8 +307,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const [myDaySel, setMyDaySel] = useState<string | null>(null)
   /* 行右键「改日…」的目标。菜单本体关掉之后弹层还要活着，所以单独存。 */
   const [planPick, setPlanPick] = useState<{ id: string; at: MenuAt } | null>(null)
-  /* 延期弹窗队列（§3.5）：都挪到今天/批量加到今天里逾期的一条一条写说明，
-   * 中途取消整条队列作废；单条触发（改日弹层、截止行）就是长度 1 的队列。 */
+  /* 截止日延期请求按顺序确认；取消清空待确认请求。 */
   const [delayQueue, setDelayQueue] = useState<DelayRequest[]>([])
 
   useEffect(() => { applyTheme(shownTheme) }, [shownTheme])
@@ -381,8 +382,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const mydayTodo = useMemo(() => myDaySort(domItems.filter(it => inDayTodo(it, myDay, todayOverride)), todayOverride), [domItems, myDay, todayOverride])
   const quadItems = useMemo(() => domItems.filter(it => closable(it.type) && it.status !== 'DONE'), [domItems])
   const mydayCarried = useMemo(() => myDay !== todayOverride ? [] : domItems.filter(it =>
-    closable(it.type) && it.status !== 'DONE' && !!it.myDayDate && it.myDayDate < myDay
-    && !(it.dueAt && it.dueAt <= myDay)), [domItems, myDay, todayOverride])
+    inDayCarried(it, myDay)), [domItems, myDay, todayOverride])
   const mydayNew = useMemo(() => myDay !== todayOverride ? [] : domItems.filter(it =>
     closable(it.type) && it.status !== 'DONE' && !it.myDayDate
     && businessDateTimeParts(it.createdAtMs).date === myDay && !(it.dueAt && it.dueAt <= myDay))
@@ -692,7 +692,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     reminder: remindAt => (item.remindAt && Date.parse(item.remindAt)) === (remindAt && Date.parse(remindAt))
       ? Promise.resolve(true) : actRef.current.patch(item.id, { remindAt }, '修改提醒'),
     due: dueAt => (item.dueAt ?? null) === dueAt ? Promise.resolve(true) : actRef.current.patch(item.id, { dueAt }, '修改截止'),
-    delay: newDue => setDelayQueue(q => [...q, { id: item.id, trigger: 'due', newDue }]),
+    delay: newDue => setDelayQueue(q => [...q, { id: item.id, newDue }]),
   }), [requestPlanDate])
   const planCommitRef = useRef<(() => void) | null>(null)
   const handleQuadPlan = useCallback((id: string, date: string | null) => {
@@ -709,17 +709,14 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const handleDelayConfirm = useCallback((args: { toDue: string | null; reason: string | null; note: string }) => {
     const req = delayQueue[0]
     if (!req) return
-    /* plan 支路挪了安排日：异日提醒不跟着挪，和普通改日走同一个提示 */
-    if (req.trigger === 'plan') warnUnmovedReminders([req.id])
     actRef.current.delay(req.id, {
-      trigger: req.trigger,
+      trigger: 'due',
       toDue: args.toDue,
       reason: args.reason,
       note: args.note,
-      ...(req.trigger === 'plan' ? { planDate: req.plan } : {}),
     })
     setDelayQueue(q => q.slice(1))
-  }, [delayQueue, warnUnmovedReminders])
+  }, [delayQueue])
 
   /* 队列里指着的事没了（被删/切场景）——整条收掉，别对着空弹窗。 */
   useEffect(() => {
@@ -925,18 +922,19 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           disabledHint: pending ? pendingHint : '已经是跟进中',
           run: () => act.setStatus([it.id], 'FOLLOW_UP') })
       }
-      /* 加入/移出 = setPlanDate(今天/不安排)——和详情「安排日」同一条写路径；
-       * 挪过截止日的会被 requestPlanDate 拦进延期队列（§3.5）。 */
-      acts.push({ key: 'myday', label: isInMyDay(it, todayOverride) ? '移出我的一天' : '加到我的一天',
+      /* 按正在看的日子安排，只有改截止才算延期。 */
+      const menuDay = page === 'myday' ? myDay : todayOverride
+      const dayWord = menuDay === todayOverride ? '今天' : '这天'
+      acts.push({ key: 'myday', label: `${isInMyDay(it, menuDay) ? '移出' : '加到'}${dayWord}`,
         disabled: pending, disabledHint: pendingHint,
-        run: () => requestPlanDate([it.id], isInMyDay(it, todayOverride) ? null : todayOverride) })
+        run: () => requestPlanDate([it.id], isInMyDay(it, menuDay) ? null : menuDay) })
       /* 「改日」弹的是和详情「安排日」同一个 DatePanel。
        * 菜单本体先关（ItemMenu 的 run 在 onClose 之后），弹层另存 planPick。 */
       acts.push({ key: 'plan', label: '改日…',
         disabled: pending, disabledHint: pendingHint,
         run: () => setPlanPick({ id: it.id, at: menu.at }) })
     }
-    acts.push({ key: 'prio', label: it.priority === 'high' ? '取消高优先级' : '标记为高优先级',
+    if (!isNote) acts.push({ key: 'prio', label: it.priority === 'high' ? '取消高优先级' : '标记为高优先级',
       disabled: pending, disabledHint: pendingHint,
       run: () => void act.patch(it.id,
         { priority: it.priority === 'high' ? 'normal' : 'high' }, '修改优先级') })
@@ -950,7 +948,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     // act 每次 render 都变，但动作只在菜单打开的那一瞬间被点——
     // 用最新 act 闭包构建即可；菜单随 state 变化自然重建。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [menu, items, pendingIds, todayOverride, requestPlanDate])
+  }, [menu, items, pendingIds, page, myDay, todayOverride, requestPlanDate])
 
   const menuTitle = menu
     ? (items.find(i => i.id === menu.ids[0])?.text ?? '').slice(0, 40)
@@ -1071,8 +1069,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           carried: mydayCarried,
           newItems: mydayNew,
           onAddNew: handleAddNew,
-          /* 「都挪到今天」：没逾期的直接挪，逾期的逐条弹延期弹窗（§3.5） */
           onCarryAll: handleCarryAll,
+          onCarry: id => requestPlanDate([id], todayOverride),
           doneList: mydayDone,
           logs: mydayLogs,
         } : undefined}
@@ -1103,7 +1101,12 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onBatchPriority={p => act.batch(checkedList, 'priority', { priority: p ?? 'normal' })}
         // **set 不是 toggle**：按钮叫「加到今天」，用 toggle 会把已经在里面的踢出去。
         // 批量只改哪天做，不动截止。
-        onBatchMyDay={() => requestPlanDate(checkedList, todayOverride)}
+        onBatchMyDay={async () => {
+          const planned = checkedList.filter(id => items.some(it => it.id === id && closable(it.type)))
+          if (planned.length && await requestPlanDate(planned, todayOverride)) {
+            toast(`已加 ${planned.length} 条${planned.length < checkedList.length ? '，记录不参与安排' : ''}`)
+          }
+        }}
         onBatchDelete={() => setConfirmingBatch(true)}
         onBatchSaveTemplate={name => {
           /* 只带模板需要的三个字段过去。**不把整条 Item 塞进模板**——
@@ -1132,7 +1135,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           onDateCommit={(draft, original) => commitDates(selected, draft, original)}
           onDomain={d => act.setDomain([selected.id], d)}
           /* 截止日往后改/清空 → 延期弹窗（§3.5 due 支路） */
-          onDelay={newDue => setDelayQueue(q => [...q, { id: selected.id, trigger: 'due', newDue }])}
+          onDelay={newDue => setDelayQueue(q => [...q, { id: selected.id, newDue }])}
           onDelete={() => act.remove([selected.id])}
           onOpenPhoto={i => setViewer({ itemId: selected.id, index: i })}
           onClose={closeDetail}
@@ -1146,7 +1149,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       {settingsOpen && <SettingsDialog
         section={settingsSection} onSectionChange={setSettingsSection} onClose={closeSettings}
         templates={templates.data ?? []}
-        onTemplateApply={act.applyTemplate} onTemplateDelete={act.deleteTemplate}
+        onTemplateApply={id => act.applyTemplate(id, domain)} onTemplateDelete={act.deleteTemplate}
         remote={remoteUi.status} onRemoteConfigure={remoteUi.configure}
         theme={theme} onTheme={setTheme}
         sync={syncUi.settings} syncStatus={syncUi.status}

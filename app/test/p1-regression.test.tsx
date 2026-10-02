@@ -18,7 +18,7 @@ const item: Item = {
   photos: [], tags: [], timeline: [],
 }
 const noop = () => {}
-const req = { id: item.id, trigger: 'plan' as const, plan: '2026-10-01' }
+const req = { id: item.id, newDue: '2026-10-01' }
 let scroll: ReturnType<typeof vi.fn>
 
 beforeEach(() => {

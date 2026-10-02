@@ -1,3 +1,4 @@
+import { showDangerSettings } from '../lib/dev-flags'
 import { useEffect, useRef, useState } from 'react'
 import logoUrl from '../assets/eclipse-ring-32.svg'
 
@@ -425,12 +426,8 @@ export function SettingsView({
                   onChange={v => onReminderConfigure?.({ osNotify: v })} />
               : <span className="set-value set-muted">只在本机窗口可调</span>}
           </Row>
-          <Row label="点 ✕ 时收进托盘" hint="窗口关了应用不退；从托盘图标右键菜单里选「退出」才是真的退出">
-            <span className="set-value">已开启</span>
-          </Row>
-          <Row label="开机自动启动" hint="暂不支持在应用内开关；如需可在 Windows「设置 → 应用 → 启动」里管理">
-            <span className="set-value set-muted">未开启</span>
-          </Row>
+          <Row label="点 ✕ 会收进托盘，从托盘菜单退出" />
+          <Row label="开机自动启动：请在 Windows 设置 › 启动应用里设置" />
           </div>
         </section>
 
@@ -561,7 +558,7 @@ export function SettingsView({
         </section>
 
         {/* ── 危险操作 ────────────────────────────────────── */}
-        <section className="set-group danger-group" id="set-danger">
+        {showDangerSettings() && <section className="set-group danger-group" id="set-danger">
           <h2>危险操作</h2>
           <div className="set-callout warn">
             下面两项会动生产数据。<b>任何时刻只能有一个程序写这个库</b>——
@@ -569,13 +566,13 @@ export function SettingsView({
           </div>
           <div className="set-card">
           <Row label="从旧库重新导入" hint="会清空当前库后重建" danger>
-            <span className="set-muted">尚未实现，请勿覆盖当前数据库</span>
+            <span className="set-muted">开发占位，请勿覆盖当前数据库</span>
           </Row>
           <Row label="从备份恢复" hint="选一份备份覆盖当前库" danger>
-            <span className="set-muted">尚未实现；请退出应用后按文档手工恢复</span>
+            <span className="set-muted">开发占位；请退出应用后按文档手工恢复</span>
           </Row>
           </div>
-        </section>
+        </section>}
 
         <CaptureSection client={captureClient ?? null} />
     </>

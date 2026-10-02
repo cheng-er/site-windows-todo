@@ -554,8 +554,8 @@ export const METHODS: Record<string, MethodDef> = {
   'templates.apply': {
     permission: 'remote-allowed',
     kind: 'write',
-    parse: object({ id: str({ min: 1, max: 64 }) }),
-    run: (svc, p: { id: string }) => svc.templates.apply(p.id, svc.items),
+    parse: object({ id: str({ min: 1, max: 64 }), domain: optional(oneOf(['work', 'daily', 'all'] as const)) }),
+    run: (svc, p: { id: string; domain?: 'work' | 'daily' | 'all' }) => svc.templates.apply(p.id, svc.items, p.domain),
   },
 
   /* ── 导出（阶段 5）──────────────────────────────────────────

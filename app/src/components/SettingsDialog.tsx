@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, type ComponentProps, type KeyboardEvent } from 'react'
+import { showDangerSettings } from '../lib/dev-flags'
 import { SettingsView } from './SettingsView'
 import { Icon, type IconName } from './icons'
 import { pushEscape } from '../lib/esc-stack'
@@ -26,6 +27,8 @@ type SettingsDialogProps = ComponentProps<typeof SettingsView> & {
 }
 
 export function SettingsDialog({ section, onSectionChange, onClose, ...settings }: SettingsDialogProps) {
+  const sections = SETTINGS_SECTIONS.filter(group => group.key !== 'danger' || showDangerSettings())
+  const currentSection = sections.some(group => group.key === section) ? section : 'general'
   const dialogRef = useRef<HTMLDivElement>(null)
   const currentNavButtonRef = useRef<HTMLButtonElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -46,16 +49,16 @@ export function SettingsDialog({ section, onSectionChange, onClose, ...settings 
   return (
     <div className="dim" onClick={onClose}>
       <div ref={dialogRef} className="set-dlg" role="dialog" aria-modal="true"
-        aria-labelledby="set-title" data-section={section} tabIndex={-1}
+        aria-labelledby="set-title" data-section={currentSection} tabIndex={-1}
         onClick={event => event.stopPropagation()}>
         <nav className="set-nav" aria-label="设置分组" onKeyDown={moveNavFocus}>
           <h2>设置</h2>
-          {SETTINGS_SECTIONS.map((group, index) => (
+          {sections.map((group, index) => (
             <Fragment key={group.key}>
               {index === 7 && <div className="sep" />}
-              <button type="button" ref={section === group.key ? currentNavButtonRef : undefined}
-                className={`sn${section === group.key ? ' on' : ''}${group.key === 'danger' ? ' danger' : ''}`}
-                aria-current={section === group.key ? 'true' : undefined}
+              <button type="button" ref={currentSection === group.key ? currentNavButtonRef : undefined}
+                className={`sn${currentSection === group.key ? ' on' : ''}${group.key === 'danger' ? ' danger' : ''}`}
+                aria-current={currentSection === group.key ? 'true' : undefined}
                 onClick={() => onSectionChange(group.key)}>
                 <Icon name={group.icon} size="s" /><span className="label">{group.label}</span>
               </button>
@@ -64,7 +67,7 @@ export function SettingsDialog({ section, onSectionChange, onClose, ...settings 
         </nav>
         <div className="set-main">
           <div className="set-head">
-            <h3 id="set-title">{SETTINGS_SECTIONS.find(group => group.key === section)!.label}</h3>
+            <h3 id="set-title">{sections.find(group => group.key === currentSection)!.label}</h3>
             <button type="button" className="ib" aria-label="关闭设置" title="关闭（Esc）" onClick={onClose}>
               <Icon name="x" size="s" />
             </button>

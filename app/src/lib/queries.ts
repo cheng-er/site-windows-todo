@@ -276,7 +276,7 @@ export interface Actions {
   setPlanDate(ids: string[], date: string | null): Promise<boolean>
   /** 归属：工程 / 日常（本地字段，问题只能是工程） */
   setDomain(ids: string[], domain: 'work' | 'daily'): void
-  /** 延期（阶段 B）：写新截止日（plan 支路连安排日一起）＋ 本地延期记录。 */
+  /** 写新截止日与本地延期记录。 */
   delay(id: string, args: DelayInput): void
   create(input: { type: Item['type']; text: string; dueAt?: string; myDayDate?: string },
          domain?: 'work' | 'daily'): void
@@ -294,7 +294,7 @@ export interface Actions {
   /** 把选中的几条存成模板 */
   saveTemplate(name: string, rows: TemplateRow[]): void
   /** 一键按模板建多条 */
-  applyTemplate(id: string): void
+  applyTemplate(id: string, domain?: 'work' | 'daily' | 'all'): void
   deleteTemplate(id: string): void
   /** 尚未实现的写方法。**明说，不静默吞掉** */
   notYet(what: string): void
@@ -527,11 +527,11 @@ export function useActions(
     })()
   }, [client, qc, toast])
 
-  const applyTemplate = useCallback((id: string) => {
+  const applyTemplate = useCallback((id: string, domain: 'work' | 'daily' | 'all' = 'work') => {
     void (async () => {
       try {
         const r = await client.mutate<{ created: string[]; failed: string[] }>(
-          'templates.apply', { id })
+          'templates.apply', { id, domain })
         /* **失败的要说出来。** 服务端是「建成几条算几条」，
          * 只报成功数的话用户不会知道有一条没建上。 */
         toast(r.failed.length === 0

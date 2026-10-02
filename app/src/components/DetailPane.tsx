@@ -441,12 +441,6 @@ function DetailItem({
               </button>
             )}
 
-            {!isNote && (
-              <div className="pr">
-                <Icon name="cal" size="s" /><span className="k">日期</span>
-                <span className="v num">{dayLabel(item.businessDate)}</span>
-              </div>
-            )}
             </>
           )}
         </div>
@@ -534,7 +528,10 @@ function DetailItem({
       </div>
 
       <div className="detail-foot">
-        <span className="num">创建于 {stamp(item.createdAtMs)}</span>
+        <span className="detail-meta num">
+          {!isNote && <span>记于 {dayLabel(item.businessDate)}</span>}
+          <span>创建于 {stamp(item.createdAtMs)}</span>
+        </span>
         {(title.pending || note.pending) && <span className="draft-pending">有未保存的修改</span>}
         {/* v3 .dp-foot：红色文字按钮（修复单 1-4、14-4） */}
         <button className="b ghost warn" onClick={() => setConfirming(true)} aria-label="删除"><Icon name="trash" size="xs" />删除</button>

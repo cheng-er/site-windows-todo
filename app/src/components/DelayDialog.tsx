@@ -1,11 +1,5 @@
-/* 延期弹窗（任务单 §3.5，照 v3 `#myday/delay`）：两步——先写说明，再定新截止日。
- *
- * 触发只有两种，其余改日/改截止路径都不算延期：
- *   · 'plan'：新的安排日晚于截止日（改日弹层、右键改日、批量挪到今天）
- *   · 'due'：截止日往后改或清空（详情「截止」行）
- *
- * 纪律：选了快捷原因可以不写正文；选「其他」或没选，说明必须写。
- * 取消 = 什么都不动；确定 = `items.delay` 一笔落库。 */
+/* 延期弹窗：只有截止日往后改或清空才触发。
+ * 两步：先写原因，再定新截止日；取消不改数据。 */
 import { useEffect, useRef, useState } from 'react'
 import type { Item } from '../types'
 import { DELAY_REASONS, md } from '../lib/item'
@@ -15,14 +9,11 @@ import { useModalFocus } from '../lib/modal-focus'
 import { DatePicker } from './pickers'
 import { Icon } from './icons'
 
-/** 一次延期请求。队列化：「都挪到今天」里逾期的逐条过这个弹窗。 */
+/** 一次截止日延期请求。 */
 export interface DelayRequest {
   id: string
-  trigger: 'plan' | 'due'
-  /** trigger='plan'：用户想把安排日挪到的那天（新截止日的默认与下限） */
-  plan?: string
-  /** trigger='due'：用户已经选好的新截止日；null = 点的是「不设截止日」 */
-  newDue?: string | null
+  /** null = 不设截止日。 */
+  newDue: string | null
 }
 
 const WEEK = '日一二三四五六'
@@ -33,7 +24,7 @@ export function DelayDialog({
 }: {
   item: Item
   req: DelayRequest
-  /** 后面还排着几条（批量挪到今天）。>0 时在取消钮上点名。 */
+  /** 后面还排着几条截止日延期请求。 */
   queueRest?: number
   onCancel: () => void
   onConfirm: (args: { toDue: string | null; reason: string | null; note: string }) => void
@@ -41,7 +32,7 @@ export function DelayDialog({
   const [reason, setReason] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [toDue, setToDue] = useState<string | null>(
-    req.trigger === 'plan' ? (req.plan ?? null) : (req.newDue ?? null))
+    req.newDue)
   const [picking, setPicking] = useState(false)
   const areaRef = useRef<HTMLTextAreaElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -55,10 +46,9 @@ export function DelayDialog({
   const fromDue = item.dueAt!
   const t = today()
 
-  /* 新截止日下限：plan 支路不能早于新安排日；due 支路必须比原截止晚。
-   * 清空截止进来的 due 支路没有日子可选，第 2 步只亮「不设截止日」。 */
-  const clearing = req.trigger === 'due' && req.newDue == null
-  const min = req.trigger === 'plan' ? req.plan! : addDays(fromDue, 1)
+  /* 新截止必须晚于原截止；清空时只显示「不设截止日」。 */
+  const clearing = req.newDue === null
+  const min = addDays(fromDue, 1)
 
   /* 快捷日期照渲染稿：明天 / 后天 / 下周一（相对今天）——
    * 够不到下限的挡掉；已选值不在快捷里就补一颗，别让人以为选择丢了 */
@@ -97,8 +87,7 @@ export function DelayDialog({
           placeholder={reason && reason !== '其他' ? '可以再补一句（可不写）' : '写一句为什么'}
           onChange={e => setNote(e.target.value)} />
 
-        <div className={`fl${ok ? '' : ' dis'}`}><b>2　挪到哪天</b>
-          {req.trigger === 'plan' && <span>截止日跟着挪到那天或更晚</span>}</div>
+        <div className={`fl${ok ? '' : ' dis'}`}><b>2　挪到哪天</b></div>
         <div className={`step2${ok ? '' : ' dis'}`} inert={!ok}>
           {clearing ? (
             <div className="dl-date num"><s>{md(fromDue)}</s> → 不设截止日</div>

@@ -223,7 +223,7 @@ export function QuadView({
       )}
       {c.itemId && (
         <button type="button" className="b sm ghost"
-          onClick={() => { dismissCheckup(c.key, t); setChkVer(v => v + 1) }}>不用</button>
+          onClick={() => { dismissCheckup(c.key, t, toast); setChkVer(v => v + 1) }}>不用</button>
       )}
     </div>
   )
@@ -244,7 +244,7 @@ export function QuadView({
           <div className="chk-top">
             <b>体检</b><span>只是建议，做了才生效</span>
             <span className="sp">
-              <button type="button" className="fb" onClick={() => { hideCheckupToday(t); setChkVer(v => v + 1); setChkOpen(false) }}>今天不再显示体检</button>
+              <button type="button" className="fb" onClick={() => { hideCheckupToday(t, toast); setChkVer(v => v + 1); setChkOpen(false) }}>今天不再显示体检</button>
               <button type="button" className="fb" onClick={() => setChkOpen(false)}>收起 ▴</button>
             </span>
           </div>
