@@ -1,0 +1,16 @@
+{
+  "records": [
+    {
+      "id": "sj-clock",
+      "domain": "daily",
+      "domain_updated_at_ms": 1790812800500,
+      "domain_updated_by": "pc",
+      "my_day_date": "2026-10-06",
+      "my_day_updated_at_ms": 1790812800201,
+      "my_day_updated_by": "sj"
+    }
+  ],
+  "new_field_version": 1790812800201,
+  "other_field_version_unchanged": true,
+  "shared_global_updated_at_unchanged": true
+}

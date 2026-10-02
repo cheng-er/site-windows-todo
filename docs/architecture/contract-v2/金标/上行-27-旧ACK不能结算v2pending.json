@@ -1,0 +1,32 @@
+{
+  "schema_version": "1.0",
+  "protocol_version": "1.1",
+  "capabilities": {
+    "canonical_three_types": true,
+    "canonical_three_statuses": true,
+    "field_presence": true,
+    "tombstones": true,
+    "downlink_ack_v1": true
+  },
+  "generated_at": "2026-10-01T00:01:00.000Z",
+  "items": [
+    {
+      "id": "sj-keep",
+      "item_type": "task",
+      "canonical_type": "WORK_TASK",
+      "text": "金标：检查工作安排",
+      "status": "未处理",
+      "canonical_status": "OPEN",
+      "business_date": "2026-10-01",
+      "created_by": "sj",
+      "created_at": "2026-09-30T23:58:20.000Z",
+      "created_at_ms": 1790812700000,
+      "updated_at": "2026-09-30T23:59:59.000Z",
+      "updated_at_ms": 1790812799000,
+      "status_updated_at_ms": 1790812799000
+    }
+  ],
+  "recent_closed": [],
+  "tombstones": [],
+  "acked_delivery_id": "pcd-fields"
+}

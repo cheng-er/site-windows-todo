@@ -1,0 +1,8 @@
+{
+  "outcome": "PARTIAL",
+  "reason": "INVALID_ZERO_VERSION",
+  "business_writes": 0,
+  "records_unchanged": true,
+  "malformed_count": 3,
+  "acked_delivery_id": null
+}

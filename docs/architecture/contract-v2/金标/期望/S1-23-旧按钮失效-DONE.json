@@ -1,0 +1,27 @@
+{
+  "records": [
+    {
+      "id": "sj-remind",
+      "canonical_type": "WORK_TASK",
+      "canonical_status": "DONE",
+      "domain": "daily",
+      "domain_updated_at_ms": 1790812800000,
+      "domain_updated_by": "sj",
+      "my_day_date": "2026-10-05",
+      "my_day_updated_at_ms": 1790812800000,
+      "my_day_updated_by": "sj",
+      "due_at": "2026-10-09",
+      "due_updated_at_ms": 1790812800000,
+      "remind_at": "2026-10-01T03:30:00.000Z",
+      "remind_at_ms": 1790825400000,
+      "remind_updated_at_ms": 1790812800000
+    }
+  ],
+  "snooze_created": false,
+  "shared_field_writes": 0,
+  "shared_version_increments": 0,
+  "new_outbox_events": [],
+  "upload_requested": false,
+  "message": "提醒已更新",
+  "both_buttons_disabled": true
+}
