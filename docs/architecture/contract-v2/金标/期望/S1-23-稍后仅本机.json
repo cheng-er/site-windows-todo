@@ -1,0 +1,31 @@
+{
+  "records": [
+    {
+      "id": "sj-remind",
+      "canonical_type": "WORK_TASK",
+      "canonical_status": "OPEN",
+      "domain": "daily",
+      "domain_updated_at_ms": 1790812800000,
+      "domain_updated_by": "sj",
+      "my_day_date": "2026-10-05",
+      "my_day_updated_at_ms": 1790812800000,
+      "my_day_updated_by": "sj",
+      "due_at": "2026-10-09",
+      "due_updated_at_ms": 1790812800000,
+      "remind_at": "2026-10-01T03:30:00.000Z",
+      "remind_at_ms": 1790825400000,
+      "remind_updated_at_ms": 1790812800000
+    }
+  ],
+  "snoozed_until": 1790829000000,
+  "snooze_occurrence": {
+    "item_id": "sj-remind",
+    "remind_at_ms": 1790825400000
+  },
+  "shared_field_writes": 0,
+  "shared_version_increments": 0,
+  "shared_snapshot_dirty": false,
+  "new_outbox_events": [],
+  "upload_requested": false,
+  "other_device_occurrence_unchanged": true
+}

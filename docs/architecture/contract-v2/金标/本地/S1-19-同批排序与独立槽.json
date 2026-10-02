@@ -1,0 +1,48 @@
+{
+  "kind": "local_action",
+  "action": {
+    "op": "build_downlink",
+    "outbox_events": [
+      {
+        "event": "delete",
+        "item_id": "pc-other-deleted"
+      },
+      {
+        "event": "close",
+        "item_id": "pc-target"
+      },
+      {
+        "event": "my_day",
+        "item_id": "pc-target",
+        "version": 1790812800000
+      },
+      {
+        "event": "domain",
+        "item_id": "pc-target",
+        "version": 1790812800000
+      },
+      {
+        "event": "domain",
+        "item_id": "pc-target",
+        "version": 1790812800001
+      },
+      {
+        "event": "remind",
+        "item_id": "pc-target"
+      },
+      {
+        "event": "due",
+        "item_id": "pc-target"
+      },
+      {
+        "event": "promote",
+        "item_id": "pc-target",
+        "from_note": "pc-note"
+      },
+      {
+        "event": "create",
+        "item_id": "pc-note"
+      }
+    ]
+  }
+}

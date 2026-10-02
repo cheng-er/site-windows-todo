@@ -1,0 +1,13 @@
+{
+  "outcome": "PARTIAL",
+  "business_writes": 0,
+  "duplicate_audit_writes": 0,
+  "pending": null,
+  "settled_delivery_id": "pcd-v2-rejected",
+  "settled_outcomes": [
+    "REJECTED"
+  ],
+  "rejected_visible": true,
+  "resend_original_uplink_receipt": true,
+  "ack_processed_despite_snapshot_cache": true
+}

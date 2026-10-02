@@ -1,0 +1,8 @@
+{
+  "kind": "local_action",
+  "action": {
+    "op": "resume_paused_delivery",
+    "accepted_offer_id": "p4-session-restored",
+    "new_delivery_id": "pcd-restored"
+  }
+}

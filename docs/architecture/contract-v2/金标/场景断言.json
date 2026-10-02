@@ -1,15 +1,18 @@
 {
-  "contract": "事项池同步协议 v2 草案（P4-0）",
+  "contract": "事项池同步协议 v2 定稿（P4-0，2026-10-02 返工）",
   "fixture_kind": "静态输入与预期，不是当前实现的测试结果",
   "business_timezone": "+08:00",
   "version_time_ms": 1790812800000,
-  "case_count": 45,
+  "case_count": 85,
   "conventions": {
     "null_ack": "expected.acked_delivery_id=null 表示不得 ACK 本批；可继续重发更早已完成批次的 ACK。",
     "record_fields": "records 仅列关键字段；未列的已有字段须保持原值，未列的新字段版本不可凭接收时间补齐。",
     "outcome": "同步操作状态；resolved_conflicts/migration_backup 非空时 UI 为 PARTIAL、诊断可见；单纯重复/陈旧为 SUCCESS。",
     "active_session": "除协商/兼容与旧端反例外，precondition.session 表示已持久激活的共同会话。",
-    "replay": "相同输入文件按场景前置状态再处理一次；必须核对账本，不能把原 REJECTED 洗成成功。"
+    "replay": "相同输入文件按场景前置状态再处理一次；必须核对账本，不能把原 REJECTED 洗成成功。",
+    "expected_file": "新增场景的 expected_file 是成对的离线期望输出，必须与 expected 完全相同；期望文件不是线信封。",
+    "local_input": "本地/ 内 kind=local_action 的输入是本机动作、发送端构造或故障注入的静态说明，禁止上传；不伪造 snooze 等线事件。",
+    "requirement": "S1-01～25 对应终验报告①～㉕；S1-26 对应另项；M2/闭合-1/拆单-状态对应其额外建议。"
   },
   "cases": [
     {
@@ -153,8 +156,14 @@
       "expected": {
         "v2_state": "ACTIVE_WAIT_UPLINK",
         "next_downlink_schema": "2.0",
-        "business_writes": 0
-      }
+        "business_writes": 0,
+        "sync_session_id": "p4-session-golden",
+        "session_equals_accepted_offer_id": true
+      },
+      "requirements": [
+        "M2",
+        "拆单-状态"
+      ]
     },
     {
       "id": "上行-03-协商ACCEPT-2",
@@ -182,8 +191,14 @@
         "v2_state": "ACTIVE",
         "next_upload_schema": "2.0",
         "acked_delivery_id": null,
-        "business_writes": 0
-      }
+        "business_writes": 0,
+        "sync_session_id": "p4-session-golden",
+        "session_equals_accepted_offer_id": true
+      },
+      "requirements": [
+        "M2",
+        "拆单-状态"
+      ]
     },
     {
       "id": "下行-04-协商ACTIVE-2",
@@ -219,7 +234,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -282,7 +298,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -366,7 +383,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -421,7 +439,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -497,7 +516,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -552,7 +572,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -628,7 +649,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -692,7 +714,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -771,7 +794,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -830,7 +854,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -912,7 +937,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -980,7 +1006,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -1048,7 +1075,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -1116,7 +1144,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -1181,7 +1210,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -1225,7 +1255,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "pending": {
           "schema_version": "2.0",
@@ -1297,7 +1328,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "pending": {
           "schema_version": "2.0",
@@ -1366,7 +1398,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -1473,7 +1506,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "settled_receipts": [
           {
@@ -1523,7 +1557,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -1615,7 +1650,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -1674,7 +1710,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -1731,7 +1768,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -1772,7 +1810,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -1829,7 +1868,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -1871,7 +1911,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "pending": {
           "schema_version": "2.0",
@@ -1957,7 +1998,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -2014,7 +2056,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -2073,7 +2116,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -2117,7 +2161,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -2157,7 +2202,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "records": [
           {
@@ -2198,7 +2244,8 @@
             "delivery_receipt_v2": true,
             "domain_v1": true,
             "my_day_date_v1": true
-          }
+          },
+          "accepted_offer_id": "p4-session-golden"
         },
         "last_uploaded_snapshot_id": "sjs-issue-rejected"
       },
@@ -2209,6 +2256,3243 @@
         "rejected_visible": true,
         "reason": "ISSUE_MUST_BE_WORK"
       }
+    },
+    {
+      "id": "M2-ACTIVE-ID不匹配",
+      "input": "下行-24-ACTIVE-ID不匹配.json",
+      "expected_file": "期望/M2-ACTIVE-ID不匹配.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "v2_state": "ACCEPT_SAVED",
+        "accepted_offer_id": "p4-session-golden",
+        "accepted_features": [
+          "domain_v1",
+          "my_day_date_v1"
+        ]
+      },
+      "expected": {
+        "outcome": "FAILURE",
+        "reason": "BAD_SYNC_SESSION",
+        "business_writes": 0,
+        "acked_delivery_id": null,
+        "records_unchanged": true,
+        "pending_unchanged": true,
+        "session_unchanged": true,
+        "v2_state": "ACCEPT_SAVED",
+        "activation": false
+      },
+      "requirements": [
+        "M2"
+      ],
+      "assertion": "仅 sync_session_id 等于持久 ACCEPT.offer_id 且 features 相等才激活；失败保持持久状态且不 ACK。"
+    },
+    {
+      "id": "M2-ACTIVE-特性不匹配",
+      "input": "下行-24-ACTIVE-特性不匹配.json",
+      "expected_file": "期望/M2-ACTIVE-特性不匹配.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "v2_state": "ACCEPT_SAVED",
+        "accepted_offer_id": "p4-session-golden",
+        "accepted_features": [
+          "domain_v1",
+          "my_day_date_v1"
+        ]
+      },
+      "expected": {
+        "outcome": "FAILURE",
+        "reason": "BAD_SYNC_SESSION",
+        "business_writes": 0,
+        "acked_delivery_id": null,
+        "records_unchanged": true,
+        "pending_unchanged": true,
+        "session_unchanged": true,
+        "v2_state": "ACCEPT_SAVED",
+        "activation": false
+      },
+      "requirements": [
+        "M2"
+      ],
+      "assertion": "仅 sync_session_id 等于持久 ACCEPT.offer_id 且 features 相等才激活；失败保持持久状态且不 ACK。"
+    },
+    {
+      "id": "M2-ACTIVE-无持久ACCEPT",
+      "input": "下行-24-ACTIVE-无持久ACCEPT.json",
+      "expected_file": "期望/M2-ACTIVE-无持久ACCEPT.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "v2_state": "INACTIVE",
+        "accepted_offer_id": null,
+        "accepted_features": null
+      },
+      "expected": {
+        "outcome": "FAILURE",
+        "reason": "BAD_SYNC_SESSION",
+        "business_writes": 0,
+        "acked_delivery_id": null,
+        "records_unchanged": true,
+        "pending_unchanged": true,
+        "session_unchanged": true,
+        "v2_state": "INACTIVE",
+        "activation": false
+      },
+      "requirements": [
+        "M2"
+      ],
+      "assertion": "仅 sync_session_id 等于持久 ACCEPT.offer_id 且 features 相等才激活；失败保持持久状态且不 ACK。"
+    },
+    {
+      "id": "S1-02-迟到ACCEPT",
+      "input": "上行-18-迟到ACCEPT.json",
+      "expected_file": "期望/S1-02-迟到ACCEPT.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "v2_state": "OFFER_SAVED",
+        "revoked_offer_ids": [
+          "p4-session-golden"
+        ],
+        "offer_id": "p4-session-next",
+        "offered_features": [
+          "domain_v1",
+          "my_day_date_v1"
+        ],
+        "pending": null
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "reason": "STALE_V2_ACCEPT",
+        "v2_state": "OFFER_SAVED",
+        "offer_id": "p4-session-next",
+        "activation": false,
+        "next_downlink_schema": "1.0",
+        "new_offer_required": true,
+        "reuse_revoked_id": false,
+        "business_writes": 0
+      },
+      "requirements": [
+        "S1-02"
+      ],
+      "assertion": "已撤销 OFFER 的迟到 ACCEPT 不能复活旧会话，只接受新的未撤销 OFFER。"
+    },
+    {
+      "id": "S1-04-pending未结清",
+      "input": "上行-19-pending未结清ACCEPT.json",
+      "expected_file": "期望/S1-04-pending未结清.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "offer_id": "p4-session-golden",
+        "offered_features": [
+          "domain_v1",
+          "my_day_date_v1"
+        ],
+        "v2_state": "OFFER_SAVED",
+        "pending": {
+          "schema_version": "1.0",
+          "protocol_version": "1.1",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "delivery_id": "pcd-legacy",
+          "events": [
+            {
+              "event": "create",
+              "item_id": "pc-compat",
+              "payload": {
+                "item_type": "task",
+                "canonical_type": "WORK_TASK",
+                "text": "金标：检查工作安排",
+                "status": "未处理",
+                "canonical_status": "OPEN",
+                "business_date": "2026-10-01",
+                "created_by": "pc",
+                "created_at": "2026-09-30T23:58:20.000Z",
+                "created_at_ms": 1790812700000,
+                "updated_at": "2026-09-30T23:59:59.000Z",
+                "updated_at_ms": 1790812799000,
+                "status_updated_at_ms": 1790812799000
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "reason": "LEGACY_PENDING_NOT_SETTLED",
+        "v2_state": "ACCEPT_SAVED",
+        "activation": false,
+        "next_downlink": {
+          "schema_version": "1.0",
+          "protocol_version": "1.1",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "delivery_id": "pcd-legacy",
+          "events": [
+            {
+              "event": "create",
+              "item_id": "pc-compat",
+              "payload": {
+                "item_type": "task",
+                "canonical_type": "WORK_TASK",
+                "text": "金标：检查工作安排",
+                "status": "未处理",
+                "canonical_status": "OPEN",
+                "business_date": "2026-10-01",
+                "created_by": "pc",
+                "created_at": "2026-09-30T23:58:20.000Z",
+                "created_at_ms": 1790812700000,
+                "updated_at": "2026-09-30T23:59:59.000Z",
+                "updated_at_ms": 1790812799000,
+                "status_updated_at_ms": 1790812799000
+              }
+            }
+          ]
+        },
+        "pending_unchanged": true,
+        "outbox_unchanged": true
+      },
+      "requirements": [
+        "S1-04"
+      ],
+      "assertion": "先结清旧 pending；收到合法 ACCEPT 仍不能以 ACTIVE 覆盖原批。"
+    },
+    {
+      "id": "S1-04-OFFER不得覆盖或附加pending",
+      "input": "本地/S1-04-OFFER不得覆盖或附加pending.json",
+      "expected_file": "期望/S1-04-OFFER不得覆盖或附加pending.json",
+      "reader": "新电脑-v2本地",
+      "precondition": {
+        "v2_state": "OFFER_SAVED",
+        "pending": {
+          "schema_version": "1.0",
+          "protocol_version": "1.1",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "delivery_id": "pcd-legacy",
+          "events": [
+            {
+              "event": "create",
+              "item_id": "pc-compat",
+              "payload": {
+                "item_type": "task",
+                "canonical_type": "WORK_TASK",
+                "text": "金标：检查工作安排",
+                "status": "未处理",
+                "canonical_status": "OPEN",
+                "business_date": "2026-10-01",
+                "created_by": "pc",
+                "created_at": "2026-09-30T23:58:20.000Z",
+                "created_at_ms": 1790812700000,
+                "updated_at": "2026-09-30T23:59:59.000Z",
+                "updated_at_ms": 1790812799000,
+                "status_updated_at_ms": 1790812799000
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "reason": "LEGACY_PENDING_NOT_SETTLED",
+        "next_downlink": {
+          "schema_version": "1.0",
+          "protocol_version": "1.1",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "delivery_id": "pcd-legacy",
+          "events": [
+            {
+              "event": "create",
+              "item_id": "pc-compat",
+              "payload": {
+                "item_type": "task",
+                "canonical_type": "WORK_TASK",
+                "text": "金标：检查工作安排",
+                "status": "未处理",
+                "canonical_status": "OPEN",
+                "business_date": "2026-10-01",
+                "created_by": "pc",
+                "created_at": "2026-09-30T23:58:20.000Z",
+                "created_at_ms": 1790812700000,
+                "updated_at": "2026-09-30T23:59:59.000Z",
+                "updated_at_ms": 1790812799000,
+                "status_updated_at_ms": 1790812799000
+              }
+            }
+          ]
+        },
+        "pending_unchanged": true,
+        "outbox_unchanged": true,
+        "offer_persisted": true,
+        "offer_added_to_replay": false,
+        "empty_offer_put": false
+      },
+      "requirements": [
+        "S1-04",
+        "闭合-1"
+      ],
+      "assertion": "OFFER 延后发送，重投的旧 pending 原文不变，不附加 OFFER。"
+    },
+    {
+      "id": "S1-05-上行protocol缺失",
+      "input": "上行-20-protocol缺失.json",
+      "expected_file": "期望/S1-05-上行protocol缺失.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj"
+          }
+        ],
+        "pending": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-fields",
+          "events": [
+            {
+              "event_id": "pce-domain",
+              "event": "domain",
+              "item_id": "sj-v2",
+              "payload": {
+                "domain": "daily",
+                "domain_updated_at_ms": 1790812800000,
+                "domain_updated_by": "pc"
+              }
+            },
+            {
+              "event_id": "pce-plan",
+              "event": "my_day",
+              "item_id": "sj-v2",
+              "payload": {
+                "my_day_date": "2026-10-06",
+                "my_day_updated_at_ms": 1790812800000,
+                "my_day_updated_by": "pc"
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "outcome": "FAILURE",
+        "reason": "BAD_PROTOCOL_VERSION",
+        "business_writes": 0,
+        "acked_delivery_id": null,
+        "records_unchanged": true,
+        "pending_unchanged": true,
+        "session_unchanged": true
+      },
+      "requirements": [
+        "S1-05"
+      ],
+      "assertion": "v2 protocol 缺失或未知时，在业务及 ACK 处理前整文件拒收。"
+    },
+    {
+      "id": "S1-05-上行protocol未知",
+      "input": "上行-20-protocol未知.json",
+      "expected_file": "期望/S1-05-上行protocol未知.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj"
+          }
+        ],
+        "pending": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-fields",
+          "events": [
+            {
+              "event_id": "pce-domain",
+              "event": "domain",
+              "item_id": "sj-v2",
+              "payload": {
+                "domain": "daily",
+                "domain_updated_at_ms": 1790812800000,
+                "domain_updated_by": "pc"
+              }
+            },
+            {
+              "event_id": "pce-plan",
+              "event": "my_day",
+              "item_id": "sj-v2",
+              "payload": {
+                "my_day_date": "2026-10-06",
+                "my_day_updated_at_ms": 1790812800000,
+                "my_day_updated_by": "pc"
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "outcome": "FAILURE",
+        "reason": "BAD_PROTOCOL_VERSION",
+        "business_writes": 0,
+        "acked_delivery_id": null,
+        "records_unchanged": true,
+        "pending_unchanged": true,
+        "session_unchanged": true
+      },
+      "requirements": [
+        "S1-05"
+      ],
+      "assertion": "v2 protocol 缺失或未知时，在业务及 ACK 处理前整文件拒收。"
+    },
+    {
+      "id": "S1-05-下行protocol缺失",
+      "input": "下行-25-protocol缺失.json",
+      "expected_file": "期望/S1-05-下行protocol缺失.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj"
+          }
+        ],
+        "pending": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-fields",
+          "events": [
+            {
+              "event_id": "pce-domain",
+              "event": "domain",
+              "item_id": "sj-v2",
+              "payload": {
+                "domain": "daily",
+                "domain_updated_at_ms": 1790812800000,
+                "domain_updated_by": "pc"
+              }
+            },
+            {
+              "event_id": "pce-plan",
+              "event": "my_day",
+              "item_id": "sj-v2",
+              "payload": {
+                "my_day_date": "2026-10-06",
+                "my_day_updated_at_ms": 1790812800000,
+                "my_day_updated_by": "pc"
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "outcome": "FAILURE",
+        "reason": "BAD_PROTOCOL_VERSION",
+        "business_writes": 0,
+        "acked_delivery_id": null,
+        "records_unchanged": true,
+        "pending_unchanged": true,
+        "session_unchanged": true
+      },
+      "requirements": [
+        "S1-05"
+      ],
+      "assertion": "v2 protocol 缺失或未知时，在业务及 ACK 处理前整文件拒收。"
+    },
+    {
+      "id": "S1-05-下行protocol未知",
+      "input": "下行-25-protocol未知.json",
+      "expected_file": "期望/S1-05-下行protocol未知.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj"
+          }
+        ],
+        "pending": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-fields",
+          "events": [
+            {
+              "event_id": "pce-domain",
+              "event": "domain",
+              "item_id": "sj-v2",
+              "payload": {
+                "domain": "daily",
+                "domain_updated_at_ms": 1790812800000,
+                "domain_updated_by": "pc"
+              }
+            },
+            {
+              "event_id": "pce-plan",
+              "event": "my_day",
+              "item_id": "sj-v2",
+              "payload": {
+                "my_day_date": "2026-10-06",
+                "my_day_updated_at_ms": 1790812800000,
+                "my_day_updated_by": "pc"
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "outcome": "FAILURE",
+        "reason": "BAD_PROTOCOL_VERSION",
+        "business_writes": 0,
+        "acked_delivery_id": null,
+        "records_unchanged": true,
+        "pending_unchanged": true,
+        "session_unchanged": true
+      },
+      "requirements": [
+        "S1-05"
+      ],
+      "assertion": "v2 protocol 缺失或未知时，在业务及 ACK 处理前整文件拒收。"
+    },
+    {
+      "id": "S1-06-快照ID换内容",
+      "input": "上行-21-快照ID换内容.json",
+      "expected_file": "期望/S1-06-快照ID换内容.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "stored_snapshot": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "snapshot_id": "sjs-fields",
+          "items": [
+            {
+              "id": "sj-v2",
+              "item_type": "task",
+              "canonical_type": "WORK_TASK",
+              "text": "金标：检查工作安排",
+              "status": "未处理",
+              "canonical_status": "OPEN",
+              "business_date": "2026-10-01",
+              "created_by": "sj",
+              "created_at": "2026-09-30T23:58:20.000Z",
+              "created_at_ms": 1790812700000,
+              "updated_at": "2026-09-30T23:59:59.000Z",
+              "updated_at_ms": 1790812799000,
+              "status_updated_at_ms": 1790812799000,
+              "domain": "daily",
+              "domain_updated_at_ms": 1790812800000,
+              "domain_updated_by": "sj",
+              "my_day_date": "2026-10-05",
+              "my_day_updated_at_ms": 1790812800000,
+              "my_day_updated_by": "sj"
+            }
+          ],
+          "recent_closed": [],
+          "tombstones": []
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-05",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj"
+          }
+        ],
+        "pending": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-v2-rejected",
+          "events": [
+            {
+              "event_id": "pce-rejected",
+              "event": "domain",
+              "item_id": "sj-issue",
+              "payload": {
+                "domain": "daily",
+                "domain_updated_at_ms": 1790812800000,
+                "domain_updated_by": "pc"
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "outcome": "FAILURE",
+        "reason": "SNAPSHOT_ID_COLLISION",
+        "business_writes": 0,
+        "acked_delivery_id": null,
+        "records_unchanged": true,
+        "pending_unchanged": true,
+        "session_unchanged": true
+      },
+      "requirements": [
+        "S1-06"
+      ],
+      "assertion": "同 snapshot_id 改任一业务内容必须整文件失败，连附带 ACK 都不结算。"
+    },
+    {
+      "id": "S1-07-事件ID换内容",
+      "input": "下行-26-事件ID换内容.json",
+      "expected_file": "期望/S1-07-事件ID换内容.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj"
+          }
+        ],
+        "event_ledger": [
+          {
+            "event_id": "pce-plan",
+            "event": "my_day",
+            "item_id": "sj-v2",
+            "payload": {
+              "my_day_date": "2026-10-06",
+              "my_day_updated_at_ms": 1790812800000,
+              "my_day_updated_by": "pc"
+            },
+            "outcome": "APPLIED"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "FAILURE",
+        "reason": "EVENT_ID_COLLISION",
+        "business_writes": 0,
+        "acked_delivery_id": null,
+        "records_unchanged": true,
+        "pending_unchanged": true,
+        "session_unchanged": true
+      },
+      "requirements": [
+        "S1-07"
+      ],
+      "assertion": "第二个事件复用 event_id 改 payload，必须预检并阻止第一个合法事件写入。"
+    },
+    {
+      "id": "S1-07-投递ID换内容",
+      "input": "下行-27-投递ID换内容.json",
+      "expected_file": "期望/S1-07-投递ID换内容.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj"
+          }
+        ],
+        "stored_delivery": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-fields",
+          "events": [
+            {
+              "event_id": "pce-domain",
+              "event": "domain",
+              "item_id": "sj-v2",
+              "payload": {
+                "domain": "daily",
+                "domain_updated_at_ms": 1790812800000,
+                "domain_updated_by": "pc"
+              }
+            },
+            {
+              "event_id": "pce-plan",
+              "event": "my_day",
+              "item_id": "sj-v2",
+              "payload": {
+                "my_day_date": "2026-10-06",
+                "my_day_updated_at_ms": 1790812800000,
+                "my_day_updated_by": "pc"
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "outcome": "FAILURE",
+        "reason": "DELIVERY_ID_COLLISION",
+        "business_writes": 0,
+        "acked_delivery_id": null,
+        "records_unchanged": true,
+        "pending_unchanged": true,
+        "session_unchanged": true
+      },
+      "requirements": [
+        "S1-07"
+      ],
+      "assertion": "同 delivery_id 换内容拒收，不覆盖原 marker/回执，也不应用合法兄弟。"
+    },
+    {
+      "id": "S1-08-首次v2快照隔离旧ACK",
+      "input": "本地/S1-08-首次v2快照隔离旧ACK.json",
+      "expected_file": "期望/S1-08-首次v2快照隔离旧ACK.json",
+      "reader": "新手机-v2本地",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "item_type": "task",
+            "canonical_type": "WORK_TASK",
+            "text": "金标：检查工作安排",
+            "status": "未处理",
+            "canonical_status": "OPEN",
+            "business_date": "2026-10-01",
+            "created_by": "sj",
+            "created_at": "2026-09-30T23:58:20.000Z",
+            "created_at_ms": 1790812700000,
+            "updated_at": "2026-09-30T23:59:59.000Z",
+            "updated_at_ms": 1790812799000,
+            "status_updated_at_ms": 1790812799000,
+            "domain": "daily",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_date": "2026-10-05",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj"
+          }
+        ],
+        "legacy_acked_delivery_id": "pcd-legacy",
+        "v2_acked_delivery_id": null
+      },
+      "expected": {
+        "next_upload": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "snapshot_id": "sjs-fields",
+          "items": [
+            {
+              "id": "sj-v2",
+              "item_type": "task",
+              "canonical_type": "WORK_TASK",
+              "text": "金标：检查工作安排",
+              "status": "未处理",
+              "canonical_status": "OPEN",
+              "business_date": "2026-10-01",
+              "created_by": "sj",
+              "created_at": "2026-09-30T23:58:20.000Z",
+              "created_at_ms": 1790812700000,
+              "updated_at": "2026-09-30T23:59:59.000Z",
+              "updated_at_ms": 1790812799000,
+              "status_updated_at_ms": 1790812799000,
+              "domain": "daily",
+              "domain_updated_at_ms": 1790812800000,
+              "domain_updated_by": "sj",
+              "my_day_date": "2026-10-05",
+              "my_day_updated_at_ms": 1790812800000,
+              "my_day_updated_by": "sj"
+            }
+          ],
+          "recent_closed": [],
+          "tombstones": []
+        },
+        "legacy_ack_preserved_locally": true,
+        "legacy_ack_in_v2": false,
+        "delivery_receipt_in_v2": false
+      },
+      "requirements": [
+        "S1-08"
+      ],
+      "assertion": "第一次 v2 上行直接省略旧 ACK，旧 marker 仍留在 1.1 命名空间。"
+    },
+    {
+      "id": "S1-09-同快照补新ACK",
+      "input": "上行-22-同快照补新ACK.json",
+      "expected_file": "期望/S1-09-同快照补新ACK.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "stored_snapshot": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "snapshot_id": "sjs-fields",
+          "items": [
+            {
+              "id": "sj-v2",
+              "item_type": "task",
+              "canonical_type": "WORK_TASK",
+              "text": "金标：检查工作安排",
+              "status": "未处理",
+              "canonical_status": "OPEN",
+              "business_date": "2026-10-01",
+              "created_by": "sj",
+              "created_at": "2026-09-30T23:58:20.000Z",
+              "created_at_ms": 1790812700000,
+              "updated_at": "2026-09-30T23:59:59.000Z",
+              "updated_at_ms": 1790812799000,
+              "status_updated_at_ms": 1790812799000,
+              "domain": "daily",
+              "domain_updated_at_ms": 1790812800000,
+              "domain_updated_by": "sj",
+              "my_day_date": "2026-10-05",
+              "my_day_updated_at_ms": 1790812800000,
+              "my_day_updated_by": "sj"
+            }
+          ],
+          "recent_closed": [],
+          "tombstones": []
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-05",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj"
+          }
+        ],
+        "pending": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-v2-rejected",
+          "events": [
+            {
+              "event_id": "pce-rejected",
+              "event": "domain",
+              "item_id": "sj-issue",
+              "payload": {
+                "domain": "daily",
+                "domain_updated_at_ms": 1790812800000,
+                "domain_updated_by": "pc"
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "business_writes": 0,
+        "duplicate_audit_writes": 0,
+        "pending": null,
+        "settled_delivery_id": "pcd-v2-rejected",
+        "settled_outcomes": [
+          "REJECTED"
+        ],
+        "rejected_visible": true,
+        "resend_original_uplink_receipt": true,
+        "ack_processed_despite_snapshot_cache": true
+      },
+      "requirements": [
+        "S1-09"
+      ],
+      "assertion": "快照业务去重后仍独立处理新增完整 ACK，结清 pending 并保留拒绝证据。"
+    },
+    {
+      "id": "S1-10-上行非法版本",
+      "input": "上行-23-非法版本.json",
+      "expected_file": "期望/S1-10-上行非法版本.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-invalid-0",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj"
+          },
+          {
+            "id": "sj-invalid-1",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj"
+          },
+          {
+            "id": "sj-invalid-2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj"
+          },
+          {
+            "id": "sj-invalid-3",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "reason": "INVALID_FIELD_VERSION",
+        "business_writes": 0,
+        "records_unchanged": true,
+        "malformed_count": 4,
+        "acked_delivery_id": null
+      },
+      "requirements": [
+        "S1-10"
+      ],
+      "assertion": "浮点、负值、字符串、超安全整数四类版本均畸形，不借全局戳补齐。"
+    },
+    {
+      "id": "S1-10-下行非法版本",
+      "input": "下行-28-非法版本.json",
+      "expected_file": "期望/S1-10-下行非法版本.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-invalid-0",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj"
+          },
+          {
+            "id": "sj-invalid-1",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj"
+          },
+          {
+            "id": "sj-invalid-2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj"
+          },
+          {
+            "id": "sj-invalid-3",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "reason": "INVALID_FIELD_VERSION",
+        "business_writes": 0,
+        "records_unchanged": true,
+        "malformed_count": 4,
+        "acked_delivery_id": null
+      },
+      "requirements": [
+        "S1-10"
+      ],
+      "assertion": "浮点、负值、字符串、超安全整数四类版本均畸形，不借全局戳补齐。"
+    },
+    {
+      "id": "S1-11-上行零版本清空",
+      "input": "上行-24-零版本清空.json",
+      "expected_file": "期望/S1-11-上行零版本清空.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-zero-0",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-05",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj"
+          },
+          {
+            "id": "sj-zero-1",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-05",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj"
+          },
+          {
+            "id": "sj-zero-2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-05",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "reason": "INVALID_ZERO_VERSION",
+        "business_writes": 0,
+        "records_unchanged": true,
+        "malformed_count": 3,
+        "acked_delivery_id": null
+      },
+      "requirements": [
+        "S1-11"
+      ],
+      "assertion": "零戳的 domain=null/work 和安排日=null 都不能覆盖已有主张。"
+    },
+    {
+      "id": "S1-11-下行零版本清空",
+      "input": "下行-29-零版本清空.json",
+      "expected_file": "期望/S1-11-下行零版本清空.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-zero-0",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-05",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj"
+          },
+          {
+            "id": "sj-zero-1",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-05",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj"
+          },
+          {
+            "id": "sj-zero-2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-05",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "reason": "INVALID_ZERO_VERSION",
+        "business_writes": 0,
+        "records_unchanged": true,
+        "malformed_count": 3,
+        "acked_delivery_id": null
+      },
+      "requirements": [
+        "S1-11"
+      ],
+      "assertion": "零戳的 domain=null/work 和安排日=null 都不能覆盖已有主张。"
+    },
+    {
+      "id": "S1-13-接收端不联动提醒",
+      "input": "下行-30-接收端不联动提醒.json",
+      "expected_file": "期望/S1-13-接收端不联动提醒.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-remind",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj",
+            "remind_at": "2026-10-03T03:30:00.000Z",
+            "remind_updated_at_ms": 1790812799999
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "records": [
+          {
+            "id": "sj-remind",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-06",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "pc",
+            "remind_at": "2026-10-01T03:30:00.000Z",
+            "remind_updated_at_ms": 1790812800000,
+            "remind_at_ms": 1790825400000
+          }
+        ],
+        "remind_recalculation_calls": 0,
+        "acked_delivery_id": "pcd-plan-remind-once",
+        "delivery_receipt": {
+          "delivery_id": "pcd-plan-remind-once",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-plan-once",
+              "item_id": "sj-remind",
+              "event": "my_day",
+              "outcome": "APPLIED"
+            },
+            {
+              "event_index": 1,
+              "event_id": "pce-remind-once",
+              "item_id": "sj-remind",
+              "event": "remind",
+              "outcome": "APPLIED"
+            }
+          ]
+        }
+      },
+      "requirements": [
+        "S1-13"
+      ],
+      "assertion": "即使提醒未跟安排日移动，接收端只合并原断言，不再联动、重铸或纠正提醒。"
+    },
+    {
+      "id": "S1-14-非法旧安排日迁移",
+      "input": "本地/S1-14-非法旧安排日迁移.json",
+      "expected_file": "期望/S1-14-非法旧安排日迁移.json",
+      "reader": "两端-v2本地",
+      "precondition": {
+        "records": [
+          {
+            "id": "sj-invalid-legacy",
+            "myDayDate": "2026-02-30"
+          }
+        ]
+      },
+      "expected": {
+        "stored_legacy_value": "2026-02-30",
+        "migration_diagnostics": [
+          {
+            "item_id": "sj-invalid-legacy",
+            "field": "my_day_date",
+            "original_value": "2026-02-30",
+            "reason": "INVALID_LEGACY_MY_DAY_DATE"
+          }
+        ],
+        "my_day_outbound_paused": true,
+        "new_positive_version_created": false,
+        "replacement_with_today": false,
+        "correction_visible": true
+      },
+      "requirements": [
+        "S1-14"
+      ],
+      "assertion": "非法旧字面值留迁移诊断，暂停字段外发，不静默丢失或变成今日。"
+    },
+    {
+      "id": "S1-15-recent_closed独立合并",
+      "input": "上行-25-recent_closed独立合并.json",
+      "expected_file": "期望/S1-15-recent_closed独立合并.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "DONE",
+            "domain": "daily",
+            "my_day_date": "2026-10-08",
+            "domain_updated_at_ms": 1790812800001,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812800002,
+            "my_day_updated_by": "sj",
+            "status_updated_at_ms": 1790812800002,
+            "closed_at_ms": 1790812800002,
+            "closed_by": "sj"
+          }
+        ],
+        "status_authority": "recent_closed",
+        "resolved_conflicts_visible": true
+      },
+      "requirements": [
+        "S1-15"
+      ],
+      "assertion": "同 ID 跨 items/recent_closed 按字段独立仲裁，闭环 status 不被 items 的 OPEN 拉回。"
+    },
+    {
+      "id": "S1-16-create合并已有ID",
+      "input": "下行-31-create合并已有ID.json",
+      "expected_file": "期望/S1-16-create合并已有ID.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-existing",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj",
+            "text": "手机新正文",
+            "updated_at_ms": 1790812800100
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "SUCCESS",
+        "records": [
+          {
+            "id": "sj-existing",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-07",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "pc",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "pc",
+            "text": "手机新正文",
+            "updated_at_ms": 1790812800100
+          }
+        ],
+        "inserted_ids": [],
+        "existing_text_preserved": true,
+        "acked_delivery_id": "pcd-create-existing-fields",
+        "delivery_receipt": {
+          "delivery_id": "pcd-create-existing-fields",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-create-existing-fields",
+              "item_id": "sj-existing",
+              "event": "create",
+              "outcome": "APPLIED"
+            }
+          ]
+        }
+      },
+      "requirements": [
+        "S1-16"
+      ],
+      "assertion": "已有 ID 的 create 仍合并有主张新字段，按独立版本保留较新的手机正文。"
+    },
+    {
+      "id": "S1-17-create类型冲突",
+      "input": "下行-32-create类型冲突.json",
+      "expected_file": "期望/S1-17-create类型冲突.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-existing",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj",
+            "text": "手机新正文",
+            "updated_at_ms": 1790812800100
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "records": [
+          {
+            "id": "sj-existing",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj",
+            "text": "手机新正文",
+            "updated_at_ms": 1790812800100
+          }
+        ],
+        "business_writes": 0,
+        "acked_delivery_id": "pcd-create-type-conflict",
+        "delivery_receipt": {
+          "delivery_id": "pcd-create-type-conflict",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-create-type-conflict",
+              "item_id": "sj-existing",
+              "event": "create",
+              "outcome": "REJECTED",
+              "reason": "TYPE_CONFLICT"
+            }
+          ]
+        }
+      },
+      "requirements": [
+        "S1-17"
+      ],
+      "assertion": "已有目标 type 冲突拒绝整个 create，新字段也不写；持久拒绝后 ACK。"
+    },
+    {
+      "id": "S1-18-目标墓碑归档缺失",
+      "input": "下行-33-目标墓碑归档缺失.json",
+      "expected_file": "期望/S1-18-目标墓碑归档缺失.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-archived",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj",
+            "archived": true
+          }
+        ],
+        "tombstones": [
+          {
+            "id": "sj-deleted",
+            "deleted_at_ms": 1790812800000
+          }
+        ],
+        "archived_source_ids": [
+          "sj-archived"
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "business_writes": 0,
+        "records_unchanged": true,
+        "acked_delivery_id": "pcd-invalid-targets",
+        "delivery_receipt": {
+          "delivery_id": "pcd-invalid-targets",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-target-deleted",
+              "item_id": "sj-deleted",
+              "event": "domain",
+              "outcome": "REJECTED",
+              "reason": "TARGET_DELETED"
+            },
+            {
+              "event_index": 1,
+              "event_id": "pce-target-archived",
+              "item_id": "sj-archived",
+              "event": "domain",
+              "outcome": "REJECTED",
+              "reason": "TARGET_ARCHIVED"
+            },
+            {
+              "event_index": 2,
+              "event_id": "pce-target-missing",
+              "item_id": "sj-missing",
+              "event": "domain",
+              "outcome": "REJECTED",
+              "reason": "TARGET_MISSING"
+            }
+          ]
+        }
+      },
+      "requirements": [
+        "S1-18"
+      ],
+      "assertion": "分别持久 TARGET_DELETED/ARCHIVED/MISSING，不复活墓碑、不写归档来源、不隐式 create。"
+    },
+    {
+      "id": "S1-19-同批排序与独立槽",
+      "input": "本地/S1-19-同批排序与独立槽.json",
+      "expected_file": "期望/S1-19-同批排序与独立槽.json",
+      "reader": "新电脑-v2本地",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        }
+      },
+      "expected": {
+        "ordered_event_groups": [
+          [
+            "create"
+          ],
+          [
+            "promote"
+          ],
+          [
+            "domain",
+            "my_day",
+            "due",
+            "remind"
+          ],
+          [
+            "close"
+          ],
+          [
+            "delete"
+          ]
+        ],
+        "independent_slots": {
+          "domain": 1,
+          "my_day": 1,
+          "due": 1,
+          "remind": 1
+        },
+        "domain_winning_version": 1790812800001,
+        "promote_target_id": "pc-target",
+        "delete_last": true
+      },
+      "requirements": [
+        "S1-19"
+      ],
+      "assertion": "遵守组间顺序，组内不额外规定顺序；domain 连改合并但不得吞掉 my_day。"
+    },
+    {
+      "id": "S1-20-记录不可设截止提醒",
+      "input": "下行-34-记录不可设截止提醒.json",
+      "expected_file": "期望/S1-20-记录不可设截止提醒.json",
+      "reader": "新手机-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-note",
+            "canonical_type": "WORK_NOTE",
+            "canonical_status": "OPEN",
+            "due_at": null,
+            "remind_at": null
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "business_writes": 0,
+        "records_unchanged": true,
+        "acked_delivery_id": "pcd-note-unschedulable",
+        "delivery_receipt": {
+          "delivery_id": "pcd-note-unschedulable",
+          "sync_session_id": "p4-session-golden",
+          "results": [
+            {
+              "event_index": 0,
+              "event_id": "pce-note-due",
+              "item_id": "sj-note",
+              "event": "due",
+              "outcome": "REJECTED",
+              "reason": "TYPE_NOT_SCHEDULABLE"
+            },
+            {
+              "event_index": 1,
+              "event_id": "pce-note-remind",
+              "item_id": "sj-note",
+              "event": "remind",
+              "outcome": "REJECTED",
+              "reason": "TYPE_NOT_SCHEDULABLE"
+            }
+          ]
+        }
+      },
+      "requirements": [
+        "S1-20"
+      ],
+      "assertion": "WORK_NOTE 的非空 due/remind 永久拒绝，完整回执后 ACK 且不写任何时间。"
+    },
+    {
+      "id": "S1-21-数据库可重试失败不ACK",
+      "input": "本地/S1-21-数据库可重试失败不ACK.json",
+      "expected_file": "期望/S1-21-数据库可重试失败不ACK.json",
+      "reader": "新手机-v2运行时",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "work",
+            "my_day_date": "2026-10-03",
+            "domain_updated_at_ms": 1790812799999,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "reason": "RETRYABLE_ERROR",
+        "acked_delivery_id": null,
+        "committed_event_ids": [
+          "pce-domain"
+        ],
+        "uncommitted_event_ids": [
+          "pce-plan"
+        ],
+        "retry_required": true,
+        "successful_sibling_replay_uses_ledger": true,
+        "complete_delivery_marker": false
+      },
+      "requirements": [
+        "S1-21"
+      ],
+      "assertion": "首条事务提交、次条异常时保留首条账本但不 ACK；重试只完成未终局条目。"
+    },
+    {
+      "id": "S1-22-v2ACK不能结算旧pending",
+      "input": "上行-26-v2ACK不能结算旧pending.json",
+      "expected_file": "期望/S1-22-v2ACK不能结算旧pending.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "pending": {
+          "schema_version": "1.0",
+          "protocol_version": "1.1",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "delivery_id": "pcd-v2-rejected",
+          "events": [
+            {
+              "event": "create",
+              "item_id": "pc-compat",
+              "payload": {
+                "item_type": "task",
+                "canonical_type": "WORK_TASK",
+                "text": "金标：检查工作安排",
+                "status": "未处理",
+                "canonical_status": "OPEN",
+                "business_date": "2026-10-01",
+                "created_by": "pc",
+                "created_at": "2026-09-30T23:58:20.000Z",
+                "created_at_ms": 1790812700000,
+                "updated_at": "2026-09-30T23:59:59.000Z",
+                "updated_at_ms": 1790812799000,
+                "status_updated_at_ms": 1790812799000
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "reason": "ACK_GENERATION_MISMATCH",
+        "pending_unchanged": true,
+        "outbox_unchanged": true,
+        "settled_delivery_ids": []
+      },
+      "requirements": [
+        "S1-22"
+      ],
+      "assertion": "即使 ID 字面匹配，v2 ACK 不得结算 1.1 pending；命名空间与格式均校验。"
+    },
+    {
+      "id": "S1-22-旧ACK不能结算v2pending",
+      "input": "上行-27-旧ACK不能结算v2pending.json",
+      "expected_file": "期望/S1-22-旧ACK不能结算v2pending.json",
+      "reader": "新电脑-v2",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "pending": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-fields",
+          "events": [
+            {
+              "event_id": "pce-domain",
+              "event": "domain",
+              "item_id": "sj-v2",
+              "payload": {
+                "domain": "daily",
+                "domain_updated_at_ms": 1790812800000,
+                "domain_updated_by": "pc"
+              }
+            },
+            {
+              "event_id": "pce-plan",
+              "event": "my_day",
+              "item_id": "sj-v2",
+              "payload": {
+                "my_day_date": "2026-10-06",
+                "my_day_updated_at_ms": 1790812800000,
+                "my_day_updated_by": "pc"
+              }
+            }
+          ]
+        },
+        "records": [
+          {
+            "id": "sj-v2",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "my_day_date": "2026-10-05",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "PARTIAL",
+        "v2_state": "INACTIVE",
+        "v2_pending_paused": true,
+        "paused_delivery": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-fields",
+          "events": [
+            {
+              "event_id": "pce-domain",
+              "event": "domain",
+              "item_id": "sj-v2",
+              "payload": {
+                "domain": "daily",
+                "domain_updated_at_ms": 1790812800000,
+                "domain_updated_by": "pc"
+              }
+            },
+            {
+              "event_id": "pce-plan",
+              "event": "my_day",
+              "item_id": "sj-v2",
+              "payload": {
+                "my_day_date": "2026-10-06",
+                "my_day_updated_at_ms": 1790812800000,
+                "my_day_updated_by": "pc"
+              }
+            }
+          ]
+        },
+        "new_fields_preserved": true,
+        "outbox_unchanged": true,
+        "settled_delivery_ids": []
+      },
+      "requirements": [
+        "S1-22"
+      ],
+      "assertion": "兼容帧只撤销并暂停 v2 批，不以同 ID 的裸旧 ACK 标送达。"
+    },
+    {
+      "id": "S1-23-稍后仅本机",
+      "input": "本地/S1-23-稍后仅本机.json",
+      "expected_file": "期望/S1-23-稍后仅本机.json",
+      "reader": "两端-v2本地",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "records": [
+          {
+            "id": "sj-remind",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_date": "2026-10-05",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj",
+            "due_at": "2026-10-09",
+            "due_updated_at_ms": 1790812800000,
+            "remind_at": "2026-10-01T03:30:00.000Z",
+            "remind_at_ms": 1790825400000,
+            "remind_updated_at_ms": 1790812800000
+          }
+        ],
+        "shared_snapshot_dirty": false,
+        "occurrence_current": true
+      },
+      "expected": {
+        "records": [
+          {
+            "id": "sj-remind",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_date": "2026-10-05",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj",
+            "due_at": "2026-10-09",
+            "due_updated_at_ms": 1790812800000,
+            "remind_at": "2026-10-01T03:30:00.000Z",
+            "remind_at_ms": 1790825400000,
+            "remind_updated_at_ms": 1790812800000
+          }
+        ],
+        "snoozed_until": 1790829000000,
+        "snooze_occurrence": {
+          "item_id": "sj-remind",
+          "remind_at_ms": 1790825400000
+        },
+        "shared_field_writes": 0,
+        "shared_version_increments": 0,
+        "shared_snapshot_dirty": false,
+        "new_outbox_events": [],
+        "upload_requested": false,
+        "other_device_occurrence_unchanged": true
+      },
+      "requirements": [
+        "S1-23",
+        "M1"
+      ],
+      "assertion": "稍后只写原 occurrence 的本机子任务；所有共享字段和版本逐字不变、不上行。"
+    },
+    {
+      "id": "S1-23-旧按钮失效-换时刻",
+      "input": "本地/S1-23-旧按钮失效-换时刻.json",
+      "expected_file": "期望/S1-23-旧按钮失效-换时刻.json",
+      "reader": "两端-v2本地",
+      "precondition": {
+        "records": [
+          {
+            "id": "sj-remind",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_date": "2026-10-05",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj",
+            "due_at": "2026-10-09",
+            "due_updated_at_ms": 1790812800000,
+            "remind_at": "2026-10-01T03:30:00.000Z",
+            "remind_at_ms": 1790829000000,
+            "remind_updated_at_ms": 1790812800000
+          }
+        ]
+      },
+      "expected": {
+        "records": [
+          {
+            "id": "sj-remind",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_date": "2026-10-05",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj",
+            "due_at": "2026-10-09",
+            "due_updated_at_ms": 1790812800000,
+            "remind_at": "2026-10-01T03:30:00.000Z",
+            "remind_at_ms": 1790829000000,
+            "remind_updated_at_ms": 1790812800000
+          }
+        ],
+        "snooze_created": false,
+        "shared_field_writes": 0,
+        "shared_version_increments": 0,
+        "new_outbox_events": [],
+        "upload_requested": false,
+        "message": "提醒已更新",
+        "both_buttons_disabled": true
+      },
+      "requirements": [
+        "S1-23"
+      ],
+      "assertion": "旧通知的稍后/完成均核对 occurrence 与版本，已失效时不得改数据或排任务。"
+    },
+    {
+      "id": "S1-23-旧按钮失效-清空",
+      "input": "本地/S1-23-旧按钮失效-清空.json",
+      "expected_file": "期望/S1-23-旧按钮失效-清空.json",
+      "reader": "两端-v2本地",
+      "precondition": {
+        "records": [
+          {
+            "id": "sj-remind",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_date": "2026-10-05",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj",
+            "due_at": "2026-10-09",
+            "due_updated_at_ms": 1790812800000,
+            "remind_at": null,
+            "remind_at_ms": null,
+            "remind_updated_at_ms": 1790812800000
+          }
+        ]
+      },
+      "expected": {
+        "records": [
+          {
+            "id": "sj-remind",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_date": "2026-10-05",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj",
+            "due_at": "2026-10-09",
+            "due_updated_at_ms": 1790812800000,
+            "remind_at": null,
+            "remind_at_ms": null,
+            "remind_updated_at_ms": 1790812800000
+          }
+        ],
+        "snooze_created": false,
+        "shared_field_writes": 0,
+        "shared_version_increments": 0,
+        "new_outbox_events": [],
+        "upload_requested": false,
+        "message": "提醒已更新",
+        "both_buttons_disabled": true
+      },
+      "requirements": [
+        "S1-23"
+      ],
+      "assertion": "旧通知的稍后/完成均核对 occurrence 与版本，已失效时不得改数据或排任务。"
+    },
+    {
+      "id": "S1-23-旧按钮失效-DONE",
+      "input": "本地/S1-23-旧按钮失效-DONE.json",
+      "expected_file": "期望/S1-23-旧按钮失效-DONE.json",
+      "reader": "两端-v2本地",
+      "precondition": {
+        "records": [
+          {
+            "id": "sj-remind",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "DONE",
+            "domain": "daily",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_date": "2026-10-05",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj",
+            "due_at": "2026-10-09",
+            "due_updated_at_ms": 1790812800000,
+            "remind_at": "2026-10-01T03:30:00.000Z",
+            "remind_at_ms": 1790825400000,
+            "remind_updated_at_ms": 1790812800000
+          }
+        ]
+      },
+      "expected": {
+        "records": [
+          {
+            "id": "sj-remind",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "DONE",
+            "domain": "daily",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_date": "2026-10-05",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj",
+            "due_at": "2026-10-09",
+            "due_updated_at_ms": 1790812800000,
+            "remind_at": "2026-10-01T03:30:00.000Z",
+            "remind_at_ms": 1790825400000,
+            "remind_updated_at_ms": 1790812800000
+          }
+        ],
+        "snooze_created": false,
+        "shared_field_writes": 0,
+        "shared_version_increments": 0,
+        "new_outbox_events": [],
+        "upload_requested": false,
+        "message": "提醒已更新",
+        "both_buttons_disabled": true
+      },
+      "requirements": [
+        "S1-23"
+      ],
+      "assertion": "旧通知的稍后/完成均核对 occurrence 与版本，已失效时不得改数据或排任务。"
+    },
+    {
+      "id": "S1-23-旧按钮失效-删除",
+      "input": "本地/S1-23-旧按钮失效-删除.json",
+      "expected_file": "期望/S1-23-旧按钮失效-删除.json",
+      "reader": "两端-v2本地",
+      "precondition": {
+        "records": [
+          {
+            "id": "sj-remind",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_date": "2026-10-05",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj",
+            "due_at": "2026-10-09",
+            "due_updated_at_ms": 1790812800000,
+            "remind_at": "2026-10-01T03:30:00.000Z",
+            "remind_at_ms": 1790825400000,
+            "remind_updated_at_ms": 1790812800000,
+            "deleted": true
+          }
+        ]
+      },
+      "expected": {
+        "records": [
+          {
+            "id": "sj-remind",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_date": "2026-10-05",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj",
+            "due_at": "2026-10-09",
+            "due_updated_at_ms": 1790812800000,
+            "remind_at": "2026-10-01T03:30:00.000Z",
+            "remind_at_ms": 1790825400000,
+            "remind_updated_at_ms": 1790812800000,
+            "deleted": true
+          }
+        ],
+        "snooze_created": false,
+        "shared_field_writes": 0,
+        "shared_version_increments": 0,
+        "new_outbox_events": [],
+        "upload_requested": false,
+        "message": "提醒已更新",
+        "both_buttons_disabled": true
+      },
+      "requirements": [
+        "S1-23"
+      ],
+      "assertion": "旧通知的稍后/完成均核对 occurrence 与版本，已失效时不得改数据或排任务。"
+    },
+    {
+      "id": "S1-23-旧按钮失效-同刻新版本",
+      "input": "本地/S1-23-旧按钮失效-同刻新版本.json",
+      "expected_file": "期望/S1-23-旧按钮失效-同刻新版本.json",
+      "reader": "两端-v2本地",
+      "precondition": {
+        "records": [
+          {
+            "id": "sj-remind",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_date": "2026-10-05",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj",
+            "due_at": "2026-10-09",
+            "due_updated_at_ms": 1790812800000,
+            "remind_at": "2026-10-01T03:30:00.000Z",
+            "remind_at_ms": 1790825400000,
+            "remind_updated_at_ms": 1790812800001
+          }
+        ]
+      },
+      "expected": {
+        "records": [
+          {
+            "id": "sj-remind",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "domain": "daily",
+            "domain_updated_at_ms": 1790812800000,
+            "domain_updated_by": "sj",
+            "my_day_date": "2026-10-05",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj",
+            "due_at": "2026-10-09",
+            "due_updated_at_ms": 1790812800000,
+            "remind_at": "2026-10-01T03:30:00.000Z",
+            "remind_at_ms": 1790825400000,
+            "remind_updated_at_ms": 1790812800001
+          }
+        ],
+        "snooze_created": false,
+        "shared_field_writes": 0,
+        "shared_version_increments": 0,
+        "new_outbox_events": [],
+        "upload_requested": false,
+        "message": "提醒已更新",
+        "both_buttons_disabled": true
+      },
+      "requirements": [
+        "S1-23"
+      ],
+      "assertion": "旧通知的稍后/完成均核对 occurrence 与版本，已失效时不得改数据或排任务。"
+    },
+    {
+      "id": "S1-24-暂停批1.1投影",
+      "input": "本地/S1-24-暂停批1.1投影.json",
+      "expected_file": "期望/S1-24-暂停批1.1投影.json",
+      "reader": "新电脑-v2本地",
+      "precondition": {
+        "session": {
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-golden"
+        },
+        "paused_delivery": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-paused-mixed",
+          "events": [
+            {
+              "event_id": "pce-paused-remind",
+              "event": "remind",
+              "item_id": "sj-remind",
+              "payload": {
+                "remind_at": "2026-10-01T03:30:00.000Z",
+                "remind_at_ms": 1790825400000,
+                "remind_updated_at": "2026-10-01T00:00:00.000Z",
+                "remind_updated_at_ms": 1790812800000
+              }
+            },
+            {
+              "event_id": "pce-paused-plan",
+              "event": "my_day",
+              "item_id": "sj-v2",
+              "payload": {
+                "my_day_date": "2026-10-06",
+                "my_day_updated_at_ms": 1790812800000,
+                "my_day_updated_by": "pc"
+              }
+            }
+          ]
+        },
+        "forced_1_1": true
+      },
+      "expected": {
+        "original_paused_delivery": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-paused-mixed",
+          "events": [
+            {
+              "event_id": "pce-paused-remind",
+              "event": "remind",
+              "item_id": "sj-remind",
+              "payload": {
+                "remind_at": "2026-10-01T03:30:00.000Z",
+                "remind_at_ms": 1790825400000,
+                "remind_updated_at": "2026-10-01T00:00:00.000Z",
+                "remind_updated_at_ms": 1790812800000
+              }
+            },
+            {
+              "event_id": "pce-paused-plan",
+              "event": "my_day",
+              "item_id": "sj-v2",
+              "payload": {
+                "my_day_date": "2026-10-06",
+                "my_day_updated_at_ms": 1790812800000,
+                "my_day_updated_by": "pc"
+              }
+            }
+          ]
+        },
+        "projected_downlink": {
+          "schema_version": "1.0",
+          "protocol_version": "1.1",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": false,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "delivery_id": "pcd-legacy-projection",
+          "events": [
+            {
+              "event": "remind",
+              "item_id": "sj-remind",
+              "payload": {
+                "remind_at": "2026-10-01T03:30:00.000Z",
+                "remind_at_ms": 1790825400000,
+                "remind_updated_at": "2026-10-01T00:00:00.000Z",
+                "remind_updated_at_ms": 1790812800000
+              }
+            }
+          ]
+        },
+        "source_event_mapping": [
+          {
+            "projected_event_index": 0,
+            "source_event_id": "pce-paused-remind"
+          }
+        ],
+        "paused_new_field_event_ids": [
+          "pce-paused-plan"
+        ],
+        "source_v2_outbox_settled": false
+      },
+      "requirements": [
+        "S1-24"
+      ],
+      "assertion": "新 delivery 投影原七事件并保留映射；旧批与新字段不因旧 ACK 结清。"
+    },
+    {
+      "id": "S1-24-恢复原event_id",
+      "input": "本地/S1-24-恢复原event_id.json",
+      "expected_file": "期望/S1-24-恢复原event_id.json",
+      "reader": "两端-v2本地",
+      "precondition": {
+        "paused_delivery": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-paused-mixed",
+          "events": [
+            {
+              "event_id": "pce-paused-remind",
+              "event": "remind",
+              "item_id": "sj-remind",
+              "payload": {
+                "remind_at": "2026-10-01T03:30:00.000Z",
+                "remind_at_ms": 1790825400000,
+                "remind_updated_at": "2026-10-01T00:00:00.000Z",
+                "remind_updated_at_ms": 1790812800000
+              }
+            },
+            {
+              "event_id": "pce-paused-plan",
+              "event": "my_day",
+              "item_id": "sj-v2",
+              "payload": {
+                "my_day_date": "2026-10-06",
+                "my_day_updated_at_ms": 1790812800000,
+                "my_day_updated_by": "pc"
+              }
+            }
+          ]
+        },
+        "event_ledger": [
+          {
+            "event_id": "pce-paused-remind",
+            "event": "remind",
+            "item_id": "sj-remind",
+            "payload": {
+              "remind_at": "2026-10-01T03:30:00.000Z",
+              "remind_at_ms": 1790825400000,
+              "remind_updated_at": "2026-10-01T00:00:00.000Z",
+              "remind_updated_at_ms": 1790812800000
+            },
+            "outcome": "APPLIED"
+          }
+        ],
+        "session": {
+          "sync_session_id": "p4-session-restored",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "state": "ACTIVE",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "accepted_offer_id": "p4-session-restored"
+        },
+        "first_matching_v2_uplink_processed": true
+      },
+      "expected": {
+        "next_downlink": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-restored",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-restored",
+          "events": [
+            {
+              "event_id": "pce-paused-remind",
+              "event": "remind",
+              "item_id": "sj-remind",
+              "payload": {
+                "remind_at": "2026-10-01T03:30:00.000Z",
+                "remind_at_ms": 1790825400000,
+                "remind_updated_at": "2026-10-01T00:00:00.000Z",
+                "remind_updated_at_ms": 1790812800000
+              }
+            },
+            {
+              "event_id": "pce-paused-plan",
+              "event": "my_day",
+              "item_id": "sj-v2",
+              "payload": {
+                "my_day_date": "2026-10-06",
+                "my_day_updated_at_ms": 1790812800000,
+                "my_day_updated_by": "pc"
+              }
+            }
+          ]
+        },
+        "original_event_ids_preserved": true,
+        "original_paused_delivery": {
+          "schema_version": "2.0",
+          "protocol_version": "2.0",
+          "capabilities": {
+            "canonical_three_types": true,
+            "canonical_three_statuses": true,
+            "field_presence": true,
+            "tombstones": true,
+            "downlink_ack_v1": true,
+            "item_pool_v2": true,
+            "delivery_receipt_v2": true,
+            "domain_v1": true,
+            "my_day_date_v1": true
+          },
+          "generated_at": "2026-10-01T00:01:00.000Z",
+          "sync_session_id": "p4-session-golden",
+          "features": [
+            "domain_v1",
+            "my_day_date_v1"
+          ],
+          "delivery_id": "pcd-paused-mixed",
+          "events": [
+            {
+              "event_id": "pce-paused-remind",
+              "event": "remind",
+              "item_id": "sj-remind",
+              "payload": {
+                "remind_at": "2026-10-01T03:30:00.000Z",
+                "remind_at_ms": 1790825400000,
+                "remind_updated_at": "2026-10-01T00:00:00.000Z",
+                "remind_updated_at_ms": 1790812800000
+              }
+            },
+            {
+              "event_id": "pce-paused-plan",
+              "event": "my_day",
+              "item_id": "sj-v2",
+              "payload": {
+                "my_day_date": "2026-10-06",
+                "my_day_updated_at_ms": 1790812800000,
+                "my_day_updated_by": "pc"
+              }
+            }
+          ]
+        },
+        "receiver_replay_uses_ledger": true,
+        "original_payloads_unchanged": true
+      },
+      "requirements": [
+        "S1-24",
+        "M2"
+      ],
+      "assertion": "恢复新会话与新 delivery，原 event_id/payload 保留；已完成事件靠账本幂等。"
+    },
+    {
+      "id": "S1-13-发起端计算一次",
+      "input": "本地/S1-13-发起端计算一次.json",
+      "expected_file": "期望/S1-13-发起端计算一次.json",
+      "reader": "两端-v2本地",
+      "precondition": {
+        "records": [
+          {
+            "id": "sj-plan-origin",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "my_day_date": "2026-10-03",
+            "my_day_updated_at_ms": 1790812799999,
+            "my_day_updated_by": "sj",
+            "remind_at": "2026-10-03T03:30:00.000Z",
+            "remind_at_ms": 1790998200000,
+            "remind_updated_at_ms": 1790812799999,
+            "due_at": "2026-10-09",
+            "due_updated_at_ms": 1790812799999
+          }
+        ]
+      },
+      "expected": {
+        "records": [
+          {
+            "id": "sj-plan-origin",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "my_day_date": "2026-10-06",
+            "my_day_updated_at_ms": 1790812800000,
+            "my_day_updated_by": "sj",
+            "remind_at": "2026-10-06T03:30:00.000Z",
+            "remind_at_ms": 1791257400000,
+            "remind_updated_at_ms": 1790812800000,
+            "due_at": "2026-10-09",
+            "due_updated_at_ms": 1790812799999
+          }
+        ],
+        "remind_recalculation_calls": 1,
+        "independent_versions_written": [
+          "my_day",
+          "remind"
+        ],
+        "due_unchanged": true,
+        "shared_changes_one_transaction": true
+      },
+      "requirements": [
+        "S1-13"
+      ],
+      "assertion": "仅发起设备把原安排日上的提醒按相同业务钟点挪一次，两项独立版本同事务写入；截止日不变。"
+    },
+    {
+      "id": "S1-12-时钟倒退独立铸戳",
+      "input": "本地/S1-12-时钟倒退独立铸戳.json",
+      "expected_file": "期望/S1-12-时钟倒退独立铸戳.json",
+      "reader": "新手机-v2本地",
+      "precondition": {
+        "records": [
+          {
+            "id": "sj-clock",
+            "domain": "daily",
+            "domain_updated_at_ms": 1790812800500,
+            "domain_updated_by": "pc",
+            "my_day_date": "2026-10-05",
+            "my_day_updated_at_ms": 1790812800200,
+            "my_day_updated_by": "pc"
+          }
+        ]
+      },
+      "expected": {
+        "records": [
+          {
+            "id": "sj-clock",
+            "domain": "daily",
+            "domain_updated_at_ms": 1790812800500,
+            "domain_updated_by": "pc",
+            "my_day_date": "2026-10-06",
+            "my_day_updated_at_ms": 1790812800201,
+            "my_day_updated_by": "sj"
+          }
+        ],
+        "new_field_version": 1790812800201,
+        "other_field_version_unchanged": true,
+        "shared_global_updated_at_unchanged": true
+      },
+      "requirements": [
+        "S1-12"
+      ],
+      "assertion": "时钟倒退时仅取本字段已知版本+1，既不回退到 now，也不借更高的 domain 版本。"
     }
   ]
 }

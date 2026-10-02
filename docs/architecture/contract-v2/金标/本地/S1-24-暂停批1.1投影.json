@@ -1,0 +1,7 @@
+{
+  "kind": "local_action",
+  "action": {
+    "op": "project_paused_delivery_to_1_1",
+    "new_delivery_id": "pcd-legacy-projection"
+  }
+}

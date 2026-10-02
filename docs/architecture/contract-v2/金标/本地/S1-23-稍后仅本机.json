@@ -1,0 +1,13 @@
+{
+  "kind": "local_action",
+  "action": {
+    "op": "snooze",
+    "item_id": "sj-remind",
+    "click_at_ms": 1790825400000,
+    "notification_occurrence": {
+      "item_id": "sj-remind",
+      "remind_at_ms": 1790825400000,
+      "remind_updated_at_ms": 1790812800000
+    }
+  }
+}
