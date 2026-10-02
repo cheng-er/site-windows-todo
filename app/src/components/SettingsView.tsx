@@ -70,6 +70,7 @@ function Toggle({ on, onChange, label, disabled = false }: {
 }
 
 export interface SyncSettingsView {
+  forceLegacy11?: boolean
   enabled: boolean
   baseUrl: string
   dir: string
@@ -88,7 +89,7 @@ import type { Template } from '../types'
 import type { ThemePref } from '../lib/theme'
 import type { RemoteStatusView } from '../lib/remote-ui'
 import type { ReminderSettingsView } from '../lib/queries'
-import { formatBacklog } from '../lib/sync-ui'
+import { formatBacklog, syncRejectionReason, syncEvidence } from '../lib/sync-ui'
 import type { AppClient } from '@core/client.ts'
 import { captureShortcutProblem } from '@core/types.ts'
 import { comboFromKey } from '../capture/logic'
@@ -98,6 +99,10 @@ declare const __APP_VERSION__: string
 const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '开发中'
 
 export interface SyncStatusView {
+  protocol?: { protocolState: string; pausedCount: number;
+    paused?: { deliveryId:string; reason:string; events:number }[];
+    rejections: { item_id: string; field: string | null; reason: string; evidence: string }[];
+    conflicts: { item_id: string; field: string; evidence: string }[] }
   running: boolean
   lastSummary: string
   lastOutcome: string
@@ -252,6 +257,28 @@ export function SettingsView({
               onChange={v => onSyncConfigure({ dryRunOnly: v })}
               label="暂不向手机发送改动" />
           </Row>
+
+          <Row label="强制使用旧协议 1.1" hint="归属和安排日保留在本机；新版待确认改动会暂停，关闭后重新协商">
+            <Toggle on={sync?.forceLegacy11 ?? false} disabled={!sync || syncStatus?.running === true}
+              onChange={v => onSyncConfigure({ forceLegacy11: v })} label="强制使用旧协议 1.1" />
+          </Row>
+          {syncStatus?.protocol && <>
+            <Row label="同步协议" hint={syncStatus.protocol.pausedCount ? `已暂停 ${syncStatus.protocol.pausedCount} 批，等待恢复新版协议` : undefined}>
+              <span className="set-value">{syncStatus.protocol.pausedCount ? '已暂停'
+                : sync?.forceLegacy11 ? '旧协议 1.1' : syncStatus.protocol.protocolState === 'ACTIVE' ? '新版协议 2.0'
+                : syncStatus.protocol.protocolState === 'INACTIVE' ? '等待对端升级'
+                : '正在协商'}</span>
+            </Row>
+            {syncStatus.protocol.paused?.map(p => <Row key={p.deliveryId} label="暂停的改动"
+              hint={p.reason === 'FORCED_LEGACY_1_1' ? '已强制旧协议，关闭开关后重新协商'
+                : p.reason === 'LOCAL_CAPABILITY_CHANGED' ? '本机同步能力变动，等待重新协商'
+                  : p.reason === 'USER_ABANDONED_DELIVERY' ? '已人工暂停，等待重新协商'
+                    : '对端同步能力变动，等待重新协商'}><span className="set-value">{p.events} 条未完成</span></Row>)}
+            {syncStatus.protocol.rejections.map((r,i) => <Row key={`reject-${i}`} label="这条没采用" danger
+              hint={`${r.item_id}：${syncRejectionReason(r.reason)}；${syncEvidence(r.evidence,r.field)}`}><span className="set-value">需查看</span></Row>)}
+            {syncStatus.protocol.conflicts.map((r,i) => <Row key={`conflict-${i}`} label="两端同时改过" hint={`${r.item_id}，原值已保留；${syncEvidence(r.evidence,r.field)}`}>
+              <span className="set-value">需检查</span></Row>)}
+          </>}
 
           <Row label="现在同步一次"
             hint={dryRunOnly

@@ -1,0 +1,7 @@
+{
+  "outcome": "PARTIAL",
+  "reason": "ACK_GENERATION_MISMATCH",
+  "pending_unchanged": true,
+  "outbox_unchanged": true,
+  "settled_delivery_ids": []
+}

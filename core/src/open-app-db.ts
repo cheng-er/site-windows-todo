@@ -13,18 +13,20 @@ import { openDb, type Db } from './db.ts'
  * **两处必须一起改**：新库在下面 `if (!hasItems)` 分支里不读 meta、直接返回这个常量，
  * 只改一处的话会出现「第一次能开、第二次拒开」。`backup.ts` 的备份校验也引用它。
  *
- * v2（P1 批次 2）：items 加 `domain` 列。v1 库用 `npm run db:migrate` 迁移，见 `core/migrate/v1-to-v2.ts`。 */
-export const EXPECTED_SCHEMA_VERSION = 2
+ * v2（P1 批次 2）增加归属；v3（P4-2）增加独立字段版本和同步账本。两步迁移各自冻结。 */
+export const EXPECTED_SCHEMA_VERSION = 3
 
-/** 拒开时给人看的提示。v1 → v2 有现成的迁移命令，其余版本没有。 */
+/** 拒开时给人看的提示。旧库只允许显式、有备份的逐级迁移。 */
 function refuseMessage(path: string, found: number): string {
   const head = `数据库 schema 版本是 ${found}，本版程序期望 ${EXPECTED_SCHEMA_VERSION}。不自动迁移——`
-  if (found === 1 && EXPECTED_SCHEMA_VERSION === 2) {
+  if (found === 1) {
     return head +
       '请先完全退出工程记录（包括托盘图标），在项目目录用迁移命令升级（命令会先自动备份）。' +
       `先用 --dry-run 试一遍：npm run db:migrate -- "${path}" --dry-run ；` +
-      `试运行报告无误后再正式迁移：npm run db:migrate -- "${path}"`
+      `试运行报告无误后再正式迁移：npm run db:migrate -- "${path}"；` +
+      `然后运行 npm run db:migrate:v3 -- "${path}" "${path}.before-v3.db" 升到本版。`
   }
+  if (found === 2) return head + `请完全退出工程记录后运行 npm run db:migrate:v3 -- "${path}" "${path}.before-v3.db"；第二个路径必须不存在，命令先备份再迁移。`
   return head +
     `迁移命令 npm run db:migrate 只支持 v1 → v2，处理不了 v${found}。` +
     '请保留原文件、不要手工改动；如果是更新版本的程序建的库，请换用对应版本的程序打开。'

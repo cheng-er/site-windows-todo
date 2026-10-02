@@ -165,12 +165,12 @@ describe('items.setDomain：工程 / 日常', () => {
       (e: { code?: string }) => e.code === 'NO_CHANGE')
   })
 
-  it('归属是纯本地字段：切归属不进发件箱', () => {
+  it('归属独立事件进入发件箱，1.1 导出仍门控', () => {
     const h = env()
     const id = itemOf(h.rpc.dispatch('items.create', { type: 'WORK_TASK', text: 'x' })).id
     const before = countRows(h.db, 'sync_outbox')
     h.rpc.dispatch('items.setDomain', { id, domain: 'daily' })
-    assert.equal(countRows(h.db, 'sync_outbox'), before)
+    assert.equal(countRows(h.db, 'sync_outbox'), before + 1)
   })
 })
 

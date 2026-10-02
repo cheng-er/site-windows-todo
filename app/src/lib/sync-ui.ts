@@ -10,6 +10,27 @@ import { useCallback, useEffect, useState } from 'react'
 import type { AppClient } from '@core/client.ts'
 import { ClientError } from '@core/client.ts'
 import type { SyncSettingsView, SyncStatusView } from '../components/SettingsView'
+export function syncRejectionReason(reason: string): string {
+  const labels: Record<string,string> = { ISSUE_MUST_BE_WORK: '问题只能归工程', VERSION_COLLISION: '同一版本出现了不同值',
+    TARGET_MISSING: '目标事项不存在', TARGET_DELETED: '目标事项已删除', TARGET_ARCHIVED: '目标事项已归档',
+    TARGET_CLOSED: '目标事项已闭环', TYPE_NOT_SCHEDULABLE: '记录不能设置截止或提醒', TYPE_CONFLICT: '事项类型冲突',
+    INVALID_LEGACY_MY_DAY_DATE: '旧安排日期无效，请修正' }
+  return labels[reason] ?? reason
+}
+
+export function syncEvidence(evidence: string, field: string | null): string {
+  const value = (entry: Record<string, unknown> | undefined): string | null => {
+    if (!entry) return null
+    const raw = Object.hasOwn(entry,'value') ? entry.value : entry[field === 'my_day' ? 'my_day_date' : field ?? '']
+    return raw === undefined ? null : raw === null ? '已清空' : raw === 'work' ? '工程' : raw === 'daily' ? '日常' : String(raw)
+  }
+  try {
+    const e = JSON.parse(evidence)
+    return [[ '本机原值', value(e.local) ], [ '对端提交', value(e.incoming) ], [ '采用值', value(e.adopted) ],
+      [ '被拒内容', value(e.event?.payload) ], [ '迁移原值', e.original_value ]]
+      .filter(([,v]) => v !== null && v !== undefined).map(([label,v]) => `${label}：${v}`).join('；')
+  } catch { return '证据无法读取，请保留数据并检查' }
+}
 
 /** 卡住面板上的积压文案。不可信时不许把「我不知道」显示成 0。 */
 export function formatBacklog(stuck: { backlog: number; backlogTrusted?: boolean }): string {
@@ -51,7 +72,10 @@ export function useSyncUi(client: AppClient, toast: (m: string) => void): SyncUi
 
   const configure = useCallback((patch: Record<string, unknown>) => {
     void client.mutate<SyncSettingsView>('sync.configure', patch)
-      .then(setSettings)
+      .then(s => {
+        setSettings(s)
+        void client.request<SyncStatusView>('sync.status', {}).then(setStatus).catch(() => {})
+      })
       .catch((e: unknown) => toast(e instanceof ClientError ? e.message : '保存同步设置失败'))
   }, [client, toast])
 

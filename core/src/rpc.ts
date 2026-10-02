@@ -630,6 +630,7 @@ export const METHODS: Record<string, MethodDef> = {
       intervalMinutes: optional(int({ min: 0, max: 1440 })),
       /** 写闸。关掉它是切换日的显式动作，理由见 `main/src/sync-settings.ts`。 */
       dryRunOnly: optional(bool()),
+      forceLegacy11: optional(bool()),
     }),
     run: (svc, p: Record<string, unknown>) => {
       if (!svc.sync) throw new RpcError('INTERNAL', '同步未接入')

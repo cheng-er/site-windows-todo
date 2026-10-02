@@ -1,0 +1,12 @@
+{
+  "kind": "local_action",
+  "action": {
+    "op": "apply_downlink",
+    "input_ref": "下行-05-v2新事件.json",
+    "inject_failure": {
+      "event_index": 1,
+      "stage": "business_transaction",
+      "failure": "database_write_error"
+    }
+  }
+}

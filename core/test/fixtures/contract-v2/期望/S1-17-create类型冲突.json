@@ -1,0 +1,34 @@
+{
+  "outcome": "PARTIAL",
+  "records": [
+    {
+      "id": "sj-existing",
+      "canonical_type": "WORK_TASK",
+      "canonical_status": "OPEN",
+      "domain": "work",
+      "my_day_date": "2026-10-03",
+      "domain_updated_at_ms": 1790812799999,
+      "domain_updated_by": "sj",
+      "my_day_updated_at_ms": 1790812799999,
+      "my_day_updated_by": "sj",
+      "text": "手机新正文",
+      "updated_at_ms": 1790812800100
+    }
+  ],
+  "business_writes": 0,
+  "acked_delivery_id": "pcd-create-type-conflict",
+  "delivery_receipt": {
+    "delivery_id": "pcd-create-type-conflict",
+    "sync_session_id": "p4-session-golden",
+    "results": [
+      {
+        "event_index": 0,
+        "event_id": "pce-create-type-conflict",
+        "item_id": "sj-existing",
+        "event": "create",
+        "outcome": "REJECTED",
+        "reason": "TYPE_CONFLICT"
+      }
+    ]
+  }
+}

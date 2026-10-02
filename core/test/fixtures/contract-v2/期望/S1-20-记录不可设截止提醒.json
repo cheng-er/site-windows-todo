@@ -1,0 +1,28 @@
+{
+  "outcome": "PARTIAL",
+  "business_writes": 0,
+  "records_unchanged": true,
+  "acked_delivery_id": "pcd-note-unschedulable",
+  "delivery_receipt": {
+    "delivery_id": "pcd-note-unschedulable",
+    "sync_session_id": "p4-session-golden",
+    "results": [
+      {
+        "event_index": 0,
+        "event_id": "pce-note-due",
+        "item_id": "sj-note",
+        "event": "due",
+        "outcome": "REJECTED",
+        "reason": "TYPE_NOT_SCHEDULABLE"
+      },
+      {
+        "event_index": 1,
+        "event_id": "pce-note-remind",
+        "item_id": "sj-note",
+        "event": "remind",
+        "outcome": "REJECTED",
+        "reason": "TYPE_NOT_SCHEDULABLE"
+      }
+    ]
+  }
+}

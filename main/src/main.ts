@@ -498,8 +498,11 @@ function openDatabase(): BootResult {
         settings: () => toView(loadSettings(db), writeGateLock(db), hasPasswordCipher(db)),
         configure: (patch) => {
           const cur = loadSettings(db)
+          if (typeof patch['forceLegacy11'] === 'boolean' && patch['forceLegacy11'] !== cur.forceLegacy11 && sync.status.running)
+            throw new Error('同步正在进行，结束后才能切换协议')
           const next: SyncSettings = {
             ...cur,
+            ...(typeof patch['forceLegacy11'] === 'boolean' ? { forceLegacy11: patch['forceLegacy11'] } : {}),
             ...(typeof patch['enabled'] === 'boolean' ? { enabled: patch['enabled'] } : {}),
             ...(typeof patch['baseUrl'] === 'string' ? { baseUrl: patch['baseUrl'] } : {}),
             ...(typeof patch['dir'] === 'string' ? { dir: patch['dir'] } : {}),

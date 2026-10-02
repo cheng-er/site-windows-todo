@@ -70,7 +70,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, s
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { EXPECTED_SCHEMA_VERSION } from '../src/open-app-db.ts'
+// 迁移永久冻结在本地 schema 2，不能随应用版本前进。
+const EXPECTED_SCHEMA_VERSION = 2
 
 export const FROM_VERSION = '1'
 export const TO_VERSION = '2'
@@ -98,7 +99,7 @@ export const EXIT = { OK: 0, REFUSED: 1, USAGE: 2, ROLLED_BACK: 3, VERIFY_FAILED
 /** SQLite 放在库旁边的三个伴随文件。存在任何一个，就不用 SQLite 打开原库。 */
 export const SIDECAR_SUFFIXES = ['-wal', '-shm', '-journal'] as const
 
-const INIT_SQL_PATH = fileURLToPath(new URL('../schema/001-init.sql', import.meta.url))
+const INIT_SQL_PATH = fileURLToPath(new URL('../schema/002-frozen-v2.sql', import.meta.url))
 
 export type Outcome = 'migrated' | 'dry-run-ok' | 'already-v2' | 'refused' | 'rolled-back' | 'verify-failed'
 

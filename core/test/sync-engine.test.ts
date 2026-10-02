@@ -279,3 +279,208 @@ describe('dry-run：**绝不写云盘**', () => {
     assert.equal(countRows(h.db, 'items'), 1)
   })
 })
+import { v2Harness, snapshot, compatible } from './v2-harness.ts'
+import { readSession, ownCapabilities, canonical, FORCE_LEGACY_KEY } from '../src/sync/v2-protocol.ts'
+import { readPendingDownlink } from '../src/sync/pending.ts'
+import { configureForceLegacy, visibleV2, storeV2Pending } from '../src/sync/v2-storage.ts'
+import { openDb } from '../src/db.ts'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const v2RetryItem=(id:string)=>({id,canonical_type:'WORK_TASK',canonical_status:'OPEN',business_date:'2026-10-01',text:'不重复',domain:'daily',domain_updated_at_ms:1790812800000,domain_updated_by:'sj'})
+
+describe('P4-2 v2 运行时状态机与故障注入（内存假远端）', () => {
+  test('无上行/无事件也 PUT OFFER；ACCEPT 同 ID 激活；首份 v2 上行之前不发业务', async () => {
+    const h=v2Harness(false)
+    const offer=await h.run()
+    assert.equal(offer.pushed,true)
+    const offerId=offer.downlink!.envelope.v2_offer!.offer_id
+    assert.deepEqual(offer.downlink!.envelope.events,[])
+    assert.equal(readSession(h.db).state,'OFFER_SAVED')
+    h.setRaw(compatible({v2_accept:{offer_id:offerId,features:['domain_v1','my_day_date_v1']}}))
+    const accept=await h.run()
+    assert.equal(accept.downlink?.envelope.sync_session_id,offerId)
+    assert.equal(readSession(h.db).state,'ACTIVE_WAIT_UPLINK')
+    assert.deepEqual(accept.downlink?.envelope.events,[])
+    h.svc.create({type:'WORK_TASK',text:'激活之前待发'})
+    assert.equal(readPendingDownlink(h.db),null)
+    h.setRaw(snapshot('first-v2',offerId))
+    const active=await h.run()
+    assert.equal(readSession(h.db).state,'ACTIVE')
+    assert.equal(active.downlink?.envelope.schema_version,'2.0')
+    assert.ok(active.downlink?.envelope.events.some(e=>e.event==='create'))
+    h.db.close()
+  })
+  for(const fault of ['网络失败','半截 JSON','信封畸形'] as const) test(`S1-26 ${fault}不当作能力撤回，会话/pending/字段保持`,async()=>{
+    const h=v2Harness()
+    h.svc.create({type:'WORK_TASK',text:'保留'})
+    await h.run()
+    const beforeFault=canonical({session:readSession(h.db),pending:readPendingDownlink(h.db),rows:h.db.all('SELECT * FROM items'),outbox:h.db.all('SELECT * FROM sync_outbox')})
+    const count=h.puts.length
+    if(fault==='网络失败')h.failGet(new Error('离线'))
+    else if(fault==='半截 JSON')h.setRaw('{"schema_version":"1.0","items":[')
+    else h.setRaw(compatible({items:'坏数组',capabilities:null}))
+    const r=await h.run()
+    assert.equal(r.outcome,'FAILURE')
+    assert.equal(h.puts.length,count)
+    assert.equal(canonical({session:readSession(h.db),pending:readPendingDownlink(h.db),rows:h.db.all('SELECT * FROM items'),outbox:h.db.all('SELECT * FROM sync_outbox')}),beforeFault)
+    h.db.close()
+  })
+  test('PUT 失败持久保留原批；重启式重跑逐字重投相同 event_id/payload',async()=>{
+    const h=v2Harness();h.svc.create({type:'WORK_TASK',text:'一次'})
+    h.failPut(new Error('网络失败'))
+    assert.equal((await h.run()).outcome,'FAILURE')
+    const p=readPendingDownlink(h.db)!
+    h.svc.patch(h.svc.list()[0]!.id,{text:'以后再发'})
+    h.failPut(null);await h.run()
+    assert.deepEqual(JSON.parse(h.puts.at(-1)!),p.envelope)
+    assert.equal(readPendingDownlink(h.db)?.deliveryId,p.deliveryId)
+    h.db.close()
+  })
+  test('S1-03 强制 1.1 开关重开库仍有效，不宣告 v2，暂停事件和值保留',async()=>{
+    const dir=mkdtempSync(join(tmpdir(),'p4-force-')),testPath=join(dir,'test.db')
+    let db=openDb(testPath);db.exec(readFileSync(new URL('../schema/001-init.sql',import.meta.url),'utf8'))
+    configureForceLegacy(db,true);db.close();db=openDb(testPath)
+    assert.equal(db.get<{v:string}>('SELECT v FROM meta WHERE k=?',FORCE_LEGACY_KEY)?.v,'true')
+    const puts:string[]=[]
+    const r=await runSync({db,dav:{writable:true,where:'内存',get:async()=>JSON.stringify(compatible()),put:async(_n,b)=>{puts.push(b)}},protocolV2:true,nowMs:()=>NOW,today:()=> '2026-10-01',makeDeliveryId:seqDeliveryId('forced')})
+    assert.equal(r.downlink?.envelope.schema_version,'1.0')
+    assert.equal(r.downlink?.envelope.capabilities.item_pool_v2,false)
+    assert.equal(r.downlink?.envelope.v2_offer,undefined)
+    db.close()
+  })
+  test('回退暂停 v2 批，裸旧 ACK 不能标送达；恢复换会话/delivery，原事件内容不变',async()=>{
+    const h=v2Harness();h.svc.create({type:'WORK_TASK',text:'重放'})
+    await h.run();const original=readPendingDownlink(h.db)!
+    h.setRaw(compatible({capabilities:{...ownCapabilities(),item_pool_v2:false},acked_delivery_id:original.deliveryId}))
+    const fallback=await h.run()
+    assert.equal(fallback.protocolState,'INACTIVE')
+    assert.ok(visibleV2(h.db).pausedCount)
+    for(const id of original.rowIds)assert.equal(h.db.get<{delivered:number}>('SELECT delivered FROM sync_outbox WHERE id=?',id)?.delivered,0)
+    h.setRaw(compatible());await h.run()
+    const next=readSession(h.db)
+    assert.notEqual(next.offerId,original.envelope.sync_session_id)
+    h.setRaw(compatible({v2_accept:{offer_id:next.offerId,features:next.offered}}));await h.run()
+    // 若原批有可投影旧事件，先按旧 ACK 结算副本。
+    const projected=readPendingDownlink(h.db)
+    if(projected?.version===1){h.setRaw(compatible({acked_delivery_id:projected.deliveryId,v2_accept:{offer_id:next.offerId,features:next.offered}}));await h.run()}
+    h.setRaw(snapshot('restored',readSession(h.db).offerId!));await h.run()
+    const resumed=readPendingDownlink(h.db)!
+    assert.notEqual(resumed.deliveryId,original.deliveryId)
+    assert.deepEqual(resumed.envelope.events,original.envelope.events)
+    for(const id of original.rowIds)assert.equal(h.db.get<{delivered:number}>('SELECT delivered FROM sync_outbox WHERE id=?',id)?.delivered,0)
+    h.db.close()
+  })
+  test('特性撤回须重新协商交集，不能在原会话修改 features',async()=>{
+    const h=v2Harness();const old=readSession(h.db).offerId
+    h.setRaw(compatible({capabilities:{...ownCapabilities(),my_day_date_v1:false}}))
+    await h.run();assert.equal(readSession(h.db).state,'INACTIVE')
+    await h.run();const next=readSession(h.db)
+    assert.notEqual(next.offerId,old)
+    h.setRaw(compatible({capabilities:{...ownCapabilities(),my_day_date_v1:false},v2_accept:{offer_id:next.offerId,features:['domain_v1']}}))
+    const r=await h.run()
+    assert.deepEqual(r.downlink?.envelope.features,['domain_v1'])
+    h.db.close()
+  })
+  test('S1-21 第二条数据库故障保留首条账本，不结算 ACK；重试只提交尚未完成条目',async()=>{
+    const h=v2Harness();const a=h.seed({id:'a'}),b=h.seed({id:'b'})
+    h.setRaw(snapshot('db-retry','session-original',{items:[v2RetryItem(a),v2RetryItem(b)]}))
+    let failed=true
+    const proxy={...h.db,run(sql:string,...args:Parameters<typeof h.db.run> extends [string,...infer P]?P:never){if(failed&&sql.startsWith('UPDATE items SET domain=')&&args.at(-1)==='b')throw new Error('注入写失败');return h.db.run(sql,...args)}}
+    const run=()=>runSync({db:proxy,dav:h.dav,protocolV2:true,nowMs:()=>NOW,today:()=> '2026-10-01',makeDeliveryId:seqDeliveryId('retry')})
+    const first=await run();assert.equal(first.outcome,'PARTIAL')
+    assert.equal(h.svc.get(a).domain,'daily');assert.equal(h.svc.get(b).domain,'work')
+    assert.equal(h.db.all('SELECT * FROM sync_v2_entries').length,1)
+    assert.equal(first.acknowledgedDeliveryId,null)
+    failed=false;const second=await run()
+    assert.notEqual(second.outcome,'FAILURE',second.errors.join(','))
+    assert.equal(h.svc.get(b).domain,'daily')
+    assert.equal(h.db.all('SELECT * FROM sync_v2_entries').length,2)
+    h.db.close()
+  })
+  test('完整逐条回执结算原批；任何身份/outcome/reason 错误均保留 pending',async()=>{
+    const h=v2Harness();h.svc.create({type:'WORK_TASK',text:'回执'})
+    await h.run();const p=readPendingDownlink(h.db)!
+    const good={delivery_id:p.deliveryId,sync_session_id:p.envelope.sync_session_id,results:p.envelope.events.map((e,i)=>({event_index:i,event_id:e.event_id,item_id:e.item_id,event:e.event,outcome:'APPLIED'}))}
+    for(const fault of [ {...good,results:[]}, {...good,sync_session_id:'wrong'}, {...good,results:good.results.map(r=>({...r,outcome:'NEW_OUTCOME'}))},
+      {...good,results:good.results.map(r=>({...r,outcome:'REJECTED',reason:'UNKNOWN_REASON'}))}, {...good,results:good.results.map(r=>({...r,event_id:'wrong'}))},
+      {...good,results:good.results.map(r=>({...r,field_results:{domain:'APPLIED'}}))},
+      {...good,results:good.results.map(r=>({...r,field_results:[{field:'domain',outcome:'REJECTED',reason:'UNKNOWN_REASON'}]}))},
+      {...good,results:good.results.map(r=>({...r,conflict_resolved:'true'}))} ]) {
+      h.setRaw(snapshot('snapshot-original','session-original',{acked_delivery_id:p.deliveryId,delivery_receipt:fault}))
+      const r=await h.run();assert.equal(r.outcome,'PARTIAL');assert.ok(readPendingDownlink(h.db))
+      for(const id of p.rowIds)assert.equal(h.db.get<{delivered:number}>('SELECT delivered FROM sync_outbox WHERE id=?',id)?.delivered,0)
+    }
+    h.setRaw(snapshot('snapshot-original','session-original',{acked_delivery_id:p.deliveryId,delivery_receipt:good}))
+    const r=await h.run();assert.equal(r.acknowledgedDeliveryId,p.deliveryId)
+    assert.equal(readPendingDownlink(h.db),null)
+    assert.equal(h.db.get<{settled:number}>('SELECT settled FROM sync_v2_deliveries WHERE delivery_id=?',p.deliveryId)?.settled,1)
+    h.db.close()
+  })
+  test('回执事务中途异常全部回滚，拒绝证据与 delivered 一起提交',async()=>{
+    const h=v2Harness();h.svc.create({type:'WORK_TASK',text:'原子'});await h.run()
+    const p=readPendingDownlink(h.db)!
+    const receipt={delivery_id:p.deliveryId,sync_session_id:p.envelope.sync_session_id,results:p.envelope.events.map((e,i)=>({event_index:i,event_id:e.event_id,item_id:e.item_id,event:e.event,outcome:'REJECTED',reason:'VERSION_COLLISION'}))}
+    h.setRaw(snapshot('snapshot-original','session-original',{acked_delivery_id:p.deliveryId,delivery_receipt:receipt}))
+    const proxy={...h.db,run(sql:string,...args:any[]){if(sql.startsWith('UPDATE sync_outbox SET delivered=1'))throw new Error('注入结算失败');return h.db.run(sql,...args)}}
+    const r=await runSync({db:proxy,dav:h.dav,protocolV2:true,nowMs:()=>NOW,today:()=> '2026-10-01',makeDeliveryId:seqDeliveryId('atomic')})
+    assert.equal(r.outcome,'FAILURE');assert.ok(readPendingDownlink(h.db));assert.equal(visibleV2(h.db).rejections.length,0)
+    h.db.close()
+  })
+  test('稳定 event_id 复用换内容预检整批拒绝，合法兄弟也不保存',()=>{
+    const h=v2Harness();h.svc.create({type:'WORK_TASK',text:'身份'});const id=h.svc.list()[0]!.id
+    const row=Number(h.db.all<{id:number}>('SELECT id FROM sync_outbox')[0]!.id)
+    const p={version:2 as const,deliveryId:'collision',rowIds:[row],createdAtMs:NOW,successfulPuts:0,lastPutAtMs:0,envelope:{schema_version:'2.0',protocol_version:'2.0',capabilities:ownCapabilities(),generated_at:'x',delivery_id:'collision',sync_session_id:'session-original',features:['domain_v1','my_day_date_v1'] as const,
+      events:[{event_id:'same',event:'domain' as const,item_id:id,payload:{domain:'daily'}},{event_id:'same',event:'domain' as const,item_id:id,payload:{domain:'work'}}]}}
+    assert.throws(()=>storeV2Pending(h.db,p as any),/EVENT_ID_COLLISION/)
+    assert.equal(h.db.all('SELECT * FROM sync_v2_events').length,0)
+    assert.equal(readPendingDownlink(h.db),null)
+    h.db.close()
+  })
+  test('同 snapshot_id 换内容，即使附完整 ACK 也整文件失败，所有账本/业务/pending 不变',async()=>{
+    const h=v2Harness();h.svc.create({type:'WORK_TASK',text:'绑定快照'});await h.run()
+    const p=readPendingDownlink(h.db)!
+    const beforeCollision=canonical(['items','sync_outbox','sync_v2_entries','sync_v2_rejections'].map(t=>h.db.all(`SELECT * FROM ${t}`)))
+    h.setRaw(snapshot('snapshot-original','session-original',{items:[v2RetryItem('tampered')],acked_delivery_id:p.deliveryId,
+      delivery_receipt:{delivery_id:p.deliveryId,sync_session_id:p.envelope.sync_session_id,results:p.envelope.events.map((e,i)=>({event_index:i,event_id:e.event_id,item_id:e.item_id,event:e.event,outcome:'APPLIED'}))}}))
+    const r=await h.run();assert.equal(r.outcome,'FAILURE');assert.ok(r.errors.some(e=>e.startsWith('SNAPSHOT_ID_COLLISION')))
+    assert.deepEqual(readPendingDownlink(h.db),p)
+    assert.equal(canonical(['items','sync_outbox','sync_v2_entries','sync_v2_rejections'].map(t=>h.db.all(`SELECT * FROM ${t}`))),beforeCollision)
+    h.db.close()
+  })
+  test('delivery_id 复用换事件数组，全部事件账本插入与 pending 修改回滚',async()=>{
+    const h=v2Harness();h.svc.create({type:'WORK_TASK',text:'批次身份'});await h.run()
+    const p=readPendingDownlink(h.db)!,eventLedger=canonical(h.db.all('SELECT * FROM sync_v2_events'))
+    const different={...p,envelope:{...p.envelope,events:p.envelope.events.map((e,i)=>({...e,event_id:'new-collision-'+i}))}}
+    assert.throws(()=>storeV2Pending(h.db,different),/DELIVERY_ID_COLLISION/)
+    assert.equal(canonical(h.db.all('SELECT * FROM sync_v2_events')),eventLedger)
+    assert.deepEqual(readPendingDownlink(h.db),p);h.db.close()
+  })
+  test('迟到的匹配 ACCEPT 内裸旧 ACK 不能结算 v2，也不能把 ACTIVE 降为 ACCEPT_SAVED',async()=>{
+    const h=v2Harness();h.svc.create({type:'WORK_TASK',text:'禁止错代结算'});await h.run()
+    const p=readPendingDownlink(h.db)!,session=readSession(h.db)
+    h.setRaw(compatible({acked_delivery_id:p.deliveryId,v2_accept:{offer_id:session.offerId,features:session.features}}))
+    const r=await h.run()
+    assert.equal(r.outcome,'PARTIAL');assert.ok(r.errors.includes('ACK_GENERATION_MISMATCH'))
+    assert.equal(readSession(h.db).state,'ACTIVE')
+    assert.equal(readPendingDownlink(h.db)?.deliveryId,p.deliveryId)
+    for(const id of p.rowIds)assert.equal(h.db.get<{delivered:number}>('SELECT delivered FROM sync_outbox WHERE id=?',id)?.delivered,0)
+    assert.deepEqual(JSON.parse(h.puts.at(-1)!),p.envelope)
+    h.setRaw(snapshot('snapshot-original'));assert.notEqual((await h.run()).outcome,'FAILURE')
+    h.db.close()
+  })
+  test('ACTIVE 无上行仍写 v2 空控制；兼容 ACCEPT 重发激活，不把新业务退成 1.1',async()=>{
+    const h=v2Harness(),session=readSession(h.db)
+    const empty=await runSync({db:h.db,dav:{...h.dav,get:async()=>null},protocolV2:true,nowMs:()=>NOW,today:()=> '2026-10-01',makeDeliveryId:seqDeliveryId('active-empty')})
+    assert.equal(empty.downlink?.envelope.schema_version,'2.0');assert.equal(empty.pushed,true)
+    h.svc.create({type:'WORK_TASK',text:'等新上行'})
+    const box=canonical(h.db.all('SELECT * FROM sync_outbox'))
+    h.setRaw(compatible({v2_accept:{offer_id:session.offerId,features:session.features}}))
+    const repeated=await h.run()
+    assert.equal(repeated.downlink?.envelope.schema_version,'2.0');assert.deepEqual(repeated.downlink?.envelope.events,[])
+    assert.equal(readSession(h.db).state,'ACTIVE_WAIT_UPLINK')
+    assert.equal(canonical(h.db.all('SELECT * FROM sync_outbox')),box)
+    assert.equal(readPendingDownlink(h.db),null);h.db.close()
+  })
+})

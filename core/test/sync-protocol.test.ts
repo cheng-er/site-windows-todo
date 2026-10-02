@@ -276,3 +276,26 @@ describe('照片路径（双端对称）', () => {
     assert.deepEqual(checkPhotos('x', DATE), { ok: [], rejected: [] })
   })
 })
+
+import { basicV2, enabledFeatures, ownCapabilities, readAssertions } from '../src/sync/v2-protocol.ts'
+
+describe('P4-2 S1-01 能力严格布尔与依赖',()=>{
+  for(const bad of ['true',[],false,undefined,1,null])test(`非法能力值 ${JSON.stringify(bad)} 不开启`,()=>{
+    for(const key of Object.keys(ownCapabilities())) {
+      const caps={...ownCapabilities(),[key]:bad}
+      if(key==='domain_v1'||key==='my_day_date_v1') {
+        assert.equal(basicV2(caps),true)
+        assert.equal(enabledFeatures(caps).includes(key),false)
+      } else assert.equal(basicV2(caps),false,key)
+    }
+  })
+  for(const bad of [null,[],false,'true',undefined])test(`非对象 capabilities ${JSON.stringify(bad)}`,()=>{assert.equal(basicV2(bad),false);assert.deepEqual(enabledFeatures(bad),[])})
+  test('有值缺版本、有版本无值、未协商特性、非法版本及零版本重置都不能借全局戳补齐',()=>{
+    for(const [raw,code] of [[{domain:'daily'},'MISSING_FIELD_VERSION'],[{domain_updated_at_ms:1,domain_updated_by:'sj'},'VERSION_WITHOUT_VALUE'],
+      [{my_day_date:null,my_day_updated_at_ms:0,my_day_updated_by:'sj'},'INVALID_ZERO_VERSION'],
+      [{domain:'daily',domain_updated_at_ms:1.5,domain_updated_by:'sj'},'INVALID_FIELD_VERSION']]) {
+      assert.throws(()=>readAssertions(raw as any,['domain_v1','my_day_date_v1']),(e:any)=>e.code===code)
+    }
+    assert.throws(()=>readAssertions({domain:'daily',domain_updated_at_ms:1,domain_updated_by:'sj'},[]),(e:any)=>e.code==='UNNEGOTIATED_FEATURE')
+  })
+})

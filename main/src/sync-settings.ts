@@ -14,6 +14,8 @@
 
 import { safeStorage } from 'electron'
 import type { Db } from '@core/db.ts'
+import { forceLegacy } from '@core/sync/v2-protocol.ts'
+import { configureForceLegacy } from '@core/sync/v2-storage.ts'
 import {
   lockedDryRunOnly,
   META_SOAK_IMPORT_AT_MS,
@@ -21,6 +23,7 @@ import {
 } from '@core/sync/write-gate.ts'
 
 export interface SyncSettings {
+  forceLegacy11: boolean
   enabled: boolean
   baseUrl: string
   dir: string
@@ -45,6 +48,7 @@ export interface SyncSettings {
 }
 
 export const DEFAULT_SETTINGS: SyncSettings = {
+  forceLegacy11: false,
   enabled: false,
   baseUrl: 'https://webdav.123pan.cn/webdav',
   /* **从老 C# 版抄来的，不是猜的**：
@@ -76,6 +80,7 @@ export function loadStoredSettings(db: Db): SyncSettings {
     } catch { /* 坏了就用默认值，不让配置把应用卡死 */ }
   }
   base.password = loadPassword(db)
+  base.forceLegacy11 = forceLegacy(db)
   return base
 }
 
@@ -104,6 +109,7 @@ export function isSoakDb(db: Db): boolean {
 export function saveSettings(db: Db, s: SyncSettings): void {
   const { password, ...rest } = s
   db.tx(() => {
+    configureForceLegacy(db, s.forceLegacy11)
     db.run('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v',
       KEY, JSON.stringify(rest))
     savePassword(db, password)
@@ -153,6 +159,7 @@ export function isConfigured(s: SyncSettings): boolean {
 
 /** 给界面看的。**密码只回一个「有没有」，永不回明文。** */
 export interface SettingsView {
+  forceLegacy11: boolean
   enabled: boolean
   baseUrl: string
   dir: string
@@ -181,6 +188,7 @@ export interface SettingsView {
 
 export function toView(s: SyncSettings, lock: WriteGateLock = 'none', hasCipher = false): SettingsView {
   return {
+    forceLegacy11: s.forceLegacy11,
     enabled: s.enabled, baseUrl: s.baseUrl, dir: s.dir, user: s.user,
     hasPassword: !!s.password, intervalMinutes: s.intervalMinutes,
     passwordUndecryptable: !s.password && hasCipher,

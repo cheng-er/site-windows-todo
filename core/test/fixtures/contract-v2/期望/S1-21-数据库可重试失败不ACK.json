@@ -1,0 +1,14 @@
+{
+  "outcome": "PARTIAL",
+  "reason": "RETRYABLE_ERROR",
+  "acked_delivery_id": null,
+  "committed_event_ids": [
+    "pce-domain"
+  ],
+  "uncommitted_event_ids": [
+    "pce-plan"
+  ],
+  "retry_required": true,
+  "successful_sibling_replay_uses_ledger": true,
+  "complete_delivery_marker": false
+}

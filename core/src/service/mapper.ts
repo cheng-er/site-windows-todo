@@ -36,6 +36,13 @@ export interface ItemRow {
   repeat_rule: string | null
   /** v2 新增。NOT NULL，取值由列级 CHECK 限定为 'work' / 'daily'。 */
   domain: string
+  domain_updated_at_ms: number
+  domain_updated_by: 'pc' | 'sj'
+  domain_asserted: number
+  my_day_updated_at_ms: number
+  my_day_updated_by: 'pc' | 'sj'
+  my_day_asserted: number
+  my_day_outbound_paused: number
 }
 
 /** JSON 列解析。**坏数据不抛异常，退化成空**——
@@ -75,6 +82,10 @@ export function rowToItem(r: ItemRow, timeline: TimelineEntry[] = []): Item {
     myDayDate: undef(r.my_day_date),
     repeat: r.repeat_rule ? jsonOr<RepeatRule | undefined>(r.repeat_rule, undefined) : undefined,
     domain: r.domain as Item['domain'],
+    domainUpdatedAtMs: r.domain_updated_at_ms, domainUpdatedBy: r.domain_updated_by,
+    domainAsserted: r.domain_asserted, myDayUpdatedAtMs: r.my_day_updated_at_ms,
+    myDayUpdatedBy: r.my_day_updated_by, myDayAsserted: r.my_day_asserted,
+    myDayOutboundPaused: r.my_day_outbound_paused,
     timeline,
   }
 }
@@ -105,6 +116,9 @@ export const FIELD_TO_COLUMN: Record<string, string> = {
   myDayDate: 'my_day_date',
   repeat: 'repeat_rule',
   domain: 'domain',
+  domainUpdatedAtMs: 'domain_updated_at_ms', domainUpdatedBy: 'domain_updated_by', domainAsserted: 'domain_asserted',
+  myDayUpdatedAtMs: 'my_day_updated_at_ms', myDayUpdatedBy: 'my_day_updated_by', myDayAsserted: 'my_day_asserted',
+  myDayOutboundPaused: 'my_day_outbound_paused',
 }
 
 /** 这几个字段在库里是 JSON 文本 */

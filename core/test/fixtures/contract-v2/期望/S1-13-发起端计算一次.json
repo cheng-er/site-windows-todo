@@ -1,0 +1,24 @@
+{
+  "records": [
+    {
+      "id": "sj-plan-origin",
+      "canonical_type": "WORK_TASK",
+      "canonical_status": "OPEN",
+      "my_day_date": "2026-10-06",
+      "my_day_updated_at_ms": 1790812800000,
+      "my_day_updated_by": "sj",
+      "remind_at": "2026-10-06T03:30:00.000Z",
+      "remind_at_ms": 1791257400000,
+      "remind_updated_at_ms": 1790812800000,
+      "due_at": "2026-10-09",
+      "due_updated_at_ms": 1790812799999
+    }
+  ],
+  "remind_recalculation_calls": 1,
+  "independent_versions_written": [
+    "my_day",
+    "remind"
+  ],
+  "due_unchanged": true,
+  "shared_changes_one_transaction": true
+}

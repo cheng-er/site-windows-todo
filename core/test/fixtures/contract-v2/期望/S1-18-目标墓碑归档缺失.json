@@ -1,0 +1,36 @@
+{
+  "outcome": "PARTIAL",
+  "business_writes": 0,
+  "records_unchanged": true,
+  "acked_delivery_id": "pcd-invalid-targets",
+  "delivery_receipt": {
+    "delivery_id": "pcd-invalid-targets",
+    "sync_session_id": "p4-session-golden",
+    "results": [
+      {
+        "event_index": 0,
+        "event_id": "pce-target-deleted",
+        "item_id": "sj-deleted",
+        "event": "domain",
+        "outcome": "REJECTED",
+        "reason": "TARGET_DELETED"
+      },
+      {
+        "event_index": 1,
+        "event_id": "pce-target-archived",
+        "item_id": "sj-archived",
+        "event": "domain",
+        "outcome": "REJECTED",
+        "reason": "TARGET_ARCHIVED"
+      },
+      {
+        "event_index": 2,
+        "event_id": "pce-target-missing",
+        "item_id": "sj-missing",
+        "event": "domain",
+        "outcome": "REJECTED",
+        "reason": "TARGET_MISSING"
+      }
+    ]
+  }
+}

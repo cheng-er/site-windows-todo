@@ -145,7 +145,7 @@ describe('items.delay：一个事务落四样', () => {
     assert.deepEqual(p, { date: '2026-09-30', hour: 15, minute: 0 })
     /* 提醒挪了要进发件箱；due 也进 */
     const events = h.db.all<{ event: string }>(`SELECT event FROM sync_outbox ORDER BY id`).map(r => r.event)
-    assert.deepEqual(events, ['due', 'remind'])
+    assert.deepEqual(events, ['due', 'my_day', 'remind'])
   })
 
   it('plan 支路：新截止日不能早于新安排日', () => {

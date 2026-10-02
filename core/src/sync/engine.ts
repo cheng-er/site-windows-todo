@@ -22,6 +22,8 @@ import {
 } from './pending.ts'
 import { parseCapabilities, parseUplink, EnvelopeError, type PeerCapabilities } from './protocol.ts'
 import type { WebdavClient } from './webdav.ts'
+import { runV2Sync } from './v2-engine.ts'
+import type { visibleV2 } from './v2-storage.ts'
 
 export const UPLINK_FILE = '上行.json'
 export const DOWNLINK_FILE = '下行.json'
@@ -30,6 +32,11 @@ export const DOWNLINK_FILE = '下行.json'
 export type SyncOutcome = 'SUCCESS' | 'PARTIAL' | 'FAILURE' | 'SKIPPED'
 
 export interface SyncReport {
+  protocolState?: ReturnType<typeof visibleV2>['protocolState']
+  pausedCount?: number
+  paused?: ReturnType<typeof visibleV2>['paused']
+  rejections?: ReturnType<typeof visibleV2>['rejections']
+  conflicts?: ReturnType<typeof visibleV2>['conflicts']
   outcome: SyncOutcome
   dryRun: boolean
   /** 手机端能力位（从上行信封读的）。没读到就是 legacy。 */
@@ -83,6 +90,9 @@ export interface SyncReport {
 }
 
 export interface SyncDeps {
+  /** 主进程在已完成 schema 3 后显式启用；1.1 回归入口保持其原行为。 */
+  protocolV2?: boolean
+  localCapabilities?: Record<string, boolean>
   db: Db
   dav: WebdavClient
   nowMs: () => number
@@ -103,6 +113,10 @@ export interface SyncDeps {
  * 所有失败收进 `report.errors`，由调用方决定怎么呈现。
  */
 export async function runSync(deps: SyncDeps): Promise<SyncReport> {
+  return deps.protocolV2 ? runV2Sync(deps) : runLegacySync(deps)
+}
+
+export async function runLegacySync(deps: SyncDeps): Promise<SyncReport> {
   const startedMs = deps.nowMs()
   const dryRun = !deps.dav.writable
   const report: SyncReport = {

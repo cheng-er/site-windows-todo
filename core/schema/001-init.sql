@@ -1,5 +1,5 @@
 -- ============================================================
--- 工程记录 · schema v2
+-- 工程记录 · schema v3
 -- 2026-08-22 ｜ 阶段 1 建立 v1
 -- 2026-09-28 ｜ P1 批次 2 升到 v2
 --
@@ -81,7 +81,14 @@ CREATE TABLE items (
   my_day_date           TEXT,                        -- 安排日（哪天做这件事）；普通日期，不自动失效
   repeat_rule           TEXT,                        -- JSON，如 {"kind":"weekly"}；不同步
   -- 归属（v2 新增）：'work' 工程 / 'daily' 日常，界面再显示成中文。问题一律归工程。
-  domain                TEXT NOT NULL DEFAULT 'work' CHECK (domain IN ('work','daily') AND (canonical_type <> 'SITE_ISSUE' OR domain = 'work'))
+  domain                TEXT NOT NULL DEFAULT 'work' CHECK (domain IN ('work','daily') AND (canonical_type <> 'SITE_ISSUE' OR domain = 'work')),
+  domain_updated_at_ms INTEGER NOT NULL DEFAULT 0 CHECK (domain_updated_at_ms BETWEEN 0 AND 9007199254740991),
+  domain_updated_by TEXT NOT NULL DEFAULT 'pc' CHECK (domain_updated_by IN ('pc','sj')),
+  domain_asserted INTEGER NOT NULL DEFAULT 0 CHECK (domain_asserted IN (0,1)),
+  my_day_updated_at_ms INTEGER NOT NULL DEFAULT 0 CHECK (my_day_updated_at_ms BETWEEN 0 AND 9007199254740991),
+  my_day_updated_by TEXT NOT NULL DEFAULT 'pc' CHECK (my_day_updated_by IN ('pc','sj')),
+  my_day_asserted INTEGER NOT NULL DEFAULT 0 CHECK (my_day_asserted IN (0,1)),
+  my_day_outbound_paused INTEGER NOT NULL DEFAULT 0 CHECK (my_day_outbound_paused IN (0,1))
 );
 
 CREATE INDEX idx_items_type_status ON items (canonical_type, canonical_status);
@@ -108,7 +115,8 @@ CREATE TABLE sync_outbox (
   event      TEXT NOT NULL,      -- create|due|close|status|promote|remind|delete
   item_id    TEXT NOT NULL,
   payload    TEXT NOT NULL,      -- JSON
-  delivered  INTEGER NOT NULL DEFAULT 0
+  delivered  INTEGER NOT NULL DEFAULT 0,
+  event_id TEXT
 );
 CREATE INDEX idx_outbox_pending ON sync_outbox (delivered, at_ms);
 
@@ -167,7 +175,7 @@ CREATE TABLE meta (
 );
 
 INSERT INTO meta (k, v) VALUES
-  ('schema_version',   '2'),
+  ('schema_version',   '3'),
   ('protocol_version', '1.1'),
   ('contract_version', '2');
 
@@ -199,3 +207,22 @@ INSERT INTO meta (k, v) VALUES
 -- 搜索实现：core/service 里一句
 --   SELECT … FROM items WHERE text LIKE '%'||?||'%' OR COALESCE(note,'') LIKE '%'||?||'%'
 -- 注意：LIKE '%x%' 用不上任何索引，这是有意接受的，不要为它加索引（加了也不生效）。
+
+CREATE UNIQUE INDEX idx_outbox_event_id ON sync_outbox(event_id);
+
+CREATE TABLE sync_v2_snapshots (snapshot_id TEXT PRIMARY KEY, content TEXT NOT NULL, receipt TEXT NOT NULL);
+CREATE TABLE sync_v2_entries (snapshot_id TEXT NOT NULL, section TEXT NOT NULL, entry_index INTEGER NOT NULL,
+  result TEXT NOT NULL, PRIMARY KEY(snapshot_id, section, entry_index));
+CREATE TABLE sync_v2_events (event_id TEXT PRIMARY KEY, content TEXT NOT NULL);
+CREATE TABLE sync_v2_deliveries (delivery_id TEXT PRIMARY KEY, session_id TEXT NOT NULL,
+  content TEXT NOT NULL, receipt TEXT, settled INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE sync_v2_paused (delivery_id TEXT PRIMARY KEY, pending TEXT NOT NULL, reason TEXT NOT NULL,
+  resumed_delivery_id TEXT);
+CREATE TABLE sync_v2_rejections (identity TEXT PRIMARY KEY, item_id TEXT NOT NULL, field TEXT,
+  reason TEXT NOT NULL, evidence TEXT NOT NULL, handled INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE sync_v2_conflicts (identity TEXT PRIMARY KEY, item_id TEXT NOT NULL, field TEXT NOT NULL,
+  evidence TEXT NOT NULL, handled INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE sync_v2_projection (delivery_id TEXT PRIMARY KEY, source_delivery_id TEXT NOT NULL, mapping TEXT NOT NULL);
+CREATE TABLE sync_local_snooze (item_id TEXT NOT NULL, occurrence_ms INTEGER NOT NULL,
+  remind_version INTEGER NOT NULL, snoozed_until INTEGER NOT NULL, PRIMARY KEY(item_id, occurrence_ms));
+CREATE TABLE sync_v2_hold (row_id INTEGER PRIMARY KEY);

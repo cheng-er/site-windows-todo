@@ -1,0 +1,31 @@
+{
+  "ordered_event_groups": [
+    [
+      "create"
+    ],
+    [
+      "promote"
+    ],
+    [
+      "domain",
+      "my_day",
+      "due",
+      "remind"
+    ],
+    [
+      "close"
+    ],
+    [
+      "delete"
+    ]
+  ],
+  "independent_slots": {
+    "domain": 1,
+    "my_day": 1,
+    "due": 1,
+    "remind": 1
+  },
+  "domain_winning_version": 1790812800001,
+  "promote_target_id": "pc-target",
+  "delete_last": true
+}
