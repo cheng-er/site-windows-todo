@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from '../src/App'
 import { setToday, today } from '../src/lib/date'
 import { resolveNav, detailLayout } from '../src/lib/nav'
@@ -15,8 +15,12 @@ let focusItem: (id: string) => void
 let quickAdd: () => void
 let entries: Item[]
 
-beforeEach(() => { setToday(DAY); Element.prototype.scrollIntoView = () => {}; writes = [] })
-afterEach(() => { cleanup(); delete window.api; setToday(null) })
+beforeEach(() => {
+  setToday(DAY)
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(DAY + 'T12:00:00+08:00'))
+  Element.prototype.scrollIntoView = () => {}; writes = []
+})
+afterEach(() => { cleanup(); delete window.api; setToday(null); vi.restoreAllMocks() })
 
 async function mount(initial: UiPrefs = {}) {
   prefs = { page: 'myday', domain: 'work', ...initial }

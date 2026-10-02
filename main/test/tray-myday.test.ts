@@ -47,17 +47,19 @@ function add(id: string, plan: string | null, due: string | null, status = 'OPEN
     id, type, status, id, '2026-09-30', 1, 1, 1, domain, due, plan)
 }
 describe('G-2 托盘今天', () => {
-  test('今天只统计跨归属我的一天未完成待办和问题，安排日相等，不看截止日', () => {
+  test('今天跨归属：安排今天或截止不晚于今天；排除记录、闭环和非到期旧安排', () => {
     add('work-plan', '2026-09-30', null)
     add('daily-plan', '2026-09-30', '2026-10-05', 'FOLLOW_UP', 'WORK_TASK', 'daily')
     add('issue-plan', '2026-09-30', '2026-09-29', 'OPEN', 'SITE_ISSUE')
     add('done', '2026-09-30', '2026-09-30', 'DONE')
     add('record', '2026-09-30', null, 'OPEN', 'WORK_NOTE')
     add('due-only', null, '2026-09-30')
+    add('future-plan-overdue', '2026-10-05', '2026-09-29')
+    add('overdue-record', null, '2026-09-29', 'OPEN', 'WORK_NOTE')
     add('yesterday', '2026-09-29', null)
     add('tomorrow', '2026-10-01', null)
     tray.create()
-    expect(h.labels()).toContain('今天 3 · 已逾期 1')
+    expect(h.labels()).toContain('今天 5 · 已逾期 2')
   })
 
   test.each([
@@ -76,10 +78,10 @@ describe('G-2 托盘今天', () => {
     add('planned', '2026-09-30', '2026-09-29')
     add('unplanned-overdue', null, '2026-09-29')
     tray.create()
-    expect(h.labels()).toContain('今天 1 · 已逾期 2')
+    expect(h.labels()).toContain('今天 2 · 已逾期 2')
     db.run("UPDATE items SET canonical_status='DONE' WHERE id='planned'")
     tray.refresh()
-    expect(h.labels()).toContain('今天 0 · 已逾期 1')
+    expect(h.labels()).toContain('今天 1 · 已逾期 1')
     db.run("UPDATE items SET my_day_date='2026-09-30' WHERE id='unplanned-overdue'")
     tray.refresh()
     expect(h.labels()).toContain('今天 1 · 已逾期 1')

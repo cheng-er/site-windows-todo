@@ -12,9 +12,11 @@
  * 只读不写，由 lib/nav.ts 的 resolveNav 落到新页面；indexCollapsed 是索引栏收起。
  */
 
+import { parseCheckupPrefs, type CheckupPrefs } from '@core/domain/checkup-prefs.ts'
 import { hasBridge } from './ipc-transport'
 
 export interface UiPrefs {
+  checkup?: CheckupPrefs
   theme?: 'light' | 'dark' | 'system'
   page?: 'myday' | 'quad' | 'calendar' | 'all' | 'stats' | 'find' | 'settings' | 'list'
   /** 我的一天的本机视图，四象限仍看全部未完成。 */
@@ -71,6 +73,8 @@ function sanitizePrefs(raw: unknown): UiPrefs {
       ;(out as Record<string, string>)[key] = v
     }
   }
+  const checkup = parseCheckupPrefs(src['checkup'])
+  if (checkup) out.checkup = checkup
   if (typeof src['indexCollapsed'] === 'boolean') out.indexCollapsed = src['indexCollapsed']
   return out
 }

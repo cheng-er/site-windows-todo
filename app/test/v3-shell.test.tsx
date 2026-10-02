@@ -285,9 +285,10 @@ describe('设置对话框（v4 批次 3）', () => {
     expect(document.querySelector('.side-ctx')).toBeTruthy()
     expect(screen.getByRole('navigation', { name: '设置分组' })).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: '常规' })).toBeInTheDocument()
-    for (const id of ['set-general', 'set-capture', 'set-remind', 'set-sync', 'set-remote', 'set-backup', 'set-templates', 'set-status', 'set-danger']) {
+    for (const id of ['set-general', 'set-capture', 'set-remind', 'set-sync', 'set-remote', 'set-backup', 'set-templates', 'set-status']) {
       expect(document.getElementById(id), `#${id}`).toBeTruthy()
     }
+    expect(document.getElementById('set-danger')).toBeNull()
     /* 主题开关在「常规」 */
     const general = document.getElementById('set-general')!.closest('section')!
     expect(within(general).getByRole('group', { name: '主题' })).toBeInTheDocument()

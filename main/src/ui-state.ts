@@ -26,6 +26,7 @@
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { parseCheckupPrefs, type CheckupPrefs } from '@core/domain/checkup-prefs.ts'
 import { RpcError } from '@core/errors.ts'
 
 export const UI_STATE_VERSION = 1
@@ -54,6 +55,8 @@ export interface UiPrefs {
   /** 读出来时可能是旧值 `today`；写入只收还在的视图 */
   view?: UiView
   indexCollapsed?: boolean
+  /** 当天体检的忽略和隐藏状态；只在本机持久化。 */
+  checkup?: CheckupPrefs
   /** 当前看着哪一边：工程 / 日常 / 全部。没存过 = 工程。 */
   domain?: UiDomain
 }
@@ -120,6 +123,11 @@ export function parsePrefsPatch(raw: unknown): UiPrefs {
     }
     out.indexCollapsed = src['indexCollapsed']
   }
+  if ('checkup' in src) {
+    const checkup = parseCheckupPrefs(src['checkup'])
+    if (!checkup) throw new RpcError('BAD_PARAMS', 'checkup 必须含有效业务日、忽略列表和隐藏状态')
+    out.checkup = checkup
+  }
   if ('domain' in src) {
     if (typeof src['domain'] !== 'string' || !DOMAINS.has(src['domain'])) {
       throw new RpcError('BAD_PARAMS', 'domain 只认 work / daily / all')
@@ -164,6 +172,8 @@ export function sanitizeState(raw: unknown): UiState {
       st.prefs.view = prefs['view'] as UiView
     }
     if (typeof prefs['indexCollapsed'] === 'boolean') st.prefs.indexCollapsed = prefs['indexCollapsed']
+    const checkup = parseCheckupPrefs(prefs['checkup'])
+    if (checkup) st.prefs.checkup = checkup
     if (typeof prefs['domain'] === 'string' && DOMAINS.has(prefs['domain'])) st.prefs.domain = prefs['domain'] as UiDomain
   }
   return st

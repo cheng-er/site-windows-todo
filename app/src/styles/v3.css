@@ -592,3 +592,10 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
   /* 返工 r1 · A3：按下缩放也收掉 */
   .row:active, .step-box:active, .row-box:active { transform: none; }
 }
+
+/* 验收前打磨：便签保持细行；单条操作在悬停或键盘聚焦时显现。 */
+.sheet .si .si-open { text-align: left; padding: 2px 0; color: inherit; }
+.sheet .si .si-open:hover { color: var(--ink); }
+.sheet .si .si-move { opacity: 0; }
+.sheet .si:hover .si-move, .sheet .si:focus-within .si-move { opacity: 1; }
+.detail-host .detail-meta { display: flex; flex-direction: column; min-width: 0; line-height: 16px; color: var(--ink3); }

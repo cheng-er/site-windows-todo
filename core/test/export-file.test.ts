@@ -148,7 +148,7 @@ describe('JSON', () => {
   test('原样吐出，不裁字段', () => {
     const it = anItem({ note: '备注', dueAt: '2026-08-30', photos: ['2026-08-23/原图/pc-1/a.jpg'] })
     const back = JSON.parse(toJson([it])) as Item[]
-    assert.deepEqual(back[0], it)
+    assert.deepEqual(back[0], { ...it, domain: 'work', myDayDate: null })
   })
 })
 
@@ -160,5 +160,29 @@ describe('文件名', () => {
       assert.ok(r.filename.endsWith('.' + ext), r.filename)
       assert.ok(r.filename.includes('2026-08-23'))
     }
+  })
+})
+
+describe('v4 polish 13：归属和哪天做', () => {
+  test('CSV 仅尾部追加两列；旧列的顺序和内容保留', () => {
+    const lines = toCsv([anItem({ domain: 'daily', myDayDate: '2026-10-03', note: '原备注' })]).slice(1).split('\r\n')
+    assert.deepEqual(lines[0]!.split(','), ['编号','类型','状态','内容','业务日','截止','提醒','分类','严重度','优先级','标签','照片数','闭环结果','闭环时间','备注','归属','哪天做'])
+    assert.deepEqual(lines[1]!.split(',').slice(-3), ['原备注', '日常', '2026-10-03'])
+    assert.equal(lines[1]!.split(',')[4], '2026-08-23')
+  })
+  test('无归属按工程、未安排为空；不把业务日当哪天做', () => {
+    assert.deepEqual(toCsv([anItem()]).split('\r\n')[1]!.split(',').slice(-2), ['工程', ''])
+    const md = toMarkdown([anItem()], '2026-10-02')
+    assert.ok(md.includes('归属 工程'))
+    assert.ok(md.includes('哪天做 未安排'))
+    assert.equal(md.includes('哪天做 2026-08-23'), false)
+    const json = JSON.parse(toJson([anItem()]))[0]
+    assert.equal(json.domain, 'work'); assert.equal(json.myDayDate, null)
+  })
+  test('Markdown 与 JSON 保留已安排日期和日常归属', () => {
+    const row = anItem({ domain: 'daily', myDayDate: '2026-10-03' })
+    const md = toMarkdown([row], '2026-10-02')
+    assert.ok(md.includes('归属 日常')); assert.ok(md.includes('哪天做 2026-10-03'))
+    assert.deepEqual(JSON.parse(toJson([row])), [row])
   })
 })

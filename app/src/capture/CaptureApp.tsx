@@ -316,7 +316,7 @@ export default function CaptureApp() {
           </div>
           <div className="qc-hint">
             <span><kbd>Enter</kbd>识别</span>
-            <span><kbd>Alt</kbd>+<kbd>1</kbd>{s.side === 'daily' ? ' / ' : '～'}<kbd>3</kbd>选类型</span>
+            <span>{typesForSide(s.side).map((type, index) => <span key={type}>{index > 0 && ' / '}<kbd>Alt+{TYPE_ORDER.indexOf(type) + 1}</kbd></span>)} 切换类型</span>
           </div>
         </>
       )}

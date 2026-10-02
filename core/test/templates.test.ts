@@ -101,6 +101,7 @@ describe('应用模板', () => {
     ] })
     let n = 0
     const flaky = {
+      setDomain: (id: string, domain: 'work' | 'daily') => h.svc.setDomain(id, domain),
       create: (input: Parameters<typeof h.svc.create>[0]) => {
         if (++n === 3) throw new Error('模拟失败')
         return h.svc.create(input)
@@ -116,6 +117,47 @@ describe('应用模板', () => {
     const h = makeHarness()
     const before = countRows(h.db, 'items')
     assert.throws(() => h.templates.apply('没有', h.svc), /不存在/)
+    assert.equal(countRows(h.db, 'items'), before)
+  })
+})
+
+describe('v4 polish 11：模板归属与安排', () => {
+  test('归属写失败只回滚该条，不留下错误归属的事项、审计或发件箱；成功条保留', () => {
+    const h = makeHarness()
+    const template = h.templates.save({ name: '归属失败', rows: [{ type: 'WORK_TASK', text: '成功条' }, { type: 'WORK_TASK', text: '失败条' }] })
+    const result = h.templates.apply(template.id, {
+      create: input => h.svc.create(input),
+      setDomain: (id, domain) => {
+        if (h.svc.get(id).text === '失败条') throw new Error('测试归属写失败')
+        return h.svc.setDomain(id, domain)
+      },
+    }, 'daily')
+    assert.equal(result.created.length, 1)
+    assert.deepEqual(result.failed, ['失败条：测试归属写失败'])
+    assert.deepEqual(h.svc.list().map(it => [it.text, it.domain]), [['成功条', 'daily']])
+    assert.equal(countRows(h.db, 'sync_outbox'), 1)
+    assert.equal(countRows(h.db, 'timeline'), 2)
+    assert.equal(countRows(h.db, 'edit_log'), 3) // create + domain + updatedAtMs
+    assert.deepEqual(h.db.all<{ item_id: string }>('SELECT DISTINCT item_id FROM edit_log').map(r => r.item_id), result.created)
+  })
+  test('日常建待办和记录归日常，问题仍归工程；均不设哪天做', () => {
+    const h = makeHarness()
+    const t = h.templates.save({ name: '混合', rows: [{ type: 'WORK_TASK', text: '待办' }, { type: 'WORK_NOTE', text: '记录' }, { type: 'SITE_ISSUE', text: '问题', category: '安全' }] })
+    const r = h.rpc.dispatch('templates.apply', { id: t.id, domain: 'daily' }) as { created: string[] }
+    assert.deepEqual(r.created.map(id => h.svc.get(id)!.domain), ['daily', 'daily', 'work'])
+    assert.ok(r.created.every(id => !h.svc.get(id)!.myDayDate))
+    assert.ok(r.created.every(id => h.svc.get(id)!.businessDate === h.clock.today()))
+  })
+  test('全部按工程、缺省维持工程；非法归属拒绝且不创建', () => {
+    const h = makeHarness()
+    const t = h.templates.save({ name: '待办', rows: [{ type: 'WORK_TASK', text: '模板条目' }] })
+    for (const domain of ['all', undefined]) {
+      const r = h.rpc.dispatch('templates.apply', { id: t.id, domain }) as { created: string[] }
+      assert.equal(h.svc.get(r.created[0]!)!.domain, 'work')
+      assert.equal(h.svc.get(r.created[0]!)!.myDayDate, undefined)
+    }
+    const before = countRows(h.db, 'items')
+    assert.throws(() => h.rpc.dispatch('templates.apply', { id: t.id, domain: 'bad' }))
     assert.equal(countRows(h.db, 'items'), before)
   })
 })

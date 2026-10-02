@@ -63,19 +63,19 @@ describe('b3 设置对话框', () => {
     expect(dialog()).toHaveAttribute('aria-modal', 'true')
     expect(dialog()).toHaveAccessibleName('常规')
     expect(dialog()).toHaveAttribute('data-section', 'general')
-    const names = ['常规', '随手记', '提醒与系统', '与手机同步', '用手机浏览器打开', '备份与导出', '常用清单', '运行状态', '危险操作']
+    const names = ['常规', '随手记', '提醒与系统', '与手机同步', '用手机浏览器打开', '备份与导出', '常用清单', '运行状态']
     const buttons = within(nav()).getAllByRole('button')
     expect(buttons.map(b => b.textContent)).toEqual(names)
     expect(buttons.every(b => b.querySelector('svg.i.s')?.getAttribute('aria-hidden') === 'true')).toBe(true)
     expect(nav().querySelector('.sep')?.nextElementSibling).toBe(buttons[7])
-    expect(buttons[8]).toHaveClass('danger')
+    expect(dialog().querySelector('#set-danger')).toBeNull()
     expect(buttons[0]).toHaveFocus()
     expect(visibleGroups().map(g => g.id)).toEqual(['set-general'])
     expect(dialog().querySelector('.page-head')).toBeNull()
     expect(dialog().querySelectorAll('.set-scroll')).toHaveLength(1)
   })
 
-  test('九组切换更新标题和当前项、保留 h2，滚动回顶且只有当前组可见', () => {
+  test('八组切换更新标题和当前项、保留 h2，滚动回顶且只有当前组可见', () => {
     render(<Host />)
     open()
     const scroller = dialog().querySelector<HTMLElement>('.set-scroll')!
@@ -127,8 +127,8 @@ describe('b3 设置对话框', () => {
     open()
     const buttons = within(nav()).getAllByRole('button')
     fireEvent.keyDown(buttons[0], { key: 'ArrowUp' })
-    expect(buttons[8]).toHaveFocus()
-    fireEvent.keyDown(buttons[8], { key: 'ArrowDown' })
+    expect(buttons[7]).toHaveFocus()
+    fireEvent.keyDown(buttons[7], { key: 'ArrowDown' })
     expect(buttons[0]).toHaveFocus()
     fireEvent.keyDown(buttons[0], { key: 'ArrowDown' })
     expect(buttons[1]).toHaveFocus()
@@ -212,7 +212,7 @@ describe('b3 设置对话框', () => {
     expect(group.querySelector('.set-card')).toHaveTextContent('版本开发中')
   })
 
-  test('九组各一张卡；提示、小标题、关于块在卡外，原行和折叠均在卡内', () => {
+  test('八组各一张卡；提示、小标题、关于块在卡外，原行和折叠均在卡内', () => {
     render(<Host />)
     open()
     for (const group of dialog().querySelectorAll('.set-group')) {
@@ -222,7 +222,7 @@ describe('b3 设置对话框', () => {
     }
     expect(dialog().querySelector('#set-general > .set-sub')).not.toBeNull()
     expect(dialog().querySelector('#set-remind > .set-callout')).not.toBeNull()
-    expect(dialog().querySelector('#set-danger > .set-callout.warn')).not.toBeNull()
+    expect(dialog().querySelector('#set-danger')).toBeNull()
   })
 
   test('切组保留密码草稿和组内节点，传入的新状态及时显示', () => {

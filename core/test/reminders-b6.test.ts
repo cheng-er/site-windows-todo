@@ -439,12 +439,15 @@ describe('早上汇总', () => {
     seedRemind(h, bizIso('2026-02-03', '09:00'), { text: '明天的提醒不算今天' })
     seedRemind(h, null, { text: '昨天安排没做完', myDayDate: '2026-02-01', dueAt: '2026-02-01' })
     seedRemind(h, null, { text: '昨天的记录不算事', myDayDate: '2026-02-01', type: 'WORK_NOTE' })
+    seedRemind(h, null, { text: '未到期的旧安排', myDayDate: '2026-02-01', dueAt: '2026-02-05' })
+    seedRemind(h, null, { text: '截止今天没安排', dueAt: '2026-02-02', domain: 'daily' })
+    seedRemind(h, null, { text: '未来计划但已逾期', myDayDate: '2026-02-05', dueAt: '2026-02-01' })
     const s = morningSummary(h.db, biz('2026-02-02', '08:00'))
-    assert.equal(s.todayCount, 3)              // 工程 + 日常 + 有提醒的；闭环的不算
-    assert.equal(s.dueTodayCount, 1)
+    assert.equal(s.todayCount, 6)              // 今天安排 + 已到期；跨归属，闭环和记录不算
+    assert.equal(s.dueTodayCount, 2)
     assert.deepEqual(s.remindTimes, ['15:00', '16:30'])
-    assert.deepEqual(s.carried.map(c => c.text), ['昨天安排没做完'])
-    assert.equal(s.carried[0]!.dueAt, '2026-02-01')
+    assert.deepEqual(s.carried.map(c => c.text), ['未到期的旧安排'])
+    assert.equal(s.carried[0]!.dueAt, '2026-02-05')
   })
 })
 

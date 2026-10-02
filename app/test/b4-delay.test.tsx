@@ -183,7 +183,7 @@ describe('什么时候算延期', () => {
 /* ─────────────────────────────── 弹窗行为 ─────────────────────────────── */
 
 describe('延期弹窗', () => {
-  const openDelayViaPlan = async () => {
+  const openDelayViaDue = async () => {
     const detail = await openDetail(JIYAO)
     await pickDue(detail, /^明天/)
     return waitFor(() => dlg())
@@ -191,7 +191,7 @@ describe('延期弹窗', () => {
 
   test('第 2 步在第 1 步完成前是灰的；选「其他」必须写说明', async () => {
     await mydayReady()
-    const d = await openDelayViaPlan()
+    const d = await openDelayViaDue()
     /* 刚打开：第 2 步灰着，确定不可用 */
     expect(d.querySelector('.dis')).toBeTruthy()
     expect(within(d).getByRole('button', { name: /确定延期/ })).toBeDisabled()
@@ -209,7 +209,7 @@ describe('延期弹窗', () => {
   /* 返工 r2-D1（终验复现）：不填原因不填说明时，第二步用键盘/程序点击也改不了日期。 */
   test('第一步没完成，第二步整块够不着：inert + disabled，键盘进不去', async () => {
     await mydayReady()
-    const d = await openDelayViaPlan()
+    const d = await openDelayViaDue()
     const step2 = () => d.querySelector<HTMLElement>('.dlg .step2')!
 
     /* 整块 inert：脱离 Tab 序；里面的按钮逐个 disabled */
@@ -240,14 +240,14 @@ describe('延期弹窗', () => {
 
   test('弹窗不再出现「只挪安排日不算延期」的提示（返工 r1）', async () => {
     await mydayReady()
-    const d = await openDelayViaPlan()
+    const d = await openDelayViaDue()
     expect(d.textContent).not.toContain('只挪安排日')
     expect(d.textContent).not.toContain('不算延期')
   })
 
   test('选了快捷原因可以不写说明', async () => {
     await mydayReady()
-    const d = await openDelayViaPlan()
+    const d = await openDelayViaDue()
     fireEvent.click(within(d).getByRole('button', { name: '天气' }))
     expect(d.querySelector('.dis')).toBeNull()
     fireEvent.click(within(d).getByRole('button', { name: /确定延期/ }))
@@ -260,7 +260,7 @@ describe('延期弹窗', () => {
   test('取消后什么都不改：没有 delay、没有 patch、截止日还在', async () => {
     await mydayReady()
     const before = await itemOf(JIYAO)
-    const d = await openDelayViaPlan()
+    const d = await openDelayViaDue()
     fireEvent.click(within(d).getByRole('button', { name: /取消/ }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(delayCalls()).toHaveLength(0)
@@ -270,9 +270,9 @@ describe('延期弹窗', () => {
     expect(after.myDayDate).toBe(before.myDayDate)
   })
 
-  test('plan 支路新截止日默认等于新安排日，可以改更晚', async () => {
+  test('截止延期默认用户选定的新截止日，可以改更晚，安排日保持', async () => {
     await mydayReady()
-    const d = await openDelayViaPlan()   /* plan 挪到明天，新截止默认明天 */
+    const d = await openDelayViaDue()   /* 截止选了明天，新截止默认明天 */
     fireEvent.click(within(d).getByRole('button', { name: '等材料' }))
     /* 快捷项里把截止再往后挪一天（后天）；默认那颗「明天」处于选中 */
     const tomorrow = addDays(today(), 1)
@@ -339,10 +339,10 @@ describe('延期弹窗', () => {
   })
 })
 
-/* ────────────────────────── 都挪到今天：逾期逐条写说明 ────────────────────────── */
+/* ───────────────────── 都挪到今天：只移动未到截止的旧安排 ───────────────────── */
 
 describe('之前没做完的「都挪到今天」', () => {
-  /* 再造一件逾期的，凑两条排队 */
+  /* 再造一件逾期的，验证仍留在要做且截止不动 */
   const seedSecondOverdue = async () => {
     const r = await transport.send('items.create', {
       type: 'WORK_TASK', text: '第二件逾期没做完的事',
@@ -351,7 +351,7 @@ describe('之前没做完的「都挪到今天」', () => {
     await transport.send('items.setPlanDate', { id: r.item.id, date: addDays(today(), -1) })
   }
 
-  test('逾期的逐条弹延期弹窗；确认的挪走，取消的后面都不挪', async () => {
+  test('旧安排直接挪到今天，已逾期仍在要做；均不弹延期且保留截止', async () => {
     await mydayReady()
     await seedSecondOverdue()
     const sticky = document.querySelector('.sticky') as HTMLElement

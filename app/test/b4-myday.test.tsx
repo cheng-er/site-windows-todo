@@ -414,12 +414,12 @@ describe('改安排日', () => {
     expect(rowTexts()).toContain('整理本周监理例会纪要')
   })
 
-  test('右键「移出我的一天」＝安排日清空；别的事「加到我的一天」＝设今天', async () => {
+  test('右键「移出今天」＝安排日清空；别的事「加到今天」＝设今天', async () => {
     await mydayReady()
     const row = rows().find(r => r.textContent!.includes('整理本周监理例会纪要'))!
     fireEvent.contextMenu(row)
     const menu = await screen.findByRole('menu')
-    fireEvent.click(within(menu).getByRole('menuitem', { name: '移出我的一天' }))
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '移出今天' }))
     await waitFor(async () => expect((await transport.send('items.list', {}) as Item[]).find(i => i.text === '整理本周监理例会纪要')!.myDayDate).toBeUndefined())
     expect(rowTexts()).toContain('整理本周监理例会纪要')
 
@@ -428,7 +428,7 @@ describe('改安排日', () => {
     await screen.findByText('催甲方确认外墙涂料样板')
     const other = rows().find(r => r.textContent!.includes('催甲方确认外墙涂料样板'))!
     fireEvent.contextMenu(other)
-    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: '加到我的一天' }))
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: '加到今天' }))
     await waitFor(() => expect(calls).toContain('items.setPlanDate'))
     fireEvent.click(railBtn('我的一天'))
     await waitFor(() => expect(rowTexts()).toContain('催甲方确认外墙涂料样板'))

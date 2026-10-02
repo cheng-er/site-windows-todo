@@ -217,7 +217,7 @@ export function FindView({
       ) : (
         <>
           <div className="rsum">
-            <span>{DOMAIN_LABEL[domain]}里 <b className="num">{itemCount}</b> 条 · 标题、步骤、备注、时间线都搜了</span>
+            <span>{DOMAIN_LABEL[domain]}里 <b className="num">{itemCount}</b> 条 · 标题、步骤、备注、标签、时间线都搜了</span>
             {domain !== 'all' && result.otherCount > 0 && (
               <button type="button" className="oside" onClick={() => onDomain(other)}>
                 {DOMAIN_LABEL[other]}里还有 {result.otherCount} 条<Icon name="chev" size="xs" />
