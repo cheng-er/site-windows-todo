@@ -16,6 +16,7 @@ import { dateHeading, dayLabel, dueText, md, setToday, stampLabel } from '../src
 import { planLabel } from '../src/lib/item'
 import { installRingReveal } from '../src/lib/focus-ring'
 import { cs, cssSource, injectAppCss } from './css-cascade'
+import { tokensWithB3Contract } from './v4-b3-token-contract'
 
 let removeCss: () => void
 beforeAll(() => { removeCss = injectAppCss(); setToday('2026-09-29') })
@@ -145,9 +146,9 @@ describe('5 尺寸一致', () => {
     expect(cs(d!).color).toBe('var(--red)')
   })
 
-  test('5-3 设置页「外观」是宋体 15px 的小节标题', () => {
+  test('5-3 设置「外观」是黑体 12px、600 字重的小节标题', () => {
     const { container } = render(<section className="set-group"><h3 className="set-sub">外观</h3></section>)
-    expect(cs(container.querySelector('h3')!).font).toBe('700 15px/1.5 var(--serif)')
+    expect(cs(container.querySelector('h3')!).font).toBe('600 12px/1.5 var(--sans)')
   })
 })
 
@@ -360,7 +361,7 @@ describe('14 细节质感', () => {
 
   test('14-3 样式里没有引用未定义的令牌', () => {
     const all = ['tokens.css', 'app.css', 'views.css', 'v3.css', 'shapes.css'].map(cssSource).join('\n')
-    const defined = new Set([...all.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]))
+    const defined = tokensWithB3Contract(all)
     /* 带兜底值的 var(--x, …) 不算（如 --sbw 由脚本写入，缺省 0） */
     const used = new Set([...all.matchAll(/var\((--[\w-]+)\)/g)].map(m => m[1]))
     const missing = [...used].filter(u => !defined.has(u))

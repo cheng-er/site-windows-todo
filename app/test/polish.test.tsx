@@ -15,6 +15,7 @@ import { SettingsView } from '../src/components/SettingsView'
 import { FilterPopover } from '../src/components/FilterPopover'
 import { setToday } from '../src/lib/date'
 import { cs, injectAppCss } from './css-cascade'
+import { tokensWithB3Contract } from './v4-b3-token-contract'
 
 let removeCss: () => void
 beforeAll(() => { removeCss = injectAppCss(); setToday('2026-09-29') })
@@ -69,7 +70,7 @@ describe('G9 颜色一律走令牌', () => {
 
   test('所有样式表里用到的令牌都有定义（含随手记、提醒卡、公共控件）', () => {
     const all = SHEETS.map(readIf).join('\n')
-    const defined = new Set([...all.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]))
+    const defined = tokensWithB3Contract(all)
     const used = new Set([...all.matchAll(/var\((--[\w-]+)\)/g)].map(m => m[1]))
     expect([...used].filter(u => !defined.has(u))).toEqual([])
   })
@@ -380,11 +381,11 @@ describe('S6 / S7 设置', () => {
     expect(csv.closest('.segment')).toBeNull()
     expect(csv).toHaveClass('b')
   })
-  test('输入框：高 32、圆角 8、输入底色', () => {
+  test('输入框：高 30、圆角令牌（v4 为 6）、输入底色', () => {
     const { container } = render(<input className="set-input" />)
     const el = container.querySelector('input')!
-    expect(cs(el).height).toBe('32px')
-    expect(cs(el).borderRadius).toBe('8px')
+    expect(cs(el).height).toBe('30px')
+    expect(cs(el).borderRadius).toBe('var(--r-sm)')
     expect(cs(el).background).toBe('var(--field)')
   })
 })
