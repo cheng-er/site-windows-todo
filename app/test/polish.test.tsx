@@ -9,13 +9,15 @@ import { join } from 'node:path'
 import postcss from 'postcss'
 import type { Item } from '../src/types'
 import { ItemRow } from '../src/components/ItemRow'
+import { MydayHeader } from '../src/components/MydayHeader'
+import { TbContext } from '../src/components/TbContext'
 import { MydayIndex, AllIndex } from '../src/components/IndexPane'
 import { RemoteLogin } from '../src/components/RemoteLogin'
 import { SettingsView } from '../src/components/SettingsView'
 import { FilterPopover } from '../src/components/FilterPopover'
 import { PhotoImage } from '../src/components/PhotoImage'
 import { setToday } from '../src/lib/date'
-import { cs, injectAppCss } from './css-cascade'
+import { cs, declared, injectAppCss } from './css-cascade'
 
 let removeCss: () => void
 beforeAll(() => { removeCss = injectAppCss(); setToday('2026-09-29') })
@@ -378,8 +380,8 @@ describe('S1 我的一天索引月历', () => {
       <MydayIndex day="2026-09-15" marked={new Set(['2026-09-29'])} journal={[]} onDay={noop} />
     </div>)
     const on = container.querySelector('.mg .d.on span')!
-    expect(cs(on).width).toBe('24px')
-    expect(cs(on).height).toBe('24px')
+    expect(declared(document.documentElement, cs(on).width.slice(4, -1))).toBe('24px')
+    expect(declared(document.documentElement, cs(on).height.slice(4, -1))).toBe('24px')
   })
 })
 
@@ -396,10 +398,15 @@ describe('S3 / S4 筛选', () => {
   })
 })
 
-describe('S5 按四象限看', () => {
-  test('安静的工具按钮：次要色（v4：进标题栏带的 .tbb，按钮本来就没有下划线）', () => {
-    const { container } = render(<header className="tb"><span className="tb-tools"><button className="tbb quad-link">按四象限看</button></span></header>)
-    const el = container.querySelector('.tbb')!
+describe('S5 我的一天视图切换', () => {
+  test('标题栏复用分段组件，未选中的四象限仍用次要色', () => {
+    const { container } = render(<header className="tb" />)
+    render(<TbContext.Provider value={container.querySelector('header')}>
+      <MydayHeader view="list" day="2026-09-29" isToday count={0} onView={noop} onBackToday={noop} />
+    </TbContext.Provider>)
+    const el = screen.getByRole('button', { name: '四象限' })
+    expect(el.closest('.segment')).toBeTruthy()
+    expect(el).toHaveAttribute('aria-pressed', 'false')
     expect(cs(el).color).toBe('var(--ink2)')
   })
 })
@@ -650,13 +657,14 @@ describe('r1 还能更好 1 / 3 / 4', () => {
     expect(rules.find(r => r.sel.includes('.side-ctx .mg .d:hover span'))?.decls['background']).toBe('var(--side-hover)')
     expect(rules.find(r => r.sel.includes('.side-ctx .mg .d:hover'))?.decls['background']).toBe('transparent')
   })
-  test('S6 今天且有记录的圆点为 3px，离格底 1px', () => {
+  test('S6 今天且有记录的圆点在日期圆内，统一 4px 并使用反色令牌', () => {
     const { container } = render(<nav className="side-ctx"><div className="mg"><button className="d t r"><span>2</span></button></div></nav>)
-    const dot = cs(container.querySelector('.d')!, '::after')
-    expect(dot.bottom).toBe('1px')
-    expect(dot.width).toBe('3px')
-    expect(dot.height).toBe('3px')
-    expect(dot.marginLeft).toBe('-1.5px')
+    const dot = cs(container.querySelector('.d span')!, '::after')
+    expect(declared(document.documentElement, dot.bottom.slice(4, -1))).toBe('4px')
+    expect(declared(document.documentElement, dot.width.slice(4, -1))).toBe('4px')
+    expect(declared(document.documentElement, dot.height.slice(4, -1))).toBe('4px')
+    expect(declared(document.documentElement, dot.marginLeft.slice(4, -1))).toBe('-2px')
+    expect(dot.background).toBe('var(--btnfg)')
   })
 })
 
@@ -716,7 +724,8 @@ describe('r2 全站输入框清点：每一个输入框 / 文本域都归到一�
     'components/FilterPopover.tsx': ['带框：.save-row input'],
     'components/IndexPane.tsx': ['就地编辑：.side-ctx .naming input'],
     'components/ListPane.tsx': ['容器画圈：.newl（新建行）'],
-    'components/pickers.tsx': ['带框：.picker-custom input（天数）', '带框：.picker-custom input（提醒时间）'],
+    'components/pickers.tsx': ['带框：.picker-custom input（天数）'],
+    'components/DatePanel.tsx': ['带框：.dp-time .ti（提醒钟点）'],
     'components/RemoteLogin.tsx': ['带框：.set-input'],
     'components/SettingsView.tsx': Array(12).fill('带框：.set-input'),
   }

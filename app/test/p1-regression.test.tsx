@@ -214,7 +214,7 @@ describe('G-1 提醒日期统一', () => {
         remindAt: '2026-09-30 08:00:00', remindMs: Date.now(), closable: true },
     })
     await act(async () => { render(<ReminderApp />) })
-    expect(screen.getByText(`安排在 ${label}`)).toBeInTheDocument()
+    expect(screen.getByText(`${label} 做`)).toBeInTheDocument()
     expect(screen.getByText(`${label} 截止`)).toBeInTheDocument()
   })
 

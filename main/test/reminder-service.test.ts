@@ -15,6 +15,7 @@ import {
   ReminderService, type CardWindowLike, type CardWinHandlers, type ReminderDeps,
 } from '../src/reminder-service.ts'
 import type { ReminderCardView } from '@core/reminders.ts'
+import { Rpc, type Services } from '@core/rpc.ts'
 
 /* ── 假时钟与桩 ─────────────────────────────────────────────── */
 
@@ -28,6 +29,46 @@ function makeDb(): Db {
   db.exec(readFileSync(join(SCHEMA_DIR, '001-init.sql'), 'utf8'))
   return db
 }
+
+describe('v4 Q1/Q2/Q3/Q5 reschedule 经本机 RPC 到真 ItemService', () => {
+  beforeEach(() => { NOW = new Date('2025-06-16T08:30:00+08:00').getTime() })
+  it.each([true, false])('正常/例外提醒 %s，哪天做跨截止不延期，截止原样，处理卡片', aligned => {
+    const rig = makeRig()
+    insertItem(rig.db, { id: 'move', myDay: aligned ? '2025-06-16' : '2025-06-15', dueAt: '2025-06-15', remindAt: '2025-06-16 08:30:00' })
+    rig.svc.start(); rig.svc.tick()
+    const card = rig.svc.state()
+    expect(card.kind).toBe('due')
+    const rpc = new Rpc({ reminders: rig.svc } as Services)
+    const input = { cardId: card.kind === 'due' ? card.cardId : '', action: 'reschedule', id: 'move', planDate: '2025-06-20', remindAt: aligned ? '2025-06-20 08:30:00' : '2025-06-16 08:30:00' }
+    expect(rpc.dispatch('reminders.act', input)).toEqual({ ok: true })
+    const row = rig.db.get<{ my_day_date: string; remind_at: string; due_at: string }>('SELECT my_day_date,remind_at,due_at FROM items WHERE id=?', 'move')!
+    expect(row.my_day_date).toBe('2025-06-20')
+    expect(Date.parse(row.remind_at)).toBe(Date.parse((aligned ? '2025-06-20' : '2025-06-16') + 'T08:30:00+08:00'))
+    expect(row.due_at).toBe('2025-06-15')
+    expect(rig.svc.state()).toEqual({ kind: 'none' })
+    expect(loadPendingReminders(rig.db)).toEqual([])
+    expect(rig.focused).toEqual([])
+    expect(rpc.dispatch('reminders.act', input)).toEqual({ ok: true })
+    expect(rig.db.all("SELECT * FROM timeline WHERE action='delay'")).toHaveLength(0)
+    rig.svc.stop(); rig.db.close()
+  })
+  it('以后再说清提醒；陈旧卡、缺字段、非法钟点、远程调用均不能改数据', () => {
+    const rig = makeRig()
+    insertItem(rig.db, { id: 'move', myDay: '2025-06-16', dueAt: '2025-06-15', remindAt: '2025-06-16 08:30:00' })
+    rig.svc.start(); rig.svc.tick()
+    const card = rig.svc.state() as Extract<ReminderCardView, { kind: 'due' }>
+    const rpc = new Rpc({ reminders: rig.svc } as Services)
+    const input = { cardId: card.cardId, action: 'reschedule', id: 'move', planDate: null, remindAt: null }
+    expect(() => rpc.dispatch('reminders.act', input, 'remote')).toThrow()
+    expect(() => rpc.dispatch('reminders.act', { ...input, remindAt: '25:61' })).toThrow()
+    expect(() => rpc.dispatch('reminders.act', { ...input, planDate: undefined })).toThrow()
+    expect(rpc.dispatch('reminders.act', { ...input, cardId: 'stale' })).toEqual({ ok: true })
+    expect(rig.db.get<{ my_day_date: string }>('SELECT my_day_date FROM items WHERE id=?', 'move')!.my_day_date).toBe('2025-06-16')
+    rpc.dispatch('reminders.act', input)
+    expect(rig.db.get('SELECT my_day_date,remind_at,due_at FROM items WHERE id=?', 'move')).toEqual({ my_day_date: null, remind_at: null, due_at: '2025-06-15' })
+    rig.svc.stop(); rig.db.close()
+  })
+})
 
 /* 插一条提醒卡用的最小事项（服务自己查 items 表） */
 function insertItem(db: Db, p: {

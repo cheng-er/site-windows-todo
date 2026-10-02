@@ -3,16 +3,18 @@ import type { CanonicalStatus, Item, IssueCategory, ItemDomain, Severity } from 
 import type { ItemPatch } from '@core/domain/item.ts'
 import { businessDateTimeParts } from '@core/domain/date.ts'
 import { ISSUE_CATEGORIES, SEVERITY_LABEL, STATUS_LABEL, TYPE_LABEL, closable } from '../types'
-import { DOMAIN_LABEL, delayOf, doneWord, isDelayDue, md, planLabel, repeatLabel, type DelayRecord } from '../lib/item'
+import { DOMAIN_LABEL, delayOf, doneWord, md, repeatLabel, type DelayRecord } from '../lib/item'
 import { addDays, dayLabel, stampLabel, today } from '../lib/date'
 import { Icon, IconCheck } from './icons'
 import { CompletionButton, type CompletionHandle } from './CompletionButton'
 import { Popover, ConfirmDialog } from './Popover'
-import { DatePicker, PlanPicker, RepeatPicker, RemindPicker, dueLabel, remindLabel } from './pickers'
+import { DatePanel, RepeatPicker, dueLabel } from './pickers'
 import { PhotoThumb } from './PhotoImage'
 import { isComposing } from '../lib/ime'
 
-type PickerKind = 'due' | 'repeat' | 'remind' | 'plan'
+import { dateName, whenLabel } from '../lib/date'
+import { reminderClock, reminderException, dateDraft, reminderParts, type DateDraft, type DateValues } from '../lib/date-model'
+type PickerKind = 'due' | 'repeat' | 'plan'
 
 /** 时间戳统一写成 `9/29 19:45`，跨年带年份（修复单 6-1） */
 const stamp = (ms: number): string => {
@@ -155,7 +157,7 @@ function useDraft(
 }
 
 export function DetailPane({
-  item, onPatch, onToggle, onStatus, onPlanDate, onDomain, onDelay, onDelete, onOpenPhoto, onClose, drafts, delays = [],
+  item, onPatch, onToggle, onStatus, onPlanDate, onDateCommit, onDateEditing, onDomain, onDelay, onDelete, onOpenPhoto, onClose, drafts, delays = [],
   unanswered = false,
 }: {
   item: Item | null
@@ -163,6 +165,8 @@ export function DetailPane({
   onToggle: () => void
   onStatus: (s: CanonicalStatus) => void
   /** 改安排日；null = 不安排 */
+  onDateCommit?: (draft: DateDraft, original: DateValues) => Promise<boolean>
+  onDateEditing?: (id: string | null) => void
   onPlanDate: (d: string | null) => void
   onDomain: (d: ItemDomain) => void
   /** 截止日往后改或清空 → 走延期弹窗（§3.5）。不传 = 本地不拦（远程页没有延期记录）。 */
@@ -198,6 +202,8 @@ export function DetailPane({
         onToggle={onToggle}
         onStatus={onStatus}
         onPlanDate={onPlanDate}
+        onDateCommit={onDateCommit}
+        onDateEditing={onDateEditing}
         onDomain={onDomain}
         onDelay={onDelay}
         onDelete={onDelete}
@@ -229,7 +235,7 @@ function timelineText(action: string, content: string): string {
 
 /** 详情主体：标题、细线属性行、无框小节、底栏。 */
 function DetailItem({
-  item, onPatch, onToggle, onStatus, onPlanDate, onDomain, onDelay, onDelete, onOpenPhoto, drafts, delays,
+  item, onPatch, onToggle, onStatus, onDateCommit, onDateEditing, onDomain, onDelete, onOpenPhoto, drafts, delays,
   unanswered = false,
 }: {
   item: Item
@@ -237,6 +243,8 @@ function DetailItem({
   onToggle: () => void
   onStatus: (s: CanonicalStatus) => void
   onPlanDate: (d: string | null) => void
+  onDateCommit?: (draft: DateDraft, original: DateValues) => Promise<boolean>
+  onDateEditing?: (id: string | null) => void
   onDomain: (d: ItemDomain) => void
   onDelay?: (newDue: string | null) => void
   onDelete: () => void
@@ -259,9 +267,22 @@ function DetailItem({
 
   const done = item.status === 'DONE'
   const isNote = !closable(item.type)
-  const open = (kind: PickerKind) => (e: React.MouseEvent) =>
+  const open = (kind: PickerKind) => (e: React.MouseEvent) => {
+    onDateEditing?.(kind === 'repeat' ? null : item.id)
     setPicker({ kind, rect: e.currentTarget.getBoundingClientRect() })
-  const close = () => setPicker(null)
+  }
+  const close = () => { setPicker(null); onDateEditing?.(null) }
+  useEffect(() => () => onDateEditing?.(null), [onDateEditing])
+  const commitRef = useRef<(() => void) | null>(null)
+  const exception = reminderException(dateDraft(item))
+  const rp = reminderParts(item.remindAt)
+  const earlier = !!item.dueAt && !!item.myDayDate && item.dueAt < item.myDayDate
+  const commit = async (draft: DateDraft, original: DateValues) => {
+    if (!onDateCommit) throw new Error('日期提交未接入')
+    const ok = await onDateCommit(draft, original)
+    if (ok) close()
+    return ok
+  }
 
   const setStep = (id: string, patch: { text?: string; done?: boolean }) =>
     onPatch({ steps: item.steps!.map(s => s.id === id ? { ...s, ...patch } : s) }, '修改步骤')
@@ -365,25 +386,28 @@ function DetailItem({
 
           {!isNote && (
             <>
-              <button className="pr" onClick={open('due')}>
+              <div className="prg">
+                <button className={`pr${picker?.kind === 'plan' ? ' open' : ''}`} onClick={open('plan')}
+                  aria-haspopup="dialog" aria-expanded={picker?.kind === 'plan'}
+                  aria-label={`哪天做：${item.myDayDate ? `${item.myDayDate === today() ? '今天 ' : item.myDayDate === addDays(today(), 1) ? '明天 ' : ''}${dateName(item.myDayDate)}` : '以后再说'}${item.remindAt && !exception ? `，${reminderClock(item.remindAt)} 提醒` : ''}，点开修改`}>
+                  <Icon name="sun" size="s" /><span className="k">哪天做</span>
+                  <span className={`v${item.myDayDate ? '' : ' placeholder'}`}>{whenLabel(item.myDayDate)}
+                    {item.remindAt && !exception && <span className="pr-rem"><Icon name="bell" size="xs" />{reminderClock(item.remindAt)}</span>}
+                    {unanswered && <span className="mark-unans">提醒没回应</span>}
+                  </span>
+                </button>
+                {exception && rp && <div className="pr-x" role="status"><Icon name="bell" size="xs" /><span>
+                  {exception === 'off-plan' ? `提醒在 ${dayLabel(rp.date)} ${reminderClock(item.remindAt)}，不在这天。` : `有提醒：${dayLabel(rp.date)} ${reminderClock(item.remindAt)}，还没定哪天做。`}
+                </span><button type="button" className="b sm" onClick={() => {
+                  const d = dateDraft(item)
+                  if (exception === 'no-plan') { void commit({ ...d, planDate: rp.date, preserveReminder: false }, item) }
+                  else { void commit({ ...d, remindAt: `${item.myDayDate}T${reminderClock(item.remindAt)}:00+08:00`, preserveReminder: false }, item) }
+                }}>{exception === 'off-plan' ? '对齐到这天' : `就定在 ${md(rp.date)}`}</button></div>}
+              </div>
+              {item.dueAt && <button className={`pr${picker?.kind === 'due' ? ' open' : ''}`} onClick={open('due')} aria-haspopup="dialog" aria-expanded={picker?.kind === 'due'}>
                 <Icon name="due" size="s" /><span className="k">截止</span>
-                <span className={`v${item.dueAt ? '' : ' placeholder'}`}>{dueLabel(item.dueAt)}</span>
-              </button>
-
-              <button className="pr" onClick={open('remind')}>
-                <Icon name="bell" size="s" /><span className="k">提醒</span>
-                <span className={`v${item.remindAt ? '' : ' placeholder'}`}>
-                  {remindLabel(item.remindAt)}
-                  {unanswered && <span className="mark-unans">提醒没回应</span>}
-                </span>
-              </button>
-
-              <button className="pr" onClick={open('plan')}>
-                <Icon name="sun" size="s" /><span className="k">安排日</span>
-                <span className={`v${item.myDayDate ? '' : ' placeholder'}`}>
-                  {planLabel(item.myDayDate) ?? '没安排'}
-                </span>
-              </button>
+                <span className={`v${earlier || item.dueAt <= today() ? ' red' : ''}`}>{dueLabel(item.dueAt)}{earlier && <span className="date-earlier">早于哪天做</span>}</span>
+              </button>}
             </>
           )}
 
@@ -516,22 +540,9 @@ function DetailItem({
         <button className="b ghost warn" onClick={() => setConfirming(true)} aria-label="删除"><Icon name="trash" size="xs" />删除</button>
       </div>
 
-      {picker?.kind === 'due' && (
-        <Popover anchor={picker.rect} onClose={close}>
-          <DatePicker
-            value={item.dueAt}
-            /* 往后改或清空都算延期——进延期弹窗写说明；提前、不变走普通 patch */
-            onPick={d => {
-              close()
-              if (onDelay && isDelayDue(item, d)) onDelay(d)
-              else void onPatch({ dueAt: d }, '修改截止')
-            }}
-            onClear={() => {
-              close()
-              if (onDelay && item.dueAt) onDelay(null)
-              else void onPatch({ dueAt: null }, '清除截止')
-            }}
-          />
+      {(picker?.kind === 'due' || picker?.kind === 'plan') && (
+        <Popover anchor={picker.rect} width={288} className="dp-pop" onClose={close} onOutside={() => commitRef.current?.()}>
+          <DatePanel key={item.id} item={item} initialMode={picker.kind} commitRef={commitRef} onCommit={commit} onCancel={close} />
         </Popover>
       )}
 
@@ -540,26 +551,6 @@ function DetailItem({
           <RepeatPicker
             value={item.repeat}
             onPick={r => { onPatch({ repeat: r }, '修改重复'); close() }}
-          />
-        </Popover>
-      )}
-
-      {picker?.kind === 'remind' && (
-        <Popover anchor={picker.rect} onClose={close}>
-          <RemindPicker
-            value={item.remindAt}
-            onPick={iso => { onPatch({ remindAt: iso }, '修改提醒'); close() }}
-            onClear={() => { onPatch({ remindAt: null }, '清除提醒'); close() }}
-          />
-        </Popover>
-      )}
-
-      {picker?.kind === 'plan' && (
-        <Popover anchor={picker.rect} onClose={close}>
-          <PlanPicker
-            value={item.myDayDate}
-            dueAt={item.dueAt}
-            onPick={d => { onPlanDate(d); close() }}
           />
         </Popover>
       )}

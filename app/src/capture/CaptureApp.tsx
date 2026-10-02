@@ -16,7 +16,6 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createClient, ClientError } from '@core/client.ts'
-import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
 import { typesForSide } from '@core/domain/item-types.ts'
 import { createIpcTransport, hasBridge, onCaptureShow, reportCaptureHeight } from '../lib/ipc-transport'
 import logoUrl from '../assets/eclipse-ring-32.svg'
@@ -25,7 +24,10 @@ import { loadUiPrefs } from '../lib/ui-prefs'
 import { pushEscape } from '../lib/esc-stack'
 import { isComposing } from '../lib/ime'
 import { planLabel } from '../lib/item'
-import { DatePicker, PlanPicker, RemindPicker, dueLabel, remindLabel } from '../components/pickers'
+import { whenLabel } from '../lib/date'
+import { DatePicker, DatePanel, remindLabel } from '../components/pickers'
+import { reminderClock } from '../lib/date-model'
+import { dayLabel, md } from '../lib/date'
 import { Icon } from '../components/icons'
 import { ISSUE_CATEGORIES, TYPE_LABEL, type CanonicalType, type ItemDomain } from '../types'
 import {
@@ -42,10 +44,7 @@ const DONE_HOLD_MS = 1000
 
 const SIDE_TEXT: Record<ItemDomain, string> = { work: '工程', daily: '日常' }
 
-const remindDayOf = (iso: string | null): string | null => {
-  const ms = iso ? parseReminderInstant(iso) : null
-  return ms === null ? null : businessDateTimeParts(ms).date
-}
+
 
 export default function CaptureApp() {
   const client = useMemo(() => (hasBridge() ? createClient(createIpcTransport()) : null), [])
@@ -396,7 +395,6 @@ function RowFields({ row, side, index, editing, setEditing, edit, changeType }: 
 
   const typeWhy = row.typeHint ?? (row.typeBy === 'user' ? '你选的' : row.typeBy === 'rule' ? '看内容像问题' : '默认；点一下可改')
   const domainWhy = row.why.domain ?? (row.domainBy === 'side' ? '按你当前所在的一边' : row.domainBy === 'rule' ? '按内容判断' : '')
-  const remindDay = remindDayOf(row.remindAt)
 
   return (
     <div className="fg">
@@ -473,37 +471,28 @@ function RowFields({ row, side, index, editing, setEditing, edit, changeType }: 
         </>
       ) : (
         <>
-          <Field testId="row-plan" k="安排日" text={planLabel(row.planDate ?? undefined) ?? '没安排'}
-            unsure={row.why.plan} onClick={toggle('plan')} open={open('plan')} />
-          {open('plan') && (
-            <Editor testId="edit-plan" onClose={close}>
-              <PlanPicker value={row.planDate ?? undefined} dueAt={row.dueAt ?? undefined}
-                onPick={d => { edit(index, { field: 'plan', value: d }); close() }} />
-            </Editor>
-          )}
-
-          <Field testId="row-remind" k="提醒" text={row.remindAt ? remindLabel(row.remindAt) : '不提醒'}
-            icon={row.remindAt ? 'bell' : undefined}
-            unsure={row.why.remind}
-            why={row.remindStale && remindDay ? `提醒仍在 ${planLabel(remindDay) ?? remindDay}，没跟着改` : undefined}
-            onClick={toggle('remind')} open={open('remind')} />
-          {open('remind') && (
-            <Editor testId="edit-remind" onClose={close}>
-              <RemindPicker value={row.remindAt ?? undefined}
-                onPick={iso => { edit(index, { field: 'remind', value: iso }); close() }}
-                onClear={() => { edit(index, { field: 'remind', value: null }); close() }} />
-            </Editor>
-          )}
-
-          <Field testId="row-due" k="截止" text={row.dueAt ? dueLabel(row.dueAt) : '没有'}
-            unsure={row.why.due} onClick={toggle('due')} open={open('due')} />
-          {open('due') && (
-            <Editor testId="edit-due" onClose={close}>
-              <DatePicker value={row.dueAt ?? undefined} clearLabel="不设截止"
-                onPick={d => { edit(index, { field: 'due', value: d }); close() }}
-                onClear={() => { edit(index, { field: 'due', value: null }); close() }} />
-            </Editor>
-          )}
+          <div className="fg-r" data-testid="row-plan">
+            <span className="k">哪天做</span><span className="v">
+              <button type="button" className="fv when-value" aria-expanded={open('plan')} aria-haspopup="dialog" aria-label={`哪天做：${whenLabel(row.planDate)}，点开修改`} onClick={toggle('plan')}>
+                <span className={row.why.plan ? 'uns' : ''}>{whenLabel(row.planDate)}</span>
+                {row.remindAt && <span className={`date-part${row.why.remind ? ' uns' : ''}`}><Icon name="bell" size="xs" />{reminderClock(row.remindAt)}</span>}
+                {row.dueAt && <span className={`date-part${row.planDate && row.dueAt < row.planDate ? ' red' : ''}`}><Icon name="due" size="xs" />{md(row.dueAt)} 截止</span>}
+              </button>
+              {row.why.plan && <span className="why a">{row.why.plan}</span>}
+              {row.why.remind && <span className="why a">{row.why.remind}</span>}
+              {row.why.due && <span className="why a">{row.why.due}</span>}
+              {row.planDate && row.dueAt && row.dueAt < row.planDate && <span className="why r">截止早于哪天做</span>}
+            </span>
+          </div>
+          {open('plan') && <Editor testId="edit-plan" onClose={close}>
+            <DatePanel item={{ myDayDate: row.planDate, remindAt: row.remindAt, dueAt: row.dueAt }} onCancel={close}
+              onCommit={draft => {
+                edit(index, { field: 'plan', value: draft.planDate })
+                edit(index, { field: 'remind', value: draft.remindAt })
+                edit(index, { field: 'due', value: draft.dueAt })
+                close()
+              }} />
+          </Editor>}
         </>
       )}
     </div>
@@ -540,10 +529,9 @@ function Field({ testId, k, text, unsure, why, icon, onClick, open }: {
 /** 点开的那一格：就地展开（小窗高度随内容长），Esc 先收它；焦点收进来、收起后还回去。 */
 function Editor({ testId, onClose, children }: { testId: string; onClose: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
-  const opener = useRef<HTMLElement | null>(null)
+  const opener = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null)
   useEffect(() => {
-    opener.current = document.activeElement as HTMLElement | null
-    ref.current?.querySelector<HTMLElement>('button, input')?.focus()
+    if (!ref.current?.contains(document.activeElement)) ref.current?.querySelector<HTMLElement>('button, input')?.focus()
     return () => {
       const el = opener.current
       if (el && document.contains(el)) el.focus()
@@ -556,20 +544,21 @@ function Editor({ testId, onClose, children }: { testId: string; onClose: () => 
 /** 多条时每条下面的小标：类型、归属、日期；拿不准的标黄，原因写在下面一行。 */
 function RowChips({ row }: { row: DraftRow }) {
   const reasons = [row.typeHint, ...Object.values(row.why)].filter(Boolean)
-  const chips: { key: string; text: string; uns?: boolean }[] = [
+  const chips: { key: string; text: string; uns?: boolean; red?: boolean; icon?: 'due' | 'bell' | 'sun' }[] = [
     { key: 'ty', text: TYPE_LABEL[row.type] + (row.type === 'SITE_ISSUE' && row.category ? ` · ${row.category}` : ''), uns: !!row.why.category },
     { key: 'dm', text: SIDE_TEXT[row.domain], uns: !!row.why.domain },
   ]
   if (row.type === 'WORK_NOTE') chips.push({ key: 'dt', text: `日期 ${planLabel(row.date) ?? row.date}`, uns: !!row.why.date })
   else {
-    if (row.planDate) chips.push({ key: 'pl', text: `安排 ${planLabel(row.planDate)}`, uns: !!row.why.plan })
-    if (row.dueAt) chips.push({ key: 'du', text: `截止 ${dueLabel(row.dueAt)}`, uns: !!row.why.due })
-    if (row.remindAt) chips.push({ key: 'rm', text: `提醒 ${remindLabel(row.remindAt)}`, uns: !!row.why.remind })
+    if (row.remindAt) chips.push({ key: 'when', text: remindLabel(row.remindAt).replace(/ 0(\d):/, ' $1:'), icon: 'bell', uns: !!row.why.plan || !!row.why.remind })
+    else if (row.planDate) chips.push({ key: 'when', text: dayLabel(row.planDate), icon: 'sun', uns: !!row.why.plan })
+    if (row.dueAt) chips.push({ key: 'due', text: `${md(row.dueAt)} 截止${row.planDate && row.dueAt < row.planDate ? ' · 早于哪天做' : ''}`, icon: 'due', uns: !!row.why.due, red: !!row.planDate && row.dueAt < row.planDate })
+
   }
   return (
     <>
       <div className="mt">
-        {chips.map(c => <span key={c.key} className={`c${c.uns ? ' uns' : ''}`}>{c.text}</span>)}
+        {chips.map(c => <span key={c.key} className={`c${c.uns ? ' uns' : ''}${c.red ? ' red' : ''}`}>{c.icon && <Icon name={c.icon} size="xs" />}{c.text}</span>)}
       </div>
       {reasons.length > 0 && <div className="mr-why">{reasons.join('；')}</div>}
     </>

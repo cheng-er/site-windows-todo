@@ -273,7 +273,7 @@ export interface Actions {
   setStatus(ids: string[], to: CanonicalStatus): void
   toggleMyDay(ids: string[], today: string): void
   /** 安排日：设成哪天，`null` = 不安排 */
-  setPlanDate(ids: string[], date: string | null): void
+  setPlanDate(ids: string[], date: string | null): Promise<boolean>
   /** 归属：工程 / 日常（本地字段，问题只能是工程） */
   setDomain(ids: string[], domain: 'work' | 'daily'): void
   /** 延期（阶段 B）：写新截止日（plan 支路连安排日一起）＋ 本地延期记录。 */
@@ -358,11 +358,11 @@ export function useActions(
   }, [m])
 
   const setPlanDate = useCallback((ids: string[], date: string | null) => {
-    m.mutate({
-      method: 'items.setPlanDate', ids, label: '改安排日',
+    return m.mutateAsync({
+      method: 'items.setPlanDate', ids, label: '改哪天做',
       params: () => ({ date }),
       optimistic: it => planDatePatch(it, date ?? undefined),
-    })
+    }).then(() => true, () => false)
   }, [m])
 
   const setDomain = useCallback((ids: string[], domain: 'work' | 'daily') => {

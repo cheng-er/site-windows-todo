@@ -1,0 +1,211 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, test } from 'vitest'
+import { setPlanDate } from '@core/domain/item.ts'
+import App from '../src/App'
+import { CalendarView } from '../src/components/CalendarView'
+import { setToday, today } from '../src/lib/date'
+import { createMockTransport } from '../src/lib/mock-transport'
+import type { Item } from '../src/types'
+
+const DAY = '2026-10-02'
+const NOON = Date.parse(DAY + 'T12:00:00+08:00')
+const item = (id: string, patch: Partial<Item> = {}): Item => ({
+  id, type: 'WORK_TASK', status: 'OPEN', text: id, businessDate: DAY, createdBy: 'sj',
+  createdAtMs: NOON, updatedAtMs: NOON, statusUpdatedAtMs: NOON,
+  domain: 'work', photos: [], tags: [], steps: [], timeline: [], ...patch,
+})
+let stored: Item[]
+let planWrites: { id: string; date: string }[]
+let failPlan: boolean
+
+beforeEach(() => {
+  setToday(DAY)
+  Element.prototype.scrollIntoView = () => {}
+  stored = []
+  planWrites = []
+  failPlan = false
+})
+afterEach(() => { delete window.api; setToday(null) })
+
+async function mount(data: Item[]) {
+  stored = data
+  const other = createMockTransport({ scenario: 'empty', net: 'instant', today })
+  window.api = {
+    request: async (method, params) => {
+      if (method === 'app.startupStatus') return { ok: true, value: { ok: true, code: 'READY', summary: '', dbPath: '', reportPath: '' } }
+      if (method === 'app.getUiState') return { ok: true, value: { prefs: { page: 'myday', domain: 'work' }, warning: null } }
+      if (method === 'app.setUiState') return { ok: true, value: {} }
+      if (method === 'items.list') return { ok: true, value: [...stored] }
+      if (method === 'items.setPlanDate') {
+        const args = params as { id: string; date: string }
+        planWrites.push(args)
+        if (failPlan) return { ok: false, code: 'INTERNAL', message: '测试安排日写入失败' }
+        const before = stored.find(entry => entry.id === args.id)!
+        const change = setPlanDate(before, args.date, { nowMs: NOON + 1, today: DAY })
+        const next = { ...before, ...change.patch }
+        stored = stored.map(entry => entry.id === args.id ? next : entry)
+        return { ok: true, value: { item: next, revision: planWrites.length } }
+      }
+      try { return { ok: true, value: await other.send(method, params) } }
+      catch (error) { return { ok: false, code: 'ERR', message: String(error) } }
+    },
+    subscribe: cb => other.onChange(cb),
+    onFocusItem: () => () => {}, onQuickAdd: () => () => {},
+  }
+  render(<App />)
+  await waitFor(() => expect(document.querySelector('.app-shell')).toBeTruthy())
+  await waitFor(() => expect(document.querySelector('.skeleton')).toBeNull())
+}
+
+const newSection = (label = '今天新记') => screen.queryByRole('listbox', { name: label })
+const todo = () => screen.getByRole('listbox', { name: '我的一天' })
+const ids = (root: Element) => [...root.querySelectorAll<HTMLElement>('.row')].map(row => row.dataset.itemId)
+const row = (id: string) => document.querySelector<HTMLElement>(`.row[data-item-id="${id}"]`)!
+const goDay = (number: number) => fireEvent.click([...document.querySelectorAll<HTMLButtonElement>('.mg .d:not(.o)')]
+  .find(cell => cell.textContent === String(number))!)
+
+test('新记逐项筛选：问题/待办、上海创建日、未闭环、无安排日；截止日与来源不限', async () => {
+  const nullPlan = item('null-plan')
+  Object.assign(nullPlan, { myDayDate: null })
+  await mount([
+    item('task'), item('issue', { type: 'SITE_ISSUE' }), item('follow', { status: 'FOLLOW_UP' }),
+    item('due', { dueAt: '2026-10-10' }), item('overdue', { dueAt: '2026-10-01' }),
+    item('pc', { createdBy: 'pc' }), nullPlan, item('empty-plan', { myDayDate: '' }),
+    item('note', { type: 'WORK_NOTE' }), item('done', { status: 'DONE' }),
+    item('yesterday', { createdAtMs: Date.parse('2026-10-01T12:00:00+08:00') }),
+    item('tomorrow', { createdAtMs: Date.parse('2026-10-03T12:00:00+08:00') }),
+    item('planned-today', { myDayDate: DAY }), item('planned-other', { myDayDate: '2026-10-05' }),
+  ])
+  expect(ids(newSection()!)).toEqual(['task', 'issue', 'follow', 'due', 'pc', 'null-plan', 'empty-plan'])
+  expect(ids(todo())).toEqual(['overdue', 'planned-today'])
+  expect(document.querySelector('.logs')).toHaveTextContent('note')
+  expect(screen.getByRole('heading', { name: /^今天新记\s*· 7/ })).toBeInTheDocument()
+})
+
+test('新记遵守工程、日常、全部归属；缺省归工程', async () => {
+  await mount([item('work'), item('daily', { domain: 'daily' }), item('default', { domain: undefined })])
+  expect(ids(newSection()!)).toEqual(['work', 'default'])
+  const domains = within(screen.getByRole('group', { name: '归属' }))
+  fireEvent.click(domains.getByRole('button', { name: /^日常/ }))
+  await waitFor(() => expect(ids(newSection()!)).toEqual(['daily']))
+  fireEvent.click(domains.getByRole('button', { name: '全部' }))
+  await waitFor(() => expect(ids(newSection()!)).toEqual(['work', 'daily', 'default']))
+})
+
+test('加入今天复用安排日写入，即时从新记进入要做；不改截止日', async () => {
+  await mount([item('mobile-task', { dueAt: '2026-10-10' })])
+  expect(screen.queryByText('这一天没排事')).toBeNull()
+  fireEvent.click(within(row('mobile-task')).getByRole('button', { name: '加入今天' }))
+  await waitFor(() => expect(ids(todo())).toEqual(['mobile-task']))
+  expect(newSection()).toBeNull()
+  await waitFor(() => expect(planWrites).toEqual([{ id: 'mobile-task', date: DAY }]))
+  expect(stored[0].myDayDate).toBe(DAY)
+  expect(stored[0].dueAt).toBe('2026-10-10')
+})
+
+test('都加入只写当前归属的新记条目，排除已有安排/闭环/记录', async () => {
+  await mount([item('first'), item('second'), item('daily', { domain: 'daily' }),
+    item('planned', { myDayDate: DAY }), item('done', { status: 'DONE' }), item('note', { type: 'WORK_NOTE' })])
+  fireEvent.click(screen.getByRole('button', { name: '都加入', exact: true }))
+  await waitFor(() => expect(newSection()).toBeNull())
+  await waitFor(() => expect(planWrites).toEqual([{ id: 'first', date: DAY }, { id: 'second', date: DAY }]))
+  expect(ids(todo())).toEqual(['first', 'second', 'planned'])
+})
+
+test('看过去的日子不列今天新记，也没有加入这天入口', async () => {
+  await mount(['first', 'second'].map(id => item(id, { createdAtMs: Date.parse('2026-10-01T12:00:00+08:00') })))
+  expect(newSection()).toBeNull()
+  goDay(1)
+  expect(newSection('这天新记')).toBeNull()
+  expect(screen.queryByRole('button', { name: '加入这天' })).toBeNull()
+  expect(planWrites).toEqual([])
+})
+
+test('上海 23:59/00:01 分别归前后两天，不受电脑时区或 businessDate 干扰', async () => {
+  await mount([
+    item('before-midnight', { businessDate: DAY, createdAtMs: Date.parse('2026-10-01T23:59:00+08:00') }),
+    item('after-midnight', { businessDate: '2026-10-01', createdAtMs: Date.parse('2026-10-02T00:01:00+08:00') }),
+  ])
+  expect(ids(newSection()!)).toEqual(['after-midnight'])
+  goDay(1)
+  expect(newSection('这天新记')).toBeNull()
+  expect(ids(todo())).toEqual([])
+})
+
+test('空新记不渲染整节；原要做空状态保留', async () => {
+  await mount([item('done', { status: 'DONE' })])
+  expect(newSection()).toBeNull()
+  expect(screen.queryByRole('heading', { name: /新记/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: '都加入' })).toBeNull()
+  expect(screen.getByText('这一天没排事')).toBeInTheDocument()
+})
+
+test('新记位于便签之后、要做之前，按创建时间排列；方向键顺序与屏幕相同', async () => {
+  await mount([item('later', { createdAtMs: NOON + 1 }), item('earlier'),
+    item('planned', { myDayDate: DAY }), item('carried', { myDayDate: '2026-10-01' })])
+  expect(ids(newSection()!)).toEqual(['earlier', 'later'])
+  const headings = [...document.querySelectorAll('.listpane-myday h2,.listpane-myday h4')].map(h => h.textContent)
+  expect(headings[0]).toContain('之前安排、还没做完的')
+  expect(headings[1]).toContain('今天新记')
+  expect(headings[2]).toContain('要做')
+  expect([...document.querySelectorAll('.listpane-myday .row[tabindex="0"]')]).toHaveLength(1)
+  act(() => row('earlier').focus())
+  fireEvent.keyDown(row('earlier'), { key: 'ArrowDown' })
+  expect(row('later')).toHaveFocus()
+  fireEvent.keyDown(row('later'), { key: 'ArrowDown' })
+  expect(row('planned')).toHaveFocus()
+  fireEvent.keyDown(row('planned'), { key: 'ArrowUp' })
+  expect(row('later')).toHaveFocus()
+})
+
+test('新记进入详情对账范围，打开和加入后详情不会被反手关闭', async () => {
+  await mount([item('detail-task')])
+  fireEvent.click(row('detail-task'))
+  await waitFor(() => expect(screen.getByLabelText('标题')).toHaveValue('detail-task'))
+  await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
+  expect(document.querySelector('.detailpane')).toBeTruthy()
+  fireEvent.click(within(row('detail-task')).getByRole('button', { name: '加入今天' }))
+  await waitFor(() => expect(ids(todo())).toEqual(['detail-task']))
+  expect(screen.getByLabelText('标题')).toHaveValue('detail-task')
+})
+
+test('Shift 区间和全选覆盖新记与要做；页头及输入框不被行方向键劫持', async () => {
+  await mount([item('first'), item('second'), item('planned', { myDayDate: DAY })])
+  const input = screen.getByRole('textbox', { name: '添加待办' })
+  act(() => input.focus())
+  fireEvent.keyDown(input, { key: 'ArrowDown' })
+  expect(input).toHaveFocus()
+  const all = screen.getByRole('button', { name: '都加入', exact: true })
+  act(() => all.focus())
+  fireEvent.keyDown(all, { key: 'ArrowDown' })
+  expect(all).toHaveFocus()
+  fireEvent.click(row('first'))
+  fireEvent.click(row('planned'), { shiftKey: true })
+  expect([...document.querySelectorAll('.listpane-myday .row.checked')].map(el => (el as HTMLElement).dataset.itemId))
+    .toEqual(['first', 'second', 'planned'])
+  fireEvent.click(screen.getByRole('button', { name: '取消选择' }))
+  fireEvent.click(screen.getByRole('button', { name: '全选本页 3 条' }))
+  expect(document.querySelectorAll('.listpane-myday .row.checked')).toHaveLength(3)
+})
+
+test('安排日写入失败时回滚，新记保留且显示失败，不伪装成已加入', async () => {
+  await mount([item('failure-task')])
+  failPlan = true
+  fireEvent.click(within(row('failure-task')).getByRole('button', { name: '加入今天' }))
+  await screen.findByText(/测试安排日写入失败/)
+  await waitFor(() => expect(ids(newSection()!)).toEqual(['failure-task']))
+  expect(ids(todo())).toEqual([])
+  expect(stored[0].myDayDate).toBeUndefined()
+})
+
+test('手机记录按 businessDate 进入记录和日历，而非创建日，不进入新记', async () => {
+  const note = item('mobile-note', { type: 'WORK_NOTE', businessDate: '2026-10-01' })
+  await mount([note])
+  expect(document.querySelector('.logs')).toBeNull()
+  expect(newSection()).toBeNull()
+  goDay(1)
+  await waitFor(() => expect(document.querySelector('.logs')).toHaveTextContent('mobile-note'))
+  const view = render(<CalendarView items={[note]} selectedId={null} onSelect={() => {}} />)
+  const chip = within(view.container).getByRole('button', { name: 'mobile-note' })
+  expect(chip.closest('.cd')?.querySelector('.dn')).toHaveTextContent('1')
+})

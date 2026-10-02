@@ -1,17 +1,18 @@
-/* P1 批次 5 · 四象限页
+/* P1 批次 5 · 四象限视图
  *
  * 钉住的行为（任务单 §3.1）：
- *   · 图标栏顺序：我的一天 / 四象限 / 日历 / 全部事项 / 统计 / 找回
+ *   · 侧栏顺序：我的一天 / 全部事项 / 日历 / 统计 / 找回；四象限是我的一天的视图
  *   · 分格：重要=高优先级，紧急=截止日≤明天（逾期也算），口径与「我的一天」同一份
  *   · 只能上下拖（改优先级）；左右拖落下去只弹提示、不动数据
- *   · 行上保留操作：完成 / ☀ 今天 / ⋯菜单；逾期的「今天」走延期弹窗
+ *   · 行上保留操作：完成 / ☀ 今天 / ⋯菜单；逾期的「今天」只改哪天做
  *   · 体检：逾期没排进今天 → 「加进今天」；条目可「不用」忽略、整栏可「今天不再显示」
- *   · 「我的一天」页头有「按四象限看 ›」
+ *   · 「我的一天」标题栏有「清单 / 四象限」分段切换
  */
 import { readFileSync } from 'node:fs'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import App from '../src/App'
+import { QuadView } from '../src/components/QuadView'
 import { addDays, dueText, today } from '../src/lib/date'
 import {
   checkupDismissed, checkupHiddenToday, dismissCheckup, fitCount,
@@ -95,7 +96,7 @@ const mkItem = (id: string, patch: Partial<Item> = {}): Item => ({
   photos: [], tags: [], timeline: [], domain: 'work', ...patch,
 })
 
-describe('四象限页', () => {
+describe('四象限视图', () => {
   test('体检三条规则逐条边界（终验 T1·纯函数）', () => {
     const t = '2026-09-29'
     /* 规则 1：重要且紧急 5 件不提示，第 6 件才提示 */
@@ -154,19 +155,19 @@ describe('四象限页', () => {
     expect(body).toContain('quadrant(')
   })
 
-  test('侧栏导航顺序：四象限在我的一天后面、日历前面', async () => {
+  test('侧栏导航顺序：我的一天、全部事项、日历、统计、找回；四象限在页内切换', async () => {
     await ready()
     const labels = [...document.querySelectorAll<HTMLElement>('.side-nav .sn')]
       .map(b => b.getAttribute('aria-label'))
-    expect(labels).toEqual(['我的一天', '四象限', '日历', '全部事项', '统计', '找回'])
+    expect(labels).toEqual(['我的一天', '全部事项', '日历', '统计', '找回'])
   })
 
-  test('「我的一天」标题栏带有「按四象限看」，点了进四象限', async () => {
+  test('「我的一天」标题栏分段切换四象限，仍在我的一天页', async () => {
     await ready()
     await screen.findByText('补测 B 区 3 层混凝土回弹')
-    fireEvent.click(screen.getByRole('button', { name: '按四象限看' }))
+    fireEvent.click(within(screen.getByRole('group', { name: '我的一天视图' })).getByRole('button', { name: '四象限' }))
     await waitFor(() => expect(document.querySelector('.qd')).toBeTruthy())
-    expect(document.querySelector('.app-shell')!.className).toContain('page-quad')
+    expect(document.querySelector('.app-shell')).toHaveClass('page-myday', 'view-quad')
   })
 
   test('分格口径：重要×紧急，与我的一天同一份', async () => {
@@ -217,63 +218,44 @@ describe('四象限页', () => {
     expect(cellRows(1)).toContain('补测 B 区 3 层混凝土回弹')
   })
 
-  test('「☀ 今天」加进我的一天；逾期的走延期弹窗', async () => {
+  test('「☀ 今天」改安排不改逾期截止，也不弹延期', async () => {
     await goQuad()
-    /* 没截止日的 Q4 项：直接排今天 */
-    fireEvent.click(within(rowByText('催甲方确认外墙涂料样板')).getByRole('button', { name: '☀ 今天' }))
-    await waitFor(() => expect(calls.some(c =>
-      c.method === 'items.setPlanDate' && (c.params as { date: string }).date === today())).toBe(true))
-
-    /* 逾期的 Q3 项：进延期队列弹窗，不静默挪 */
-    fireEvent.click(within(rowByText('塔吊维保联系单回传')).getByRole('button', { name: '☀ 今天' }))
-    const dlg = await screen.findByRole('alertdialog')
-    fireEvent.click(within(dlg).getByRole('button', { name: /取消/ }))
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    const it = await itemByText('塔吊维保联系单回传')
+    fireEvent.click(within(rowByText(it.text)).getByRole('button', { name: '☀ 今天' }))
+    await waitFor(async () => expect((await itemByText(it.text)).myDayDate).toBe(today()))
+    expect((await itemByText(it.text)).dueAt).toBe(it.dueAt)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(calls.filter(c => c.method === 'items.delay')).toHaveLength(0)
   })
 
-  test('体检：逾期没排进今天的列出「加进今天」；可「不用」忽略', async () => {
-    resetCheckupMemory()  /* 「不用」记的是跨用例共享的模块内存，先清零 */
+  test('体检：逾期直接加今天不延期；另一条可「不用」忽略', async () => {
+    resetCheckupMemory()
     await goQuad()
-    /* 「三层脚手架连墙件缺失」逾期 3 天没安排；「塔吊维保联系单回传」逾期但没排在今天 */
-    const line = screen.getByRole('button', { name: /体检：有 2 处可以调整/ })
-    fireEvent.click(line)
+    fireEvent.click(screen.getByRole('button', { name: /体检：有 2 处可以调整/ }))
     const box = document.querySelector('.chk-box') as HTMLElement
     expect(within(box).getByText(/「三层脚手架连墙件缺失，东侧 2 处」逾期 3 天/)).toBeTruthy()
-
-    /* 「加进今天」走延期弹窗（逾期 + 安排日挪到今天 = plan 支路延期） */
-    const row = [...box.querySelectorAll<HTMLElement>('.chk-row')]
-      .find(r => r.textContent!.includes('三层脚手架连墙件'))!
+    const row = [...box.querySelectorAll<HTMLElement>('.chk-row')].find(r => r.textContent!.includes('三层脚手架连墙件'))!
     fireEvent.click(within(row).getByRole('button', { name: '加进今天' }))
-    await screen.findByRole('alertdialog')
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /取消/ }))
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-
-    /* 「不用」把这一条摘掉 */
-    fireEvent.click(within(row).getByRole('button', { name: '不用' }))
     await waitFor(() => expect(box.textContent).not.toContain('三层脚手架连墙件缺失'))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    const other = [...box.querySelectorAll<HTMLElement>('.chk-row')].find(r => r.textContent!.includes('塔吊维保'))!
+    fireEvent.click(within(other).getByRole('button', { name: '不用' }))
+    await waitFor(() => expect(document.querySelector('.chk-box')?.textContent ?? '').not.toContain('塔吊维保'))
   })
 
-  test('体检：高优未排期的出「排个日子」，选了日子走 setPlanDate（终验 T1·DOM）', async () => {
+  test('体检：高优未排期事项在页面出「排个日子」，统一弹窗实际写计划', async () => {
     resetCheckupMemory()
     await ready()
-    /* 造一条规则 3：高优、+3 天截止、没安排日 */
     const it = await itemByText('催甲方确认外墙涂料样板')
     await transport.send('items.patch', { id: it.id, priority: 'high', dueAt: addDays(today(), 3) })
     fireEvent.click(screen.getByRole('button', { name: '四象限' }))
-    await waitFor(() => expect(document.querySelector('.qd')).toBeTruthy())
-    fireEvent.click(await screen.findByRole('button', { name: /体检：有 \d+ 处可以调整/ }))
-    const box = document.querySelector('.chk-box') as HTMLElement
-    const row = [...box.querySelectorAll<HTMLElement>('.chk-row')]
-      .find(r => r.textContent!.includes('催甲方确认外墙涂料样板'))!
+    fireEvent.click(await screen.findByRole('button', { name: /体检：有 3 处可以调整/ }))
+    const row = [...document.querySelectorAll<HTMLElement>('.chk-row')].find(r => r.textContent!.includes(it.text))!
     fireEvent.click(within(row).getByRole('button', { name: '排个日子' }))
-    /* 弹层里选「明天」→ requestPlanDate 闸门 → setPlanDate（高优+3天，非延期支路） */
-    const pop = await screen.findByRole('button', { name: /^明天/ })
-    fireEvent.click(pop)
-    await waitFor(() => expect(calls.some(c =>
-      c.method === 'items.setPlanDate'
-      && (c.params as { id: string }).id === it.id
-      && (c.params as { date: string }).date === addDays(today(), 1))).toBe(true))
+    fireEvent.click(screen.getByRole('button', { name: /^明天，/ }))
+    await waitFor(async () => expect((await itemByText(it.text)).myDayDate).toBe(addDays(today(), 1)))
+    expect((await itemByText(it.text)).dueAt).toBe(addDays(today(), 3))
+    expect(calls.filter(c => c.method === 'items.delay')).toHaveLength(0)
   })
 
   test('小标放不下时从后往前收成「+N」，不挤压标题（r1＋终验 D4）', async () => {
@@ -308,7 +290,7 @@ describe('四象限页', () => {
     const chips = [...rowByText('给监理回电话')
       .querySelectorAll('.qmeta .c:not(.more)')].map(c => c.textContent)
     expect(chips[0]).toContain('15:00')
-    expect(chips[1]).toBe('☀ 今天做')
+    expect(chips).toHaveLength(1)
 
     /* 截止日+提醒同在时：截止日排最前。从后往前收——先消失的不能是截止/提醒 */
     const dueLabel = dueText(addDays(today(), 3))!.text
@@ -339,7 +321,7 @@ describe('四象限页', () => {
     const meta = row.querySelector<HTMLElement>('.qmeta')!
     const dueLabel = dueText(addDays(today(), 3))!.text
     expect([...meta.querySelectorAll('.c:not(.more)')].map(c => c.textContent))
-      .toEqual([dueLabel, '15:30', '☀ 今天做', '工程'])
+      .toEqual([dueLabel, '15:30', '工程'])
 
     /* 模拟只放得下两个小标的行宽：预算=行宽−标题保底45%−兄弟−间距
        （rowW=400 → 400−180−24=196，两枚60的小标+徽标放得下，第三枚起收）。
@@ -354,9 +336,8 @@ describe('四象限页', () => {
       expect(cs[0]!.textContent).toBe(dueLabel)
       expect(cs[1]!.textContent).toContain('15:30')
       const more = meta.querySelector('.c.more')
-      expect(more?.textContent).toBe('+2')
+      expect(more?.textContent).toBe('+1')
       /* 被收掉的小标内容进 title，折叠不丢信息 */
-      expect(more?.getAttribute('title')).toContain('☀ 今天做')
       expect(more?.getAttribute('title')).toContain('工程')
     })
   })
@@ -392,8 +373,8 @@ describe('四象限页', () => {
         if (this.matches('.row-check, .ty')) return 18
         if (this.matches('.c.more')) return 34
         if (this.matches('.qmeta .c')) {
+          if (this.textContent === '今天') return 42
           if (this.querySelector('svg')) return 66
-          if (this.textContent === '☀ 今天做') return 74
           if (this.textContent === '工程' || this.textContent === '日常') return 44
           return 48
         }
@@ -433,7 +414,7 @@ describe('四象限页', () => {
       const it = await itemByText('催甲方确认外墙涂料样板')
       await transport.send('items.patch', {
         id: it.id, text: title, priority: 'high', dueAt: today(),
-        remindAt: businessReminderInstant(today(), 23, 40),
+        remindAt: businessReminderInstant(addDays(today(), 2), 23, 40),
       })
       await transport.send('items.setPlanDate', { id: it.id, date: today() })
       fireEvent.click(screen.getByRole('button', { name: '四象限' }))
@@ -480,7 +461,7 @@ describe('四象限页', () => {
       const row = await fourChips('回传')
       expect(labels(row)).toEqual([dueText(today())!.text, '+3'])
       geometry.widenWindow()
-      await waitFor(() => expect(labels(row)).toEqual([dueText(today())!.text, '23:40', '+2']))
+      await waitFor(() => expect(labels(row)).toEqual([dueText(today())!.text, '今天', '+2']))
     })
 
     test('窗口不变、仅行容器变宽，ResizeObserver 展开原行小标（r4）', async () => {
@@ -488,7 +469,7 @@ describe('四象限页', () => {
       const row = await fourChips('回传')
       expect(labels(row)).toEqual([dueText(today())!.text, '+3'])
       geometry.widenContainer()
-      await waitFor(() => expect(labels(row)).toEqual([dueText(today())!.text, '23:40', '+2']))
+      await waitFor(() => expect(labels(row)).toEqual([dueText(today())!.text, '今天', '+2']))
       expect(window.innerWidth).toBe(1024)
     })
   })
@@ -549,7 +530,7 @@ describe('四象限页', () => {
   test('切到日常归属：四象限只列日常事项，工程/记录/完成项都不进（终验 T1·DOM）', async () => {
     await goQuad({ domain: 'daily' })
     /* v4：归属只看侧栏分段按下态（副标题 S5 不带归属） */
-    expect(screen.getByRole('button', { name: '日常' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '日常', exact: true })).toHaveAttribute('aria-pressed', 'true')
     const titles = [...document.querySelectorAll('.qrow .row-title')].map(el => el.textContent)
     /* 日常域未闭环待办就这两条；记录（宽带报修）与工程项不许出现 */
     expect(titles.toSorted()).toEqual(['买打印纸和墨盒', '给车续保询价'].toSorted())
@@ -579,6 +560,23 @@ describe('四象限页', () => {
     const bare = rowByText('催甲方确认外墙涂料样板')
     expect(bare.querySelector('.qmeta')).toBeNull()
     expect(bare.querySelector('.row-title')).toBeTruthy()
+  })
+
+  test('日期小标保留：同日提醒合并、无提醒按上下文隐藏日期，截止冲突给出原因', async () => {
+    mountApi()
+    const base = await itemByText('补测 B 区 3 层混凝土回弹')
+    const day = addDays(today(), 4)
+    const aligned = { ...base, id: 'future-aligned', text: '未来同日提醒', myDayDate: day, dueAt: null, remindAt: businessReminderInstant(day, 9, 0) }
+    const plain = { ...base, id: 'future-plain', text: '未来无提醒', myDayDate: day, dueAt: null, remindAt: null }
+    const automatic = { ...base, id: 'future-due', text: '未来截止并入', myDayDate: null, dueAt: day, remindAt: null }
+    const conflict = { ...plain, id: 'future-conflict', text: '未来安排超过截止', dueAt: addDays(day, -1) }
+    render(<QuadView items={[aligned, plain, automatic, conflict]} viewDay={day} domain="work" selectedId={null} pendingIds={new Set()}
+      onSelect={vi.fn()} onNavigate={vi.fn()} onToggle={vi.fn()} onMenu={vi.fn()} onPriority={vi.fn()} onPlan={vi.fn()} toast={vi.fn()} />)
+    expect(rowByText(aligned.text).querySelector('.qmeta')?.textContent).toBe('9:00')
+    expect(rowByText(plain.text).querySelector('.qmeta')).toBeNull()
+    expect(rowByText(automatic.text).querySelector('.due')).toHaveAttribute('title', '截止到了，自动列进我的一天')
+    expect(rowByText(conflict.text).querySelector('.due')).toHaveAttribute('title', `截止早于哪天做 ${day.slice(5).replace('-', '/')}`)
+    expect(rowByText(conflict.text).querySelector('.due')).toHaveClass('red')
   })
 
   test('点开详情：行点击选中，详情栏出现', async () => {

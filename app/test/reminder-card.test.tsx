@@ -480,7 +480,7 @@ describe('r4-D5-R：卡片快捷键不受按钮焦点影响', () => {
     await focusCard()
     await act(async () => { vi.advanceTimersByTime(600) })
     const buttons = [...document.querySelectorAll<HTMLButtonElement>('.rc button')]
-    expect(buttons.length).toBe(10)
+    expect(buttons.length).toBe(11)
     for (const button of buttons) {
       expect(button).toBeEnabled()
       button.focus()

@@ -91,7 +91,7 @@ export interface ReminderFacade {
   /** 卡片窗启动时主动拉当前该渲染的卡（服务重启后窗口重载的情况）。 */
   state(): unknown
   /** 卡片动作：done / ack / snooze / open / ackAll / openMyDay / close。 */
-  act(input: { cardId: string; action: string; itemId?: string; option?: number }): unknown
+  act(input: { cardId: string; action: string; itemId?: string; option?: number; id?: string; planDate?: string | null; remindAt?: string | null }): unknown
   /** 提醒设置视图（含「稍后」选项的可编辑预设）。 */
   settings(): unknown
   /** 合并写设置。 */
@@ -683,11 +683,14 @@ export const METHODS: Record<string, MethodDef> = {
     kind: 'write',
     parse: object({
       cardId: str({ min: 1, max: 64 }),
-      action: oneOf(['done', 'ack', 'snooze', 'open', 'ackAll', 'openMyDay', 'close'] as const),
+      action: oneOf(['done', 'ack', 'snooze', 'open', 'ackAll', 'openMyDay', 'close', 'reschedule'] as const),
+      id: optional(str({ min: 1, max: 128 })),
+      planDate: optional(nullable(dateKey)),
+      remindAt: optional(nullable(reminderValue)),
       itemId: optional(str({ min: 1, max: 128 })),
       option: optional(int({ min: 0, max: 8 })),
     }),
-    run: (svc, p: { cardId: string; action: string; itemId?: string; option?: number }) => {
+    run: (svc, p: { cardId: string; action: string; itemId?: string; option?: number; id?: string; planDate?: string | null; remindAt?: string | null }) => {
       if (!svc.reminders) throw new RpcError('INTERNAL', '提醒未接入')
       return svc.reminders.act(p)
     },

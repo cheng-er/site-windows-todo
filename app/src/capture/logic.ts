@@ -41,10 +41,6 @@ export interface DraftRow {
   dueAt: string | null
   /** 业务时刻（domain/date.ts 的写法） */
   remindAt: string | null
-  /** 'rule' = 按日子算的，改安排日会跟着换日；'user' = 自己设的，不动 */
-  remindBy: 'rule' | 'user'
-  /** 自己设的提醒没跟着新安排日走——旁边提示一句 */
-  remindStale: boolean
   /** 记录的日期（只有记录用得上） */
   date: string
   why: Partial<Record<Exclude<RowField, 'type'>, string>>
@@ -103,7 +99,7 @@ function fromDraft(d: Draft, today: string): DraftRow {
   if (d.remindUnsure) why.remind = d.remindReason
   if (d.dateUnsure) why.date = d.dateReason
   const [h, m] = (d.remind?.time ?? '0:0').split(':').map(Number)
-  return {
+  return normalizeRowDates({
     original: d.original,
     title: d.title,
     type: d.type,
@@ -116,12 +112,10 @@ function fromDraft(d: Draft, today: string): DraftRow {
     planDate: d.planDate,
     dueAt: d.due,
     remindAt: d.remind ? businessReminderInstant(d.remind.date, h!, m!) : null,
-    remindBy: 'rule',
-    remindStale: false,
     date: d.date ?? d.planDate ?? today,
     why,
     checked: true,
-  }
+  })
 }
 
 /** 识别：交给 parseCapture，结果翻成草稿行。 */
@@ -135,20 +129,22 @@ export function recognize(
     .map(d => fromDraft(d, c.today))
 }
 
-const remindDay = (iso: string | null): string | null => {
-  const ms = iso ? parseReminderInstant(iso) : null
-  return ms === null ? null : businessDateTimeParts(ms).date
+/** 2026-10-02 日期改版：随手记里的提醒恒跟哪天做，截止独立。 */
+export function normalizeRowDates(row: DraftRow): DraftRow {
+  const ms = row.remindAt ? parseReminderInstant(row.remindAt) : null
+  if (ms === null || row.type === 'WORK_NOTE') return row
+  const p = businessDateTimeParts(ms)
+  const planDate = row.planDate || p.date
+  return { ...row, planDate, remindAt: businessReminderInstant(planDate, p.hour, p.minute),
+    why: row.planDate ? row.why : { ...row.why, plan: '没说哪天，按提醒那天' } }
 }
-
-/** 提醒跟着日子走（01-随手记 已定规则第 10 条）：
- *  按日子算的换日期、钟点不变；自己设的不动、旁边提示一句；清空日期时提醒不动。 */
 function followRemind(row: DraftRow, base: string | null): DraftRow {
-  if (!row.remindAt || !base) return row
-  if (row.remindBy === 'user') return { ...row, remindStale: remindDay(row.remindAt) !== base }
+  if (!base) return { ...row, remindAt: null }
+  if (!row.remindAt) return row
   const ms = parseReminderInstant(row.remindAt)
   if (ms === null) return row
   const p = businessDateTimeParts(ms)
-  return { ...row, remindAt: businessReminderInstant(base, p.hour, p.minute), remindStale: false }
+  return { ...row, remindAt: businessReminderInstant(base, p.hour, p.minute) }
 }
 
 export type RowEdit =
@@ -176,16 +172,12 @@ export function editRow(row: DraftRow, e: RowEdit): DraftRow {
       return { ...row, domain: e.value, domainBy: 'user', why: drop('domain') }
     case 'date': return { ...row, date: e.value, why: drop('date') }
     case 'remind':
-      return { ...row, remindAt: e.value, remindBy: 'user', remindStale: false, why: drop('remind') }
+      return normalizeRowDates({ ...row, remindAt: e.value, why: drop('remind') })
     case 'plan': {
       const next = { ...row, planDate: e.value, why: drop('plan') }
       return followRemind(next, e.value)
     }
-    case 'due': {
-      const next = { ...row, dueAt: e.value, why: drop('due') }
-      /* 没有安排日时提醒排在截止日（规则第 10 条），所以这时改截止也要跟 */
-      return row.planDate ? next : followRemind(next, e.value)
-    }
+    case 'due': return { ...row, dueAt: e.value, why: drop('due') }
   }
 }
 
@@ -305,7 +297,7 @@ export function restoreState(raw: string | null | undefined): CaptureState | nul
   }
   return stateForSide({
     text: o['text'], type: o['type'] as CanonicalType, typeManual: o['typeManual'],
-    side, sideManual: o['sideManual'], phase: rows.length ? phase : 'input', rows,
+    side, sideManual: o['sideManual'], phase: rows.length ? phase : 'input', rows: rows.map(normalizeRowDates),
     rowsFor: isStr(o['rowsFor']) ? o['rowsFor'] : '',
     /* 旧存盘没有批次：有草稿就补一个新的，保存照样能拦重复 */
     batchId: isStr(o['batchId']) && o['batchId'] ? o['batchId'] : rows.length ? newBatchId() : '',

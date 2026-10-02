@@ -16,6 +16,9 @@ import CaptureApp from '../src/capture/CaptureApp'
 import { serializeState, recognize, type CaptureState } from '../src/capture/logic'
 import { dayLabel } from '../src/lib/date'
 import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { declared, injectAppCss } from './css-cascade'
 
 const NOW = Date.parse('2026-09-29T10:00:00+08:00')
 
@@ -175,8 +178,9 @@ describe('键盘', () => {
     await typeText('明天下午三点给监理回电话')
     await key('Enter')
     await act(async () => { fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: '回监理电话' } }) })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /安排日/ })) })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /后天/ })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /哪天做/ })) })
+    await act(async () => { fireEvent.keyDown(document.querySelector('[data-day="2026-09-30"]')!, { key: 'ArrowRight' }) })
+    await act(async () => { fireEvent.keyDown(document.querySelector('[data-day="2026-10-01"]')!, { key: 'Enter' }) })
     await key('Escape', {}, document.body)
     expect(screen.queryByText('识别结果')).toBeNull()
     await key('Enter')
@@ -215,8 +219,8 @@ describe('键盘', () => {
     await mount()
     await typeText('明天下午三点给监理回电话')
     await key('Enter')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /安排日/ })) })
-    expect(screen.getByText('不安排')).toBeInTheDocument()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /哪天做/ })) })
+    expect(screen.getByText('以后再说')).toBeInTheDocument()
     await key('Escape', {}, document.activeElement ?? document.body)
     expect(screen.queryByText('不安排')).toBeNull()
     expect(sent('capture.hide')).toHaveLength(0)
@@ -281,10 +285,10 @@ describe('一条草稿', () => {
     await mount()
     await typeText('后天下午提醒我约质监站验收')
     await key('Enter')
-    for (const id of ['row-title', 'row-type', 'row-domain', 'row-plan', 'row-remind', 'row-due']) {
+    for (const id of ['row-title', 'row-type', 'row-domain', 'row-plan']) {
       expect(screen.getByTestId(id)).toBeInTheDocument()
     }
-    const remind = screen.getByTestId('row-remind')
+    const remind = screen.getByTestId('row-plan')
     expect(remind.querySelector('.uns')).not.toBeNull()
     expect(within(remind).getByText(/没说几点/)).toBeInTheDocument()
   })
@@ -293,8 +297,9 @@ describe('一条草稿', () => {
     await mount()
     await typeText('明天下午三点给监理回电话')
     await key('Enter')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /安排日/ })) })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /后天/ })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /哪天做/ })) })
+    await act(async () => { fireEvent.keyDown(document.querySelector('[data-day="2026-09-30"]')!, { key: 'ArrowRight' }) })
+    await act(async () => { fireEvent.keyDown(document.querySelector('[data-day="2026-10-01"]')!, { key: 'Enter' }) })
     await key('Enter', {}, document.body)
     const d = lastDrafts()
     expect(d).toHaveLength(1)
@@ -318,6 +323,30 @@ describe('一条草稿', () => {
 
 describe('多条草稿', () => {
   const MULTI = '王工：\n明天上午把闭水试验记录发我\n周五前报下周劳务人数\n后天跟班组说停水'
+
+  test('日期改版：多条截止冲突小标实际取红色，普通截止仍取默认色', async () => {
+    const rows = recognize(MULTI, { side: 'work', type: 'WORK_TASK', typeManual: false }, NOW)
+    rows[0] = { ...rows[0]!, planDate: '2026-10-06', dueAt: '2026-10-04', why: { due: '待确认' } }
+    rows[1] = { ...rows[1]!, planDate: '2026-10-06', dueAt: '2026-10-09', why: {} }
+    stored = serializeState({ text: MULTI, type: 'WORK_TASK', typeManual: false, side: 'work', sideManual: false,
+      phase: 'draft', rows, rowsFor: '', batchId: 'cb-colors' })
+    const removeAppCss = injectAppCss()
+    const captureCss = document.createElement('style')
+    captureCss.textContent = readFileSync(join(process.cwd(), 'app/src/capture/capture.css'), 'utf8')
+    document.head.appendChild(captureCss)
+    try {
+      await mount()
+      const conflict = screen.getByText('10/4 截止 · 早于哪天做')
+      const normal = screen.getByText('10/9 截止')
+      expect(declared(conflict, 'color')).toBe('var(--red)')
+      expect(declared(conflict, 'background')).toBe('var(--redbg)')
+      expect(declared(normal, 'color')).toBe('var(--ink2)')
+      expect(declared(normal, 'background')).toBe('var(--chip)')
+    } finally {
+      captureCss.remove()
+      removeAppCss()
+    }
+  })
 
   test('默认全勾；取消一条 → 只保存勾选的，按钮数字跟着变', async () => {
     await mount()

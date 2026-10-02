@@ -24,7 +24,7 @@ export const QUAD_WARN_LIMIT = 5
 
 /** 三条规则，按任务单 §3.1 措辞：
  *  1. 「重要且紧急」超过 5 件——一条总提示，没有操作
- *  2. 逾期、还没排进今天——「加进今天」（逾期会走延期弹窗）
+ *  2. 逾期、还没排进今天——「加进今天」（只改哪天做）
  *  3. 重要不紧急、7 天内截止、还没安排日——「排个日子」 */
 export function quadCheckup(items: Item[], t = today()): CheckupItem[] {
   const out: CheckupItem[] = []
@@ -41,7 +41,7 @@ export function quadCheckup(items: Item[], t = today()): CheckupItem[] {
       out.push({
         key: `ov:${it.id}`, kind: 'overdue', itemId: it.id,
         text: `「${it.text}」逾期 ${-diffDays(t, it.dueAt)} 天，还没排进今天`,
-        sub: '点「加进今天」会先写延期说明——和列表里的延期是同一个流程。',
+        sub: '只改哪天做，截止日保留；要挪截止请在详情里修改。',
       })
     }
   }

@@ -10,7 +10,7 @@ import { DetailPane } from '../src/components/DetailPane'
 import { CalendarView } from '../src/components/CalendarView'
 import { StatsView } from '../src/components/StatsView'
 import { ConfirmDialog, Popover } from '../src/components/Popover'
-import { DatePicker, RemindPicker } from '../src/components/pickers'
+import { DatePicker, DatePanel } from '../src/components/pickers'
 import { PhotoImage } from '../src/components/PhotoImage'
 import { dateHeading, dayLabel, dueText, md, setToday, stampLabel } from '../src/lib/date'
 import { planLabel } from '../src/lib/item'
@@ -165,7 +165,7 @@ describe('6 文字', () => {
     expect(dayLabel('2026-10-04')).toBe('10/4 周日')
     expect(stampLabel('2026-09-29', 9, 5)).toBe('9/29 09:05')
     expect(stampLabel('2025-12-31', 19, 45)).toBe('2025/12/31 19:45')
-    expect(dueText('2026-10-08')!.text).toBe('10/8')
+    expect(dueText('2026-10-08')!.text).toBe('10/8 截止')
     expect(dateHeading('2026-09-27')).toBe('9/27 周日')
     expect(planLabel('2026-09-29')).toBe('今天')
     expect(planLabel('2026-10-05')).toBe('10/5 周一')
@@ -217,7 +217,7 @@ describe('7 状态', () => {
 
   test('7-3 日期选择器：选中的那天墨色实心', () => {
     const { container } = render(<DatePicker value="2026-09-30" onPick={noop} />)
-    const picked = container.querySelector('.cal-day.picked')!
+    const picked = container.querySelector('.cal-day.plan span')!
     expect(cs(picked).backgroundColor).toBe('var(--btn)')
     expect(cs(picked).color).toBe('var(--btnfg)')
   })
@@ -443,8 +443,8 @@ describe('返工 r2 · F2：焦点圈画在外层容器上时，整块滚进视�
 })
 describe('新页面补查与追加项', () => {
   test('Q-3 提醒选择器的说明和现状一致：到点弹出提醒卡片', () => {
-    render(<RemindPicker onPick={noop} onClear={noop} />)
-    expect(screen.getByText('到点弹出提醒卡片。')).toBeInTheDocument()
+    render(<DatePanel item={{}} onCommit={noop} onCancel={noop} />)
+    expect(screen.getByText('先选哪天做，提醒就在那天响')).toBeInTheDocument()
     expect(document.body.textContent).not.toContain('Windows 通知')
   })
 

@@ -328,9 +328,9 @@ describe('旧的界面偏好落到新页面', () => {
   })
 
   test('不认识的值回到我的一天', async () => {
-    expect(resolveNav({ page: 'bogus' } as unknown as UiPrefs)).toEqual({ page: 'myday', view: 'all' })
-    expect(resolveNav({ page: 'list' })).toEqual({ page: 'myday', view: 'all' })
-    expect(resolveNav({})).toEqual({ page: 'myday', view: 'all' })
+    expect(resolveNav({ page: 'bogus' } as unknown as UiPrefs)).toEqual({ page: 'myday', view: 'all', mydayView: 'list' })
+    expect(resolveNav({ page: 'list' })).toEqual({ page: 'myday', view: 'all', mydayView: 'list' })
+    expect(resolveNav({})).toEqual({ page: 'myday', view: 'all', mydayView: 'list' })
     await ready({ page: 'bogus', view: 'nope' } as unknown as UiPrefs)
     expect(railBtn('我的一天')).toHaveAttribute('aria-current', 'page')
   })
@@ -425,7 +425,7 @@ describe('详情：宽、窄两种形态', () => {
     /* 1440 宽窗、侧栏展开：work = 1440 − 240 = 1200，各页都停靠（宽屏详情 400） */
     expect(detailLayout(1440 - 240, 'all', false)).toBe('inline')
     expect(detailLayout(1440 - 240, 'myday', false)).toBe('inline')
-    expect(detailLayout(1440 - 240, 'quad', false)).toBe('inline')
+    expect(detailLayout(1440 - 240, 'myday', false, 'quad')).toBe('inline')
     expect(detailLayout(1440 - 240, 'calendar', false)).toBe('inline')
     /* 统计页永不停靠（LIST_MIN 9999） */
     expect(detailLayout(1440 - 240, 'stats', false)).toBe('drawer')
@@ -434,7 +434,7 @@ describe('详情：宽、窄两种形态', () => {
     expect(detailLayout(work, 'myday', true)).toBe('inline')    // 420 + 360 = 780 ≤ 804
     expect(detailLayout(work, 'all', true)).toBe('inline')      // 400 + 360 = 760 ≤ 804
     expect(detailLayout(work, 'find', true)).toBe('inline')     // 780 ≤ 804
-    expect(detailLayout(work, 'quad', true)).toBe('drawer')     // 960 > 804
+    expect(detailLayout(work, 'myday', true, 'quad')).toBe('drawer')     // 960 > 804
     expect(detailLayout(work, 'calendar', true)).toBe('drawer')
     /* 临界值与兜底 */
     expect(detailLayout(760, 'all', true)).toBe('inline')

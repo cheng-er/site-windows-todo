@@ -119,7 +119,7 @@ export interface JournalEntry { day: string; titles: string[] }
 
 /** 「我的一天」的侧栏上下文：上半月是历，下半是日志。
  *
- *  月历里今天是个实心点（.t），有安排或有记录的日子底下压一条墨点（.r），
+ *  月历里今天是个实心圆（.t），有安排或有记录的日子在圆内数字下方画点（.r），
  *  正在看的那天描一圈（.on）——三个状态可以同时叠在一天上。
  *  日志只摆最近几天，作用是「昨天干了啥、前天干了啥」一眼回去。 */
 export function MydayIndex({ day, marked, journal, onDay }: {

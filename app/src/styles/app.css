@@ -446,17 +446,9 @@ ul { list-style: none; }
 .picker-quick button > span:first-child, .picker-list button > span:first-child { flex: 1; }
 .picker-quick .hint { color: var(--ink3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .picker-list .tick { color: var(--ink); }
-.picker-list .late { margin-left: 6px; font-size: 12px; color: var(--amber); }
 /* opt：产品的月份头是「‹ 2026 年 10 月 ›」三段（pickers.tsx），照它画 */
 .cal-head { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 4px; font-size: 13px; font-weight: 600; color: var(--ink); }
 .cal-head button { width: 24px; height: 24px; border-radius: var(--r-xs); display: grid; place-items: center; color: var(--ink2); }
-.cal-grid { display: grid; grid-template-columns: repeat(7, 30px); gap: 1px; padding: 0 4px 4px; }
-.cal-wd { height: 22px; display: grid; place-items: center; font-size: 11px; color: var(--ink3); }
-.cal-day { height: 28px; border-radius: var(--r-xs); font-size: 12px; font-variant-numeric: tabular-nums; display: grid; place-items: center; color: var(--ink); transition: background var(--t-fast); }
-.cal-day:hover { background: var(--hover); }
-.cal-day.past { color: var(--ink3); }
-.cal-day.today { font-weight: 700; box-shadow: inset 0 0 0 1px var(--fline); }
-.cal-day.picked { background: var(--btn); color: var(--btnfg); font-weight: 600; }
 .picker-custom { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--rule); margin: 4px -4px 0; font-size: 12px; color: var(--ink2); }
 .picker-custom input { height: 26px; border: 1px solid var(--fline); border-radius: var(--r-xs); padding: 0 8px; background: var(--field); font-size: 12px; min-width: 0; color: var(--ink); flex: 1; }
 .picker-foot { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px 2px; border-top: 1px solid var(--rule); margin: 4px -4px 0; }
@@ -465,8 +457,6 @@ ul { list-style: none; }
 .picker-quick button:focus-visible, .picker-list button:focus-visible, .cal-day:focus-visible { outline-offset: -2px; }
 .cal-head button:hover { background: var(--hover); color: var(--ink); }
 .cal-head button:active, .cal-day:active { background: var(--selbg); }
-.cal-day:disabled { opacity: .45; cursor: default; pointer-events: none; }
-.cal-day:disabled:hover { background: transparent; }
 .picker-custom input[type="number"] { width: 56px; flex: none; }
 /* 文字链接按钮：下划线淡色、悬停变墨色（原来悬停没有任何变化，打磨 G7） */
 .linkish { border-radius: var(--r-sm); padding: 2px var(--sp-1);

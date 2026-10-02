@@ -1,0 +1,109 @@
+/* 统一日期面板（.popover.dp-pop 包着）、随手记就地展开（.fg-edit 包着）、提醒卡片里展开（.rc 里）。
+ * 宽 288 定死；月历固定 6 行，翻月时面板不跳高。 */
+.popover.dp-pop { padding: 0; min-width: 0; }
+.datepick { width: 288px; padding: 12px; font-size: 13px; color: var(--ink); }
+.datepick > * + * { margin-top: 8px; }
+/* 截止展开后才有：顶部切换「改哪一个」，两格里带着当前值，兼做摘要 */
+.dp-mode { display: flex; width: 100%; }
+.dp-mode button { flex: 1; justify-content: center; gap: 6px; }
+.dp-mode button small { font-size: 12px; font-weight: 400; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.dp-mode button[aria-pressed="true"] small { color: var(--ink2); }
+.dp-mode button small.red { color: var(--red); }
+/* 快捷：四格，两行字（名称 13 + 日期 11），点了直接生效并关闭 */
+.dp-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.dp-quick button { height: 44px; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: var(--r-sm); border: 1px solid var(--fline); background: var(--raise); transition: background-color var(--t-fast), border-color var(--t-fast); }
+.dp-quick button:hover, .dp-quick button.hv { background: var(--hover); border-color: var(--dim); }
+.dp-quick button:active { background: var(--selbg); }
+.dp-quick button[aria-pressed="true"] { background: var(--selbg); border-color: transparent; }
+.dp-quick b { font-size: 13px; font-weight: 400; line-height: 1.2; color: var(--ink); white-space: nowrap; }
+.dp-quick button[aria-pressed="true"] b { font-weight: 600; }
+.dp-quick small { font-size: 11px; line-height: 1.2; color: var(--ink3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* 月历：7 列等分（264/7≈37.7），行高 32，日期圆 28；数字上移 3px（padding-bottom 6），圆点 4px 收在圆内底部 4px。
+ * 实测（页尾自检）：上移 2px 时字形底→圆点顶只有 2.5px，不够 3；按 fix5 的调整顺序先挪数字，上移 3px 后达标。 */
+.dp-cal .cal-head { padding: 0 0 0 4px; height: 30px; font-size: 13px; font-weight: 600; }
+.dp-cal .cal-wd { height: 24px; display: grid; place-items: center; font-size: 11px; color: var(--ink3); }
+.dp-cal .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+.dp-cal .cal-wd { height: 24px; }
+.dp-cal .cal-day { height: 32px; display: grid; place-items: center; font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.dp-cal .cal-day span { position: relative; width: var(--month-panel-circle); height: var(--month-panel-circle); padding-bottom: var(--month-panel-text-padding); border-radius: var(--r-full); display: grid; place-items: center; line-height: 1; transition: background-color var(--t-fast); }
+.dp-cal .cal-day:hover span, .dp-cal .cal-day.hv span { background: var(--hover); }
+.dp-cal .cal-day:active span { background: var(--selbg); }
+.dp-cal .cal-day.past { color: var(--ink3); }
+.dp-cal .cal-day.out { pointer-events: none; }   /* 前后月：空格，只占位 */
+.dp-cal .cal-day.today span { box-shadow: inset 0 0 0 1px var(--ink3); font-weight: 600; }
+/* 哪天做 = 墨色实心圆（不论在哪个模式下，形状意义不变） */
+.dp-cal .cal-day.plan span { background: var(--btn); color: var(--btnfg); font-weight: 600; box-shadow: none; }
+/* 截止 = 红色圆点；和哪天做同一天时改成实心圆外一圈红线（红点压在墨色上看不清） */
+.dp-cal .cal-day.due span::after { content: ''; position: absolute; bottom: var(--month-dot-bottom); left: 50%; margin-left: var(--month-dot-half); width: var(--month-dot-size); height: var(--month-dot-size); border-radius: var(--r-full); background: var(--red); }
+.dp-cal .cal-day.plan.due span { box-shadow: 0 0 0 1.5px var(--raise), 0 0 0 3px var(--red); }
+.dp-cal .cal-day.plan.due span::after { display: none; }
+/* 键盘焦点画在圆上，不画在格子上 */
+.dp-cal .cal-day:focus-visible { outline: none; }
+.dp-cal .cal-day:focus-visible span, .dp-cal .cal-day.kf span { outline: 2px solid var(--ink); outline-offset: 2px; }
+.dp-cal .cal-day.kf { outline: none; }
+/* 提醒：一行分段（不提醒 / 9:00 / 14:00 / 自定义），提醒的日子恒等于哪天做 */
+.dp-rem { display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--rule); }
+.dp-rem .k { display: flex; align-items: center; gap: 4px; flex: none; font-size: 12px; color: var(--ink2); }
+.dp-rem .k svg { color: var(--ink3); }
+.dp-rem .segment { margin-left: auto; }
+.dp-rem .segment button { padding: 0 8px; font-size: 12px; }
+.dp-hint { font-size: 12px; color: var(--ink3); line-height: 1.5; }
+.dp-hint svg.i { width: 12px; height: 12px; vertical-align: -2px; }
+.dp-rem + .dp-hint { margin-top: 4px; text-align: right; }
+.dp-time { display: flex; align-items: center; justify-content: flex-end; gap: 8px; font-size: 12px; color: var(--ink2); }
+.dp-time .ti { width: 88px; height: 26px; display: inline-flex; align-items: center; padding: 0 8px; border: 1px solid var(--fline); border-radius: var(--r-xs); background: var(--field); font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.dp-time .ti.kf { border-color: var(--ink); outline: none; }
+.dp-time .ti .cur { width: 1px; height: 14px; margin-left: 1px; background: var(--ink); }
+/* 提示块：红 = 截止早于哪天做；琥珀 = 提醒不在这天（例外） */
+.dp-warn { display: flex; gap: 6px; align-items: flex-start; padding: 6px 8px; border-radius: var(--r-sm); background: var(--redbg); color: var(--red); font-size: 12px; line-height: 1.5; }
+.dp-warn.amber { background: var(--amberbg); color: var(--amber); }
+.dp-warn > svg.i.xs { width: 12px; height: 12px; margin-top: 3px; }
+.dp-warn .act { display: inline; margin-left: 2px; color: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); white-space: nowrap; }
+.dp-note { display: flex; gap: 6px; padding-top: 8px; border-top: 1px solid var(--rule); font-size: 12px; line-height: 1.5; color: var(--ink2); }
+.dp-note svg.i.xs { width: 12px; height: 12px; margin-top: 3px; color: var(--ink3); }
+.dp-foot { display: flex; align-items: center; gap: 6px; margin: 12px -12px -12px !important; padding: 8px 12px; border-top: 1px solid var(--rule); }
+.dp-foot > .tbb { margin-left: -8px; }
+.dp-foot .fb svg.i.xs { width: 12px; height: 12px; color: var(--ink2); }
+/* 嵌在随手记 / 提醒卡片里：去掉自己的底边框，宽度照旧 */
+.datepick.embed .dp-foot { margin: 12px -12px -12px !important; }
+
+/* 详情：日期区（替换原「截止 / 提醒 / 安排日」三行） */
+.prg { border-bottom: 1px solid var(--rule); }
+.prg > .pr { border-bottom: 0; }
+.pr .v .tm { display: inline-flex; align-items: center; gap: 3px; color: var(--ink2); }
+.pr .v .tm svg { color: var(--ink3); }
+.pr .v .sub { font-size: 12px; }
+.pr-x { display: flex; align-items: center; gap: 8px; padding: 0 0 8px 30px; font-size: 12px; line-height: 1.5; color: var(--amber); }
+.pr-x svg.i.xs { width: 12px; height: 12px; flex: none; }
+.pr-x .b { margin-left: auto; }
+
+/* 行尾小标（E）：截止带图标、字用 ink2（比别的日期字醒目一档）；今天到期 / 逾期 / 早于哪天做 → 红 */
+.c.plain.due { color: var(--ink2); }
+.c.plain.due.red { color: var(--red); }
+
+
+.dp-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.dp-fields > * + * { margin-top: 8px; }
+.dp-week { display: contents; }
+.dp-cal .cal-grid { padding: 0; gap: 0; }
+.dp-cal .cal-day { border-radius: 0; background: transparent; box-shadow: none; }
+.dp-cal .cal-day:hover { background: transparent; }
+.dp-rem button[aria-checked="true"] { background: var(--onbg); box-shadow: var(--lift); font-weight: 600; }
+.dp-time input.ti:focus { border-color: var(--ink); outline: none; }
+.dp-time input.ti.invalid { border-color: var(--red); }
+.datepick .red { color: var(--red); }
+.datepick .fb { display: inline-flex; align-items: center; min-width: 0; font-size: 12px; }
+.datepick .fb button { display: inline-flex; align-items: center; gap: 4px; font: inherit; white-space: nowrap; }
+.datepick .dp-foot .b { flex: none; padding: 0 10px; }
+.datepick .dp-foot .fb { flex: none; gap: 4px; height: 24px; padding: 0 4px; border-radius: var(--r-xs); background: var(--chip); }
+.datepick .dp-foot .grow { min-width: 0; }
+.datepick .dp-foot { flex-wrap: wrap; }
+.datepick .segment { min-width: 0; }
+.datepick .segment button { min-width: 0; }
+.pr.open { background: var(--hover); }
+.pr .v .pr-rem { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; font-size: 13px; color: var(--ink2); }
+.pr .v .pr-rem svg { color: var(--ink3); }
+.pr .v .date-earlier { font-size: 12px; margin-left: 8px; }
+.pr .v.red { color: var(--red); }
+.sticky.new-sticky h4 > svg { color: var(--amber); }
+.sticky.new-sticky .row { padding-left: 0; padding-right: 0; }

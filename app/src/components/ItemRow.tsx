@@ -2,7 +2,7 @@ import { memo } from 'react'
 import type { Item, ViewKey } from '../types'
 import { SEVERITY_LABEL, closable } from '../types'
 import { dueText, today, type Bucket } from '../lib/date'
-import { doneWord, remindChip, repeatLabel } from '../lib/item'
+import { doneWord, whenChip, repeatLabel } from '../lib/item'
 import { CompletionButton } from './CompletionButton'
 import { Icon, IconCheck } from './icons'
 import { PhotoThumb } from './PhotoImage'
@@ -25,12 +25,13 @@ const showsTypeTag = (v: RowView) =>
  * 带照片的行在标题下面多一排缩略图——点缩略图直接开照片查看器。 */
 export const ItemRow = memo(function ItemRow({
   item, view, group, dateGrouped = false, selected, pending, selecting, checked,
-  focusable, flashed, unanswered = false,
+  focusable, flashed, unanswered = false, actionLabel, onAction, viewDay,
   onSelect, onNavigate, onToggle, onCheck, onCheckRange, onEnterMulti, onMenu, onFocusRow, onOpenPhoto,
 }: {
   item: Item
   view: RowView
   group?: Bucket
+  viewDay?: string
   /** 分节段首已经有日期时，记录行不再盖日期章。由 ListPane 按分节方式传入，行内不反推 view。 */
   dateGrouped?: boolean
   selected: boolean
@@ -43,6 +44,9 @@ export const ItemRow = memo(function ItemRow({
   flashed?: boolean
   /** 提醒响满次数还没理会（批次 6）——行尾挂琥珀小标，打开这条或点托盘入口才清 */
   unanswered?: boolean
+  /** 新记等列表的行内主操作，复用工具按钮并为其预留在流宽度。 */
+  actionLabel?: string
+  onAction?: (id: string) => void
   onSelect: (id: string) => void
   /** 键盘激活/方向键：幂等选中（再按一次还是选中，不会反手关掉）。
    *  与 onSelect 分开——点击同一行「开关详情」是鼠标语义，键盘不该继承。 */
@@ -116,11 +120,13 @@ export const ItemRow = memo(function ItemRow({
     const due = done ? null : dueText(item.dueAt, group)
     const openSteps = item.steps?.filter(s => !s.done).length ?? 0
     if (due) {
-      const hot = due.overdue || item.dueAt === today()
-      chips.push({ key: 'due', cls: `num plain${hot ? ' red' : ''}${due.overdue ? ' overdue' : ''}`, label: due.text })
+      const earlier = !!item.myDayDate && item.dueAt! < item.myDayDate
+      const hot = due.overdue || item.dueAt === today() || earlier
+      const automatic = view === 'myday' && !!viewDay && item.myDayDate !== viewDay && item.dueAt! <= viewDay
+      chips.push({ key: 'due', cls: `num plain due${hot ? ' red' : ''}${due.overdue ? ' overdue' : ''}`, label: due.text, icon: 'due',
+        title: automatic ? '截止到了，自动列进我的一天' : earlier ? `截止早于哪天做 ${item.myDayDate!.slice(5).replace('-', '/')}` : due.text })
     }
-    const rm = remindChip(item)
-    if (rm) chips.push({ key: 'rm', cls: 'num plain', label: rm, icon: 'bell' })
+    for (const chip of whenChip(item, view === 'myday' ? viewDay : undefined)) chips.push({ ...chip, cls: 'num plain' })
     /* 「提醒没回应」跟在提醒小标后面：没有它的话单看这个标看不出是没回应 */
     if (unanswered) chips.push({ key: 'unans', cls: 'amber', label: '没回应', icon: 'bell' })
     if (item.type === 'SITE_ISSUE' && item.severity) {
@@ -138,8 +144,8 @@ export const ItemRow = memo(function ItemRow({
       chips.push({ key: 'tg', cls: 'tags plain', label: tagText, title: tagText })
     }
   }
-  const rowSig = JSON.stringify([item.text, item.type, item.status, item.priority, item.dueAt, item.remindAt,
-    item.severity, item.category, item.steps?.length, item.tags, item.repeat, unanswered, group, view])
+  const rowSig = JSON.stringify([item.text, item.type, item.status, item.priority, item.dueAt, item.remindAt, item.myDayDate, viewDay,
+    item.severity, item.category, item.steps?.length, item.tags, item.repeat, unanswered, group, view, actionLabel])
 
   return (
     <div
@@ -181,10 +187,14 @@ export const ItemRow = memo(function ItemRow({
           <span className="row-flag" title="高优先级" role="img" aria-label="高优先级"><Icon name="flagF" size="xs" /></span>
         )}
         <RowMeta chips={chips} rowContent={rowSig} />
+        {onAction && chips.length === 0 && <span className="grow" aria-hidden="true" />}
+        {onAction && <button type="button" className="tbb tool" disabled={pending || selecting}
+          tabIndex={focusable ? 0 : -1}
+          onClick={e => { e.stopPropagation(); onAction(item.id) }}>{actionLabel}</button>}
         {/* 触控板没有右键——⋯ 是同一菜单的可见入口。tabIndex -1：键盘走 ContextMenu 键，
             不让它变成第二个 tab 停靠点。 */}
         <button
-          className="row-menu"
+          className={onAction ? 'tbb icon' : 'row-menu'}
           tabIndex={-1}
           aria-label={`${item.text} 的更多操作`}
           title="更多操作"

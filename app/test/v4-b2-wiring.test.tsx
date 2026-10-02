@@ -12,8 +12,8 @@ const noop = () => {}
 const item: Item = { id: 'b2-wire', type: 'WORK_TASK', status: 'OPEN', text: '保留原事项文字',
   domain: 'work', businessDate: '2026-09-29', createdBy: 'pc', createdAtMs: 1,
   updatedAtMs: 1, statusUpdatedAtMs: 1, tags: [], steps: [], photos: [], timeline: [] }
-const myday = { day: '2026-09-29', isToday: true, eyebrow: '第 40 周', lede: null,
-  carried: [], doneList: [], logs: [], onCarryAll: noop, onBackToday: noop, onQuad: noop }
+const myday = { day: '2026-09-29', isToday: true, lede: null,
+  carried: [], newItems: [], doneList: [], logs: [], onCarryAll: noop, onAddNew: noop }
 const props: ComponentProps<typeof ListPane> = {
   view: 'all', title: '全部事项', items: [item], query: '', filter: {}, tags: [],
   selectedId: null, pendingIds: new Set(), loading: false, selecting: false, checkedIds: new Set(),
@@ -83,10 +83,10 @@ test.each(['all', 'myday'] as const)('B4 %s 已存清单只有标签，没有单
   expect(within(container).queryByRole('button', { name: /^去掉条件/ })).toBeNull()
 })
 
-test('S9 挪日入口在组头，计数和圆点保留，沿用原延期处理回调', () => {
+test('S9 非到期旧安排：挪日入口在组头，计数圆点保留，不提示延期', () => {
   const carry = vi.fn()
   const { container } = render(<ListPane {...props} variant="myday" myday={{ ...myday,
-    carried: [{ ...item, dueAt: '2026-09-28' }], onCarryAll: carry }} />)
+      carried: [{ ...item, dueAt: null }], onCarryAll: carry }} />)
   const heading = container.querySelector('.sticky h4')!
   expect(heading.querySelector('svg.i.xs')).toBeTruthy()
   expect(heading.querySelector('small.num')).toHaveTextContent('· 1')
@@ -95,7 +95,7 @@ test('S9 挪日入口在组头，计数和圆点保留，沿用原延期处理�
   expect(container.querySelector('.sticky > button')).toBeNull()
   expect(container.querySelector('.si .bx')).toBeTruthy()
   expect(container.querySelector('.si-t')).toHaveTextContent(item.text)
-  expect(container.querySelector('.si-note')).toHaveTextContent('已过截止日，挪过来要先写延期说明')
+  expect(container.querySelector('.si-note')).toBeNull()
   fireEvent.click(button)
   expect(carry).toHaveBeenCalledTimes(1)
 })

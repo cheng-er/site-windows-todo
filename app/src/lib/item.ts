@@ -129,17 +129,37 @@ export function planDatePatch(item: Item, date: string | undefined): Item {
   return { ...item, ...next, timeline: push(item, 'note', date ? `安排日改为 ${date}` : '改为不安排') }
 }
 
-/** 提醒小标：今天 → `15:00`；明天 → `明天 9:00`；别的日子 → `10/3 9:00`。
- *  初验提的：小标只写「已设提醒」等于没信息——把钟点带上。 */
-export function remindChip(item: Item, t = today()): string | null {
-  if (!item.remindAt) return null
-  const inst = parseReminderInstant(item.remindAt)
-  if (inst === null) return null
-  const p = businessDateTimeParts(inst)
-  const hm = `${p.hour}:${String(p.minute).padStart(2, '0')}`
-  if (p.date === t) return hm
-  if (p.date === addDays(t, 1)) return `明天 ${hm}`
-  return `${md(p.date, t)} ${hm}`
+
+export function remindOffPlan(item: Item): boolean {
+  const day = reminderDay(item)
+  return !!day && day !== item.myDayDate
+}
+
+/** 日期小标：正常提醒合并哪天做；例外保持两个真实日子。 */
+export function whenChip(item: Item, viewDay?: string): { key: string; label: string; icon: 'sun' | 'bell' }[] {
+  const day = reminderDay(item)
+  const p = item.remindAt ? parseReminderInstant(item.remindAt) : null
+  const off = !!day && day !== item.myDayDate
+  const result: { key: string; label: string; icon: 'sun' | 'bell' }[] = []
+  if (item.myDayDate && (off || (!day && viewDay !== item.myDayDate))) {
+    result.push({ key: 'plan', label: planLabel(item.myDayDate)!, icon: 'sun' })
+  }
+  if (p !== null && day) {
+    const parts = businessDateTimeParts(p)
+    const hm = `${parts.hour}:${String(parts.minute).padStart(2, '0')}`
+    const prefix = !off && viewDay === item.myDayDate ? '' : off ? md(day) : day === today() ? '今天' : day === addDays(today(), 1) ? '明天' : md(day)
+    result.push({ key: 'rm', label: `${prefix ? prefix + ' ' : ''}${hm}`, icon: 'bell' })
+  }
+  return result
+}
+
+export function inDayTodo(item: Item, day: string, t = today()): boolean {
+  return item.type !== 'WORK_NOTE' && item.status !== 'DONE'
+    && (item.myDayDate === day || (!!item.dueAt && (day === t ? item.dueAt <= day : day > t && item.dueAt === day)))
+}
+export function inDayDone(item: Item, day: string): boolean {
+  return item.type !== 'WORK_NOTE' && item.status === 'DONE'
+    && (item.myDayDate === day || (!!item.dueAt && item.dueAt <= day && businessDateTimeParts(item.statusUpdatedAtMs).date === day))
 }
 
 /** `9/28` 式短日期，跨年带年份（实现在 lib/date，这里转出去给老调用处用）。 */
@@ -173,10 +193,6 @@ export function delayOf(content: string): DelayRecord | null {
   } catch { return null }
 }
 
-/** 改安排日构不构成延期：原就有截止日，且新安排日晚于它。 */
-export function isDelayPlan(item: Item, plan: string | null): boolean {
-  return !!item.dueAt && !!plan && plan > item.dueAt
-}
 /** 改截止日构不构成延期：原就有截止日，往后改或清空（提前、不变都不是）。 */
 export function isDelayDue(item: Item, due: string | null | undefined): boolean {
   return !!item.dueAt && (due === null || due === undefined || due > item.dueAt)

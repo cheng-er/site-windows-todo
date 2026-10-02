@@ -10,7 +10,7 @@ import logoUrl from '../assets/eclipse-ring-32.svg'
 
 /* 侧栏（v4 §5.1 S1）：v3 的「图标栏 + 索引栏」并成一根 240px 的侧栏。
  *
- * 顶上是应用名（可拖动的窗口区），下面依次是：归属切换 → 六个页面 →
+ * 顶上是应用名（可拖动的窗口区），下面依次是：归属切换 → 五个页面 →
  * 本页上下文（我的一天是月历＋日志，全部是视图与清单，别的页这一块是留白）→
  * 底部常驻同步状态行（S11）和「设置」。
  *
@@ -19,9 +19,8 @@ import logoUrl from '../assets/eclipse-ring-32.svg'
 
 const PAGES: { key: Page; icon: IconName }[] = [
   { key: 'myday', icon: 'sun' },
-  { key: 'quad', icon: 'grid' },
-  { key: 'calendar', icon: 'cal' },
   { key: 'all', icon: 'all' },
+  { key: 'calendar', icon: 'cal' },
   { key: 'stats', icon: 'stats' },
   { key: 'find', icon: 'search' },
 ]
@@ -53,7 +52,7 @@ function syncRow(sync: SyncSettingsView | null, status: SyncStatusView | null):
 }
 
 export function Sidebar({
-  page, onPage, domain, onDomain, domainCounts, collapsed, onToggleCollapsed,
+  page, onPage, domain, onDomain, domainCounts, mydayCount, collapsed, onToggleCollapsed,
   ctx, sync, syncStatus, onOpenSync, onOpenSettings,
 }: {
   page: Page
@@ -62,6 +61,7 @@ export function Sidebar({
   onDomain: (d: DomainSel) => void
   /** 我的一天时传 mydayRemain——归属按钮上的小字「今天还剩几件」（与 v3 的 .seg 一样只在这一页显示） */
   domainCounts?: { work: number; daily: number } | null
+  mydayCount?: number
   collapsed: boolean
   onToggleCollapsed: () => void
   /** 「本页上下文」段的内容；没有的页传 null，渲染成一块留白把底栏顶下去 */
@@ -105,6 +105,7 @@ export function Sidebar({
               onClick={() => onPage(key)}>
               <Icon name={icon} size="s" />
               <span className="label">{PAGE_LABEL[key]}</span>
+              {key === 'myday' && mydayCount !== undefined && <span className="ct num" aria-hidden="true">{mydayCount}</span>}
             </button>
           )
         })}

@@ -49,6 +49,7 @@ body.capture-body { height: auto; background: transparent; min-width: 0;
   font-size: 12px; color: var(--ink2); background: var(--chip); white-space: nowrap; flex: none;
 }
 .qc .c.uns { color: var(--ink); background: var(--unsure); }
+.qc .c.red { color: var(--red); background: var(--redbg); }
 
 /* 勾选框（设计稿 ④ .qc .bx） */
 .qc .bx {
@@ -61,6 +62,11 @@ body.capture-body { height: auto; background: transparent; min-width: 0;
 @media (prefers-reduced-motion: reduce) { .qc .bx:active { transform: none; } }
 .qc .bx.on { background: var(--btn); border-color: var(--btn); color: var(--btnfg); }
 .qc .bx svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.4; }
+.qc .when-value { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.qc .date-part { display: inline-flex; align-items: center; gap: 4px; padding-left: 8px; border-left: 1px solid var(--fline); font-size: 13px; color: var(--ink2); }
+.qc .date-part svg { color: var(--ink3); }
+.qc .date-part.red, .qc .why.r { color: var(--red); }
+.qc .fg-edit:has(.datepick) { width: 288px; padding: 0; border: 1px solid var(--rule); border-radius: var(--r-lg); background: var(--sheet); }
 
 /* ── 顶栏 ── */
 .qc-h { height: 26px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink3); }

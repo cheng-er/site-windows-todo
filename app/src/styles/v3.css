@@ -26,7 +26,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 }
 .page-myday .sheet { --sheet-max: 720px; }
 .page-find .sheet { --sheet-max: 760px; }
-.page-quad .sheet, .page-calendar .sheet, .page-stats .sheet { --sheet-max: 1120px; }
+.page-myday.view-quad .sheet, .page-calendar .sheet, .page-stats .sheet { --sheet-max: 1120px; }
 @media (max-width: 1279px) { .sheet { padding: 12px 20px 56px; } }
 
 /* ── 标题栏带（§5.2 S2）：页名 + 副标题 + 本页工具，整条是窗口拖动区 ── */
@@ -129,7 +129,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .side-ctx .mg { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 0; text-align: center; font-size: var(--fs-xs); padding: 0 2px; }
 .side-ctx .mg .w { height: 22px; display: grid; place-items: center; font-size: var(--fs-2xs); font-style: normal; color: var(--ink3); }
 .side-ctx .mg .d { position: relative; height: 28px; padding: 0; display: grid; place-items: center; color: var(--ink2); font-variant-numeric: tabular-nums; cursor: pointer; }
-.side-ctx .mg .d span { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; }
+.side-ctx .mg .d span { position: relative; width: var(--month-sidebar-circle); height: var(--month-sidebar-circle); padding-bottom: var(--month-sidebar-text-padding); border-radius: var(--r-full); display: grid; place-items: center; align-content: center; }
 /* 悬停画 24px 圆，和今天 / 正在看同形（返工 r1）；今天的实心圆不动 */
 .side-ctx .mg .d:hover { background: transparent; }
 .side-ctx .mg .d:hover span { background: var(--side-hover); }
@@ -141,10 +141,11 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 /* 正在看的那天描一圈墨线；和今天的实心点能叠用 */
 .side-ctx .mg .d.on span { box-shadow: 0 0 0 1.5px var(--ink2); }
 .side-ctx .mg .d.t.on span { box-shadow: 0 0 0 1.5px var(--side), 0 0 0 3px var(--ink2); }
-/* 有安排或有记录的日子底下压墨点 */
-.side-ctx .mg .d.r::after { content: ''; position: absolute; bottom: 0; left: 50%; margin-left: -2px; width: 4px; height: 4px; border-radius: 50%; background: var(--dot); }
-/* 今天的实心圆会压住底下的点：点收进圆里，换成反白 */
-.side-ctx .mg .d.t.r::after { bottom: 1px; width: 3px; height: 3px; margin-left: -1.5px; background: var(--btnfg); }
+/* 圆点统一收进日期圆，内容居中后数字上移 6px，光栅字形与点留 5px；4px 点离圆边至少 3.75px。
+ * 普通 / 选中 / 今天共用几何，保留 28px 行高，不与外侧选中描边相交。 */
+.side-ctx .mg .d.r span::after { content: ''; position: absolute; bottom: var(--month-dot-bottom); left: 50%; margin-left: var(--month-dot-half); width: var(--month-dot-size); height: var(--month-dot-size); border-radius: var(--r-full); background: var(--dot); }
+/* 今天的实心圆内使用反色点，尺寸与其余日期一致。 */
+.side-ctx .mg .d.t.r span::after { background: var(--btnfg); }
 .side-ctx .je { display: block; width: 100%; text-align: left; padding: 6px 10px; border-radius: var(--r-sm); transition: background-color var(--t-fast); cursor: pointer; }
 .side-ctx .je:hover { background: var(--side-hover); }
 .side-ctx .je:active { background: var(--side-on); }
@@ -359,7 +360,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 
 /* ── P1 批次 4：归属切换、我的一天页、月历/日志索引 ───────────────── */
 
-/* 归属切换挪进侧栏（.side-dom，外壳段）；「回到今天 / 按四象限看」进 .tb-tools。 */
+/* 归属切换挪进侧栏（.side-dom，外壳段）；「回到今天 / 清单与四象限切换」进 .tb-tools。 */
 
 /* v4-opt ②：我的一天；S9 细线框分组。 */
 .sheet .sticky { margin-top: 16px; padding: 0 12px 6px; border-radius: var(--r-md); background: transparent; color: var(--ink); border: 1px solid var(--rule); }

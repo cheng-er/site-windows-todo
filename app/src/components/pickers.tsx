@@ -1,171 +1,22 @@
 import { useState } from 'react'
 import type { RepeatRule } from '../types'
-import { addDays, addMonths, dayLabel, diffDays, md, parse, stampLabel, toKey, today } from '../lib/date'
-import { Icon } from './icons'
-import {
-  businessDateTimeParts,
-  businessReminderInstant,
-  normalizeReminderInstant,
-  parseReminderInstant,
-  reminderInputValue,
-} from '@core/domain/date.ts'
+import { addDays, dayLabel, diffDays, md, parse, stampLabel, today } from '../lib/date'
+import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
+import { MonthGrid } from './DatePanel'
+export { DatePanel, MonthGrid } from './DatePanel'
 
-const WEEK = ['一', '二', '三', '四', '五', '六', '日']
-
-/* ============================================================
- * 日期选择器
- * ============================================================ */
-export function DatePicker({
-  value, onPick, onClear, clearLabel = '清除截止日期', min, lateAfter,
-}: {
-  value?: string
-  onPick: (d: string) => void
-  /** 不传 = 不提供清除入口（延期弹窗的 plan 支路必须留一个日子） */
-  onClear?: () => void
-  clearLabel?: string
-  /** 早于它的日子不可选（延期弹窗里新截止日的下限） */
-  min?: string
-  /** 安排日语境：晚于这个截止日的日子在格子上标「算延期」 */
-  lateAfter?: string
+/** 仅供延期新日期和记录日期；月历共用统一几何与键盘行为。 */
+export function DatePicker({ value, onPick, onClear, clearLabel = '清除截止日期', min }: {
+  value?: string; onPick(d: string): void; onClear?(): void; clearLabel?: string; min?: string
 }) {
   const t = today()
-  const [cursor, setCursor] = useState(() => (value ?? t).slice(0, 7) + '-01')
-
-  const first = parse(cursor)
-  // 周一起头：JS 的 getDay() 周日是 0，先挪成周一 = 0
-  const lead = (first.getDay() + 6) % 7
-  const daysInMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()
-
-  const cells: (string | null)[] = [
-    ...Array<null>(lead).fill(null),
-    ...Array.from({ length: daysInMonth }, (_, i) => toKey(new Date(first.getFullYear(), first.getMonth(), i + 1))),
-  ]
-
-  // 下周一：不管今天周几，都跳到下一个周一
-  const nextMonday = addDays(t, ((8 - parse(t).getDay()) % 7) || 7)
-
-  const quick = [
-    { label: '今天', d: t },
-    { label: '明天', d: addDays(t, 1) },
-    { label: '下周一', d: nextMonday },
-  ]
-
-  return (
-    <div className="picker">
-      <div className="picker-quick">
-        {quick.map(q => (
-          <button key={q.label} onClick={() => onPick(q.d)}>
-            <span>{q.label}</span>
-            <span className="hint num">{md(q.d, t)}</span>
-          </button>
-        ))}
-      </div>
-
-      <div className="cal-head">
-        <button onClick={() => setCursor(addMonths(cursor, -1))} aria-label="上个月"><Icon name="chevL" size="s" /></button>
-        <span className="num">{cursor.slice(0, 4)} 年 {Number(cursor.slice(5, 7))} 月</span>
-        <button onClick={() => setCursor(addMonths(cursor, 1))} aria-label="下个月"><Icon name="chev" size="s" /></button>
-      </div>
-
-      <div className="cal-grid">
-        {WEEK.map(w => <div key={w} className="cal-wd">{w}</div>)}
-        {cells.map((d, i) => d === null
-          ? <div key={`e${i}`} />
-          : (
-            <button
-              key={d}
-              className={`cal-day${d === value ? ' picked' : ''}${d === t ? ' today' : ''}${d < t ? ' past' : ''}${lateAfter && d > lateAfter ? ' late' : ''}`}
-              onClick={() => onPick(d)}
-              disabled={!!min && d < min}
-              title={lateAfter && d > lateAfter ? '挪到这天算延期' : undefined}
-              aria-pressed={d === value}
-            >{Number(d.slice(8, 10))}</button>
-          ))}
-      </div>
-
-      {value && onClear && (
-        <div className="picker-foot">
-          <button className="linkish" onClick={onClear}>{clearLabel}</button>
-        </div>
-      )}
-    </div>
-  )
-}
-
-/* ============================================================
- * 安排日（我的一天）
- * ============================================================ */
-/** 安排日选择器：快捷日 + 「选日期…」换到日历 + 「不安排」。
- *
- *  P1-4 起「安排日」是个普通的日期字段（my_day_date），不再是
- *  「今天 = 今晚过期的成员标记」。过去的日子也能选——写在纸上时，
- *  「把它排回某个过去的某一天」并不需要被拦住。 */
-export function PlanPicker({
-  value, onPick, dueAt,
-}: {
-  /** 当前安排日（YYYY-MM-DD）；undefined = 没安排 */
-  value?: string
-  onPick: (d: string | null) => void
-  /** 事项当前截止日：晚于它的安排日算延期，选项带「算延期」标注（§3.5） */
-  dueAt?: string
-}) {
-  const t = today()
-  const [cal, setCal] = useState(false)
-  const late = (d: string) => !!dueAt && d > dueAt
-
-  if (cal) {
-    return (
-      <DatePicker
-        value={value}
-        onPick={d => onPick(d)}
-        onClear={() => onPick(null)}
-        clearLabel="不安排"
-        lateAfter={dueAt}
-      />
-    )
-  }
-
-  const nextMonday = addDays(t, ((8 - parse(t).getDay()) % 7) || 7)
-  const quick = [
-    { label: '今天', d: t },
-    { label: '明天', d: addDays(t, 1) },
-    { label: '后天', d: addDays(t, 2) },
-    { label: '下周一', d: nextMonday },
-  ]
-  const quickDays = new Set(quick.map(q => q.d))
-
-  return (
-    <div className="picker">
-      <div className="picker-list">
-        {value && !quickDays.has(value) && (
-          <button aria-pressed="true" onClick={() => onPick(value)}>
-            <span>已安排</span>
-            <span className="hint num">{md(value, t)}</span>
-            <span className="tick">✓</span>
-          </button>
-        )}
-        {quick.map(q => (
-          <button key={q.label} onClick={() => onPick(q.d)} aria-pressed={value === q.d}>
-            <span>{q.label}</span>
-            <span className="hint num">{md(q.d, t)}</span>
-            {late(q.d) && <span className="late">算延期</span>}
-            {value === q.d && <span className="tick">✓</span>}
-          </button>
-        ))}
-        <button onClick={() => setCal(true)}>
-          <span>选日期…</span>
-        </button>
-        <button onClick={() => onPick(null)} aria-pressed={!value}>
-          <span>不安排</span>
-          {!value && <span className="tick">✓</span>}
-        </button>
-      </div>
-      <div className="picker-note">
-        提醒跟着安排日走：在同一天的会平移过去，在别的不动。
-        {dueAt && '晚于截止日的安排日算延期，要留说明。'}
-      </div>
-    </div>
-  )
+  const quick = [{ label: '今天', d: t }, { label: '明天', d: addDays(t, 1) },
+    { label: '下周一', d: addDays(t, ((8 - parse(t).getDay()) % 7) || 7) }]
+  return <div className="datepick">
+    <div className="dp-quick">{quick.map(q => <button type="button" key={q.label} disabled={!!min && q.d < min} onClick={() => onPick(q.d)}><b>{q.label}</b><small>{md(q.d)}</small></button>)}</div>
+    <MonthGrid value={value} planDate={value} min={min} onPick={onPick} onEnter={onPick} />
+    {value && onClear && <div className="picker-foot"><button type="button" className="linkish" onClick={onClear}>{clearLabel}</button></div>}
+  </div>
 }
 const PRESETS: { label: string; rule?: RepeatRule }[] = [
   { label: '不重复' },
@@ -206,65 +57,6 @@ export function RepeatPicker({
       </div>
       <div className="picker-note">
         完成时把截止日推到下一次并回到未闭环，不生成新条目。
-      </div>
-    </div>
-  )
-}
-
-/* ============================================================
- * 提醒
- * ============================================================ */
-export function RemindPicker({
-  value, onPick, onClear,
-}: {
-  value?: string
-  onPick: (iso: string) => void
-  onClear: () => void
-}) {
-  const t = today()
-  const at = (dayKey: string, h: number) => businessReminderInstant(dayKey, h, 0)
-  const quick = [
-    { label: '今天 18:00', iso: at(t, 18) },
-    { label: '明天 08:00', iso: at(addDays(t, 1), 8) },
-    { label: '下周一 08:00', iso: at(addDays(t, ((8 - parse(t).getDay()) % 7) || 7), 8) },
-  ]
-
-  const [custom, setCustom] = useState(() => {
-    return reminderInputValue(value) || reminderInputValue(at(t, 9))
-  })
-  const [invalid, setInvalid] = useState(false)
-
-  const applyCustom = () => {
-    try {
-      onPick(normalizeReminderInstant(custom))
-      setInvalid(false)
-    } catch {
-      setInvalid(true)
-    }
-  }
-
-  return (
-    <div className="picker">
-      <div className="picker-list">
-        {quick.map(q => (
-          <button key={q.label} onClick={() => onPick(q.iso)}>
-            <span>{q.label}</span>
-          </button>
-        ))}
-      </div>
-      <div className="picker-custom">
-        <input type="datetime-local" value={custom} onChange={e => setCustom(e.target.value)}
-          aria-label="自定义提醒时间" />
-        <button className="linkish" onClick={applyCustom}>应用</button>
-      </div>
-      {invalid && <div className="picker-note" role="alert">请输入合法的业务时间（按北京时间解释）</div>}
-      {value && (
-        <div className="picker-foot">
-          <button className="linkish" onClick={onClear}>清除提醒</button>
-        </div>
-      )}
-      <div className="picker-note">
-        到点弹出提醒卡片。
       </div>
     </div>
   )

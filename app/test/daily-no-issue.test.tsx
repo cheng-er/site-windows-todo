@@ -145,7 +145,8 @@ test('DNI-10 日常详情、批量菜单、四象限与统计图表和表格均�
   fireEvent.click(screen.getByRole('button', { name: '改状态' }))
   expect(screen.getByRole('menu')).not.toHaveTextContent('问题')
   fireEvent.keyDown(document.body, { key: 'Escape' })
-  fireEvent.click(rail('四象限')); await flush()
+  fireEvent.click(rail('我的一天')); await flush()
+  fireEvent.click(within(screen.getByRole('group', { name: '我的一天视图' })).getByRole('button', { name: '四象限' })); await flush()
   /* v4：页头 h1 进了标题栏带（.tb），这里钉四象限内容区本身没问题字样 */
   expect(document.querySelector('.qd')).not.toHaveTextContent('问题')
   fireEvent.click(rail('统计')); await flush()
