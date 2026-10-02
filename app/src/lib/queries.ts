@@ -277,7 +277,7 @@ export interface Actions {
   /** 归属：工程 / 日常（本地字段，问题只能是工程） */
   setDomain(ids: string[], domain: 'work' | 'daily'): void
   /** 写新截止日与本地延期记录。 */
-  delay(id: string, args: DelayInput): void
+  delay(id: string, args: DelayInput): Promise<boolean>
   create(input: { type: Item['type']; text: string; dueAt?: string; myDayDate?: string },
          domain?: 'work' | 'daily'): void
   batch(ids: string[], op: BatchOp, arg?: { status?: CanonicalStatus; priority?: Priority }): Promise<number | null>
@@ -374,11 +374,11 @@ export function useActions(
   }, [m])
 
   const delay = useCallback((id: string, args: DelayInput) => {
-    m.mutate({
+    return m.mutateAsync({
       method: 'items.delay', ids: [id], label: '延期',
       params: () => ({ ...args }),
       optimistic: it => delayPatch(it, args),
-    })
+    }).then(() => true, () => false)
   }, [m])
 
   /* 新建与删除会改变列表的**条数**，不只是改某一条。

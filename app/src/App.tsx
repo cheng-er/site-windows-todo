@@ -6,7 +6,7 @@ import './styles/views.css'
 import './styles/shapes.css'
 import './styles/v3.css'
 import './styles/date-panel.css'
-import { writeDateDraft, type DateDraft } from './lib/date-model'
+import { writeEditedDateDraft, DATE_FIELDS, sameDateField, type DateDraft, type DateEditContext } from './lib/date-model'
 import { daySummaryParts } from './lib/day-summary'
 
 import type { CanonicalStatus, Item } from './types'
@@ -309,7 +309,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   /* 行右键「改日…」的目标。菜单本体关掉之后弹层还要活着，所以单独存。 */
   const [planPick, setPlanPick] = useState<{ id: string; at: MenuAt } | null>(null)
   /* 截止日延期请求按顺序确认；取消清空待确认请求。 */
-  const [delayQueue, setDelayQueue] = useState<DelayRequest[]>([])
+  const [delayQueue, setDelayQueue] = useState<(DelayRequest & { conflict?: boolean })[]>([])
 
   useEffect(() => { applyTheme(shownTheme) }, [shownTheme])
   useEffect(() => {
@@ -439,7 +439,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     }
     const p = next === null ? null : businessDateTimeParts(next)
     const summary = daySummaryParts(k, overdue, p ? [`${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`] : [])
-    if (open.length === 0) return `${hello}。今天的事都做完了。${summary.text}。`
+    if (open.length === 0) return `${hello}。今天的事都做完了。${summary.reminders ? `${summary.reminders}。` : ''}`
     return <>{hello}。还剩 {open.length} 件，{summary.deadlines ? <em>{summary.deadlines}</em> : null}
       {summary.reminders && <>{summary.deadlines ? '；' : ''}{summary.reminders}</>}
       {!summary.deadlines && !summary.reminders && summary.text}。</>
@@ -684,16 +684,23 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     }
     return true
   }, [items, handlePlanDate])
-  const commitDates = useCallback((item: Item, draft: DateDraft) => {
-    // 上一次可能只成功写了一部分；每次提交都从当前已保存状态计算差异。
-    const saved = items.find(it => it.id === item.id) ?? item
-    return writeDateDraft(saved, draft, {
-      plan: date => requestPlanDate([item.id], date),
+  const commitDates = useCallback(async (item: Item, draft: DateDraft, edit: DateEditContext) => {
+    // 直接读取已保存事项，避免未刷新或失败回滚后的查询缓存误判成功步骤。
+    const saved = await backend.client!.request<Item>('items.get', { id: item.id })
+    const ok = await writeEditedDateDraft(saved, draft, edit, {
+      plan: date => handlePlanDate([item.id], date),
       reminder: remindAt => actRef.current.patch(item.id, { remindAt }, '修改提醒'),
       due: dueAt => actRef.current.patch(item.id, { dueAt }, '修改截止'),
-      delay: newDue => setDelayQueue(q => [...q, { id: item.id, newDue }]),
+      delay: newDue => setDelayQueue(q => [...q, { id: item.id, newDue, conflict: edit.changedElsewhere.has('dueAt') }]),
     })
-  }, [items, requestPlanDate])
+    if (ok) for (const field of DATE_FIELDS) {
+      if (edit.edited.has(field) && edit.changedElsewhere.has(field) && sameDateField(field, edit.saved, draft)) {
+        const name = field === 'planDate' ? '哪天做' : field === 'remindAt' ? '提醒' : '截止日'
+        toast(`${name}已在别处改过，已按你这次的修改保存`)
+      }
+    }
+    return ok
+  }, [backend.client, handlePlanDate, toast])
   const planCommitRef = useRef<(() => void) | null>(null)
   const handleQuadPlan = useCallback((id: string, date: string | null) => {
     requestPlanDate([id], date)
@@ -709,14 +716,14 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const handleDelayConfirm = useCallback((args: { toDue: string | null; reason: string | null; note: string }) => {
     const req = delayQueue[0]
     if (!req) return
-    actRef.current.delay(req.id, {
+    void actRef.current.delay(req.id, {
       trigger: 'due',
       toDue: args.toDue,
       reason: args.reason,
       note: args.note,
-    })
+    }).then(ok => { if (ok && req.conflict) toast('截止日已在别处改过，已按你这次的修改保存') })
     setDelayQueue(q => q.slice(1))
-  }, [delayQueue])
+  }, [delayQueue, toast])
 
   /* 队列里指着的事没了（被删/切场景）——整条收掉，别对着空弹窗。 */
   useEffect(() => {
@@ -1146,7 +1153,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           onStatus={s => act.setStatus([selected.id], s)}
           onPlanDate={d => requestPlanDate([selected.id], d)}
           onDateEditing={setDateEditorId}
-          onDateCommit={draft => commitDates(selected, draft)}
+          onDateCommit={(draft, edit) => commitDates(selected, draft, edit)}
           onDomain={d => act.setDomain([selected.id], d)}
           /* 截止日往后改/清空 → 延期弹窗（§3.5 due 支路） */
           onDelay={newDue => setDelayQueue(q => [...q, { id: selected.id, newDue }])}
@@ -1200,7 +1207,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         <Popover anchor={new DOMRect(planPick.at.x, planPick.at.y, 0, 0)} width={288} className="dp-pop"
           onClose={() => setPlanPick(null)} onOutside={() => planCommitRef.current?.()}>
           <DatePanel item={planPickItem} commitRef={planCommitRef} onCancel={() => setPlanPick(null)}
-            onCommit={async draft => { const ok = await commitDates(planPickItem, draft); if (ok) setPlanPick(null); return ok }} />
+            onCommit={async (draft, edit) => { const ok = await commitDates(planPickItem, draft, edit); if (ok) setPlanPick(null); return ok }} />
         </Popover>
       )}
 

@@ -13,7 +13,7 @@ import { PhotoThumb } from './PhotoImage'
 import { isComposing } from '../lib/ime'
 
 import { dateName, whenLabel } from '../lib/date'
-import { reminderClock, reminderException, dateDraft, reminderParts, type DateDraft, type DateValues } from '../lib/date-model'
+import { reminderClock, reminderException, dateDraft, dateEditContext, reminderParts, type DateDraft, type DateEditContext } from '../lib/date-model'
 type PickerKind = 'due' | 'repeat' | 'plan'
 
 /** 时间戳统一写成 `9/29 19:45`，跨年带年份（修复单 6-1） */
@@ -165,7 +165,7 @@ export function DetailPane({
   onToggle: () => void
   onStatus: (s: CanonicalStatus) => void
   /** 改安排日；null = 不安排 */
-  onDateCommit?: (draft: DateDraft, original: DateValues) => Promise<boolean>
+  onDateCommit?: (draft: DateDraft, original: DateEditContext) => Promise<boolean>
   onDateEditing?: (id: string | null) => void
   onPlanDate: (d: string | null) => void
   onDomain: (d: ItemDomain) => void
@@ -243,7 +243,7 @@ function DetailItem({
   onToggle: () => void
   onStatus: (s: CanonicalStatus) => void
   onPlanDate: (d: string | null) => void
-  onDateCommit?: (draft: DateDraft, original: DateValues) => Promise<boolean>
+  onDateCommit?: (draft: DateDraft, original: DateEditContext) => Promise<boolean>
   onDateEditing?: (id: string | null) => void
   onDomain: (d: ItemDomain) => void
   onDelay?: (newDue: string | null) => void
@@ -277,7 +277,7 @@ function DetailItem({
   const exception = reminderException(dateDraft(item))
   const rp = reminderParts(item.remindAt)
   const earlier = !!item.dueAt && !!item.myDayDate && item.dueAt < item.myDayDate
-  const commit = async (draft: DateDraft, original: DateValues) => {
+  const commit = async (draft: DateDraft, original: DateEditContext) => {
     if (!onDateCommit) throw new Error('日期提交未接入')
     const ok = await onDateCommit(draft, original)
     if (ok) close()
@@ -400,8 +400,10 @@ function DetailItem({
                   {exception === 'off-plan' ? `提醒在 ${dayLabel(rp.date)} ${reminderClock(item.remindAt)}，不在这天。` : `有提醒：${dayLabel(rp.date)} ${reminderClock(item.remindAt)}，还没定哪天做。`}
                 </span><button type="button" className="b sm" onClick={() => {
                   const d = dateDraft(item)
-                  if (exception === 'no-plan') { void commit({ ...d, planDate: rp.date, preserveReminder: false }, item) }
-                  else { void commit({ ...d, remindAt: `${item.myDayDate}T${reminderClock(item.remindAt)}:00+08:00`, preserveReminder: false }, item) }
+                  const edit = dateEditContext(item)
+                  edit.edited.add(exception === 'no-plan' ? 'planDate' : 'remindAt')
+                  if (exception === 'no-plan') { void commit({ ...d, planDate: rp.date, preserveReminder: false }, edit) }
+                  else { void commit({ ...d, remindAt: `${item.myDayDate}T${reminderClock(item.remindAt)}:00+08:00`, preserveReminder: false }, edit) }
                 }}>{exception === 'off-plan' ? '对齐到这天' : `就定在 ${md(rp.date)}`}</button></div>}
               </div>
               {item.dueAt && <button className={`pr${picker?.kind === 'due' ? ' open' : ''}`} onClick={open('due')} aria-haspopup="dialog" aria-expanded={picker?.kind === 'due'}>

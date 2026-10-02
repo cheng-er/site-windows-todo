@@ -18,7 +18,7 @@ import { checkupDismissed, checkupHiddenToday, resetCheckupMemory } from '../src
 import type { UiPrefs } from '../src/lib/ui-prefs'
 
 // 每个内存库独立，清掉 App 模块级查询缓存，避免无限 staleTime 串测试。
-const clients = vi.hoisted(() => [] as { clear(): void }[])
+const clients = vi.hoisted(() => [] as { clear(): void; setQueryData(key: readonly string[], value: unknown): void }[])
 vi.mock('@tanstack/react-query', async importOriginal => {
   const actual = await importOriginal<typeof import('@tanstack/react-query')>()
   return { ...actual, QueryClient: class extends actual.QueryClient {
@@ -35,8 +35,10 @@ function makeHarness() {
   const clock = { today: () => DAY, nowMs: () => NOW }
   const svc = new ItemService({ db, clock, ids: { item: () => `i${++seq}`, timeline: () => `t${++seq}`, batch: () => `b${++seq}` } })
   const templates = new TemplateService(db, () => `tpl${++seq}`)
-  const rpc = new Rpc({ items: svc, templates, filters: new FilterService(db, () => `f${++seq}`), sync: null, remote: null, saveFile: null })
-  return { db, svc, templates, rpc }
+  const listeners = new Set<(revision: number) => void>()
+  const rpc = new Rpc({ items: svc, templates, filters: new FilterService(db, () => `f${++seq}`), sync: null, remote: null, saveFile: null },
+    revision => listeners.forEach(listener => listener(revision)))
+  return { db, svc, templates, rpc, listeners }
 }
 let h: ReturnType<typeof makeHarness>
 let prefs: UiPrefs
@@ -65,7 +67,7 @@ beforeEach(() => {
       try { return { ok: true, value: h.rpc.dispatch(method, params) } }
       catch (error) { return { ok: false, code: 'ERR', message: (error as Error).message } }
     },
-    subscribe: () => () => {}, onFocusItem: () => () => {}, onQuickAdd: () => () => {},
+    subscribe: cb => { h.listeners.add(cb); return () => { h.listeners.delete(cb) } }, onFocusItem: () => () => {}, onQuickAdd: () => () => {},
     onCaptureShow: () => () => {}, reportCaptureHeight() {},
   }
 })
@@ -372,9 +374,131 @@ test.each([
   expect(document.querySelector('.big')).toHaveTextContent(`今天 ${1 + due + overdue} 件事`)
 })
 
-test('A-G2 / F-R1 空的一天也显示没有到期和定时提醒，不改变已完成导语', async () => {
+test('Fable N2 全部做完且无提醒时只显示完成导语', async () => {
   await mount()
-  expect(document.querySelector('.lede')).toHaveTextContent('今天的事都做完了。今天没有到期和定时提醒的事。')
+  expect(document.querySelector('.lede')?.textContent).toBe('早上好。今天的事都做完了。')
+})
+
+test('Fable N2 反例：全部做完仍有今天的例外提醒时追加钟点，已完成提醒排除', async () => {
+  seed('未来安排今天提醒', { myDayDate: '2026-10-03', remindAt: DAY + 'T14:00:00+08:00' })
+  seed('完成的提醒', { status: 'DONE', myDayDate: DAY, remindAt: DAY + 'T18:30:00+08:00' })
+  await mount()
+  expect(document.querySelector('.lede')?.textContent).toBe('早上好。今天的事都做完了。14:00 有提醒。')
+})
+
+const externalChange = async (id: string, field: '计划' | '提醒' | '截止') => {
+  if (field === '计划') h.svc.setPlanDate(id, '2026-10-05')
+  else h.svc.patch(id, field === '提醒' ? { remindAt: '2026-10-03T19:30:00+08:00' } : { dueAt: '2026-10-08' })
+  const fresh = h.svc.get(id)
+  // 模拟其他入口的真实保存及查询刷新，不连接同步服务。
+  const result = await window.api!.request('items.patch', { id, note: '其他入口更新' })
+  expect(result.ok).toBe(true); await flush()
+  return fresh
+}
+const datePanel = () => within(screen.getByRole('dialog', { name: '哪天做' }))
+
+test.each((['计划', '提醒', '截止'] as const).flatMap(field => (['完成', '外点'] as const).map(entry => [field, entry] as const)))
+('R-N2 未改%s时，%s保留其他入口的更新', async (field, entry) => {
+  const id = seed(`别处更新${field}${entry}`, { myDayDate: '2026-10-03', remindAt: '2026-10-03T18:30:00+08:00', dueAt: '2026-10-09' })
+  prefs.page = 'all'; prefs.view = 'all'; await mount(); menu(id)
+  fireEvent.click(screen.getByRole('menuitem', { name: '改日…' })); await flush()
+  const fresh = await externalChange(id, field)
+  if (entry === '完成') fireEvent.click(screen.getByRole('button', { name: '完成', exact: true }))
+  else fireEvent.pointerDown(document.body)
+  await flush()
+  expect(screen.queryByRole('dialog', { name: '哪天做' })).toBeNull()
+  const saved = h.svc.get(id)
+  expect([saved.myDayDate, saved.remindAt, saved.dueAt]).toEqual([fresh.myDayDate, fresh.remindAt, fresh.dueAt])
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(document.querySelector('.toast-stack')).not.toHaveTextContent('已在别处改过')
+})
+
+test('R-N2 详情面板仅重新输入原钟点也算编辑；别处改动后按本次输入保存', async () => {
+  const id = seed('详情显式修改', { myDayDate: '2026-10-03', remindAt: '2026-10-03T18:30:00+08:00' })
+  prefs.page = 'all'; prefs.view = 'all'; await mount(); fireEvent.click(row(id)); await flush()
+  fireEvent.click(within(document.querySelector('.detailpane') as HTMLElement).getByRole('button', { name: /哪天做/ })); await flush()
+  fireEvent.change(datePanel().getByRole('textbox'), { target: { value: '18:30' } }); fireEvent.blur(datePanel().getByRole('textbox'))
+  await externalChange(id, '提醒')
+  expect(document.querySelector('.pr-rem')).toHaveTextContent('19:30')
+  fireEvent.click(datePanel().getByRole('button', { name: '完成', exact: true })); await flush()
+  expect(Date.parse(h.svc.get(id).remindAt!)).toBe(Date.parse('2026-10-03T18:30:00+08:00'))
+  expect(document.querySelector('.toast-stack')).toHaveTextContent('提醒已在别处改过，已按你这次的修改保存')
+})
+
+test.each(['确定', '取消'] as const)('R-N2 截止冲突走延期时%s：仅成功写入后提示，取消保留别处截止', async action => {
+  const id = seed('截止延期冲突', { myDayDate: '2026-10-03', dueAt: '2026-10-09' })
+  prefs.page = 'all'; prefs.view = 'all'; await mount(); menu(id)
+  fireEvent.click(screen.getByRole('menuitem', { name: '改日…' })); await flush()
+  await externalChange(id, '截止')
+  fireEvent.click(datePanel().getByRole('button', { name: /^截止10\/9/ })); fireEvent.click(document.querySelector('[data-day="2026-10-10"]')!)
+  fireEvent.click(within(screen.getByRole('dialog', { name: '截止日' })).getByRole('button', { name: '完成', exact: true })); await flush()
+  expect(h.svc.get(id).dueAt).toBe('2026-10-08')
+  expect(document.querySelector('.toast-stack')).not.toHaveTextContent('已按你这次的修改保存')
+  const dialog = within(screen.getByRole('alertdialog'))
+  if (action === '确定') {
+    fireEvent.change(dialog.getByRole('textbox'), { target: { value: '改期到下一次现场复核' } })
+    fireEvent.click(dialog.getByRole('button', { name: /确定延期/ }))
+  } else fireEvent.click(dialog.getByRole('button', { name: '取消' }))
+  await flush()
+  expect(h.svc.get(id).dueAt).toBe(action === '确定' ? '2026-10-10' : '2026-10-08')
+  expect(document.querySelector('.toast-stack')?.textContent?.includes('截止日已在别处改过，已按你这次的修改保存') ?? false).toBe(action === '确定')
+})
+
+test.each(['计划', '提醒', '截止'] as const)('R-N2 两边都改%s时按面板修改保存并提示冲突', async field => {
+  const id = seed(`两边修改${field}`, { myDayDate: '2026-10-03', remindAt: '2026-10-03T18:30:00+08:00', dueAt: '2026-10-09' })
+  prefs.page = 'all'; prefs.view = 'all'; await mount(); menu(id)
+  fireEvent.click(screen.getByRole('menuitem', { name: '改日…' })); await flush()
+  await externalChange(id, field)
+  if (field === '计划') fireEvent.click(document.querySelector('[data-day="2026-10-04"]')!)
+  if (field === '提醒') { fireEvent.change(datePanel().getByRole('textbox'), { target: { value: '20:00' } }); fireEvent.blur(datePanel().getByRole('textbox')) }
+  if (field === '截止') { fireEvent.click(datePanel().getByRole('button', { name: /^截止10\/9/ })); fireEvent.click(document.querySelector('[data-day="2026-10-07"]')!) }
+  fireEvent.click(screen.getByRole('button', { name: '完成', exact: true })); await flush()
+  expect(screen.queryByRole('dialog', { name: '哪天做' })).toBeNull()
+  const saved = h.svc.get(id)
+  if (field === '计划') expect(saved.myDayDate).toBe('2026-10-04')
+  if (field === '提醒') expect(Date.parse(saved.remindAt!)).toBe(Date.parse('2026-10-03T20:00:00+08:00'))
+  if (field === '截止') expect(saved.dueAt).toBe('2026-10-07')
+  expect(document.querySelector('.toast-stack')).toHaveTextContent(`${field === '计划' ? '哪天做' : field === '截止' ? '截止日' : field}已在别处改过，已按你这次的修改保存`)
+})
+
+test('R-N2 反例：仅编辑提醒时，别处保存的截止保留且没有冲突提示', async () => {
+  const id = seed('编辑不同字段', { myDayDate: '2026-10-03', remindAt: '2026-10-03T18:30:00+08:00', dueAt: '2026-10-09' })
+  prefs.page = 'all'; prefs.view = 'all'; await mount(); menu(id)
+  fireEvent.click(screen.getByRole('menuitem', { name: '改日…' })); await flush()
+  await externalChange(id, '截止')
+  fireEvent.change(datePanel().getByRole('textbox'), { target: { value: '20:00' } }); fireEvent.blur(datePanel().getByRole('textbox'))
+  fireEvent.click(screen.getByRole('button', { name: '完成', exact: true })); await flush()
+  expect(h.svc.get(id).dueAt).toBe('2026-10-08')
+  expect(Date.parse(h.svc.get(id).remindAt!)).toBe(Date.parse('2026-10-03T20:00:00+08:00'))
+  expect(document.querySelector('.toast-stack')).not.toHaveTextContent('已在别处改过')
+})
+
+test('Fable N4 截止写失败且查询未刷新时立即重试，不重复已成功的提醒写入', async () => {
+  const id = seed('缓存滞后的重试', { myDayDate: '2026-10-03', remindAt: '2026-10-03T09:00:00+08:00', dueAt: '2026-10-09' })
+  prefs.page = 'all'; prefs.view = 'all'; await mount(); menu(id)
+  fireEvent.click(screen.getByRole('menuitem', { name: '改日…' })); await flush()
+  fireEvent.click(screen.getByRole('radio', { name: '14:00' }))
+  fireEvent.click(datePanel().getByRole('button', { name: /^截止10\/9/ })); fireEvent.click(document.querySelector('[data-day="2026-10-08"]')!)
+  const request = window.api!.request
+  const oldList = await request('items.list', {})
+  expect(oldList.ok).toBe(true)
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  window.api!.request = async (method, params) => { if (method === 'items.list') await held; return request(method, params) }
+  failNextField = 'dueAt'
+  try {
+    fireEvent.click(screen.getByRole('button', { name: '完成', exact: true })); await flush()
+    expect(screen.getByRole('alert')).toHaveTextContent('保存失败，草稿保留')
+    expect(Date.parse(h.svc.get(id).remindAt!)).toBe(Date.parse('2026-10-03T14:00:00+08:00'))
+    // 复现成功回执后的旧查询响应：库已写好，缓存尚停在本次提交前。
+    act(() => { if (oldList.ok) clients.forEach(client => client.setQueryData(['items'], oldList.value)) })
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: '完成', exact: true })); await flush()
+    expect(screen.queryByRole('dialog', { name: '哪天做' })).toBeNull()
+    expect(h.svc.get(id).dueAt).toBe('2026-10-08')
+    expect(calls.filter(c => c.method === 'items.patch' && Object.hasOwn(c.params as object, 'remindAt'))).toHaveLength(1)
+    expect(document.querySelector('.toast-stack')).not.toHaveTextContent('已在别处改过')
+  } finally { release(); await flush() }
 })
 
 test('A-I3 混选的处理数量取实际结果，不把已是高优先级的条目计入', async () => {

@@ -24,7 +24,7 @@ import { RowMeta, type MetaChip } from './RowMeta'
 import { Popover } from './Popover'
 import { DatePanel } from './pickers'
 import { whenChip } from '../lib/item'
-import type { DateDraft, DateValues } from '../lib/date-model'
+import type { DateDraft, DateEditContext } from '../lib/date-model'
 import type { MenuAt } from './ItemRow'
 
 const CELL_META = {
@@ -144,7 +144,7 @@ export function QuadView({
   onPriority: (id: string, p: Priority) => void
   /** 哪天做入口直接改计划；截止仍由单独的延期动作处理。 */
   onPlan: (id: string, date: string | null) => void
-  onDates?: (item: Item, draft: DateDraft, original: DateValues) => Promise<boolean>
+  onDates?: (item: Item, draft: DateDraft, original: DateEditContext) => Promise<boolean>
   toast: (text: string) => void
 }) {
   const t = today()
