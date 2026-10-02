@@ -19,6 +19,7 @@ import { createClient, ClientError } from '@core/client.ts'
 import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
 import { typesForSide } from '@core/domain/item-types.ts'
 import { createIpcTransport, hasBridge, onCaptureShow, reportCaptureHeight } from '../lib/ipc-transport'
+import logoUrl from '../assets/eclipse-ring-32.svg'
 import { applyTheme, resolveTheme, useSystemDark, type ThemePref } from '../lib/theme'
 import { loadUiPrefs } from '../lib/ui-prefs'
 import { pushEscape } from '../lib/esc-stack'
@@ -40,18 +41,6 @@ const SAVE_DEBOUNCE_MS = 300
 const DONE_HOLD_MS = 1000
 
 const SIDE_TEXT: Record<ItemDomain, string> = { work: '工程', daily: '日常' }
-
-/** 小窗的应用标（和 v3 的 MARK 同一笔画） */
-function Mark() {
-  return (
-    <span className="tapp" aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeLinecap="round">
-        <path d="M17.4 6.6A7.6 7.6 0 1 0 17.4 17.4" strokeWidth="2.6" />
-        <path d="M5.2 20.2L19.6 3.6" strokeWidth="1.3" />
-      </svg>
-    </span>
-  )
-}
 
 const remindDayOf = (iso: string | null): string | null => {
   const ms = iso ? parseReminderInstant(iso) : null
@@ -294,7 +283,7 @@ export default function CaptureApp() {
   return (
     <div className="qc" ref={rootRef} role="dialog" aria-label="随手记">
       <div className="qc-h">
-        <Mark />
+        <img src={logoUrl} alt="" />
         <b>随手记</b><span>· 记到</span>
         <span className="sg" role="group" aria-label="记到">
           {(['work', 'daily'] as ItemDomain[]).map(d => (

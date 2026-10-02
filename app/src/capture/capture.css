@@ -1,12 +1,15 @@
-/* 随手记小窗样式（P1 批次 7）
+/* 随手记小窗样式（v4 批次 5）
  *
- * 数值照 `docs/assets/mockups/v3-全套.html` 的 .qc / .qc-h / .qc-in / .qc-bar / .qc-hint /
- * .draft / .fg / .qc-foot / .mr 段，以及它们用到的 .sg / .b / .c / .bx / kbd。
- * 原稿挂在 .v3 下，这里一律挂在 .qc 下——**不碰 v3.css**，也不漏到主窗口。
- * 令牌全部来自 tokens.css。
+ * 数值照 `docs/assets/mockups/v4-opt/v4-全套.html` 第 ④ 段的
+ * .qc / .qc-h / .qc-in / .qc-bar / .qc-hint / .draft / .fg / .qc-foot / .mr 规则；
+ * 小标 .c 取同稿 ② 段（弹层小标与卡片共用一档）。令牌全部来自 tokens.css——
+ * --raise / --r-xs / --r-md 是 v4 新令牌，批次 1 合并后才有值。
+ * 规则一律挂在 .qc / body.capture-body 下，不漏到主窗口。
  *
  * **body margin = 窗口的透明出血**：窗口比小窗大一圈，圆角与投影画在出血里。
  * 必须与 main/src/capture-service.ts 的 CAPTURE_BLEED、CaptureApp.tsx 的 BLEED 同步改。
+ * 圆角外必须透明：html / body / #root 保持 transparent，不许有方形底；
+ * 卡片投影只用 --float（向外最远 12px，装得下 24px 出血），不用 --pop。
  */
 
 html:has(body.capture-body), body.capture-body, body.capture-body #root { height: auto; min-width: 0; background: transparent; }
@@ -14,20 +17,21 @@ body.capture-body {
   margin: 24px;
   overflow: hidden;
   color: var(--ink);
-  font: 15px/1.6 var(--sans);
+  font: 14px/1.5 var(--sans);
   -webkit-font-smoothing: antialiased;
 }
 
 /* ── 外壳 ── */
+/* 宽不写死：窗口宽 = main 的 CAPTURE_WIDTH（640）+ 两侧出血，卡片跟着窗口走 */
 .qc {
   width: 100%;
-  padding: 14px 20px 16px;
-  border-radius: 20px;
-  background: var(--sheet);
+  padding: 12px 16px 14px;
+  border-radius: var(--r-lg);
+  background: var(--raise);
   border: 1px solid var(--fline);
-  /* v3 的 --pop 投影伸出 80px，出血放不下会被窗口边裁成直角；用装得下出血的 --float（与提醒卡同一枚，打磨 G10） */
   box-shadow: var(--float);
   color: var(--ink);
+  font: 14px/1.5 var(--sans);
 }
 
 /* 按钮复位只取元素级优先级（:where 不计分）——公共的 .b / 分段（controls.css）要压得过它 */
@@ -39,16 +43,16 @@ body.capture-body {
 /* 按键提示、分段选择（.sg）、按钮（.b）在 controls.css，与主窗口同一份（打磨 G8）；这里只留小窗里的用法 */
 .qc .b kbd { margin-left: 4px; background: transparent; color: inherit; border-color: currentColor; opacity: .7; }
 
-/* 小标（v3 .c） */
+/* 小标（设计稿 ② .c） */
 .qc .c {
-  height: 22px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: 999px;
-  font-size: 12.5px; color: var(--ink2); background: var(--chip); white-space: nowrap; flex: none;
+  height: 20px; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px 1px; border-radius: var(--r-xs);
+  font-size: 12px; color: var(--ink2); background: var(--chip); white-space: nowrap; flex: none;
 }
 .qc .c.uns { color: var(--ink); background: var(--unsure); }
 
-/* 勾选框（v3 .bx） */
+/* 勾选框（设计稿 ④ .qc .bx） */
 .qc .bx {
-  width: 17px; height: 17px; flex: none; border-radius: 5px; border: 1.5px solid var(--box);
+  width: 16px; height: 16px; flex: none; border-radius: var(--r-xs); border: 1.5px solid var(--box);
   display: grid; place-items: center; padding: 0;
 }
 .qc .bx:hover { border-color: var(--ink2); }
@@ -56,60 +60,54 @@ body.capture-body {
 /* 减少动态效果时按下不缩放（返工 r1 · A3） */
 @media (prefers-reduced-motion: reduce) { .qc .bx:active { transform: none; } }
 .qc .bx.on { background: var(--btn); border-color: var(--btn); color: var(--btnfg); }
-
-/* 应用标（v3 .tapp.sm）：原来两个主题各写死一组色值，取值恰好就是主按钮那一对令牌（打磨 G9） */
-.qc .tapp {
-  width: 18px; height: 18px; flex: none; border-radius: 5px; display: grid; place-items: center;
-  background: var(--btn); color: var(--btnfg);
-}
+.qc .bx svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.4; }
 
 /* ── 顶栏 ── */
-.qc-h { height: 28px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink3); }
-.qc-h b { font: 700 14.5px/1 var(--serif); color: var(--ink); }
-.qc-h .sg { padding: 2px; }
-.qc-h .sg button { height: 22px; font-size: 12.5px; padding: 0 9px; }
-.qc-h .qc-auto { font-size: 12.5px; color: var(--ink3); }
+.qc-h { height: 26px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink3); }
+.qc-h img { width: 16px; height: 16px; }
+.qc-h b { font: 600 13px/1 var(--sans); color: var(--ink); }
+.qc-h .sg button { height: 20px; font-size: 12px; padding: 0 8px; }
+.qc-h .qc-auto { font-size: 12px; color: var(--ink3); }
 .qc-h .r { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 
-/* ── 输入框 ── */
+/* ── 输入框（产品是 textarea，设计稿画的是 div：.ph → ::placeholder，.ro → [readonly]） ── */
 .qc .qc-in {
-  display: block; width: 100%; margin-top: 10px; padding: 0; border: 0; outline: none; resize: none;
-  background: transparent; color: var(--ink); font: 18px/1.65 var(--sans);
+  display: block; width: 100%; margin-top: 8px; min-height: 28px; padding: 0; border: 0; outline: none; resize: none;
+  background: transparent; color: var(--ink); font: 17px/1.6 var(--sans);
 }
 .qc .qc-in::placeholder { color: var(--ink3); }
 .qc .qc-in:focus-visible { outline: none; }
 .qc .qc-in[readonly] { color: var(--ink2); }
 
-.qc-bar { display: flex; align-items: center; gap: 8px; margin: 12px 0 0 -8px; }
+.qc-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .qc .send {
-  width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  width: 30px; height: 30px; border-radius: var(--r-sm); display: grid; place-items: center;
   background: var(--btn); color: var(--btnfg); flex: none; transition: background-color var(--t-fast), opacity var(--t-fast);
 }
-.qc .send svg { transform: rotate(-90deg); }
-/* 悬停 / 按下与主按钮同一套混色（controls.css .b.pri），暖墨下也看得出 */
-.qc .send:hover { background: color-mix(in srgb, var(--btn) 86%, var(--sheet)); }
-.qc .send:active { background: color-mix(in srgb, var(--btn) 74%, var(--sheet)); }
+/* 悬停 / 按下与主按钮同一套混色（§7 .b.pri：--btn 分别混 12% / 24% --canvas），暖墨下也看得出 */
+.qc .send:hover { background: color-mix(in srgb, var(--btn) 88%, var(--canvas)); }
+.qc .send:active { background: color-mix(in srgb, var(--btn) 76%, var(--canvas)); }
 .qc .send:disabled { opacity: .45; }
-.qc-hint { display: flex; align-items: center; gap: 16px; margin-top: 10px; font-size: 12.5px; color: var(--ink3); }
+.qc-hint { display: flex; align-items: center; gap: 14px; margin-top: 8px; font-size: 12px; color: var(--ink3); }
 .qc-hint span { display: inline-flex; align-items: center; gap: 4px; }
 
 /* ── 草稿卡 ── */
-.qc .draft { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
-.qc .draft-h { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink2); }
+.qc .draft { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--rule); }
+.qc .draft-h { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--ink2); }
 .qc .draft-h .r { margin-left: auto; font-weight: 400; color: var(--ink3); }
 
-.qc .fg { margin-top: 6px; }
-.qc .fg-r { display: grid; grid-template-columns: 72px 1fr; }
+.qc .fg { margin-top: 4px; }
+.qc .fg-r { display: grid; grid-template-columns: 64px 1fr; }
 .qc .fg-r > span {
-  min-height: 40px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--rule); min-width: 0;
+  min-height: 36px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--rule); min-width: 0;
 }
-.qc .fg .k { font-size: 13.5px; color: var(--ink2); }
-.qc .fg .v { font-size: 15px; }
-.qc .fg .why { font-size: 12.5px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.qc .fg .k { font-size: 12px; color: var(--ink2); }
+.qc .fg .v { font-size: 14px; }
+.qc .fg .why { font-size: 12px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .qc .fg .why.a { color: var(--amber); }
-.qc .fg .uns { padding: 1px 7px; border-radius: 5px; background: var(--unsure); }
+.qc .fg .uns { padding: 1px 6px; border-radius: var(--r-xs); background: var(--unsure); }
 .qc .fg .fv {
-  display: inline-flex; align-items: center; gap: 4px; margin-left: -6px; padding: 3px 6px; border-radius: 7px;
+  display: inline-flex; align-items: center; gap: 4px; margin-left: -6px; padding: 2px 6px; border-radius: var(--r-xs);
   flex: none; transition: background var(--t-fast);
 }
 .qc .fg .fv > span { display: inline-flex; align-items: center; gap: 4px; }
@@ -117,11 +115,11 @@ body.capture-body {
 .qc .fg .fv:active { background: var(--fill-pressed); }
 .qc .fg .fv[aria-expanded="true"] { background: var(--chip); }
 /* 边框、内边距、聚焦走 controls.css 的「就地编辑框」约定（返工 r1 · M1）：原来聚焦只换成 --fline，暖墨下看不出来 */
-.qc .fg-title { flex: 1; min-width: 0; margin-right: 0; color: var(--ink); font: 15px/1.4 var(--sans); }   /* 右边不外扩：后面紧跟「由原话整理」 */
+.qc .fg-title { flex: 1; min-width: 0; margin-right: 0; color: var(--ink); font: 14px/1.5 var(--sans); }   /* 右边不外扩：后面紧跟「由原话整理」 */
 
-/* 点开的那一格：就地展开，选择器复用主窗口的 .picker 系列 */
+/* 点开的那一格：就地展开，选择器复用主窗口的 .picker 系列（设计稿没画这一态，保留产品规则） */
 .qc .fg-edit {
-  margin: 6px 0 8px 72px; border: 1px solid var(--rule); border-radius: 12px; overflow: hidden;
+  margin: 6px 0 8px 64px; border: 1px solid var(--rule); border-radius: var(--r-lg); overflow: hidden;
   background: var(--bg-base);
 }
 .qc .fg-edit > .sg { margin: 8px; }
@@ -129,27 +127,27 @@ body.capture-body {
 .qc .fg-edit :focus-visible { outline-offset: -2px; }
 
 /* ── 底栏 ── */
-.qc-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--ink3); }
+.qc-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--ink3); }
 .qc .qc-err {
-  margin-top: 10px; padding: 8px 12px; border-radius: 10px; background: var(--redbg); color: var(--red);
+  margin-top: 10px; padding: 8px 12px; border-radius: var(--r-md); background: var(--redbg); color: var(--red);
   font-size: 13px; line-height: 1.5;
 }
 
 /* ── 多条 ── */
-.qc .mr { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
-.qc .mr > .bx { margin-top: 4px; }
-.qc .mr.off .mr-title b { color: var(--ink3); }
+.qc .mr { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+.qc .mr > .bx { margin-top: 3px; }
+.qc .mr.off b { color: var(--ink3); }
 .qc .mr .t { flex: 1; min-width: 0; }
-.qc .mr-title { display: block; max-width: 100%; margin-left: -6px; padding: 1px 6px; border-radius: 7px; text-align: left; }
+.qc .mr-title { display: block; max-width: 100%; margin-left: -6px; padding: 1px 6px; border-radius: var(--r-xs); text-align: left; }
 .qc .mr-title:hover { background: var(--hover); }
-.qc .mr-title b { display: block; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-.qc .mr .mt { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
-.qc .mr-why { margin-top: 6px; font-size: 12.5px; color: var(--amber); }
+.qc .mr b { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.qc .mr .mt { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.qc .mr-why { margin-top: 4px; font-size: 12px; color: var(--amber); }
 .qc .mr .fg { margin-top: 2px; }
 .qc .mr .fg-edit { margin-left: 0; }
 
 /* ── 已记下 ── */
 .qc .qc-done {
   display: flex; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule);
-  font-size: 15px; color: var(--green);
+  font-size: 14px; color: var(--green);
 }
