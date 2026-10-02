@@ -3,6 +3,7 @@ import type { Item } from '../types'
 import { closable, TYPE_LABEL } from '../types'
 import { addMonths, parse, toKey, today } from '../lib/date'
 import { Icon } from './icons'
+import { TbSlot } from './TbSlot'
 
 const WEEK = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 const MAX_CHIPS = 3
@@ -14,11 +15,9 @@ const MAX_CHIPS = 3
  *  版式照 v3：标题右边是图标箭头和一个小的「今天」胶囊；星期表头在网格里、靠左、写「周一」；
  *  格子 126px 高，周末格子着色，月外的日子只把日期变淡；条目是圆点加文字，逾期只有圆点变红。 */
 export function CalendarView({
-  items, selectedId, onSelect, domainLabel,
+  items, selectedId, onSelect,
 }: {
   items: Item[]
-  /** 当前归属的中文名——进眉题，如「工程 · 本月 7 条」 */
-  domainLabel?: string
   selectedId: string | null
   onSelect: (id: string) => void
 }) {
@@ -64,22 +63,23 @@ export function CalendarView({
 
   return (
     <main className="listpane calview" tabIndex={-1}>
-      {/* 页头（修复单 4-3、15-5）：说明放在 h1 上方的眉题，工具和标题同一行 */}
-      <header className="page-head">
-        <div className="eye num">{domainLabel ? `${domainLabel} · ` : ''}本月 {total} 条 · 问题与待办按截止日，记录按业务日</div>
-        <div className="calh">
-          <h1 className="num">{cursor.slice(0, 4)} 年 {Number(cursor.slice(5, 7))} 月</h1>
-          <span className="nv">
-            <button type="button" className="ib" onClick={() => setCursor(addMonths(cursor, -1))} aria-label="上个月" title="上个月">
-              <Icon name="chevL" size="s" />
-            </button>
-            <button type="button" className="ib" onClick={() => setCursor(addMonths(cursor, 1))} aria-label="下个月" title="下个月">
-              <Icon name="chev" size="s" />
-            </button>
-          </span>
-          <button type="button" className="b sm" onClick={() => setCursor(t.slice(0, 7) + '-01')}>今天</button>
-        </div>
-      </header>
+      {/* 页头搬进标题栏带（v4 S2）：标题 + 「本月 N 条」副标题；月份与翻月工具留在内容区 */}
+      <TbSlot>
+        <h1 className="tb-title">日历</h1>
+        <span className="tb-sub">本月 {total} 条 · 问题与待办按截止日，记录按业务日</span>
+      </TbSlot>
+      <div className="calh">
+        <h2 className="num">{cursor.slice(0, 4)} 年 {Number(cursor.slice(5, 7))} 月</h2>
+        <span className="nv">
+          <button type="button" className="ib" onClick={() => setCursor(addMonths(cursor, -1))} aria-label="上个月" title="上个月">
+            <Icon name="chevL" size="s" />
+          </button>
+          <button type="button" className="ib" onClick={() => setCursor(addMonths(cursor, 1))} aria-label="下个月" title="下个月">
+            <Icon name="chev" size="s" />
+          </button>
+        </span>
+        <button type="button" className="b sm" onClick={() => setCursor(t.slice(0, 7) + '-01')}>今天</button>
+      </div>
 
       <div className="cg" aria-label="月历">
         {WEEK.map(w => <div key={w} className="cw">{w}</div>)}

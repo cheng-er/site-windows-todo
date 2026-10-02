@@ -116,7 +116,8 @@ test('DNI-8 切到日常立即归一草稿和手选类型；重新弹出跟随�
 
 test('DNI-9 主窗口日常索引、筛选、新建与快速新建均不能建问题', async () => {
   render(<App />); await flush()
-  const index = within(screen.getByRole('navigation', { name: '全部事项' }))
+  /* v4：索引并进侧栏 .side-ctx */
+  const index = within(document.querySelector<HTMLElement>('.side-ctx')!)
   expect(index.queryByRole('button', { name: /^问题/ })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '筛选' }))
   expect(screen.queryByRole('button', { name: '问题' })).toBeNull()
@@ -145,7 +146,8 @@ test('DNI-10 日常详情、批量菜单、四象限与统计图表和表格均�
   expect(screen.getByRole('menu')).not.toHaveTextContent('问题')
   fireEvent.keyDown(document.body, { key: 'Escape' })
   fireEvent.click(rail('四象限')); await flush()
-  expect(screen.getByRole('heading', { name: '四象限', level: 1 }).closest('.quad-view')).not.toHaveTextContent('问题')
+  /* v4：页头 h1 进了标题栏带（.tb），这里钉四象限内容区本身没问题字样 */
+  expect(document.querySelector('.qd')).not.toHaveTextContent('问题')
   fireEvent.click(rail('统计')); await flush()
   expect(screen.queryByText('问题按分类')).toBeNull()
   expect(screen.queryByText('问题按严重度')).toBeNull()
