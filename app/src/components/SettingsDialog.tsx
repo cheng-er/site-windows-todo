@@ -6,7 +6,6 @@ import { useModalFocus } from '../lib/modal-focus'
 
 export type SettingsSection = 'general' | 'capture' | 'remind' | 'sync' | 'remote' | 'backup' | 'templates' | 'status' | 'danger'
 
-// 第一段保留旧 SettingsIndex；第二段接线时删除其中的同名表与类型。
 const SETTINGS_SECTIONS: { key: SettingsSection; label: string; icon: IconName }[] = [
   { key: 'general', label: '常规', icon: 'gear' },
   { key: 'capture', label: '随手记', icon: 'pencil' },
@@ -19,7 +18,7 @@ const SETTINGS_SECTIONS: { key: SettingsSection; label: string; icon: IconName }
   { key: 'danger', label: '危险操作', icon: 'warn' },
 ]
 
-type SettingsDialogProps = Omit<ComponentProps<typeof SettingsView>, 'inDialog'> & {
+type SettingsDialogProps = ComponentProps<typeof SettingsView> & {
   /** 由宿主保存在本次运行的内存里，初值 general；同步入口传 sync。 */
   section: SettingsSection
   onSectionChange: (section: SettingsSection) => void
@@ -70,7 +69,7 @@ export function SettingsDialog({ section, onSectionChange, onClose, ...settings 
               <Icon name="x" size="s" />
             </button>
           </div>
-          <div className="set-scroll" ref={scrollRef}><SettingsView {...settings} inDialog /></div>
+          <div className="set-scroll" ref={scrollRef}><SettingsView {...settings} /></div>
         </div>
       </div>
     </div>

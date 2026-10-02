@@ -122,7 +122,7 @@ export function SettingsView({
   templates, onTemplateApply, onTemplateDelete, remote, onRemoteConfigure,
   backup, onBackup, onOpenBackupDirectory, onAbandonPendingDelivery,
   reminder, onReminderConfigure,
-  captureClient, inDialog = false,
+  captureClient,
 }: {
   theme: ThemePref
   onTheme: (t: ThemePref) => void
@@ -145,8 +145,6 @@ export function SettingsView({
   onReminderConfigure?: (patch: Record<string, unknown>) => void
   /** 随手记设置（批次 7）走的本机通道。null/不传 = 远程页，整节只读说明。 */
   captureClient?: AppClient | null
-  /** 第一段兼容旧页面；对话框已提供标题与唯一的滚动容器。 */
-  inDialog?: boolean
 }) {
   const syncOn = sync?.enabled ?? false
   /* 默认按「闸是关着的」渲染：设置还没拉回来的那一帧，
@@ -582,16 +580,7 @@ export function SettingsView({
         <CaptureSection client={captureClient ?? null} />
     </>
   )
-  if (inDialog) return groups
-  return (
-    <main className="listpane setview">
-      <header className="page-head">
-        <div className="eye">同步 · 备份 · 模板 · 远程访问</div>
-        <h1>设置</h1>
-      </header>
-      <div className="set-scroll">{groups}</div>
-    </main>
-  )
+  return groups
 }
 
 /** 「3 分钟前」这种。设置页里只要个量级，不需要精确到秒。 */

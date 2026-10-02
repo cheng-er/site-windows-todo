@@ -57,6 +57,11 @@ const P = {
   export: <path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14" />,
   power: <path d="M12 3.5v8M7.2 6.3a7 7 0 1 0 9.6 0" />,
   wifi: <><path d="M4 9.5a12 12 0 0 1 16 0M7 12.8a7.5 7.5 0 0 1 10 0M10 16a3 3 0 0 1 4 0" /><circle cx="12" cy="19" r=".8" /></>,
+  /* v4 新增（路径照 v4-opt 设计稿 ICON 表）：详情停靠开关、筛选、多选、同步 */
+  panelR: <><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><path d="M14.5 4.5v15" /></>,
+  filter: <path d="M4 5.5h16l-6.2 7.3v5.4l-3.6 1.8v-7.2z" />,
+  multi: <path d="M4 6.6l1.8 1.8L9 5.2M4 15.6l1.8 1.8L9 14.2M12.5 7h7.5M12.5 16h7.5" />,
+  sync: <path d="M19 12a7 7 0 0 1-12.2 4.7M5 12a7 7 0 0 1 12.2-4.7M17.6 3.8v3.8h-3.8M6.4 20.2v-3.8h3.8" />,
 } satisfies Record<string, ReactElement>
 
 export type IconName = keyof typeof P

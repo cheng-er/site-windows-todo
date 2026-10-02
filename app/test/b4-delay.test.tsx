@@ -453,15 +453,16 @@ describe('日志只看回顾', () => {
     /* 返工 r2-(b)：靠文件级 FIXED_TODAY 钉在月中——真实日期在月末时明天跨月，
      * 月历网格里「明天」落在次月补位格（class o）上，断言找错格子 → 假失败。 */
     await mydayReady()
-    const idx = within(screen.getByRole('navigation', { name: '我的一天' }))
-    const entries = [...document.querySelectorAll<HTMLElement>('.idx .je')]
+    /* v4：原索引栏并进侧栏的 .side-ctx */
+    const idx = within(document.querySelector<HTMLElement>('.side-ctx')!)
+    const entries = [...document.querySelectorAll<HTMLElement>('.side-ctx .je')]
     expect(entries.length).toBeGreaterThan(0)
     /* 明天有安排（报下周劳务实名制人数）——打点可以，日志行不能有它 */
     const tomorrow = addDays(today(), 1)
     const tm = `${Number(tomorrow.slice(5, 7))}/${Number(tomorrow.slice(8, 10))}`
     expect(entries.every(e => !e.querySelector('b')!.textContent!.includes(tm))).toBe(true)
     /* 但月历上明天的点还在 */
-    const cells = [...document.querySelectorAll<HTMLElement>('.idx .mg .d')]
+    const cells = [...document.querySelectorAll<HTMLElement>('.side-ctx .mg .d')]
     const tomorrowCell = cells.find(c =>
       !c.classList.contains('o') && c.querySelector('.num')?.textContent === String(Number(tomorrow.slice(8, 10))))
     expect(tomorrowCell?.classList.contains('r')).toBe(true)

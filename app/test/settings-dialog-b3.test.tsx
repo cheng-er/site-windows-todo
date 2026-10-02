@@ -48,6 +48,15 @@ const visibleGroups = () => [...dialog().querySelectorAll<HTMLElement>('.set-gro
   .filter(el => getComputedStyle(el).display !== 'none')
 
 describe('b3 设置对话框', () => {
+  test('侧栏收起时设置分组仍显示完整文字与正常按钮宽度', () => {
+    render(<div className="app-shell side-collapsed"><Host /></div>)
+    open()
+    for (const button of within(nav()).getAllByRole('button')) {
+      expect(getComputedStyle(button.querySelector('.label')!).display).not.toBe('none')
+      expect(cs(button).width).not.toBe('36px')
+    }
+  })
+
   test('首次常规；导航文字、顺序、图标与分隔按产品；同时只有一组可见', () => {
     render(<Host />)
     open()
