@@ -27,14 +27,14 @@
 ::selection { background: var(--mark); color: var(--ink); }
 
 /* ---------- 就地编辑框 ---------- */
-.detail-host .detail-title textarea, .detail-host .step-row input, .detail-host .note-area, .qc .fg-title, .idx .naming input {
+.detail-host .detail-title textarea, .detail-host .step-row input, .detail-host .note-area, .qc .fg-title, .side-ctx .naming input {
   border: 1px solid transparent; border-radius: 8px; padding: 6px 8px; margin: -7px -9px;
   background: transparent; outline: none;
   transition: border-color var(--t-fast), background-color var(--t-fast);
 }
-.detail-host .detail-title textarea:hover, .detail-host .step-row input:hover, .detail-host .note-area:hover, .qc .fg-title:hover, .idx .naming input:hover { border-color: var(--rule); }
-.detail-host .detail-title textarea:focus, .detail-host .step-row input:focus, .detail-host .note-area:focus, .qc .fg-title:focus, .idx .naming input:focus { border-color: var(--ink); background: var(--field); }
-.detail-host .detail-title textarea:focus-visible, .detail-host .step-row input:focus-visible, .detail-host .note-area:focus-visible, .qc .fg-title:focus-visible, .idx .naming input:focus-visible { outline: none; }
+.detail-host .detail-title textarea:hover, .detail-host .step-row input:hover, .detail-host .note-area:hover, .qc .fg-title:hover, .side-ctx .naming input:hover { border-color: var(--rule); }
+.detail-host .detail-title textarea:focus, .detail-host .step-row input:focus, .detail-host .note-area:focus, .qc .fg-title:focus, .side-ctx .naming input:focus { border-color: var(--ink); background: var(--field); }
+.detail-host .detail-title textarea:focus-visible, .detail-host .step-row input:focus-visible, .detail-host .note-area:focus-visible, .qc .fg-title:focus-visible, .side-ctx .naming input:focus-visible { outline: none; }
 
 /* v4 详情就地编辑框圆角；其余窗口沿用各批的约定。 */
 .detail-host .detail-title textarea, .detail-host .step-row input, .detail-host .note-area { border-radius: var(--r-sm); }

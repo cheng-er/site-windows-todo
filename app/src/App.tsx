@@ -12,7 +12,7 @@ import { setToday, today as todayKey } from './lib/date'
 import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
 import { ClientError } from '@core/client.ts'
 import { typesForSide } from '@core/domain/item-types.ts'
-import { DOMAIN_LABEL, delayOf, doneWord, isDelayPlan, isInMyDay, myDaySort, reminderDay, type DelayRecord, type DomainSel } from './lib/item'
+import { delayOf, doneWord, isDelayPlan, isInMyDay, myDaySort, reminderDay, type DelayRecord, type DomainSel } from './lib/item'
 import { filterForSide, isEmptyFilter, matches, type Filter } from './lib/filter'
 import { type Scenario } from './mock/data'
 import { type NetMode } from './lib/mock-transport'
@@ -30,10 +30,12 @@ import { checkSession, isRemotePage } from './lib/http-transport'
 import { loadUiPrefs, saveUiPrefs, type UiPrefsSnapshot } from './lib/ui-prefs'
 import { RemoteLogin } from './components/RemoteLogin'
 
-import { Rail } from './components/Rail'
-import { AllIndex, MydayIndex, SettingsIndex, type SettingsSection } from './components/IndexPane'
+import { Sidebar } from './components/Sidebar'
+import { AllIndex, MydayIndex } from './components/IndexPane'
+import { TbContext } from './components/TbContext'
+import { TbSlot } from './components/TbSlot'
 import { Icon } from './components/icons'
-import { detailLayout, hasIndex, isoWeek, resolveNav, SHEET_WIDTH, sheetGap, showsDetail, type AllView, type Page } from './lib/nav'
+import { detailLayout, isoWeek, NARROW_QUERY, resolveNav, showsDetail, type AllView, type Page } from './lib/nav'
 import { applyTheme, resolveTheme, systemPrefersDark, useSystemDark, type ThemePref } from './lib/theme'
 import { CalendarView } from './components/CalendarView'
 import { QuadView } from './components/QuadView'
@@ -85,6 +87,23 @@ type StartupStatus = {
 }
 
 const EMPTY_UI: UiPrefsSnapshot = { prefs: {}, warning: null }
+
+/** matchMedia 的 hook 版（v4 §5.4：窄窗断点 JS 侧判断详情宽度 400 / 360）。
+ *  jsdom 没有 matchMedia，退化为宽屏（false），不影响生产路径。 */
+function useMedia(query: string): boolean {
+  const [on, setOn] = useState(
+    () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches,
+  )
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const m = window.matchMedia(query)
+    const sync = () => setOn(m.matches)
+    sync()
+    m.addEventListener('change', sync)
+    return () => m.removeEventListener('change', sync)
+  }, [query])
+  return on
+}
 
 /** 详情关掉（或定位落空）后焦点去哪：原行还在就回原行，不在就落列表容器。 */
 function focusRowOrList(id: string | null): void {
@@ -157,7 +176,8 @@ function StartupGate() {
     return () => { alive = false }
   }, [bypass])
 
-  if (status === null) return <div className="app startup-loading">正在检查本地数据…</div>
+  /* v4 §5.5：系统标题栏隐藏后，启动页顶部 40px 也要能拖窗口（.solo-tb） */
+  if (status === null) return <div className="app startup-loading"><div className="solo-tb" />正在检查本地数据…</div>
   if (!status.ok) return <StartupFailureScreen status={status} />
   return (
     <QueryClientProvider client={queryClient}>
@@ -175,6 +195,7 @@ function StartupFailureScreen({ status }: { status: StartupStatus }) {
   }
   return (
     <div className="app startup-failure" role="alert">
+      <div className="solo-tb" />
       <div className="startup-card">
         <div className="startup-code">{status.code}</div>
         <h1>无法打开工程记录</h1>
@@ -225,9 +246,12 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const [view, setView] = useState<AllView>(initialNav.view)
   const [page, setPage] = useState<Page>(initialNav.page)
   const [indexCollapsed, setIndexCollapsed] = useState(initialUi.prefs.indexCollapsed ?? false)
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
-  const [mainWidth, setMainWidth] = useState(0)
-  const mainRef = useRef<HTMLDivElement>(null)
+  /* v4：量 `.work`（侧栏右边那一整段，含详情），不量 `.mainwrap`——
+   * 详情停靠后 mainwrap 会变窄，量它会让 inline/drawer 来回翻（§5.4）。 */
+  const [workWidth, setWorkWidth] = useState(0)
+  const workRef = useRef<HTMLDivElement>(null)
+  const [tbHost, setTbHost] = useState<HTMLElement | null>(null)
+  const narrow = useMedia(NARROW_QUERY)
   const searchRef = useRef<HTMLInputElement>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -278,46 +302,18 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
 
   useEffect(() => { applyTheme(shownTheme) }, [shownTheme])
   useEffect(() => {
-    const node = mainRef.current
+    const node = workRef.current
     if (!node) return
-    const measure = () => {
-      /* 主区的细滚动条（修复单 12-3）占的宽度从右内边距里让出去（v3.css 读 --sbw），
-       * 所以布局判断用含滚动条的外宽，结果和没有滚动条时一致。 */
-      const sbw = Math.max(0, node.offsetWidth - node.clientWidth)
-      node.style.setProperty('--sbw', `${sbw}px`)
-      setMainWidth((node.clientWidth && node.clientWidth + sbw) || window.innerWidth - 68 - (hasIndex(page) && !indexCollapsed ? 236 : 0))
-    }
+    const measure = () => setWorkWidth(node.clientWidth || window.innerWidth)
     measure()
     window.addEventListener('resize', measure)
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     observer?.observe(node)
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
-  }, [page, indexCollapsed])
+  }, [])
 
   /* 焦点圈画在外层容器上的输入框：拿到焦点时整块滚进视口（返工 r2 · F2，见 lib/focus-ring） */
   useEffect(() => installRingReveal(document), [])
-
-  /* 设置索引的高亮跟着滚动走（修复单 7-4）：取纸页上方 30% 那条带里最靠下的一节。
-   * 各节在纸页里用 CSS order 排过序，所以按实际位置比，不按 DOM 顺序。 */
-  useEffect(() => {
-    const root = mainRef.current
-    if (page !== 'settings' || !root) return
-    const pick = () => {
-      const band = root.getBoundingClientRect().top + root.clientHeight * 0.3
-      let best: { key: string; top: number } | null = null
-      let first: { key: string; top: number } | null = null
-      for (const g of root.querySelectorAll<HTMLElement>('.set-group[id^="set-"]')) {
-        const top = g.getBoundingClientRect().top
-        const key = g.id.slice(4)
-        if (!first || top < first.top) first = { key, top }
-        if (top <= band && (!best || top > best.top)) best = { key, top }
-      }
-      const hit = best ?? first
-      if (hit) setSettingsSection(prev => (prev === hit.key ? prev : hit.key as SettingsSection))
-    }
-    root.addEventListener('scroll', pick, { passive: true })
-    return () => root.removeEventListener('scroll', pick)
-  }, [page])
 
   /* 后端在这里选。scenario / net 一变就换一个 —— 换的是 transport，
    * 组件一行不动，这是 §2.1 那个「renderer 只依赖一个接口」的直接好处。 */
@@ -812,7 +808,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
 
   const canShowDetail = showsDetail(page)
   const detailOpen = canShowDetail && selected !== null && !selecting
-  const layout = detailLayout(mainWidth, SHEET_WIDTH[page], sheetGap(page), indexCollapsed && hasIndex(page) ? 48 : 0)
+  const layout = detailLayout(workWidth, page, narrow)
 
   /* 对账关掉详情后的替代焦点（M4）。
    * 焦点若原本在详情里（标题框、日期弹层……），会随详情一起卸掉、掉到 body——
@@ -952,6 +948,32 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     setChecked(new Set())
   }, [])
 
+  /* 设置本批仍是页面（批次 3 才变对话框）：侧栏底部按钮 = 翻到设置页。 */
+  const openSettings = useCallback(() => {
+    setPage('settings')
+    setQuery('')
+    clearInteraction()
+  }, [clearInteraction])
+
+  /* 同步状态行（S11）：开设置并直接滚到「与手机同步」一节。 */
+  const openSyncSettings = useCallback(() => {
+    openSettings()
+    requestAnimationFrame(() =>
+      document.getElementById('set-sync')?.scrollIntoView({ block: 'start' }))
+  }, [openSettings])
+
+  /* Ctrl+, → 设置页（D2）：输入框里也生效；弹层/菜单开着时不抢（esc-stack 挂着号）。 */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key !== ',') return
+      if (escDepth() > 0) return
+      e.preventDefault()
+      openSettings()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [openSettings])
+
   /* 右键「改日…」的目标条目——条目没了（被删/切场景）就不弹 */
   const planPickItem = planPick ? items.find(i => i.id === planPick.id) ?? null : null
   /* 延期弹窗当前这一条。队首事项的条目没了由上面的清队列 effect 兜底。 */
@@ -965,51 +987,36 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     .sort((a, b) => b.atMs - a.atMs), [delays, selectedId])
 
   return (
-    <div className={`app app-shell page-${page}${hasIndex(page) && !indexCollapsed ? ' with-index' : ''}`}>
-      <Rail page={page} onPage={p => { setPage(p); setQuery(''); clearInteraction() }} />
-      {hasIndex(page) && !indexCollapsed && (page === 'all' ?
-        <AllIndex view={view} savedId={savedId} counts={counts} saved={saved}
-          hideIssue={!typesForSide(domain).includes('SITE_ISSUE')}
-          onView={v => { setView(v); setSavedId(null); setQuery(''); clearInteraction() }}
-          onSaved={id => { setSavedId(id); setQuery(''); clearInteraction() }}
-          onDeleteSaved={id => { act.deleteFilter(id); if (savedId === id) setSavedId(null) }}
-          canSaveFilter={!isEmptyFilter(filter)} suggestedName={title}
-          onSaveFilter={handleSaveFilter} onCollapse={() => setIndexCollapsed(true)} /> :
-        page === 'myday' ?
-        <MydayIndex day={myDay} marked={mydayMarked} journal={mydayJournal}
-          onDay={d => { setMyDaySel(d === todayOverride ? null : d); clearInteraction() }}
-          onCollapse={() => setIndexCollapsed(true)} /> :
-        <SettingsIndex current={settingsSection} onCollapse={() => setIndexCollapsed(true)}
-          onPick={s => {
-            setSettingsSection(s)
-            document.getElementById(`set-${s}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-          }} />)}
-      <div className="mainwrap" ref={mainRef}>
-        <div className="top-controls">
-          {/* 主区顶部的画布色渐隐带：滚动的内容从右上角控件底下穿过时淡出（打磨 G4，纯装饰） */}
-          <div className="top-fade" aria-hidden="true" />
-          {hasIndex(page) && indexCollapsed && <button type="button" className="expand-index" aria-label="展开这一栏"
-            title="展开这一栏" onClick={() => setIndexCollapsed(false)}><Icon name="layout" /></button>}
-          {/* 归属切换（v3 .seg）：主题按钮左边；设置页不显示。
-              「我的一天」上工程/日常各带「今天还剩几件」。 */}
-          {page !== 'settings' && (
-            <div className="seg" role="group" aria-label="归属">
-              {(['work', 'daily', 'all'] as DomainSel[]).map(d => (
-                <button key={d} type="button" aria-pressed={domain === d}
-                  onClick={() => setDomain(d)}>
-                  {DOMAIN_LABEL[d]}{page === 'myday' && d !== 'all' && <b className="ct num">{mydayRemain[d]}</b>}
-                </button>
-              ))}
-            </div>
-          )}
-          <button type="button" className="tbtn" aria-label={shownTheme === 'dark' ? '换成纸色' : '换成暖墨'}
-            title={shownTheme === 'dark' ? '换成纸色' : '换成暖墨'}
-            onClick={() => setTheme(shownTheme === 'dark' ? 'light' : 'dark')}>
-            <Icon name={shownTheme === 'dark' ? 'sun' : 'moon'} />
-          </button>
-        </div>
-        <div className={`sheet${page === 'calendar' || page === 'stats' || page === 'quad' ? ' wide' : ''}${page === 'all' ? ' all-sheet' : ''}`}>
-      {page === 'calendar' && <CalendarView items={domItems} domainLabel={DOMAIN_LABEL[domain]}
+    <TbContext.Provider value={tbHost}>
+    <div className={`app app-shell page-${page}${indexCollapsed ? ' side-collapsed' : ''}${detailOpen && layout === 'inline' ? ' detail-inline' : ''}`}>
+      {/* v4 §5.1：图标栏 + 索引栏并成一根侧栏；上下文段只「全部」「我的一天」有 */}
+      <Sidebar
+        page={page} onPage={p => { setPage(p); setQuery(''); clearInteraction() }}
+        domain={domain} onDomain={setDomain}
+        domainCounts={page === 'myday' ? mydayRemain : null}
+        collapsed={indexCollapsed} onToggleCollapsed={() => setIndexCollapsed(v => !v)}
+        ctx={page === 'all' ? (
+          <AllIndex view={view} savedId={savedId} counts={counts} saved={saved}
+            hideIssue={!typesForSide(domain).includes('SITE_ISSUE')}
+            onView={v => { setView(v); setSavedId(null); setQuery(''); clearInteraction() }}
+            onSaved={id => { setSavedId(id); setQuery(''); clearInteraction() }}
+            onDeleteSaved={id => { act.deleteFilter(id); if (savedId === id) setSavedId(null) }}
+            canSaveFilter={!isEmptyFilter(filter)} suggestedName={title}
+            onSaveFilter={handleSaveFilter} />
+        ) : page === 'myday' ? (
+          <MydayIndex day={myDay} marked={mydayMarked} journal={mydayJournal}
+            onDay={d => { setMyDaySel(d === todayOverride ? null : d); clearInteraction() }} />
+        ) : null}
+        sync={syncUi.settings} syncStatus={syncUi.status}
+        onOpenSync={openSyncSettings}
+        onOpenSettings={openSettings} />
+      <div className="work" ref={workRef}>
+        <div className="maincol">
+          {/* 标题栏带：页头由当前页用 TbSlot 传送进来（§5.2） */}
+          <header className="tb" ref={setTbHost} />
+          <div className="mainwrap">
+            <div className="sheet">
+      {page === 'calendar' && <CalendarView items={domItems}
         selectedId={selectedId} onSelect={setSelectedId} />}
       {page === 'quad' && <QuadView
         items={quadItems} domain={domain}
@@ -1019,7 +1026,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onPriority={handleQuadPriority}
         onPlan={handleQuadPlan}
         toast={toast} />}
-      {page === 'stats' && <StatsView items={domItems} domain={domain} domainLabel={DOMAIN_LABEL[domain]} delays={delays} />}
+      {page === 'stats' && <StatsView items={domItems} domain={domain} delays={delays} />}
       {page === 'settings' && <SettingsView
         templates={templates.data ?? []}
         onTemplateApply={act.applyTemplate}
@@ -1039,7 +1046,14 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         captureClient={backend.kind === 'ipc' ? backend.client : null}
       />}
 
-      {page === 'find' && <div className="find-head"><div className="eye">{DOMAIN_LABEL[domain]} · 全部事项 · 搜索</div><h1>找回</h1>
+      {page === 'find' && (
+        /* v4 S2：「找回」标题和说明进标题栏带；内容区只剩搜索框 */
+        <TbSlot>
+          <h1 className="tb-title">找回</h1>
+          <span className="tb-sub">全部事项 · 搜索</span>
+        </TbSlot>
+      )}
+      {page === 'find' && <div className="find-head">
         <label className="find-search"><Icon name="search" size="s" />
           <input ref={searchRef} value={query} onChange={e => setQuery(e.target.value)}
             onKeyDown={e => {
@@ -1059,12 +1073,11 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         view={page === 'myday' ? 'myday' : view}
         title={page === 'myday' ? '我的一天' : title}
         items={visible}
-        domainLabel={page === 'all' ? DOMAIN_LABEL[domain] : undefined}
         hideIssue={!typesForSide(domain).includes('SITE_ISSUE')}
         myday={page === 'myday' ? {
           day: myDay,
           isToday: myDay === todayOverride,
-          eyebrow: `${DOMAIN_LABEL[domain]} · 第 ${isoWeek(myDay)} 周`,
+          eyebrow: `第 ${isoWeek(myDay)} 周`,
           lede: mydayLede,
           carried: mydayCarried,
           /* 「都挪到今天」：没逾期的直接挪，逾期的逐条弹延期弹窗（§3.5） */
@@ -1112,13 +1125,15 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         }}
         quickAddNonce={quickAddNonce}
       />}
+            </div>
+          </div>
         </div>
-      {/* 详情按主区宽度决定并排卡片或贴右抽屉。 */}
+      {/* 详情按 .work 宽度决定停靠（细线分隔）或贴右抽屉（§5.4）。 */}
       {detailOpen && layout === 'drawer' && (
         <div className="detail-backdrop" onClick={closeDetail} aria-hidden="true" />
       )}
       {detailOpen && selected && (
-        <div className={`detail-host ${layout}`}><DetailPane
+        <aside className={`detail-host ${layout}`}><DetailPane
           item={selected}
           onPatch={(patch, label) => act.patch(selected.id, patch, label)}
           onToggle={() => act.toggleDone([selected.id])}
@@ -1133,7 +1148,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           drafts={draftStore}
           delays={selectedDelays}
           unanswered={unansweredIds.has(selected.id)}
-        /></div>
+        /></aside>
       )}
       </div>
 
@@ -1222,5 +1237,6 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
 
       {import.meta.env.DEV && shapes && <SystemShapes onClose={() => setShapes(false)} />}
     </div>
+    </TbContext.Provider>
   )
 }

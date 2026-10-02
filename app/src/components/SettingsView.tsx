@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { TbSlot } from './TbSlot'
 
 /* 设置页。
  *
@@ -179,11 +180,11 @@ export function SettingsView({
 
   return (
     <main className="listpane setview">
-      {/* 页头（修复单 4-3）：说明放在 h1 上方的眉题 */}
-      <header className="page-head">
-        <div className="eye">同步 · 备份 · 模板 · 远程访问</div>
-        <h1>设置</h1>
-      </header>
+      {/* 页头搬进标题栏带（v4 S2；设置本批仍是页面）。原眉题说明作副标题 */}
+      <TbSlot>
+        <h1 className="tb-title">设置</h1>
+        <span className="tb-sub">同步 · 备份 · 模板 · 远程访问</span>
+      </TbSlot>
 
       <div className="set-scroll">
 

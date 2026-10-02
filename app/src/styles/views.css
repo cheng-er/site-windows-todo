@@ -107,7 +107,7 @@
   letter-spacing: .04em; margin-bottom: var(--sp-2);
 }
 /* 小节下的次级标题（如「常规 › 外观」，修复单 5-3）：和详情小节标题同一级 */
-.set-group > h3.set-sub { margin-top: 14px; font: 700 15px/1.5 var(--serif); color: var(--ink); }
+.set-group > h3.set-sub { margin-top: 14px; font: 700 15px/1.5 var(--sans); color: var(--ink); }
 /* 设置行（v3 .srow，修复单 14-1）：只有一条底细线，不是卡片 */
 .set-row {
   display: flex; align-items: center; gap: var(--sp-4);

@@ -185,9 +185,9 @@ export function DetailPane({
     <section className="detailpane" aria-label="详情">
       {/* 顶条不参与 remount：类型标签 + 关闭按钮是稳定的，不该跟着切换动一次。 */}
       <div className="detail-head">
-        {/* 面包屑（v3 .dp-top，修复单 5-4）：归属 › 类型 */}
-        <span className="crumb">{DOMAIN_LABEL[item.domain ?? 'work']}<Icon name="chev" size="xs" />{TYPE_LABEL[item.type]}</span>
-        <button className="detail-close" onClick={onClose} aria-label="关闭详情" title="关闭详情（Esc）"><Icon name="x" size="s" /></button>
+        {/* 面包屑（v4 §5.5：这条带子本身就是拖动区）：<b>归属</b> › 类型 */}
+        <span className="crumb"><b>{DOMAIN_LABEL[item.domain ?? 'work']}</b><Icon name="chev" size="xs" />{TYPE_LABEL[item.type]}</span>
+        <button className="ib detail-close" onClick={onClose} aria-label="关闭详情" title="关闭详情（Esc）"><Icon name="panelR" size="s" /></button>
       </div>
       {/* key=item.id：换一条就重挂整棵子树——
           草稿、弹层、确认框全部按条目归零，物理上杜绝「上一条的草稿写进这一条」。 */}

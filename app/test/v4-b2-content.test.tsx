@@ -5,7 +5,7 @@ import type { Item } from '../src/types'
 import { ItemRow } from '../src/components/ItemRow'
 import { setToday } from '../src/lib/date'
 import { cs, cssSource, injectAppCss } from './css-cascade'
-import { b2Value, resolveV4 } from './v4-b2-css'
+import { b2Value, resolveProduct } from './v4-b2-css'
 
 let removeCss: () => void
 beforeAll(() => { removeCss = injectAppCss(); setToday('2026-09-29') })
@@ -176,7 +176,7 @@ test('§9.0 行按下/保存/通知、完成和详情动画、读屏文字保留
   }
 })
 
-test('本批覆盖的 CSS 字号不含禁用档位，令牌引用按 v4 规格解析', () => {
+test('本批覆盖的 CSS 字号不含禁用档位，令牌引用只按产品 CSS 解析', () => {
   const bad: string[] = []
   for (const name of ['controls.css', 'views.css', 'v3.css', 'app.css']) {
     postcss.parse(cssSource(name)).walkRules(r => {
@@ -187,7 +187,7 @@ test('本批覆盖的 CSS 字号不含禁用档位，令牌引用按 v4 规格�
       if (!owned) return
       r.walkDecls(d => {
         if (!['font', 'font-size'].includes(d.prop)) return
-        const value = resolveV4(d.value)
+        const value = resolveProduct(d.value)
         if (/(?:^|\s)(?:10\.5|11\.5|12\.5|13\.5|15|16)px(?=\s|\/|$)/.test(value)) bad.push(`${name}: ${r.selector}: ${value}`)
       })
     })
