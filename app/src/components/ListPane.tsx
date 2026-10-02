@@ -482,6 +482,7 @@ export function ListPane({
   }
 
   const filterButtonRef = useRef<HTMLButtonElement>(null)
+  const filterChipsRef = useRef<HTMLDivElement>(null)
   const openFilter = (e: React.MouseEvent<HTMLButtonElement>) =>
     setFilterAnchor(e.currentTarget.getBoundingClientRect())
 
@@ -498,8 +499,13 @@ export function ListPane({
   const entries = chipEntries(filter)
   const removable = !isEmptyFilter(editorFilter)
   const removeCondition = (key: ChipKey) => {
+    const index = entries.findIndex(entry => entry.key === key)
     onFilter(withoutChip(editorFilter, key))
-    if (entries.length === 1) requestAnimationFrame(() => filterButtonRef.current?.focus())
+    requestAnimationFrame(() => {
+      const buttons = filterChipsRef.current?.querySelectorAll<HTMLButtonElement>('.fb .x')
+      if (buttons?.length) buttons[Math.min(index, buttons.length - 1)]?.focus()
+      else filterButtonRef.current?.focus()
+    })
   }
   const filterChips = entries.map(c => <span key={c.key} className="fb">{c.label}
     {removable && <button type="button" className="x" aria-label={`去掉条件：${c.label}`}
@@ -563,7 +569,7 @@ export function ListPane({
         </span>
       </h2>
       {filtering && (
-        <div className="frow">
+        <div className="frow" ref={filterChipsRef}>
           <span className="fl-lab">筛选</span>
           {filterChips}
           {clearBtn}
@@ -586,7 +592,7 @@ export function ListPane({
         </span>
       </TbSlot>
       {filtering && (
-        <div className="frow">
+        <div className="frow" ref={filterChipsRef}>
           <span className="fl-lab">筛选</span>
           {filterChips}
           {clearBtn}

@@ -104,17 +104,15 @@ describe('G6 文字对比度（两个主题）', () => {
     return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
   }
   const SURFACES = ['sheet', 'side', 'canvas', 'chip', 'hover', 'selbg', 'onbg', 'note', 'q1', 'q2', 'q3', 'q4']
-  /* v4 opt S8：--onbg（分段选中格）调亮后 ink3 压在它上面只有 2.97；但 onbg 上的文字从来都是 --ink
-   * （选中格文字是墨色 600），ink3 不会落在这块底上——ink3 的扫描面里把它剔掉，ink2 照旧全扫。 */
-  const SURFACES_INK3 = SURFACES.filter(s => s !== 'onbg')
-
   test.each([['纸色', light], ['暖墨', dark]])('%s：--ink3 在会落它的底色上 ≥3:1，--ink2 ≥4.5:1', (_, block) => {
     const sheet = pick(block, 'sheet')
     const bad: string[] = []
-    for (const s of SURFACES_INK3) {
+    for (const s of SURFACES) {
       const bg = solid(pick(block, s), sheet)
-      const r3 = ratio(solid(pick(block, 'ink3'), sheet), bg)
-      if (r3 < 3) bad.push(`ink3/${s}=${r3.toFixed(2)}`)
+      // onbg 上的辅助计数使用 ink2；下一条组件层叠断言锁住这一前提。
+      const ink = s === 'onbg' ? 'ink2' : 'ink3'
+      const r3 = ratio(solid(pick(block, ink), sheet), bg)
+      if (r3 < (s === 'onbg' ? 4.5 : 3)) bad.push(`${ink}/${s}=${r3.toFixed(2)}`)
     }
     for (const s of SURFACES) {
       const bg = solid(pick(block, s), sheet)
@@ -132,17 +130,21 @@ describe('G6 文字对比度（两个主题）', () => {
     expect(bad).toEqual([])
   })
 
-  test('说明文字按 v4 层级：正文 ink2，图表辅助说明 ink3', () => {
+  test('选中归属格的计数使用 ink2', () => {
+    const { container } = render(<div className="side-dom segment"><button aria-pressed="true"><b className="ct">2</b></button></div>)
+    expect(cs(container.querySelector('.ct')!).color).toBe('var(--ink2)')
+  })
+
+  test('要读的说明句不用 ink3', () => {
     const { container } = render(<div className="sheet">
       <div className="set-row"><div className="set-text"><div className="set-hint">说明</div></div></div>
       <div className="empty-state"><strong>空</strong>说明</div>
       <div className="picker-note">说明</div>
       <div className="chart-note">说明</div>
     </div>)
-    for (const sel of ['.set-hint', '.empty-state', '.picker-note']) {
+    for (const sel of ['.set-hint', '.empty-state', '.picker-note', '.chart-note']) {
       expect(cs(container.querySelector(sel)!).color, sel).toMatch(/var\(--(ink2|text-2)\)/)
     }
-    expect(cs(container.querySelector('.chart-note')!).color).toBe('var(--ink3)')
   })
 })
 
@@ -490,11 +492,11 @@ describe('r1-M1 就地编辑框：标题、添加步骤、备注、随手记标�
   const FIELDS = ['.detail-host .detail-title textarea', '.detail-host .step-row input', '.detail-host .note-area', '.qc .fg-title', '.side-ctx .naming input']
   const find = (want: string[]) => rulesOf('styles/controls.css').find(r => want.every(s => r.sel.includes(s)))
 
-  test('controls.css 里一条规则同时管四处：预留透明 1px 边框、圆角 8、文字到框线 ≥6px', () => {
-    const base = find(FIELDS)
+  test('controls.css 里一条规则同时管五处：预留透明 1px 边框、圆角 r-sm、文字到框线 ≥6px', () => {
+    const base = find([':is(.detail-host .detail-title textarea, .detail-host .step-row input, .side-ctx .naming input)', ':is(.detail-host .note-area, .qc .fg-title)'])
     expect(base, '四个选择器写在同一条规则里').toBeTruthy()
     expect(base!.decls['border']).toBe('1px solid transparent')
-    expect(base!.decls['border-radius']).toBe('8px')
+    expect(base!.decls['border-radius']).toBe('var(--r-sm)')
     const pad = base!.decls['padding']!.split(/\s+/).map(v => parseFloat(v))
     expect(Math.min(...pad)).toBeGreaterThanOrEqual(6)
   })
@@ -551,11 +553,12 @@ describe('r1-M1 就地编辑框：标题、添加步骤、备注、随手记标�
 describe('r1-A1 带框的普通输入框聚焦只留一层（墨色边），不叠外圈', () => {
   const INPUTS = ['.set-input', '.dlg .ta', '.picker-custom input', '.save-row input']
   test('controls.css 统一规定：聚焦墨色边、:focus-visible 不画外圈', () => {
-    const rules = rulesOf('styles/controls.css')
+    const rules = [...rulesOf('styles/controls.css'), ...rulesOf('styles/views.css')]
     const focus = rules.find(r => INPUTS.every(s => r.sel.includes(`${s}:focus`)))
-    const fv = rules.find(r => INPUTS.every(s => r.sel.includes(`${s}:focus-visible`)))
     expect(focus?.decls['border-color']).toBe('var(--ink)')
-    expect(fv?.decls['outline']).toBe('none')
+    for (const input of INPUTS) {
+      expect(rules.find(r => r.sel.includes(`${input}:focus-visible`))?.decls['outline']).toBe('none')
+    }
   })
   test('约定写进 controls.css 文件头的五态约定', () => {
     const head = read('styles/controls.css').slice(0, 2500)
@@ -565,7 +568,7 @@ describe('r1-A1 带框的普通输入框聚焦只留一层（墨色边），不�
 })
 
 describe('r1-A2 要读的句子、按钮文字不用 ink3', () => {
-  test('v4 提示色：延期说明 amber，找回与轴辅助说明 ink3，设置状态句 ink2', () => {
+  test('说明句不用 ink3：找回与轴说明 ink2，轴字号在 S1 档内，延期说明 amber', () => {
     const { container } = render(<div>
       <div className="sheet">
         <div className="si"><span className="si-note">已过截止日</span></div>
@@ -578,7 +581,8 @@ describe('r1-A2 要读的句子、按钮文字不用 ink3', () => {
       expect(cs(container.querySelector(sel)!).color, sel).toMatch(/var\(--(ink2|text-2)\)/)
     }
     expect(cs(container.querySelector('.si-note')!).color).toBe('var(--amber)')
-    for (const sel of ['.find-hint', '.qax small']) expect(cs(container.querySelector(sel)!).color).toBe('var(--ink3)')
+    for (const sel of ['.find-hint', '.qax small']) expect(cs(container.querySelector(sel)!).color).toBe('var(--ink2)')
+    expect(cs(container.querySelector('.qax small')!).fontSize).toBe('11px')
   })
 })
 
@@ -594,10 +598,23 @@ describe('r1-A3 减少动态：按下缩放也收掉', () => {
 })
 
 describe('r1 还能更好 1 / 3 / 4', () => {
-  test('v4 的 ⋯ / 四象限浮钮渐隐分别为 20 / 24px', () => {
-    for (const [want, width] of [['.sheet .row-menu', 20], ['.sheet .qrow .qops', 24]] as const) {
+  test('⋯ 渐隐至少 22px，四象限浮钮仍为 24px', () => {
+    for (const want of ['.sheet .row-menu', '.sheet .qrow .qops']) {
       const r = rulesOf('styles/v3.css').find(x => x.sel.includes(want) && x.decls['box-shadow'])
-      expect(Math.abs(parseFloat(r!.decls['box-shadow']!)), want).toBe(width)
+      expect(Math.abs(parseFloat(r!.decls['box-shadow']!)), want).toBeGreaterThanOrEqual(22)
+      if (want.includes('qops')) expect(Math.abs(parseFloat(r!.decls['box-shadow']!))).toBe(24)
+    }
+  })
+  test('普通行的 ⋯ 出现时，小标避开按钮及渐隐范围，四象限不受影响', () => {
+    const rules = rulesOf('styles/v3.css')
+    const menu = rules.find(r => r.sel.includes('.sheet .row-menu') && r.decls['box-shadow'])!
+    const [offset, , blur, spread] = menu.decls['box-shadow']!.split(/\s+/).map(parseFloat)
+    const clearance = parseFloat(menu.decls['right']!) + parseFloat(menu.decls['width']!)
+      + Math.abs(offset!) + blur! + spread!
+    for (const state of ['hover', 'focus-within']) {
+      const sel = `.sheet .row:not(.qrow):${state} .row-meta`
+      const reserve = rules.find(r => r.sel.includes(sel))
+      expect(parseFloat(reserve?.decls['padding-right'] ?? '0'), sel).toBeGreaterThanOrEqual(clearance)
     }
   })
   test('选中文字用令牌色，不是系统蓝', () => {
@@ -610,15 +627,23 @@ describe('r1 还能更好 1 / 3 / 4', () => {
     expect(rules.find(r => r.sel.includes('.side-ctx .mg .d:hover span'))?.decls['background']).toBe('var(--side-hover)')
     expect(rules.find(r => r.sel.includes('.side-ctx .mg .d:hover'))?.decls['background']).toBe('transparent')
   })
+  test('S6 今天且有记录的圆点为 3px，离格底 1px', () => {
+    const { container } = render(<nav className="side-ctx"><div className="mg"><button className="d t r"><span>2</span></button></div></nav>)
+    const dot = cs(container.querySelector('.d')!, '::after')
+    expect(dot.bottom).toBe('1px')
+    expect(dot.width).toBe('3px')
+    expect(dot.height).toBe('3px')
+    expect(dot.marginLeft).toBe('-1.5px')
+  })
 })
 
 /* ══ 返工 r2（补验 N1：还有两个输入框不在聚焦约定里）════════════════════ */
 
-describe('r2-N1 多选栏「存为模板」名字框：只留一层、圆角 8，深色栏上用栏的前景色', () => {
+describe('r2-N1 多选栏「存为模板」名字框：只留一层、圆角 r-sm，聚焦用栏的前景色', () => {
   test('平时透明细框、聚焦换成栏前景色，:focus-visible 不叠外圈', () => {
     const rules = rulesOf('styles/controls.css')
     const base = rules.find(r => r.sel.includes('.bbar .bbar-name input'))
-    expect(base?.decls['border-radius']).toBe('8px')
+    expect(base?.decls['border-radius']).toBe('var(--r-sm)')
     const pad = base!.decls['padding']!.split(/\s+/).map(v => parseFloat(v))
     expect(Math.max(...pad)).toBeGreaterThanOrEqual(6)
     const focus = rules.find(r => r.sel.includes('.bbar .bbar-name input:focus'))

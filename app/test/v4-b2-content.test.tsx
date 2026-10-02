@@ -4,7 +4,7 @@ import postcss from 'postcss'
 import type { Item } from '../src/types'
 import { ItemRow } from '../src/components/ItemRow'
 import { setToday } from '../src/lib/date'
-import { cs, cssSource, injectAppCss } from './css-cascade'
+import { cs, cssSource, declared, injectAppCss } from './css-cascade'
 import { b2Value, resolveProduct } from './v4-b2-css'
 
 let removeCss: () => void
@@ -22,6 +22,33 @@ const row = (item: Item, selected = false, onNavigate = noop, onToggle = noop) =
     selecting={false} checked={false} focusable onSelect={noop} onNavigate={onNavigate} onToggle={onToggle}
     onCheck={noop} onCheckRange={noop} onEnterMulti={noop} onMenu={noop} onFocusRow={noop} onOpenPhoto={noop} /></div>,
 )
+
+test.each([1024, 1100, 1101, 1279, 1280, 1440])('M1 %s 宽的内容区左右内边距按最终层叠取 20 / 28', width => {
+  const { container } = render(<div className="sheet" />)
+  for (const side of ['left', 'right']) {
+    expect(declared(container.firstElementChild!, `padding-${side}`, '', width)).toBe(width <= 1279 ? '20px' : '28px')
+  }
+})
+
+test('S5 主窗口同一上下文里的选择器只定义一次', () => {
+  const seen = new Set<string>()
+  const duplicates: string[] = []
+  for (const file of ['tokens.css', 'app.css', 'views.css', 'controls.css', 'v3.css']) {
+    postcss.parse(cssSource(file)).walkRules(rule => {
+      const contexts: string[] = []
+      for (let parent = rule.parent; parent?.type === 'atrule'; parent = parent.parent) {
+        if (parent.name.includes('keyframes')) return
+        contexts.unshift(`@${parent.name} ${parent.params}`)
+      }
+      for (const selector of rule.selectors) {
+        const key = `${contexts.join('|')}|${selector}`
+        if (seen.has(key)) duplicates.push(`${file}: ${key}`)
+        seen.add(key)
+      }
+    })
+  }
+  expect(duplicates).toEqual([])
+})
 
 test('S5 截止、提醒、标签去底，选中行的严重度和状态仍有底', () => {
   const { container } = row({ ...base, type: 'SITE_ISSUE', dueAt: '2026-09-28',

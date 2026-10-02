@@ -337,7 +337,7 @@ describe('11 弹层', () => {
 describe('12 滚动', () => {
   test('12-3 滚动条全应用一套细条，主区不再藏', () => {
     const v3 = cssSource('v3.css')
-    expect(v3).toMatch(/\* \{ scrollbar-width: thin; scrollbar-color: var\(--dim\) transparent; \}/)
+    expect(cssSource('app.css')).toMatch(/\* \{[^}]*scrollbar-width: thin; scrollbar-color: var\(--dim\) transparent;/)
     expect(v3).not.toMatch(/scrollbar-width:\s*none/)
     expect(v3).not.toMatch(/\.mainwrap::-webkit-scrollbar\s*\{\s*display:\s*none/)
   })
@@ -347,7 +347,7 @@ describe('12 滚动', () => {
     const note = container.querySelector('.note-area')!
     expect(cs(note).resize).toBe('none')
     expect(cs(note).overflow).toBe('hidden')
-    expect(cssSource('v3.css')).toMatch(/\.detail-host \.note-area \{[^}]*field-sizing: content/)
+    expect(cssSource('controls.css')).toMatch(/\.detail-host \.note-area \{[^}]*field-sizing: content/)
   })
 })
 

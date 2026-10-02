@@ -109,7 +109,7 @@ export function Sidebar({
           )
         })}
       </div>
-      {!collapsed && ctx ? <div className="side-ctx">{ctx}</div> : <div className="grow" />}
+      {!collapsed && ctx ? <nav className="side-ctx" aria-label={PAGE_LABEL[page]}>{ctx}</nav> : <div className="grow" />}
       <div className="side-foot">
         {row && (
           <button type="button" className="side-sync" data-state={row.state}

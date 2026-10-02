@@ -87,17 +87,18 @@ describe('§8 卡片外壳：圆角 12（--r-lg）、--raise 底、--float 投�
 describe('§8 圆角外全透明：html / body / #root 无底色，body margin = 出血', () => {
   test('随手记：24px 出血（CAPTURE_BLEED），三层透明', () => {
     const rules = rulesOf('capture/capture.css')
-    const fix = rules.find(r => r.sels.includes('body.capture-body')
-      && r.sels.some(s => s.includes('#root')) && r.sels.some(s => s.startsWith('html')))
-    expect(fix?.decls['background']).toBe('transparent')
+    for (const sel of ['html:has(body.capture-body)', 'body.capture-body', 'body.capture-body #root']) {
+      expect(rules.find(r => r.sels.includes(sel))?.decls['background']).toBe('transparent')
+    }
     const body = rules.find(r => r.sels.includes('body.capture-body') && 'margin' in r.decls)
     expect(body?.decls['margin']).toBe('24px')
   })
 
   test('提醒卡：12px 出血（CARD_BLEED），三层透明', () => {
     const rules = rulesOf('reminder/reminder.css')
-    const fix = rules.find(r => r.sels.includes('html') && r.sels.includes('body') && r.sels.includes('#root'))
-    expect(fix?.decls['background']).toBe('transparent')
+    for (const sel of ['html', 'body', '#root']) {
+      expect(rules.find(r => r.sels.includes(sel))?.decls['background']).toBe('transparent')
+    }
     const body = rules.find(r => r.sels.includes('body') && 'margin' in r.decls)
     expect(body?.decls['margin']).toBe('12px')
   })

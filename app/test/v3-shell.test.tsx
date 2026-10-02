@@ -87,6 +87,15 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+test('S7 本页上下文是以页面名称标记的导航地标，收起后不渲染', async () => {
+  await ready()
+  expect(screen.getByRole('navigation', { name: '我的一天' })).toHaveClass('side-ctx')
+  fireEvent.click(railBtn('全部事项'))
+  expect(screen.getByRole('navigation', { name: '全部事项' })).toHaveClass('side-ctx')
+  fireEvent.click(railBtn('收起侧栏'))
+  expect(screen.queryByRole('navigation', { name: '全部事项' })).toBeNull()
+})
+
 /* ─────────────────────────────── 主题 ─────────────────────────────── */
 
 describe('主题：纸色 / 暖墨 / 跟随系统', () => {

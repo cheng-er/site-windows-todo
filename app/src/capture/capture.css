@@ -12,8 +12,8 @@
  * 卡片投影只用 --float（向外最远 12px，装得下 24px 出血），不用 --pop。
  */
 
-html:has(body.capture-body), body.capture-body, body.capture-body #root { height: auto; min-width: 0; background: transparent; }
-body.capture-body {
+html:has(body.capture-body), body.capture-body #root { height: auto; min-width: 0; background: transparent; }
+body.capture-body { height: auto; background: transparent; min-width: 0;
   margin: 24px;
   overflow: hidden;
   color: var(--ink);

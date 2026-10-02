@@ -43,6 +43,8 @@ test.each(['all', 'myday'] as const)('B4 %s 单条删除保留其他及隐藏条
   expect(del.closest('.fb')?.tagName).toBe('SPAN')
   fireEvent.click(del)
   expect(changed).toHaveBeenLastCalledWith({ types: ['SITE_ISSUE'], tag: '交接' })
+  act(() => { vi.runOnlyPendingTimers() })
+  expect(within(container).getByRole('button', { name: '去掉条件：#交接' })).toHaveFocus()
   fireEvent.click(within(container).getByRole('button', { name: '去掉条件：#交接' }))
   expect(changed).toHaveBeenLastCalledWith({ types: ['SITE_ISSUE'] })
   expect(container.querySelector('.frow')).toBeNull()
@@ -51,6 +53,27 @@ test.each(['all', 'myday'] as const)('B4 %s 单条删除保留其他及隐藏条
     : within(container).getByRole('button', { name: '筛选' })
   expect(filterButton).toHaveFocus()
   host.remove()
+})
+
+test.each(['all', 'myday'] as const)('M2 %s 删除中间条件聚焦下一条，删除末条聚焦上一条', variant => {
+  vi.useFakeTimers()
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => window.setTimeout(() => cb(0), 0))
+  function Harness() {
+    const [filter, update] = useState<Filter>({ statuses: ['OPEN'], priority: 'high', tag: '交接' })
+    return <ListPane {...props} variant={variant} myday={myday} filter={filter} onFilter={update} />
+  }
+  const { container } = render(<Harness />)
+  const remove = (name: string) => {
+    const button = within(container).getByRole('button', { name })
+    button.focus()
+    fireEvent.click(button)
+    act(() => { vi.runOnlyPendingTimers() })
+  }
+  remove('去掉条件：高优先级')
+  expect(within(container).getByRole('button', { name: '去掉条件：#交接' })).toHaveFocus()
+  remove('去掉条件：#交接')
+  expect(container.querySelector('.fb .x')).toHaveFocus()
+  expect(document.activeElement).not.toBe(document.body)
 })
 
 test.each(['all', 'myday'] as const)('B4 %s 已存清单只有标签，没有单条删除', variant => {

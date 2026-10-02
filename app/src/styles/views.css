@@ -1,16 +1,10 @@
 /* ============================================================
  * 次级视图样式：日历 · 统计 · 设置
- * 从 app.css 里分出来——主界面那套已经 679 行，再堆下去不好找。
- * 纪律同 app.css：不许出现十六进制色值、px 间距、px 圆角。
+ * 日历、统计与设置各自集中定义，公共控件见 controls.css。
+ * 颜色走令牌，尺寸按 v4 规格，圆角优先使用 r 系列令牌。
  * ============================================================ */
 
 /* ---------- 左栏底部：次级视图入口 ---------- */
-.sidebar-foot {
-  flex: none;
-  margin-top: auto;
-  padding: var(--sp-2) var(--sp-2) 0;
-  border-top: 1px solid var(--line);
-}
 
 /* v4-opt ②：日历（M5）与统计。 */
 .calh { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; }
@@ -49,23 +43,21 @@
 .swatch.s1 { background: var(--s1); }
 .swatch.s2 { background: var(--s2); }
 .hbar-row { height: 30px; display: flex; align-items: center; gap: 10px; font-size: 13px; }
-.hbar-label { width: 72px; flex: none; color: var(--ink2); }
+.hbar-label { width: 72px; flex: none; color: var(--ink2); display: flex; align-items: center; gap: 6px; }
 .hbar-track { flex: 1; height: 12px; }
-.hbar-fill { height: 100%; background: var(--s1); border-radius: 0 3px 3px 0; }
+.hbar-fill { height: 100%; background: var(--s1); border-radius: 0 3px 3px 0; min-width: 2px; }
 .hbar-value { width: 90px; flex: none; text-align: right; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .wbars { margin-top: 8px; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; align-items: end; height: 140px; border-bottom: 1px solid var(--rule); }
-.wcol { display: flex; flex-direction: column; height: 100%; }
+.wcol { display: flex; flex-direction: column; height: 100%; min-width: 0; }
 .wbar-pair { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
-.wbar { width: 10px; border-radius: 3px 3px 0 0; }
+.wbar { width: 10px; border-radius: 3px 3px 0 0; position: relative; min-height: 2px; transition: filter var(--t-fast); }
 .wbar.s1 { background: var(--s1); }
 .wbar.s2 { background: var(--s2); }
 .wcol-label { padding-top: 4px; text-align: center; font-size: 11px; color: var(--ink3); }
-.wbar { position: relative; }
-.wbar-tag { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); padding-bottom: 2px; font-size: 11px; color: var(--ink2); }
-.chart-note { margin-top: 6px; font-size: 12px; color: var(--ink3); }
+.wbar-tag { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); padding-bottom: 2px; font-size: 11px; color: var(--ink2); white-space: nowrap; }
+.chart-note { margin-top: 6px; font-size: 12px; color: var(--ink2); }
 .chart-empty { padding: 12px 0; font-size: 12px; color: var(--ink3); }
-.hbar-label { display: flex; align-items: center; gap: 6px; }
-.stats-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.stats-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .stats-table caption { caption-side: bottom; padding-top: 6px; text-align: left; font-size: 12px; color: var(--ink3); }
 .stats-table th { height: 30px; text-align: left; font-weight: 600; font-size: 12px; color: var(--ink2); border-bottom: 1px solid var(--rule); }
 .stats-table td { height: 32px; border-bottom: 1px solid var(--rule); color: var(--ink); }
@@ -79,23 +71,15 @@
 }
 
 /* 产品保留：焦点圈画在日历格内、长标题省略、图表量值与列宽。 */
-.ib {
-  width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--ink2);
-  transition: background var(--t-fast), color var(--t-fast);
-}
-.ib:hover { background: var(--hover); color: var(--ink); }
-.ib:active { background: var(--selbg); }
+/* 主窗口原有 30px 图标按钮；随手记使用 v3.css 的 28px 基础档。
+ * 明确限定窗口，避免依赖 Vite 公共 CSS 与页面 CSS 的加载先后。 */
+.app-shell .ib { width: 30px; height: 30px; border-radius: var(--r-md); transition: background var(--t-fast), color var(--t-fast); }
 .ce:focus-visible { outline-offset: -2px; }
 .cal-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .stats-scroll { flex: 1; overflow-y: auto; padding: var(--sp-4) var(--sp-6) var(--sp-8); }
 .hbars { margin-top: 6px; display: flex; flex-direction: column; }
-.hbar-fill { min-width: 2px; }
 .hbar-sub { color: var(--ink3); font-size: 12px; }
-.wcol { min-width: 0; }
-.wbar { min-height: 2px; transition: filter var(--t-fast); }
 .wbar:hover { filter: brightness(1.15); }
-.wbar-tag { white-space: nowrap; }
-.stats-table { font-variant-numeric: tabular-nums; }
 
 /* ============================================================
  * 设置
@@ -131,15 +115,13 @@
 .set-muted { color: var(--ink2); font-size: 12px; }
 .set-inline { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink2); white-space: nowrap; }
 .set-input { height: 30px; width: 220px; padding: 0 10px; border: 1px solid var(--fline); border-radius: var(--r-sm); background: var(--field); color: var(--ink); font-size: 13px; display: inline-flex; align-items: center; transition: border-color var(--t-fast), background-color var(--t-fast); }
-.set-input.kf { border-color: var(--ink); outline: none; }
-/* opt：宽度照产品的选择器写（产品输入框没有 .n / .time 类，原稿那样写会让数字框 220 宽） */
+/* 数字与时间框按实际 type 取宽度，端口框另用 port 档。 */
 .set-input:hover { border-color: var(--dim); }
-.set-input:focus-visible { outline: none; border-color: var(--ink); }
-.set-input[type="number"], .set-input.n { width: 64px; font-variant-numeric: tabular-nums; }
-.set-input[type="time"], .set-input.time { width: 96px; font-variant-numeric: tabular-nums; }
+.set-input:focus-visible { border-color: var(--ink); outline: none; }
+.set-input[type="number"] { width: 64px; font-variant-numeric: tabular-nums; }
+.set-input[type="time"] { width: 96px; font-variant-numeric: tabular-nums; }
 .set-input.port { width: 84px; }
-.set-input.pw { letter-spacing: .2em; }
-.set-input:disabled, .set-input.dis { background: var(--chip); color: var(--ink3); border-color: var(--rule); cursor: default; }
+.set-input:disabled { background: var(--chip); color: var(--ink3); border-color: var(--rule); cursor: default; }
 .path { font: 12px/1.4 var(--mono); background: var(--chip); padding: 2px 6px; border-radius: var(--r-xs); color: var(--ink2); }
 .set-callout { margin: 0 0 10px; padding: 8px 12px; border-radius: var(--r-sm); background: var(--side); border: 1px solid var(--rule); font-size: 12px; line-height: 1.6; color: var(--ink2); }
 .set-callout.err { color: var(--red); background: var(--redbg); border-color: transparent; }
@@ -188,9 +170,9 @@
 /* §9.0：设计稿未覆盖的产品属性继续保留。 */
 .set-input::placeholder { color: var(--ink3); }
 .set-chips kbd, .set-edit kbd {
-  min-width: 16px; height: 16px; padding: 0 3px; border-radius: 4px;
-  border: 1px solid var(--line-strong); border-bottom-width: 2px;
-  background: var(--bg-base); color: var(--text-3);
+  min-width: 16px; height: 16px; padding: 0 3px; border-radius: var(--r-xs);
+  border: 1px solid var(--fline); border-bottom-width: 2px;
+  background: var(--sheet); color: var(--ink3);
   font-size: 11px; display: inline-grid; place-items: center;
 }
 .set-edit .snz { padding: 6px 0; }

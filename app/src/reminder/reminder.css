@@ -12,8 +12,8 @@
  */
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html, body, #root { height: auto; background: transparent; }
-body {
+html, #root { height: auto; background: transparent; }
+body { height: auto; background: transparent;
   margin: 12px;
   color: var(--ink);
   font: 14px/1.5 var(--sans);

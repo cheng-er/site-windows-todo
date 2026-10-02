@@ -2,6 +2,7 @@
  * 布局、var() 解析与系统标题栏另用隔离免安装产物实机验收。 */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import postcss from 'postcss'
 import { BatchBar } from '../src/components/BatchBar'
 import { FilterPopover } from '../src/components/FilterPopover'
 import { ItemMenu } from '../src/components/ItemMenu'
@@ -173,11 +174,16 @@ describe('v4 b4 · 弹层与对话框', () => {
   })
 
   test('B4-C9 覆盖层声明 no-drag（jsdom 丢弃 Electron 专用属性，直接核对规则）', () => {
-    for (const selector of ['.popover', '.ctx-menu', '.toast-stack', '.viewer']) {
-      const escaped = selector.replace('.', '\\.')
-      expect(cssSource('app.css')).toMatch(new RegExp(`^${escaped} \\{[^}]*-webkit-app-region: no-drag`, 'm'))
+    const noDrag = new Set<string>()
+    for (const file of ['app.css', 'v3.css']) {
+      postcss.parse(cssSource(file)).walkRules(rule => {
+        rule.walkDecls('-webkit-app-region', decl => {
+          if (decl.value === 'no-drag') rule.selectors.forEach(selector => noDrag.add(selector))
+        })
+      })
     }
-    expect(cssSource('app.css')).toMatch(/^\.popover-backdrop, \.ctx-backdrop \{[^}]*-webkit-app-region: no-drag/m)
-    expect(cssSource('v3.css')).toMatch(/^\.dim \{[^}]*-webkit-app-region: no-drag/m)
+    for (const selector of ['.popover', '.ctx-menu', '.toast-stack', '.viewer', '.popover-backdrop', '.ctx-backdrop', '.dim']) {
+      expect(noDrag.has(selector), selector).toBe(true)
+    }
   })
 })

@@ -222,17 +222,17 @@ describe('v3 墨色焦点圈与复合输入框例外', () => {
   const css = readFileSync(join(process.cwd(), 'app/src/styles/app.css'), 'utf8')
 
   test('全局 :focus-visible 统一为墨色 2px，外扩 2px', () => {
-    expect(css).toContain(':focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }')
+    expect(css).toMatch(/:focus-visible \{ outline: 2px solid var\(--ink\); outline-offset: 2px;[^}]*\}/)
   })
 
   test('有容器焦点表达的裸输入框去掉内层圈', () => {
-    expect(css).toContain('.composer-box input:focus-visible')
+    expect(css).not.toContain('.composer-box')
     expect(css).toContain('.detail-title textarea:focus-visible')
     expect(css).toContain('.step-row input:focus-visible')
     /* 只截到这条规则自己的 `}` 为止。原来是 slice 到文件末尾——
        将来别处只要出现一句 box-shadow: none，这条断言就白站岗了：
        三个选择器还在、声明被改成 var(--ring) 也照样绿。 */
-    const start = css.indexOf('.composer-box input:focus-visible')
+    const start = css.indexOf('.detail-title textarea:focus-visible')
     const rule = css.slice(start, css.indexOf('}', start) + 1)
     expect(rule).toMatch(/box-shadow:\s*none/)
   })

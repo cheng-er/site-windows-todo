@@ -5,7 +5,7 @@
  * 找出所有命中的规则，按「优先级 → 先后」取胜出的声明值（不解析 var()）。
  * 锁的是「这个节点最终拿到的值」，不是「样式源里有没有这行字」：
  * 选择器写错、被更高优先级的规则盖掉，都会失败。
- * 媒体查询里的规则不参与；:hover 等伪类在 jsdom 里不命中。 */
+ * 可显式传入视口宽度以检查宽度媒体查询；:hover 等伪类在 jsdom 里不命中。 */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -53,14 +53,26 @@ const cmp = (a: Spec, b: Spec) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
 const SHORTHAND: Record<string, string> = { 'background-color': 'background', 'animation-name': 'animation' }
 
 /** 节点上某个属性最终胜出的声明值；没有规则命中时返回 '' */
-export function declared(el: Element, prop: string, pseudo: '' | '::before' | '::after' = ''): string {
+export function declared(el: Element, prop: string, pseudo: '' | '::before' | '::after' = '', viewportWidth?: number): string {
   let best: { spec: Spec; order: number; value: string } | null = null
   let order = 0
+  const widthRules = (rules: CSSRuleList): CSSRule[] => [...rules].flatMap(rule => {
+    if (rule.type !== CSSRule.MEDIA_RULE) return [rule]
+    const media = rule as CSSMediaRule
+    if (viewportWidth === undefined || !/^\((?:max|min)-width:/.test(media.conditionText)) return []
+    const bounds = [...media.conditionText.matchAll(/\((max|min)-width:\s*(\d+)px\)/g)]
+    return bounds.every(([, kind, width]) => kind === 'max' ? viewportWidth <= Number(width) : viewportWidth >= Number(width))
+      ? widthRules(media.cssRules) : []
+  })
   for (const sheet of [...document.styleSheets]) {
-    for (const rule of [...sheet.cssRules]) {
+    for (const rule of widthRules(sheet.cssRules)) {
       order++
       if (!(rule instanceof CSSStyleRule)) continue
       let value = rule.style.getPropertyValue(prop)
+      if (!value && /^padding-(left|right)$/.test(prop)) {
+        const sides = rule.style.getPropertyValue('padding').trim().split(/\s+/)
+        value = prop === 'padding-right' ? sides[1] ?? sides[0] ?? '' : sides[3] ?? sides[1] ?? sides[0] ?? ''
+      }
       if (!value && SHORTHAND[prop]) value = rule.style.getPropertyValue(SHORTHAND[prop]!)
       if (!value) continue
       for (const sel of selectors(rule.selectorText)) {
