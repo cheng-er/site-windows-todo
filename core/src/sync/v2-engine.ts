@@ -1,6 +1,6 @@
 import type { SyncDeps, SyncReport } from './engine.ts'
 import { runLegacySync, DOWNLINK_FILE, UPLINK_FILE } from './engine.ts'
-import { buildDownlink, type DownlinkEnvelope, type ExportResult } from './export.ts'
+import { buildDownlink, countWaitingOutbox, type DownlinkEnvelope, type ExportResult } from './export.ts'
 import { readPendingDownlink, writePendingDownlink, type PendingDownlink } from './pending.ts'
 import { EnvelopeError, parseCapabilities, parseUplink } from './protocol.ts'
 import { ingestUplink } from './ingest.ts'
@@ -20,7 +20,14 @@ export async function runV2Sync(deps: SyncDeps): Promise<SyncReport> {
     report.pendingDeliveryId = p?.deliveryId ?? null
     report.pendingAgeMs = p ? Math.max(0,deps.nowMs()-p.createdAtMs) : 0
     report.pendingPuts = p?.successfulPuts ?? 0
-    report.backlogCount = Math.max(0,(deps.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM sync_outbox WHERE delivered=0')?.n ?? 0)-(p?.rowIds.length ?? 0))
+    const session=readSession(deps.db)
+    try {
+      Object.assign(report,countWaitingOutbox({db:deps.db,caps:session.state==='ACTIVE'?parseCapabilities(ownCapabilities()):report.peer,
+        session:!forceLegacy(deps.db)&&session.state==='ACTIVE'?session:undefined,pendingRowIds:p?.rowIds??[]}))
+    } catch(e) {
+      report.backlogTrusted=false;report.gatedCount=undefined
+      console.warn('积压/门控条数暂时算不准：',e instanceof Error?e.message:String(e))
+    }
     report.endedMs = deps.nowMs()
     return report
   }
@@ -37,28 +44,35 @@ export async function runV2Sync(deps: SyncDeps): Promise<SyncReport> {
   }
   try {
     const text = await deps.dav.get(UPLINK_FILE)
+    let session = readSession(deps.db), pending = readPendingDownlink(deps.db)
+    const forced = forceLegacy(deps.db)
+    const configuredCaps = deps.localCapabilities ?? ownCapabilities(forced)
+    const localCaps = { ...configuredCaps, item_pool_v2: !forced && configuredCaps.item_pool_v2 === true }
+    const localFeatures = enabledFeatures(localCaps)
+    const localChanged = session.state !== 'INACTIVE' && (!basicV2(localCaps) || !same(session.offered,localFeatures))
     let raw: unknown = null
     if (text !== null) {
       try { raw = JSON.parse(text) } catch { throw new EnvelopeError('BAD_JSON','上行不是合法 JSON，保留原会话和批次') }
-      // 所有信封预检完成之前不得撤销会话，包括 ACK 标识与数组畸形。
+      // 对端能力撤回须先完成信封预检；本机显式撤回只发送退闸通知，不处理旧会话。
       if (!object(raw)) throw new EnvelopeError('BAD_ENVELOPE','上行不是对象')
       if (raw.schema_version === '2.0') {
-        parseV2Uplink(raw, readSession(deps.db))
-        checkSnapshot(deps.db, raw)
-        if (forceLegacy(deps.db)) throw new EnvelopeError('BAD_SYNC_SESSION','已强制 1.1，拒收旧会话')
+        // 本机主动撤回先发兼容通知；旧会话已被设置开关撤销，不能用它阻挡退闸。
+        // 此路径不摄取旧业务、快照或 ACK。其它路径仍须整份预检后才能撤销会话。
+        if (!forced && !localChanged) {
+          parseV2Uplink(raw, session)
+          checkSnapshot(deps.db, raw)
+        }
       } else parseUplink(raw)
     }
-    let session = readSession(deps.db), pending = readPendingDownlink(deps.db)
-    const forced = forceLegacy(deps.db)
-    const localCaps = deps.localCapabilities ?? ownCapabilities(forced)
-    const localFeatures = enabledFeatures(localCaps)
-    const localChanged = session.state !== 'INACTIVE' && (!basicV2(localCaps) || !same(session.offered,localFeatures))
     if (forced || localChanged) {
       if (!dryRun) session = revokeSession(deps.db, forced ? 'FORCED_LEGACY_1_1' : 'LOCAL_CAPABILITY_CHANGED')
       else session = { ...session, state: 'INACTIVE', offerId: null }
       if (object(raw) && raw.schema_version === '2.0') {
         // 本机能力变动只能用兼容控制帧重新协商，不摄取旧会话或携带它的 ACK。
-        await put({ schema_version:'1.0', protocol_version:'1.1', capabilities:localCaps,
+        // 已有 1.1 pending 时原样重投，它本身也是兼容退闸通知，不能被空控制帧覆盖。
+        pending=readPendingDownlink(deps.db)
+        if (pending?.version===1) await put(pending.envelope,pending)
+        else await put({ schema_version:'1.0', protocol_version:'1.1', capabilities:localCaps,
           generated_at:new Date(deps.nowMs()).toISOString(), events:[] })
         return finish()
       }
@@ -206,7 +220,7 @@ export async function runV2Sync(deps: SyncDeps): Promise<SyncReport> {
   } catch (e) {
     report.outcome='FAILURE'
     report.errors.push(e instanceof EnvelopeError ? `${e.code}：${e.message}` : e instanceof Error ? e.message : String(e))
-    try { return finish() } catch { report.endedMs=deps.nowMs(); return report }
+    try { return finish() } catch { report.backlogTrusted=false;report.endedMs=deps.nowMs();return report }
   }
 }
 function makePending(result: ExportResult, nowMs: number): PendingDownlink {

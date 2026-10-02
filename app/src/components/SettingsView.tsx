@@ -99,7 +99,7 @@ declare const __APP_VERSION__: string
 const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '开发中'
 
 export interface SyncStatusView {
-  protocol?: { protocolState: string; pausedCount: number;
+  protocol?: { protocolState: string; pausedCount: number; forceLegacy11?: boolean;
     paused?: { deliveryId:string; reason:string; events:number }[];
     rejections: { item_id: string; field: string | null; reason: string; evidence: string }[];
     conflicts: { item_id: string; field: string; evidence: string }[] }
@@ -107,6 +107,7 @@ export interface SyncStatusView {
   lastSummary: string
   lastOutcome: string
   lastAtMs: number
+  gatedCount?: number
   dryRunOnly?: boolean
   /** 待确认批次卡住了（R0-b）。`null` / 缺失 = 没卡。 */
   stuck?: { sinceMs: number; puts: number; backlog: number; backlogTrusted?: boolean } | null
@@ -265,18 +266,21 @@ export function SettingsView({
           {syncStatus?.protocol && <>
             <Row label="同步协议" hint={syncStatus.protocol.pausedCount ? `已暂停 ${syncStatus.protocol.pausedCount} 批，等待恢复新版协议` : undefined}>
               <span className="set-value">{syncStatus.protocol.pausedCount ? '已暂停'
-                : sync?.forceLegacy11 ? '旧协议 1.1' : syncStatus.protocol.protocolState === 'ACTIVE' ? '新版协议 2.0'
+                : (syncStatus.protocol.forceLegacy11 ?? sync?.forceLegacy11) ? '旧协议 1.1' : syncStatus.protocol.protocolState === 'ACTIVE' ? '新版协议 2.0'
                 : syncStatus.protocol.protocolState === 'INACTIVE' ? '等待对端升级'
                 : '正在协商'}</span>
             </Row>
+            {!!syncStatus.gatedCount && <Row label="门控保留的改动" hint="最近一轮因协议、能力、暂停或旧日期而保留；恢复条件满足后再发送，不计入后方可发积压">
+              <span className="set-value">{syncStatus.gatedCount} 条待恢复</span>
+            </Row>}
             {syncStatus.protocol.paused?.map(p => <Row key={p.deliveryId} label="暂停的改动"
               hint={p.reason === 'FORCED_LEGACY_1_1' ? '已强制旧协议，关闭开关后重新协商'
                 : p.reason === 'LOCAL_CAPABILITY_CHANGED' ? '本机同步能力变动，等待重新协商'
                   : p.reason === 'USER_ABANDONED_DELIVERY' ? '已人工暂停，等待重新协商'
                     : '对端同步能力变动，等待重新协商'}><span className="set-value">{p.events} 条未完成</span></Row>)}
             {syncStatus.protocol.rejections.map((r,i) => <Row key={`reject-${i}`} label="这条没采用" danger
-              hint={`${r.item_id}：${syncRejectionReason(r.reason)}；${syncEvidence(r.evidence,r.field)}`}><span className="set-value">需查看</span></Row>)}
-            {syncStatus.protocol.conflicts.map((r,i) => <Row key={`conflict-${i}`} label="两端同时改过" hint={`${r.item_id}，原值已保留；${syncEvidence(r.evidence,r.field)}`}>
+              hint={[`${r.item_id}：${syncRejectionReason(r.reason)}`,syncEvidence(r.evidence,r.field)].filter(Boolean).join('；')}><span className="set-value">需查看</span></Row>)}
+            {syncStatus.protocol.conflicts.map((r,i) => <Row key={`conflict-${i}`} label="两端同时改过" hint={[`${r.item_id}，原值已保留`,syncEvidence(r.evidence,r.field)].filter(Boolean).join('；')}>
               <span className="set-value">需检查</span></Row>)}
           </>}
 

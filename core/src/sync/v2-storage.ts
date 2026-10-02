@@ -1,7 +1,7 @@
 import type { Db } from '../db.ts'
 import type { DownlinkEnvelope } from './export.ts'
 import { clearPendingDownlink, readPendingDownlink, writePendingDownlink, type PendingDownlink } from './pending.ts'
-import { canonical, FORCE_LEGACY_KEY, inactive, object, ownCapabilities, readSession, REASONS, same, saveSession,
+import { canonical, FORCE_LEGACY_KEY, forceLegacy, inactive, object, ownCapabilities, readSession, REASONS, same, saveSession,
   type Feature, type Session } from './v2-protocol.ts'
 import { rejection } from './v2-ingest.ts'
 
@@ -31,6 +31,7 @@ export function visibleV2(db: Db) {
   const paused = db.all<{ delivery_id:string; pending:string; reason:string }>('SELECT delivery_id,pending,reason FROM sync_v2_paused WHERE resumed_delivery_id IS NULL')
     .map(row => ({ deliveryId:row.delivery_id,reason:row.reason,events:(JSON.parse(row.pending) as PendingDownlink).envelope.events.length }))
   return {
+    forceLegacy11: forceLegacy(db),
     protocolState: readSession(db).state,
     pausedCount: paused.length,
     paused,

@@ -48,3 +48,23 @@ test('保存旧协议开关后刷新同步状态，暂停提示无需等待下�
   await waitFor(()=>expect(result.current.status?.protocol?.pausedCount).toBe(1))
   expect(result.current.settings?.forceLegacy11).toBe(true)
 })
+
+test('M2 门控保留独立显示，卡批积压仍只显示可发改动；L3 强制标记以状态为准',()=>{
+  const s=status('INACTIVE');s.protocol!.forceLegacy11=true;s.gatedCount=2
+  s.stuck={sinceMs:86400000,puts:25,backlog:1,backlogTrusted:true}
+  render(<SettingsView {...props()} syncStatus={s} />)
+  expect(screen.getByText('旧协议 1.1')).toBeInTheDocument()
+  expect(screen.queryByText('等待对端升级')).not.toBeInTheDocument()
+  expect(screen.getByText('2 条待恢复')).toBeInTheDocument()
+  expect(screen.getByText(/1 条改动堆着发不出去/)).toBeInTheDocument()
+})
+test('L4 裸 Assertion 的拒绝证据可读，无证据时不留下尾随分号',()=>{
+  const s=status('ACTIVE');s.protocol!.rejections=[
+    {item_id:'不存在的目标',field:'my_day_date',reason:'TARGET_MISSING',evidence:'{"field":"my_day_date","value":"2026-10-08","ms":1790812800000,"by":"sj"}'},
+    {item_id:'空证据',field:'domain',reason:'TARGET_MISSING',evidence:'{}'}]
+  render(<SettingsView {...props()} syncStatus={s} />)
+  expect(screen.getByText('不存在的目标：目标事项不存在；被拒内容：2026-10-08')).toBeInTheDocument()
+  expect(screen.getByText('空证据：目标事项不存在')).toBeInTheDocument()
+  expect(screen.queryByText('空证据：目标事项不存在；')).not.toBeInTheDocument()
+  expect(syncEvidence('{"field":"my_day_date","value":null}','my_day_date')).toBe('被拒内容：已清空')
+})

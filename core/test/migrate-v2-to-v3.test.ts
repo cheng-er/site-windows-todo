@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, mkdtempSync } from 'node:fs'
+import { readFileSync, mkdtempSync, writeFileSync, existsSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { openDb } from '../src/db.ts'
@@ -10,6 +12,74 @@ import { migrateV1ToV2 } from '../migrate/v1-to-v2.ts'
 import { openAppDb } from '../src/open-app-db.ts'
 
 const current = readFileSync(new URL('../schema/001-init.sql', import.meta.url),'utf8')
+const cli=fileURLToPath(new URL('../migrate/v2-to-v3.ts',import.meta.url))
+function oldFile() {
+  const dir=mkdtempSync(join(tmpdir(),'p4-v3-rework-')),path=join(dir,'source.db'),backup=join(dir,'backup.db')
+  const db=openDb(path);db.exec(V2_SCHEMA)
+  db.run("INSERT INTO items(id,canonical_type,canonical_status,text,business_date,created_at_ms,updated_at_ms,status_updated_at_ms) VALUES ('old','WORK_TASK','OPEN',?,'2026-10-01',1,2,3)",'完整\u0000尾值')
+  db.close();return {path,backup}
+}
+// 保留字符串字面值；忽略注释、词间空白、大小写和 SQLite ALTER 添加的标识符引号。
+const normalize=(sql:string|null)=>sql?.match(/--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|\w+|[^\s;]/g)
+    ?.filter(t=>!t.startsWith('--')&&!t.startsWith('/*')).map(t=>t.startsWith("'")?t:t.replace(/^"|"$/g,'').toLowerCase()).join(' ')
+function schema(db:ReturnType<typeof openDb>) {
+  return db.all<{type:string;name:string;tbl_name:string;sql:string|null}>("SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY type,name").map(r=>({...r,sql:normalize(r.sql)}))
+}
+test('M3 新建/迁移 schema 的所有表、CHECK 与索引 sqlite_master 等价，单边漂移会被拦截',()=>{
+  const db=openDb(':memory:'),fresh=openDb(':memory:')
+  try {
+    db.exec(V2_SCHEMA);const oldNames=new Set(schema(db).map(r=>r.name));migrateV2Db(db);fresh.exec(current)
+    const actual=schema(db),expected=schema(fresh)
+    assert.deepEqual(actual,expected)
+    assert.equal(actual.filter(r=>r.type==='table'&&!oldNames.has(r.name)).length,10)
+    assert.ok(actual.some(r=>r.name==='idx_outbox_event_id'&&r.sql?.includes('unique')))
+    for(const sql of [current.replace('domain_asserted IN (0,1)','domain_asserted IN (0,1,2)'),
+      current.replace('CREATE UNIQUE INDEX idx_outbox_event_id','CREATE INDEX idx_outbox_event_id'),
+      current.replace('snapshot_id TEXT PRIMARY KEY, content TEXT NOT NULL','snapshot_id TEXT PRIMARY KEY, content TEXT')]) {
+      const drift=openDb(':memory:')
+      try {drift.exec(sql);assert.notDeepEqual(schema(drift),actual,'约束/索引/新表定义任一单边改动必须被发现')}finally{drift.close()}
+    }
+  } finally {db.close();fresh.close()}
+})
+test('M1/L8 CLI 成功报告备份、所有表前后行数及新版本；退出码 0，备份逐值不变',()=>{
+  const {path,backup}=oldFile(),r=spawnSync(process.execPath,[cli,path,backup],{encoding:'utf8'})
+  assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/备份/);assert.ok(r.stdout.includes(backup))
+  assert.match(r.stdout,/items\s*[:：]\s*1\s*→\s*1/);assert.match(r.stdout,/sync_outbox/)
+  assert.match(r.stdout,/timeline/);assert.match(r.stdout,/edit_log/);assert.match(r.stdout,/schema_version\s*[:：]\s*2\s*→\s*3/)
+  const db=openDb(path,{readonly:true}),old=openDb(backup,{readonly:true})
+  try {assert.deepEqual(Buffer.from(db.get<{bytes:Uint8Array}>('SELECT CAST(text AS BLOB) AS bytes FROM items')!.bytes),Buffer.from('完整\u0000尾值'));assert.equal(old.get<{v:string}>("SELECT v FROM meta WHERE k='schema_version'")?.v,'2')}
+  finally{db.close();old.close()}
+})
+for(const sabotage of ["UPDATE items SET text='丢失'","UPDATE items SET text='完整'||char(0)||'另一个尾值'",'UPDATE items SET text=CAST(text AS BLOB)','DELETE FROM items']) test(`M1 正式文件迁移对拍发现${sabotage}时整体回滚，CLI 不报成功且备份可恢复`,()=>{
+  const {path,backup}=oldFile(),db=openDb(path)
+  db.exec(`CREATE TRIGGER sabotage AFTER UPDATE OF v ON meta WHEN NEW.k='schema_version' AND NEW.v='3' BEGIN ${sabotage}; END`);db.close()
+  const r=spawnSync(process.execPath,[cli,path,backup],{encoding:'utf8'})
+  assert.equal(r.status,1);assert.match(r.stderr,/对拍/);assert.ok(r.stderr.includes(backup));assert.doesNotMatch(r.stdout,/迁移成功/)
+  const after=openDb(path,{readonly:true}),old=openDb(backup,{readonly:true})
+  try {assert.equal(after.get<{v:string}>("SELECT v FROM meta WHERE k='schema_version'")?.v,'2');assert.equal(after.all('PRAGMA table_info(items)').length,32)
+    assert.deepEqual(after.all('SELECT * FROM items'),old.all('SELECT * FROM items'))}
+  finally{after.close();old.close()}
+})
+test('L8 迁后完整性检查故障发生在提交前，schema 与全部新增结构回滚',()=>{
+  const db=openDb(':memory:');db.exec(V2_SCHEMA)
+  const before=schema(db),proxy={...db,get<T>(sql:string,...params:Parameters<typeof db.run> extends [string,...infer P]?P:never):T|undefined {
+    if(sql==='PRAGMA integrity_check'&&db.get<{v:string}>("SELECT v FROM meta WHERE k='schema_version'")?.v==='3')return {integrity_check:'注入完整性失败'} as T
+    return db.get<T>(sql,...params)
+  }}
+  try {assert.throws(()=>migrateV2Db(proxy),/完整性/);assert.deepEqual(schema(db),before);assert.equal(db.get<{v:string}>("SELECT v FROM meta WHERE k='schema_version'")?.v,'2')}
+  finally{db.close()}
+})
+for(const suffix of ['-wal','-shm','-journal'])test(`L8 伴随文件 ${suffix} 存在时 CLI 拒绝、源库字节不变、不建备份`,()=>{
+  const {path,backup}=oldFile(),before=readFileSync(path);writeFileSync(path+suffix,'测试伴随文件')
+  const r=spawnSync(process.execPath,[cli,path,backup],{encoding:'utf8'})
+  assert.equal(r.status,1);assert.match(r.stderr,/未合并日志/);assert.deepEqual(readFileSync(path),before);assert.equal(existsSync(backup),false)
+})
+test('L8 CLI 用法退出码 2；备份路径存在拒绝并保留两文件原字节',()=>{
+  assert.equal(spawnSync(process.execPath,[cli],{encoding:'utf8'}).status,2)
+  const {path,backup}=oldFile();writeFileSync(backup,'不得覆盖');const before=readFileSync(path)
+  const r=spawnSync(process.execPath,[cli,path,backup],{encoding:'utf8'})
+  assert.equal(r.status,1);assert.match(r.stderr,/全新备份/);assert.deepEqual(readFileSync(path),before);assert.equal(readFileSync(backup,'utf8'),'不得覆盖')
+})
 test('schema 2→3 保留全部旧列、时间线、发件箱及 meta；迁移有主张基线，不伪造正戳', () => {
   const db = openDb(':memory:'); db.exec(V2_SCHEMA)
   db.run(`INSERT INTO items(id,canonical_type,canonical_status,text,business_date,created_at_ms,updated_at_ms,status_updated_at_ms,domain,my_day_date)

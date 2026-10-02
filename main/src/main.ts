@@ -36,7 +36,7 @@ import { RemoteServer } from '@core/remote/server.ts'
 import { canEnable, loadRemote, saveRemote, setRemotePassword } from '@core/remote/settings.ts'
 import { installPhotoProtocol, registerPhotoScheme } from './photo-protocol.ts'
 import { writeGateLock, META_CUTOVER_IMPORT_AT_MS, META_SOAK_IMPORT_AT_MS } from '@core/sync/write-gate.ts'
-import { hasPasswordCipher, isConfigured, loadSettings, loadStoredSettings, saveSettings, toView, type SyncSettings } from './sync-settings.ts'
+import { assertProtocolSwitchAllowed, hasPasswordCipher, isConfigured, loadSettings, loadStoredSettings, saveSettings, toView, type SyncSettings } from './sync-settings.ts'
 
 const DEV_URL = process.env['VITE_DEV_SERVER_URL']
 const isDev = !!DEV_URL
@@ -498,8 +498,7 @@ function openDatabase(): BootResult {
         settings: () => toView(loadSettings(db), writeGateLock(db), hasPasswordCipher(db)),
         configure: (patch) => {
           const cur = loadSettings(db)
-          if (typeof patch['forceLegacy11'] === 'boolean' && patch['forceLegacy11'] !== cur.forceLegacy11 && sync.status.running)
-            throw new Error('同步正在进行，结束后才能切换协议')
+          assertProtocolSwitchAllowed(cur,patch,sync.status.running)
           const next: SyncSettings = {
             ...cur,
             ...(typeof patch['forceLegacy11'] === 'boolean' ? { forceLegacy11: patch['forceLegacy11'] } : {}),

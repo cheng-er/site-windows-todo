@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { openDb, type Db } from '@core/db.ts'
 import { AppTray } from '../src/tray.ts'
+import { visibleV2, configureForceLegacy } from '@core/sync/v2-storage.ts'
 
 const h = vi.hoisted(() => {
   let menu: { label?: string }[] = []
@@ -47,6 +48,14 @@ function add(id: string, plan: string | null, due: string | null, status = 'OPEN
     id, type, status, id, '2026-09-30', 1, 1, 1, domain, due, plan)
 }
 describe('G-2 托盘今天', () => {
+  test('L3 强制旧协议无暂停时托盘显示 1.1；M2 门控数独立于可发积压',()=>{
+    configureForceLegacy(db,true)
+    tray.create();tray.updateSync({running:false,lastSummary:'',lastOutcome:'SUCCESS',lastAtMs:0,consecutiveFailures:0,nextAtMs:0,
+      dryRunOnly:true,stuck:null,gatedCount:2,protocol:visibleV2(db)})
+    expect(h.labels()).toContain('旧协议 1.1')
+    expect(h.labels()).not.toContain('等待对端升级')
+    expect(h.labels()).toContain('2 条改动受门控，保留待恢复')
+  })
   test('今天只统计跨归属我的一天未完成待办和问题，安排日相等，不看截止日', () => {
     add('work-plan', '2026-09-30', null)
     add('daily-plan', '2026-09-30', '2026-10-05', 'FOLLOW_UP', 'WORK_TASK', 'daily')

@@ -156,6 +156,24 @@ function gateOf(event: string, caps: PeerCapabilities): string | null {
   return null
 }
 
+/** 可发积压与门控保留分开统计；pending 内的行已在途，不属于两者。只读，不结算任何行。 */
+export function countWaitingOutbox(deps: { db:Db; caps:PeerCapabilities; session?:Session; pendingRowIds:number[] }) {
+  const pending=new Set(deps.pendingRowIds)
+  const rows=deps.db.all<{id:number;event:string;held:number;invalidDate:number}>(`SELECT o.id,o.event,
+    EXISTS(SELECT 1 FROM sync_v2_hold WHERE row_id=o.id) AS held,
+    COALESCE(i.my_day_outbound_paused,0) AS invalidDate
+    FROM sync_outbox o LEFT JOIN items i ON i.id=o.item_id WHERE o.delivered=0`)
+  let backlogCount=0,gatedCount=0
+  for(const row of rows) {
+    if(pending.delete(row.id))continue
+    if(row.held || (row.event==='domain'&&!deps.session?.features.includes('domain_v1'))
+      || (row.event==='my_day'&&(!deps.session?.features.includes('my_day_date_v1')||row.invalidDate))
+      || gateOf(row.event,deps.caps))gatedCount++
+    else backlogCount++
+  }
+  return {backlogCount,gatedCount,backlogTrusted:pending.size===0}
+}
+
 export interface ExportDeps {
   db: Db
   nowMs: () => number

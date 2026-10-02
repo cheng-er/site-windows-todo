@@ -14,6 +14,7 @@
 
 import { safeStorage } from 'electron'
 import type { Db } from '@core/db.ts'
+import { RpcError } from '@core/errors.ts'
 import { forceLegacy } from '@core/sync/v2-protocol.ts'
 import { configureForceLegacy } from '@core/sync/v2-storage.ts'
 import {
@@ -68,6 +69,12 @@ export const DEFAULT_SETTINGS: SyncSettings = {
 
 const KEY = 'sync_settings'
 const PW_KEY = 'sync_password_enc'
+
+/** 快照在途时禁止改变协议，保留可直接向用户显示的 RPC 原因。 */
+export function assertProtocolSwitchAllowed(current:SyncSettings,patch:Record<string,unknown>,running:boolean):void {
+  if(typeof patch['forceLegacy11']==='boolean'&&patch['forceLegacy11']!==current.forceLegacy11&&running)
+    throw new RpcError('NO_CHANGE','同步正在进行，结束后才能切换协议')
+}
 
 /** 库里存着的配置，**不加写闸**。给冒烟还原用——视图值永远是 true 的库，用视图还原会把存着的 false 盖掉。 */
 export function loadStoredSettings(db: Db): SyncSettings {

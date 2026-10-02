@@ -20,14 +20,14 @@ export function syncRejectionReason(reason: string): string {
 
 export function syncEvidence(evidence: string, field: string | null): string {
   const value = (entry: Record<string, unknown> | undefined): string | null => {
-    if (!entry) return null
+    if (!entry || typeof entry!=='object' || Array.isArray(entry)) return null
     const raw = Object.hasOwn(entry,'value') ? entry.value : entry[field === 'my_day' ? 'my_day_date' : field ?? '']
     return raw === undefined ? null : raw === null ? '已清空' : raw === 'work' ? '工程' : raw === 'daily' ? '日常' : String(raw)
   }
   try {
     const e = JSON.parse(evidence)
     return [[ '本机原值', value(e.local) ], [ '对端提交', value(e.incoming) ], [ '采用值', value(e.adopted) ],
-      [ '被拒内容', value(e.event?.payload) ], [ '迁移原值', e.original_value ]]
+      [ '被拒内容', value(e.event?.payload) ?? (Object.hasOwn(e,'field') ? value(e) : null) ], [ '迁移原值', e.original_value ]]
       .filter(([,v]) => v !== null && v !== undefined).map(([label,v]) => `${label}：${v}`).join('；')
   } catch { return '证据无法读取，请保留数据并检查' }
 }

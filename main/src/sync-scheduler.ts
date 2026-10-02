@@ -20,6 +20,8 @@ export const SYNC_STATUS_CHANNEL = 'app:sync-status'
 
 export interface SyncStatus {
   protocol?: ReturnType<typeof visibleV2>
+  /** 最近一轮因协议/能力/暂停而保留的改动，独立于可发积压。 */
+  gatedCount?: number
   running: boolean
   /** 上一轮的结果摘要（人话一行） */
   lastSummary: string
@@ -122,8 +124,10 @@ export class SyncScheduler {
   /** 配置变了之后调，立刻按新配置重排。 */
   reschedule(): void {
     const s = loadSettings(this.#deps.db)
-    if (!isConfigured(s) || s.intervalMinutes <= 0) { this.stop(); return }
-    this.#schedule(1_000)
+    if (!isConfigured(s) || s.intervalMinutes <= 0) this.stop()
+    else this.#schedule(1_000)
+    // 配置切换也刷新托盘/窗口；关闭同步或只手动时不能等一次不存在的定时同步。
+    this.#emit()
   }
 
   async #run(opts: { dryRun: boolean; manual: boolean }): Promise<SyncReport | null> {
@@ -186,6 +190,7 @@ export class SyncScheduler {
         report.outcome === 'FAILURE' ? this.#status.consecutiveFailures + 1 : 0
       /* **只更新显示，不碰退避**——见 `SyncStatus.stuck` 的注释。 */
       this.#status.stuck = stuckFrom(report)
+      this.#status.gatedCount = report.gatedCount
       this.#status.protocol = visibleV2(this.#deps.db)
 
       /* 摄取会改库，界面要重拉。**即使这一轮什么都没变也发**——
