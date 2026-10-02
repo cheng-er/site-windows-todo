@@ -1,13 +1,12 @@
-/* v4-opt §10 b4 第一段：只核对 CSS 层叠与现有菜单内容。
- * r-md / r-lg / tb-h 的 8 / 12 / 40px 由批次 1 提供；这里锁定令牌引用，
- * 不改生产 tokens，也不冒充浏览器的布局、var() 解析或实机验收。 */
+/* v4-opt §10 b4：核对产品 CSS 层叠、令牌定义与现有菜单内容。
+ * 布局、var() 解析与系统标题栏另用隔离免安装产物实机验收。 */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { BatchBar } from '../src/components/BatchBar'
 import { FilterPopover } from '../src/components/FilterPopover'
 import { ItemMenu } from '../src/components/ItemMenu'
 import { ConfirmDialog, Popover } from '../src/components/Popover'
-import { cs, cssSource, injectAppCss } from './css-cascade'
+import { cs, cssSource, declared, injectAppCss } from './css-cascade'
 
 const noop = () => {}
 const batchProps = { count: 2, allDone: false, onStatus: noop, onPriority: noop,
@@ -17,6 +16,27 @@ beforeEach(() => { removeCss = injectAppCss() })
 afterEach(() => { cleanup(); removeCss() })
 
 describe('v4 b4 · 弹层与对话框', () => {
+  test('B4-C0 产品令牌提供 8 / 12px 圆角与 40px 标题带', () => {
+    expect(declared(document.documentElement, '--r-md')).toBe('8px')
+    expect(declared(document.documentElement, '--r-lg')).toBe('12px')
+    expect(declared(document.documentElement, '--tb-h')).toBe('40px')
+  })
+
+  test('B4-C10 筛选内容宽 300px，外壳 padding 与边框加在外面', () => {
+    const { container } = render(<Popover anchor={new DOMRect(700, 80, 20, 20)} width={300} onClose={noop}>
+      <FilterPopover filter={{}} tags={[]} onChange={noop} onSave={noop} onClear={noop} />
+    </Popover>)
+    expect(cs(container.querySelector('.popover')!).boxSizing).toBe('content-box')
+    expect(cs(container.querySelector('.popover')!).translate).toBe('-10px 0')
+    expect(cs(container.querySelector('.filter-pop')!).width).toBe('300px')
+  })
+
+  test('B4-C11 启动失败路径的 12px 字体覆盖普通段落', () => {
+    const { container } = render(<div className="startup-card"><p className="startup-path">D:\\isolated\\records.db</p></div>)
+    expect(cs(container.querySelector('.startup-path')!).font).toBe('12px/1.5 var(--mono)')
+    expect(cssSource('app.css')).toMatch(/\.startup-card p\.startup-path \{/)
+  })
+
   test('B4-C1 弹层和菜单绑定 8px 圆角令牌、raise 底与 fline 边', () => {
     const { container } = render(<Popover anchor={new DOMRect(40, 80, 20, 20)} onClose={noop}>
       <button>选日期</button>

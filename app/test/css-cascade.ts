@@ -14,18 +14,6 @@ const SHEETS = ['tokens.css', 'app.css', 'views.css', 'controls.css', 'v3.css']
 export const cssSource = (name: string): string =>
   readFileSync(join(process.cwd(), 'app', 'src', 'styles', name), 'utf8')
 
-/** b4 第一段唯一的待合并令牌清单；只给令牌引用检查使用，不注入 CSS。
- * 批次 1 合并后删除此函数，恢复只检查生产定义。 */
-export function b4PendingTokenDefinitions(): string {
-  const mock = readFileSync(join(process.cwd(), 'docs/assets/mockups/v4-opt/v4-全套.html'), 'utf8')
-  const tokens = mock.slice(mock.indexOf('.v4 {'), mock.indexOf('/* ②'))
-  return ['--raise', '--mono', '--r-md', '--r-xs', '--tb-h'].map(name => {
-    const declaration = tokens.match(new RegExp(`${name}:\\s*[^;]+;`))
-    if (!declaration) throw new Error(`v4-opt 未定义待合并令牌 ${name}`)
-    return declaration[0]
-  }).join('\n')
-}
-
 /** 注入五张样式表，返回撤掉的函数 */
 export function injectAppCss(): () => void {
   const el = document.createElement('style')

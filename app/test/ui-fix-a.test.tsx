@@ -129,36 +129,41 @@ describe('10-1 完成动效挂在方框上', () => {
   })
 })
 
-describe('12 滚动：纸页随内容长高、并排详情吸顶、展开按钮不滚走', () => {
-  test('12-1 主区纵向不拉伸，纸页最少一屏', () => {
-    const { container } = render(<div className="mainwrap"><div className="sheet" /></div>)
-    expect(cs(container.querySelector('.mainwrap')!).alignItems).toBe('flex-start')
-    expect(cs(container.querySelector('.sheet')!).minHeight).toBe('100%')
+describe('12 滚动：主区随内容长高、详情不跟列表滚走、侧栏收折不滚走', () => {
+  test('12-1 主区是唯一竖滚容器；v4 去纸页后 .sheet 无阴影', () => {
+    const { container } = render(<div className="maincol"><div className="mainwrap"><div className="sheet" /></div></div>)
+    expect(cs(container.querySelector('.mainwrap')!).overflowY).toBe('auto')
+    /* 纸页（底板 + 阴影）撤掉：.sheet 裸块不带 box-shadow（注意别误伤 .sheet .xxx 行内规则） */
+    expect(cssSource('v3.css')).not.toMatch(/\.sheet\s*\{[^}]*box-shadow/)
   })
 
-  test('12-2 并排详情 sticky 吸在窗口顶下 116px（内容框起算 44 + 主区内边距 72），高一屏减 116', () => {
-    const { container } = render(<div className="mainwrap"><div className="detail-host inline" /></div>)
+  test('12-2 详情不进滚动容器：停靠时是 .work 里 .maincol 的右兄弟，天然不跟列表滚走', () => {
+    /* v4 §5.4：sticky 吸顶的旧做法作废——详情在滚动容器外，flex 排开 */
+    const { container } = render(<div className="work"><div className="maincol" /><div className="detail-host inline" /></div>)
     const host = container.querySelector('.detail-host')!
-    expect(cs(host).position).toBe('sticky')
-    expect(cs(host).top).toBe('44px')
-    expect(cs(host).height).toBe('calc(100vh - 116px)')
-    expect(cs(host).alignSelf).toBe('flex-start')
-    expect(cs(host).marginTop).toBe('44px')
-    /* 抽屉形态不受影响 */
-    const { container: c2 } = render(<div className="detail-host drawer" />)
-    expect(cs(c2.querySelector('.detail-host')!).position).toBe('fixed')
+    expect(cs(host).width).toBe('var(--detail-w)')
+    /* flex: none 展开成 0 0 auto——锁的就是不收不伸 */
+    expect(cs(host).flexGrow).toBe('0')
+    expect(cs(host).flexShrink).toBe('0')
+    expect(cs(host).borderLeft).toContain('var(--rule)')
+    /* 抽屉形态：绝对定位从标题栏带下沿起贴右缘 */
+    const { container: c2 } = render(<div className="work"><div className="detail-host drawer" /></div>)
+    const d = c2.querySelector('.detail-host')!
+    expect(cs(d).position).toBe('absolute')
+    expect(cs(d).top).toBe('var(--tb-h)')
   })
 
-  test('12-5 「展开这一栏」position:fixed，钉在图标栏右侧 20px', () => {
+  test('12-5 侧栏收起钮钉在 .side-tb 里（flex:none），不跟上下文段滚走', () => {
     const { container } = render(
-      <div className="mainwrap"><div className="top-controls">
-        <button type="button" className="expand-index" aria-label="展开这一栏" />
-      </div></div>,
+      <nav className="side"><div className="side-tb">
+        <button type="button" className="ib" aria-label="展开侧栏" />
+      </div><div className="side-ctx" /></nav>,
     )
-    const btn = container.querySelector('.expand-index')!
-    expect(cs(btn).position).toBe('fixed')
-    expect(cs(btn).top).toBe('20px')
-    expect(cs(btn).left).toBe('88px')
+    const tb = container.querySelector('.side-tb')!
+    expect(cs(tb).flexGrow).toBe('0')
+    expect(cs(tb).flexShrink).toBe('0')
+    /* 滚动的是 .side-ctx，不是整条侧栏 */
+    expect(cs(container.querySelector('.side-ctx')!).overflowY).toBe('auto')
   })
 })
 

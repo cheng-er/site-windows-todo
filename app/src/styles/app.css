@@ -41,7 +41,7 @@ ul { list-style: none; }
 .startup-card .err { margin-top: 10px; padding: 7px 10px; border-radius: var(--r-sm); background: var(--redbg); color: var(--red); font-size: 12px; }
 .startup-code { font: 600 11px/1 var(--mono); letter-spacing: .06em; color: var(--red); }
 .startup-card p { font-size: 13px; color: var(--ink2); line-height: 1.6; }
-.startup-path { margin-top: 8px; font: 12px/1.5 var(--mono); color: var(--ink2); word-break: break-all; }
+.startup-card p.startup-path { margin-top: 8px; font: 12px/1.5 var(--mono); color: var(--ink2); word-break: break-all; }
 .startup-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 
 .startup-message { margin-top: var(--sp-3); color: var(--text-2); font-size: var(--fs-xs); }
@@ -432,10 +432,11 @@ button.card-row:hover { background: var(--fill-hover); }
 }
 .photo-image img { display: block; width: 100%; height: 100%; object-fit: cover; transition: opacity var(--t-fast); }
 .photo-loading img { opacity: .35; }
+/* opt M6（v4 ② 详情段）：字号 11.5 → 11、颜色改 --ink3、底改 --ph1；文案与重试逻辑在 PhotoImage.tsx */
 .photo-state {
   position: absolute; inset: 0; display: grid; place-items: center;
-  padding: var(--sp-2); text-align: center; font-size: 11.5px; line-height: 1.35;
-  color: var(--text-3); background: color-mix(in srgb, var(--bg-inset) 88%, transparent);
+  padding: 6px; text-align: center; font-size: 11px; line-height: 1.35; font-style: normal;
+  color: var(--ink3); background: color-mix(in srgb, var(--ph1) 88%, transparent);
 }
 .photo-retry { cursor: pointer; color: var(--text-2); text-decoration: underline; }
 .photo-compact { color: var(--ink3); }
@@ -627,20 +628,11 @@ button.card-row:hover { background: var(--fill-hover); }
 /* ============================================================
  * 页头工具、筛选 chips、多选、批量条
  * ============================================================ */
+/* 页头工具按钮：v4 统一走 v3.css 的 .tbb（标题栏带）。
+ * `.tool` 类名保留在元素上作行为/测试钩子，外观规则撤掉——否则描边会跟 .tbb 打架。 */
 .listpane-head-top { display: flex; align-items: flex-start; gap: var(--sp-3); }
 .listpane-head-top > div:first-child { flex: 1; min-width: 0; }
 .head-tools { display: flex; gap: var(--sp-2); flex: none; padding-top: 2px; }
-.tool {
-  position: relative;
-  padding: 5px var(--sp-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  font-size: var(--fs-xs); color: var(--text-2);
-  transition: background var(--t-fast), color var(--t-fast);
-}
-.tool:hover { background: var(--fill-hover); color: var(--text-1); }
-.tool:active { background: var(--fill-pressed); }
-.tool[aria-pressed="true"] { background: var(--fill-nav-selected); color: var(--text-1); border-color: transparent; }
 .dot-badge {
   display: inline-block; width: 5px; height: 5px; border-radius: var(--r-full);
   background: var(--ink); margin-left: 5px; vertical-align: middle;
@@ -677,6 +669,8 @@ button.card-row:hover { background: var(--fill-hover); }
 /* 批量栏的样式在 v3.css 的 .bbar（修复单 15-1），旧 .batchbar 规则已删。 */
 
 /* ---------- 筛选弹层 ---------- */
+/* 内容 300px 外再加两侧 padding 4 + 边框 1；补偿基座按 300px 算的右缘留白。 */
+.popover:has(> .filter-pop) { box-sizing: content-box; translate: -10px 0; }
 .filter-pop { width: 300px; padding: 0; overflow-y: auto; }
 .filter-group { padding: 8px 12px; border-bottom: 1px solid var(--rule); }
 .filter-label { font-size: 12px; color: var(--ink3); margin-bottom: 6px; }
