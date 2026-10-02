@@ -101,9 +101,9 @@ const QuadRow = memo(function QuadRow({
           /* 顺序钉死：截止日 → 提醒 → 其余（今天做、归属）。
              「从后往前收」意味着排最前的截止/提醒只要放得下就必须在 */
           const chips: MetaChip[] = []
-          if (due) chips.push({ key: 'due', cls: ` num${hot ? ' red' : ''}`, label: due.text })
+          if (due) chips.push({ key: 'due', cls: ` num plain${hot ? ' red' : ''}`, label: due.text })
           const rm = remindChip(it)
-          if (rm) chips.push({ key: 'rm', cls: ' num', label: rm, icon: 'bell' })
+          if (rm) chips.push({ key: 'rm', cls: ' num plain', label: rm, icon: 'bell' })
           if (isInMyDay(it, t)) chips.push({ key: 'day', label: '☀ 今天做' })
           if (domain === 'all') chips.push({ key: 'dom', label: DOMAIN_LABEL[it.domain] })
           return chips

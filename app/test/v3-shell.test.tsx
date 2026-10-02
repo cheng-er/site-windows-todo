@@ -396,7 +396,7 @@ describe('详情：宽、窄两种形态', () => {
       css.walkAtRules('media', media => {
         if (!/\b(?:min|max)-width\b/.test(media.params)) return
         media.walkRules(rule => {
-          if (/\.detail-host|\.detailpane|\.detail-backdrop/.test(rule.selector)) offenders.push(`${name}: ${rule.selector}`)
+          if (rule.selectors.some(sel => /\.(?:detail-host(?:\.(?:inline|drawer))?|detailpane|detail-backdrop)$/.test(sel))) offenders.push(`${name}: ${rule.selector}`)
           if (rule.selector.includes('.app')) rule.walkDecls(decl => {
             if (decl.prop === 'display' || decl.prop === 'grid-template-columns') offenders.push(`${name}: ${rule.selector} ${decl.prop}`)
           })
@@ -409,6 +409,7 @@ describe('详情：宽、窄两种形态', () => {
      * 抽屉改成绝对定位、从标题栏带下沿起贴右缘 */
     expect(v3).toMatch(/\.detail-host\s*\{[^}]*width:\s*var\(--detail-w\)[^}]*flex:\s*none/)
     expect(v3).toMatch(/\.detail-host\.drawer\s*\{[^}]*position:\s*absolute[^}]*top:\s*var\(--tb-h\)/)
+    expect(v3).toMatch(/\.detail-host \.detailpane\s*\{[^}]*flex:\s*1;[^}]*min-height:\s*0/)
   })
 
   test('判断逻辑看 .work 宽度：放得下「列表最小宽 + 详情宽」才停靠（v4 §5.4）', () => {

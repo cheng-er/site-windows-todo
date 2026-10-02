@@ -253,12 +253,12 @@ describe('我的一天页', () => {
   test('便签：之前安排没做完的；逾期的写明原因；「都挪到今天」只挪没逾期的', async () => {
     await mydayReady()
     const sticky = document.querySelector('.sticky')!
-    expect(sticky.textContent).toContain('之前安排、还没做完的 · 2')
+    expect(sticky.querySelector('h4 small.num')).toHaveTextContent('· 2')
     expect(sticky.textContent).toContain('整理隐蔽验收影像归档')
     expect(sticky.textContent).toContain('塔吊维保联系单回传')
     expect(sticky.textContent).toContain('已过截止日，挪过来要先写延期说明')
 
-    fireEvent.click(within(sticky as HTMLElement).getByRole('button', { name: '都挪到今天 →' }))
+    fireEvent.click(within(sticky as HTMLElement).getByRole('button', { name: '都挪到今天' }))
     /* 没逾期的挪进「要做」；逾期的还留在便签里 */
     await waitFor(() => expect(rowTexts()).toContain('整理隐蔽验收影像归档'))
     expect(document.querySelector('.sticky')!.textContent).toContain('塔吊维保联系单回传')

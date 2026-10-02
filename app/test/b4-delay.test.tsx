@@ -365,10 +365,10 @@ describe('之前没做完的「都挪到今天」', () => {
     await seedSecondOverdue()
     const sticky = await waitFor(() => {
       const s = document.querySelector('.sticky') as HTMLElement
-      expect(s.textContent).toContain('之前安排、还没做完的 · 3')
+      expect(s.querySelector('h4 small.num')).toHaveTextContent('· 3')
       return s
     })
-    fireEvent.click(within(sticky).getByRole('button', { name: '都挪到今天 →' }))
+    fireEvent.click(within(sticky).getByRole('button', { name: '都挪到今天' }))
 
     /* 没逾期的（影像归档）直接进「要做」；第一个逾期的弹出来 */
     await waitFor(() => expect(rowTexts()).toContain('整理隐蔽验收影像归档'))

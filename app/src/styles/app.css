@@ -299,10 +299,10 @@ ul { list-style: none; }
   text-align: center; color: var(--text-2); font-size: var(--fs-sm);
 }
 .empty-state strong { display: block; color: var(--text-1); font-size: var(--fs-base); margin-bottom: var(--sp-1); font-weight: 600; }
-.skeleton { padding: var(--sp-2) var(--sp-3); }
+.skeleton { padding: 4px 0; }
 .skeleton i {
-  display: block; height: 16px; margin: var(--sp-3) 0;
-  border-radius: var(--r-sm); background: var(--bg-inset);
+  display: block; height: 12px; margin: 12px 0 24px;
+  border-radius: var(--r-xs); background: var(--chip);
   animation: pulse 1.2s ease-in-out infinite;
 }
 .skeleton i:nth-child(2n) { width: 72%; }
@@ -438,7 +438,7 @@ button.card-row:hover { background: var(--fill-hover); }
   padding: 6px; text-align: center; font-size: 11px; line-height: 1.35; font-style: normal;
   color: var(--ink3); background: color-mix(in srgb, var(--ph1) 88%, transparent);
 }
-.photo-retry { cursor: pointer; color: var(--text-2); text-decoration: underline; }
+.photo-retry { cursor: pointer; color: var(--ink2); text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 2px; }
 .photo-compact { color: var(--ink3); }
 /* 视觉上隐藏、读屏仍读得到 */
 .vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

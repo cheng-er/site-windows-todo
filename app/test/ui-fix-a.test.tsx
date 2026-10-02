@@ -44,14 +44,14 @@ const renderRow = (item: Item) => render(
 describe('3-1 勾选框的对勾是线条，不是默认黑色填充', () => {
   const svgOf = (container: HTMLElement) => container.querySelector('.row-box svg')!
 
-  test('列表行：没勾、做完两种状态，对勾都是 fill:none + currentColor 描边 2.1', () => {
+  test('列表行：没勾、做完两种状态，对勾都是 fill:none + currentColor 描边 2.4', () => {
     for (const status of ['OPEN', 'DONE'] as const) {
       const { container, unmount } = renderRow({ ...baseItem, status })
       const box = container.querySelector('.row-box')!
       const svg = svgOf(container)
       expect(cs(svg).fill).toBe('none')
       expect(cs(svg).stroke.toLowerCase()).toBe('currentcolor')
-      expect(cs(svg).strokeWidth).toBe('2.1')
+      expect(cs(svg).strokeWidth).toBe('2.4')
       /* 做完：墨色底 + --btnfg 颜色的勾；没勾：--ink2 */
       if (status === 'DONE') {
         expect(box).toHaveClass('is-done')
@@ -76,9 +76,9 @@ describe('3-1 勾选框的对勾是线条，不是默认黑色填充', () => {
     const svg = box.querySelector('svg')!
     expect(cs(svg).fill).toBe('none')
     expect(cs(svg).stroke.toLowerCase()).toBe('currentcolor')
-    expect(cs(svg).strokeWidth).toBe('2.1')
+    expect(cs(svg).strokeWidth).toBe('2.4')
     expect(cs(box).color).toBe('var(--btnfg)')
-    expect(cs(box).width).toBe('19px')
+    expect(cs(box).width).toBe('18px')
     /* 同一种样式只写一处：详情不再各写一份 hover/is-done */
     expect(cssSource('v3.css')).not.toMatch(/\.detail-title \.row-box[^{]*(:hover|\.is-done)/)
   })
@@ -141,6 +141,7 @@ describe('12 滚动：主区随内容长高、详情不跟列表滚走、侧栏�
     /* v4 §5.4：sticky 吸顶的旧做法作废——详情在滚动容器外，flex 排开 */
     const { container } = render(<div className="work"><div className="maincol" /><div className="detail-host inline" /></div>)
     const host = container.querySelector('.detail-host')!
+    expect(cs(host).display).toBe('flex')
     expect(cs(host).width).toBe('var(--detail-w)')
     /* flex: none 展开成 0 0 auto——锁的就是不收不伸 */
     expect(cs(host).flexGrow).toBe('0')

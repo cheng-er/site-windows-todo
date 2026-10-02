@@ -3,7 +3,7 @@ import type { CanonicalStatus, Item, ViewKey } from '../types'
 import { closable, TYPE_LABEL } from '../types'
 import { BUCKET_ORDER, bucketOf, dateHeading, today, type Bucket } from '../lib/date'
 import { businessDateTimeParts } from '@core/domain/date.ts'
-import { chips, isEmptyFilter, type Filter } from '../lib/filter'
+import { chipEntries, withoutChip, isEmptyFilter, type ChipKey, type Filter } from '../lib/filter'
 import { motionDuration, motionEasing, prefersReducedMotion } from '../lib/motion'
 import { isComposing } from '../lib/ime'
 import { dayTitle } from '../lib/nav'
@@ -481,6 +481,7 @@ export function ListPane({
     issue: checkedItems.filter(i => i.type === 'SITE_ISSUE').length,
   }
 
+  const filterButtonRef = useRef<HTMLButtonElement>(null)
   const openFilter = (e: React.MouseEvent<HTMLButtonElement>) =>
     setFilterAnchor(e.currentTarget.getBoundingClientRect())
 
@@ -494,6 +495,16 @@ export function ListPane({
 
   /* 筛选条件的人话 + 清除。我的一天放在小节下面；全部事项并进筛选行 */
   const clearBtn = <button type="button" className="linkish" onClick={() => onFilter({})}>清除</button>
+  const entries = chipEntries(filter)
+  const removable = !isEmptyFilter(editorFilter)
+  const removeCondition = (key: ChipKey) => {
+    onFilter(withoutChip(editorFilter, key))
+    if (entries.length === 1) requestAnimationFrame(() => filterButtonRef.current?.focus())
+  }
+  const filterChips = entries.map(c => <span key={c.key} className="fb">{c.label}
+    {removable && <button type="button" className="x" aria-label={`去掉条件：${c.label}`}
+      title="去掉这一条" onClick={() => removeCondition(c.key)}><Icon name="x" size="xs" /></button>}
+  </span>)
 
   const selectAll = selecting && (
     <div className="select-all">
@@ -530,7 +541,8 @@ export function ListPane({
           逾期的也能挪——只是会逐条弹延期弹窗写说明（§3.5）。 */}
       {myday.carried.length > 0 && (
         <aside className="sticky">
-          <h4>之前安排、还没做完的 · {myday.carried.length}</h4>
+          <h4><Icon name="hist" size="xs" />之前安排、还没做完的<small className="num">· {myday.carried.length}</small>
+            <button type="button" className="tbb carry-all" onClick={myday.onCarryAll}>都挪到今天</button></h4>
           {myday.carried.map(it => (
             <div className="si" key={it.id}>
               <span className="bx" />
@@ -540,12 +552,11 @@ export function ListPane({
               )}
             </div>
           ))}
-          <button type="button" className="linkish" onClick={myday.onCarryAll}>都挪到今天 →</button>
         </aside>
       )}
       <h2 className="h2row">要做<small className="num">{items.length} 件</small>
         <span className="r">
-          <button type="button" className="tbb tool" aria-pressed={filtering} onClick={openFilter}>
+          <button ref={filterButtonRef} type="button" className="tbb tool" aria-pressed={filtering} onClick={openFilter}>
             <Icon name="filter" size="s" />筛选{filtering && <span className="dot-badge" />}
           </button>
           {multiBtn}
@@ -554,7 +565,7 @@ export function ListPane({
       {filtering && (
         <div className="frow">
           <span className="fl-lab">筛选</span>
-          {chips(filter).map(c => <span key={c} className="fb">{c}</span>)}
+          {filterChips}
           {clearBtn}
         </div>
       )}
@@ -568,7 +579,7 @@ export function ListPane({
         <h1 className="tb-title">{title}</h1>
         <span className="tb-sub">{countText} · {subBase}</span>
         <span className="tb-tools">
-          <button type="button" className="tbb tool" aria-pressed={filtering} onClick={openFilter}>
+          <button ref={filterButtonRef} type="button" className="tbb tool" aria-pressed={filtering} onClick={openFilter}>
             <Icon name="filter" size="s" />筛选{filtering && <span className="dot-badge" />}
           </button>
           {multiBtn}
@@ -577,7 +588,7 @@ export function ListPane({
       {filtering && (
         <div className="frow">
           <span className="fl-lab">筛选</span>
-          {chips(filter).map(c => <span key={c} className="fb">{c}</span>)}
+          {filterChips}
           {clearBtn}
         </div>
       )}

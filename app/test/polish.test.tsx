@@ -24,7 +24,8 @@ const SRC = join(process.cwd(), 'app', 'src')
 const read = (rel: string): string => {
   const p = join(SRC, rel)
   if (!existsSync(p)) throw new Error(`缺少样式表 ${rel}`)
-  return readFileSync(p, 'utf8')
+  const source = readFileSync(p, 'utf8')
+  return source
 }
 /** 三扇窗口实际加载的全部样式表（shapes.css 是开发期系统形态稿，不进正式界面，照旧豁免） */
 const SHEETS = ['styles/tokens.css', 'styles/app.css', 'styles/views.css', 'styles/controls.css', 'styles/v3.css',
@@ -131,16 +132,17 @@ describe('G6 文字对比度（两个主题）', () => {
     expect(bad).toEqual([])
   })
 
-  test('要读的说明句不用最弱一档的 ink3', () => {
+  test('说明文字按 v4 层级：正文 ink2，图表辅助说明 ink3', () => {
     const { container } = render(<div className="sheet">
       <div className="set-row"><div className="set-text"><div className="set-hint">说明</div></div></div>
       <div className="empty-state"><strong>空</strong>说明</div>
       <div className="picker-note">说明</div>
       <div className="chart-note">说明</div>
     </div>)
-    for (const sel of ['.set-hint', '.empty-state', '.picker-note', '.chart-note']) {
+    for (const sel of ['.set-hint', '.empty-state', '.picker-note']) {
       expect(cs(container.querySelector(sel)!).color, sel).toMatch(/var\(--(ink2|text-2)\)/)
     }
+    expect(cs(container.querySelector('.chart-note')!).color).toBe('var(--ink3)')
   })
 })
 
@@ -270,12 +272,11 @@ describe('G1 / G2 行尾「⋯」与选中态', () => {
     expect(cs(ops).boxShadow).toMatch(/var\(--hover\)/)
   })
 
-  test('选中 / 勾选行里的中性小标改用浮起色底，看得见', () => {
-    /* v4 令牌：去纸页后这一档叫 --raise（白卡层），数值断言换名（§11.6） */
+  test('选中 / 勾选行的中性小标用 raise 底，状态小标保留淡底', () => {
     const { container } = renderRow({ ...base, steps: [{ id: 's', text: 'a', done: false }] }, { selected: true })
     const chip = container.querySelector('.row-meta .c')!
     expect(cs(chip).background).toBe('var(--raise)')
-    const red = renderRow({ ...base, id: 'pl-3', dueAt: '2026-09-29' }, { selected: true }).container.querySelector('.row-meta .c.red')!
+    const red = renderRow({ ...base, id: 'pl-3', type: 'SITE_ISSUE', severity: 'high' }, { selected: true }).container.querySelector('.row-meta .c.red')!
     expect(cs(red).background).toBe('color-mix(in srgb, var(--redbg) 50%, var(--raise))')
   })
 
@@ -286,15 +287,24 @@ describe('G1 / G2 行尾「⋯」与选中态', () => {
 })
 
 describe('S2 照片缩略图对齐标题起点', () => {
-  test('带类型图标的行：缩进 = 勾选框 17 + 间距 12 + 图标净宽 8 + 间距 12', () => {
-    const css = read('styles/app.css')
-    expect(css).toMatch(/\.row:has\(\.ty\) \.row-thumbs \{ margin-left: 49px; \}/)
+  test('v4 带类型图标的行也按设计稿缩进 26px，覆盖旧 app.css 缩进', () => {
+    const { container } = renderRow({ ...base, type: 'SITE_ISSUE', photos: ['photo.png'] })
+    expect(cs(container.querySelector('.row-thumbs')!).marginLeft).toBe('26px')
   })
 })
 
 /* ── 层级、滚动、焦点圈 ─────────────────────────────────── */
 
-describe('G3 / G4 标题栏带与层级', () => {
+describe('G3 / G4 顶栏与层级', () => {
+  test('并排详情作为 flex 停靠栏，不再为旧顶栏创建 sticky 层叠上下文', () => {
+    const { container } = render(<div className="work"><div className="detail-host inline" /></div>)
+    const host = container.querySelector('.detail-host')!
+    expect(cs(host).display).toBe('flex')
+    expect(cs(host).borderLeft).toBe('1px solid var(--rule)')
+    expect(cs(host).position).toBe('')
+    expect(cs(host).zIndex).toBe('')
+  })
+
   test('抽屉详情压在标题栏带之上：里面弹出的遮罩能盖住带子', () => {
     const { container } = render(<div className="work"><div className="tb" /><div className="detail-host drawer" /><div className="detail-backdrop" /></div>)
     const tb = container.querySelector('.tb')!, host = container.querySelector('.detail-host')!, bd = container.querySelector('.detail-backdrop')!
@@ -519,7 +529,7 @@ describe('r1-M1 就地编辑框：标题、添加步骤、备注、随手记标�
       <textarea className="note-area" aria-label="n" />
     </div>)
     for (const el of container.querySelectorAll('textarea, input')) {
-      expect(cs(el).borderRadius).toBe('8px')
+      expect(cs(el).borderRadius).toBe('var(--r-sm)')
       expect(cs(el).border).toBe('1px solid transparent')
     }
   })
@@ -555,9 +565,7 @@ describe('r1-A1 带框的普通输入框聚焦只留一层（墨色边），不�
 })
 
 describe('r1-A2 要读的句子、按钮文字不用 ink3', () => {
-  test('便签提示、找回提示、四象限轴说明、设置里的状态句都是 ink2', () => {
-    /* v4：「收起这一栏」文字按钮随侧栏合并撤掉（收起侧栏是 .side-tb 的图标钮），
-     * 不再是要读的文字，从这张表拿掉（§11.1） */
+  test('v4 提示色：延期说明 amber，找回与轴辅助说明 ink3，设置状态句 ink2', () => {
     const { container } = render(<div>
       <div className="sheet">
         <div className="si"><span className="si-note">已过截止日</span></div>
@@ -566,9 +574,11 @@ describe('r1-A2 要读的句子、按钮文字不用 ink3', () => {
         <span className="set-muted">未开启</span>
       </div>
     </div>)
-    for (const sel of ['.si-note', '.find-hint', '.qax small', '.set-muted']) {
+    for (const sel of ['.set-muted']) {
       expect(cs(container.querySelector(sel)!).color, sel).toMatch(/var\(--(ink2|text-2)\)/)
     }
+    expect(cs(container.querySelector('.si-note')!).color).toBe('var(--amber)')
+    for (const sel of ['.find-hint', '.qax small']) expect(cs(container.querySelector(sel)!).color).toBe('var(--ink3)')
   })
 })
 
@@ -584,10 +594,10 @@ describe('r1-A3 减少动态：按下缩放也收掉', () => {
 })
 
 describe('r1 还能更好 1 / 3 / 4', () => {
-  test('⋯ 与四象限浮钮的渐隐加宽到能盖住一枚「+N」（≥22px）', () => {
-    for (const want of ['.sheet .row-menu', '.sheet .qrow .qops']) {
+  test('v4 的 ⋯ / 四象限浮钮渐隐分别为 20 / 24px', () => {
+    for (const [want, width] of [['.sheet .row-menu', 20], ['.sheet .qrow .qops', 24]] as const) {
       const r = rulesOf('styles/v3.css').find(x => x.sel.includes(want) && x.decls['box-shadow'])
-      expect(Math.abs(parseFloat(r!.decls['box-shadow']!)), want).toBeGreaterThanOrEqual(22)
+      expect(Math.abs(parseFloat(r!.decls['box-shadow']!)), want).toBe(width)
     }
   })
   test('选中文字用令牌色，不是系统蓝', () => {
