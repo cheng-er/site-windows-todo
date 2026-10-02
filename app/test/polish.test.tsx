@@ -2,7 +2,7 @@
  * 编号对应交付说明里的打磨清单（G = 全局 / 公共，S = 单个界面）。
  * 层叠做法见 css-cascade.ts；布局、实际颜色和焦点圈是否被裁，另有实机截图与实机焦点检查。
  * 不依赖真实日期：用到日期的组件一律钉在 2026-09-29。 */
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,6 +13,7 @@ import { MydayIndex, AllIndex } from '../src/components/IndexPane'
 import { RemoteLogin } from '../src/components/RemoteLogin'
 import { SettingsView } from '../src/components/SettingsView'
 import { FilterPopover } from '../src/components/FilterPopover'
+import { PhotoImage } from '../src/components/PhotoImage'
 import { setToday } from '../src/lib/date'
 import { cs, injectAppCss } from './css-cascade'
 
@@ -601,21 +602,43 @@ describe('r1 还能更好 1 / 3 / 4', () => {
   test('⋯ 渐隐至少 22px，四象限浮钮仍为 24px', () => {
     for (const want of ['.sheet .row-menu', '.sheet .qrow .qops']) {
       const r = rulesOf('styles/v3.css').find(x => x.sel.includes(want) && x.decls['box-shadow'])
-      expect(Math.abs(parseFloat(r!.decls['box-shadow']!)), want).toBeGreaterThanOrEqual(22)
-      if (want.includes('qops')) expect(Math.abs(parseFloat(r!.decls['box-shadow']!))).toBe(24)
+      const fade = r!.decls['box-shadow']!.split(',').map(layer => layer.trim().split(/\s+/).map(parseFloat))
+        .find(([, , blur]) => blur! > 0)
+      expect(fade, want).toBeDefined()
+      expect(Math.abs(fade![0]!), want).toBeGreaterThanOrEqual(22)
+      if (want.includes('qops')) expect(Math.abs(fade![0]!)).toBe(24)
     }
   })
-  test('普通行的 ⋯ 出现时，小标避开按钮及渐隐范围，四象限不受影响', () => {
-    const rules = rulesOf('styles/v3.css')
-    const menu = rules.find(r => r.sel.includes('.sheet .row-menu') && r.decls['box-shadow'])!
-    const [offset, , blur, spread] = menu.decls['box-shadow']!.split(/\s+/).map(parseFloat)
-    const clearance = parseFloat(menu.decls['right']!) + parseFloat(menu.decls['width']!)
-      + Math.abs(offset!) + blur! + spread!
-    for (const state of ['hover', 'focus-within']) {
-      const sel = `.sheet .row:not(.qrow):${state} .row-meta`
-      const reserve = rules.find(r => r.sel.includes(sel))
-      expect(parseFloat(reserve?.decls['padding-right'] ?? '0'), sel).toBeGreaterThanOrEqual(clearance)
+  test.each([{}, { selected: true }, { checked: true }])('R1 hover / focus-within 不改变行尾小标盒子声明 %j', extra => {
+    const { container } = renderRow({ ...base, tags: ['施工'], dueAt: '2026-09-29' }, extra)
+    const row = container.querySelector('.row')!
+    const meta = container.querySelector('.row-meta')!
+    const properties = ['width', 'height', 'minWidth', 'maxWidth', 'flex', 'margin', 'marginLeft',
+      'marginRight', 'padding', 'paddingLeft', 'paddingRight', 'position', 'left', 'right', 'gap']
+    const box = () => Object.fromEntries(properties.map(prop => [prop, cs(meta)[prop]]))
+    const before = box()
+    // jsdom 不做悬停布局：仅把状态伪类映射成测试标记，仍匹配真实组件和完整 CSS 层叠。
+    const matches = meta.matches.bind(meta)
+    const spy = vi.spyOn(meta, 'matches').mockImplementation(selector =>
+      matches(selector.replace(/:hover\b/g, '.r1-hover').replace(/:focus-within\b/g, '.r1-focus-within')))
+    try {
+      for (const state of ['hover', 'focus-within']) {
+        row.classList.add(`r1-${state}`)
+        expect(box(), state).toEqual(before)
+        row.classList.remove(`r1-${state}`)
+      }
+    } finally {
+      spy.mockRestore()
     }
+  })
+  test('R2 照片加载中仍渲染 img 且透明度为 .35，完成后恢复', () => {
+    const { container } = render(<PhotoImage itemId="loading-test" refPath="2026-09-29/原图/loading-test/01.png" index={0} alt="合成照片" />)
+    const img = container.querySelector('img')!
+    expect(container.querySelector('.photo-loading')).not.toBeNull()
+    expect(Number(cs(img).opacity || 1)).toBe(.35)
+    fireEvent.load(img)
+    expect(container.querySelector('.photo-ready')).not.toBeNull()
+    expect(Number(cs(img).opacity || 1)).toBe(1)
   })
   test('选中文字用令牌色，不是系统蓝', () => {
     const r = rulesOf('styles/controls.css').find(x => x.sel.includes('::selection'))

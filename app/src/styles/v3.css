@@ -241,12 +241,10 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .sheet .row-check.pk svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.4; }
 .sheet .row-menu {
   position: absolute; right: 4px; top: 4px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--r-sm);
-  opacity: 0; color: var(--ink2); background: var(--hover); box-shadow: -24px 0 12px -4px var(--hover); transition: opacity var(--t-fast), background-color var(--t-fast), color var(--t-fast);
+  opacity: 0; color: var(--ink2); background: var(--hover); box-shadow: -12px 0 0 0 var(--hover), -24px 0 12px -4px var(--hover); transition: opacity var(--t-fast), background-color var(--t-fast), color var(--t-fast);
 }
 .sheet .row:hover .row-menu, .sheet .row:focus-within .row-menu { opacity: 1; }
-/* 普通行预留按钮及渐隐宽度，避免末尾小标只露出半个字。四象限仍由 qops 覆盖。 */
-.sheet .row:not(.qrow):hover .row-meta, .sheet .row:not(.qrow):focus-within .row-meta { padding-right: 64px; }
-.sheet .row[aria-selected="true"] .row-menu { background: var(--selbg); box-shadow: -24px 0 12px -4px var(--selbg); }
+.sheet .row[aria-selected="true"] .row-menu { background: var(--selbg); box-shadow: -12px 0 0 0 var(--selbg), -24px 0 12px -4px var(--selbg); }
 .sheet .row-menu:hover { color: var(--ink); background: color-mix(in srgb, var(--selbg) 70%, var(--dim)); }
 .sheet .row-thumbs { display: flex; gap: 4px; margin: 0 0 8px 26px; }
 .sheet .row-thumbs .thumb { width: 48px; height: 36px; border-radius: var(--r-xs); }
@@ -279,7 +277,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .sheet .row-date i { font-size: 11px; }
 .row-box:hover svg { opacity: 1; }
 .row-box:active { transform: scale(.9); }
-.sheet .row.checked .row-menu, .sheet .hit[aria-selected="true"] .row-menu { background: var(--selbg); box-shadow: -24px 0 12px -4px var(--selbg); }
+.sheet .row.checked .row-menu, .sheet .hit[aria-selected="true"] .row-menu { background: var(--selbg); box-shadow: -12px 0 0 0 var(--selbg), -24px 0 12px -4px var(--selbg); }
 .row-menu:active, .sheet .row-menu:active { background: color-mix(in srgb, var(--selbg) 55%, var(--dim)); }
 .sheet .newl input { min-width: 0; flex: 1; border: 0; background: transparent; }
 .find-search { scroll-margin: 8px; display: flex; align-items: center; gap: 8px; height: 38px; margin-top: 8px; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--fline); background: var(--field); color: var(--ink3); }

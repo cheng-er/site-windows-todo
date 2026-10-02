@@ -318,6 +318,7 @@ ul { list-style: none; }
   background: var(--bg-inset); color: var(--text-3);
 }
 .photo-image img { display: block; width: 100%; height: 100%; object-fit: cover; transition: opacity var(--t-fast); }
+.photo-loading img { opacity: .35; }
 /* opt M6（v4 ② 详情段）：字号 11.5 → 11、颜色改 --ink3、底改 --ph1；文案与重试逻辑在 PhotoImage.tsx */
 .photo-state {
   position: absolute; inset: 0; display: grid; place-items: center;
