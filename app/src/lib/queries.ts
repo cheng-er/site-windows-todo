@@ -280,7 +280,7 @@ export interface Actions {
   delay(id: string, args: DelayInput): void
   create(input: { type: Item['type']; text: string; dueAt?: string; myDayDate?: string },
          domain?: 'work' | 'daily'): void
-  batch(ids: string[], op: BatchOp, arg?: { status?: CanonicalStatus; priority?: Priority }): void
+  batch(ids: string[], op: BatchOp, arg?: { status?: CanonicalStatus; priority?: Priority }): Promise<number | null>
   saveFilter(input: { id?: string; name: string; filter: Filter }): void
   deleteFilter(id: string): void
   /* true=落库成功；false=失败（回滚与报错已在内部完成）。
@@ -430,21 +430,21 @@ export function useActions(
    * 不逐条发的两个原因：revision 会涨 N 次、广播 N 次；
    * 而且一条失败之后剩下的就不发了（try/catch 包着整个循环）。
    */
-  const batch = useCallback((ids: string[], op: BatchOp,
+  const batch = useCallback(async (ids: string[], op: BatchOp,
                              arg?: { status?: CanonicalStatus; priority?: Priority }) => {
-    void (async () => {
-      try {
-        const r = await client.mutate<{ done: string[]; failed: { id: string; code: string }[] }>(
-          'items.batch', { ids, op, ...arg })
-        // **失败要说清楚是几条**，只说「批量失败」等于让人自己去猜
-        const real = r.failed.filter(f => f.code !== 'NO_CHANGE')
-        if (real.length) toast(`${r.done.length} 条已处理，${real.length} 条没动（${real[0]!.code}）`)
-      } catch (e) {
-        toast(e instanceof ClientError ? e.message : '批量操作失败')
-      } finally {
-        void qc.invalidateQueries({ queryKey: ITEMS_KEY })
-      }
-    })()
+    try {
+      const r = await client.mutate<{ done: string[]; failed: { id: string; code: string }[] }>(
+        'items.batch', { ids, op, ...arg })
+      // **失败要说清楚是几条**，只说「批量失败」等于让人自己去猜
+      const real = r.failed.filter(f => f.code !== 'NO_CHANGE')
+      if (real.length) toast(`${r.done.length} 条已处理，${real.length} 条没动（${real[0]!.code}）`)
+      return r.done.length
+    } catch (e) {
+      toast(e instanceof ClientError ? e.message : '批量操作失败')
+      return null
+    } finally {
+      void qc.invalidateQueries({ queryKey: ITEMS_KEY })
+    }
   }, [client, qc, toast])
 
   const saveFilter = useCallback((input: { id?: string; name: string; filter: Filter }) => {

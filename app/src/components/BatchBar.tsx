@@ -42,6 +42,7 @@ export function BatchBar({
     setMenu({ kind, x: r.left, y: r.top, anchor: e.currentTarget })
   }
   const word = kinds.issue > 0 && kinds.task === 0 ? '闭环' : kinds.task > 0 && kinds.issue === 0 ? '完成' : '完成 / 闭环'
+  const noTasks = kinds.task + kinds.issue === 0
 
   /* 栏是 position:fixed，水平位置对准纸页中线；左右两边都不许出主区的可见范围
    * （左不压进索引栏，右不越过窗口/滚动条，返工 r2 · F1）。
@@ -96,20 +97,20 @@ export function BatchBar({
       style={left === null ? undefined : { left }}>
       <b className="batch-count num">已选 {count} 条</b>
 
-      <button type="button" onClick={onMyDay} disabled={kinds.task + kinds.issue === 0} aria-label="加到今天" title="加到今天"><Icon name="sun" size="s" /><span className="lb">加到今天</span></button>
+      <button type="button" onClick={onMyDay} disabled={noTasks} aria-label="加到今天" title="加到今天"><Icon name="sun" size="s" /><span className="lb">加到今天</span></button>
 
       <span className="bbar-split">
-        <button type="button" onClick={() => onStatus(allDone ? 'OPEN' : 'DONE')}
+        <button type="button" disabled={noTasks} onClick={() => onStatus(allDone ? 'OPEN' : 'DONE')}
           aria-label={allDone ? `撤销${word}` : word} title={allDone ? `撤销${word}` : word}>
           <Icon name="check" size="s" /><span className="lb">{allDone ? `撤销${word}` : word}</span>
         </button>
-        <button type="button" className="caret" aria-label="改状态" aria-haspopup="menu" title="改状态"
+        <button type="button" disabled={noTasks} className="caret" aria-label="改状态" aria-haspopup="menu" title="改状态"
           aria-expanded={menu?.kind === 'status'} onClick={openMenu('status')}>
           <Icon name="chevD" size="xs" />
         </button>
       </span>
 
-      <button type="button" aria-haspopup="menu" aria-expanded={menu?.kind === 'priority'} onClick={openMenu('priority')}
+      <button type="button" disabled={noTasks} aria-haspopup="menu" aria-expanded={menu?.kind === 'priority'} onClick={openMenu('priority')}
         aria-label="优先级" title="优先级">
         <Icon name="flag" size="s" /><span className="lb">优先级</span><Icon name="chevD" size="xs" />
       </button>
@@ -137,7 +138,7 @@ export function BatchBar({
         <Icon name="x" size="s" />
       </button>
 
-      {menu && (
+      {menu && !noTasks && (
         <ItemMenu x={menu.x} y={menu.y} anchor={menu.anchor} above onClose={() => setMenu(null)}
           title={menu.kind === 'priority' ? '优先级' : '状态'}
           actions={menu.kind === 'priority' ? [

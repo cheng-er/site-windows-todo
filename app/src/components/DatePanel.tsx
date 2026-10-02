@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { addDays, dayLabel, md, parse, today, toKey, dateName } from '../lib/date'
 import { changeClock, changePlan, dateDraft, normalizeTime, reminderClock, reminderException, reminderParts, type DateDraft, type DateValues } from '../lib/date-model'
 import { isComposing } from '../lib/ime'
+import { parseReminderInstant } from '@core/domain/date.ts'
 import { Icon } from './icons'
 
 const WEEK = ['一', '二', '三', '四', '五', '六', '日']
@@ -75,18 +76,19 @@ export function MonthGrid({ value, planDate, dueAt, min, onPick, onEnter, autoFo
 }
 
 const CLOCKS = [null, '09:00', '14:00', 'custom'] as const
-export function DatePanel({ item, initialMode = 'plan', readonlyDue = false, confirmLabel = '完成', onCommit, onCancel, commitRef, onDraftChange }: {
+export function DatePanel({ item, initialDraft, initialMode = 'plan', readonlyDue = false, confirmLabel = '完成', onCommit, onCancel, commitRef, onDraftChange }: {
   item: DateValues; initialMode?: 'plan' | 'due'; readonlyDue?: boolean; confirmLabel?: string
+  initialDraft?: DateDraft
   onCommit(draft: DateDraft, original: DateValues): Promise<boolean> | boolean | void; onCancel(): void
   commitRef?: React.MutableRefObject<(() => void) | null>
   onDraftChange?(draft: DateDraft): void
 }) {
   const original = useRef({ ...item })
-  const [draft, setDraft] = useState(() => dateDraft(item))
+  const [draft, setDraft] = useState(() => initialDraft ?? dateDraft(item))
   const [mode, setMode] = useState(initialMode)
   const [showDue, setShowDue] = useState(!!item.dueAt || initialMode === 'due')
-  const [custom, setCustom] = useState(() => !!item.remindAt && !['09:00', '14:00'].includes(reminderClock(item.remindAt)) && !reminderException(dateDraft(item)))
-  const [time, setTime] = useState(() => reminderClock(item.remindAt) || '18:30')
+  // 仅保留正在输入的原文；提醒选项和已保存钟点从草稿推导。
+  const [timeInput, setTimeInput] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
   const inFlight = useRef(false)
@@ -97,15 +99,22 @@ export function DatePanel({ item, initialMode = 'plan', readonlyDue = false, con
   const exception = reminderException(draft)
   const p = reminderParts(draft.remindAt)
   const conflict = !!draft.dueAt && !!draft.planDate && draft.dueAt < draft.planDate
+  const time = timeInput ?? (reminderClock(draft.remindAt) || '18:30')
   const normalized = normalizeTime(time)
-  const past = !!draft.planDate && !!normalized && Date.parse(`${draft.planDate}T${normalized}:00+08:00`) <= now
-  const invalid = custom && (!normalized || past)
-  const update = (value: DateDraft) => { setDraft(value); onDraftChange?.(value); setFailed(false) }
+  const finalDraft = (next: DateDraft) => timeInput !== null && next.planDate && next.remindAt && !reminderException(next) && normalized
+    ? changeClock(next, normalized) : next
+  const invalidTime = (next: DateDraft) => timeInput !== null && !!next.planDate && !!next.remindAt && !reminderException(next) && !normalized
+  const expiredReminder = (next: DateDraft, at: number) => {
+    const instant = next.remindAt ? parseReminderInstant(next.remindAt) : null
+    return instant !== null && instant <= at
+  }
+  const past = expiredReminder(finalDraft(draft), now)
+  const invalid = invalidTime(draft) || past
+  const update = (value: DateDraft) => { setDraft(value); setTimeInput(null); onDraftChange?.(value); setFailed(false) }
   const apply = async (next = draft) => {
-    const proposedTime = normalizeTime(time)
-    const proposedInvalid = custom && !!next.planDate && (!proposedTime || Date.parse(`${next.planDate}T${proposedTime}:00+08:00`) <= Date.now())
-    if (inFlight.current || proposedInvalid) return
-    const final = custom && next.planDate && normalized ? changeClock(next, normalized) : next
+    const final = finalDraft(next)
+    const at = Date.now()
+    if (inFlight.current || invalidTime(next) || expiredReminder(final, at)) { setNow(at); return }
     inFlight.current = true; setSaving(true)
     try { const ok = await onCommit(final, original.current); if (ok === false) setFailed(true) }
     catch { setFailed(true) }
@@ -123,7 +132,9 @@ export function DatePanel({ item, initialMode = 'plan', readonlyDue = false, con
     return () => document.removeEventListener('pointerdown', outside)
   })
   const pick = (d: string | null) => mode === 'plan' ? changePlan(draft, d) : { ...draft, dueAt: d }
-  const clock = custom ? 'custom' : exception ? 'exception' : draft.remindAt ? reminderClock(draft.remindAt) : null
+  const draftClock = reminderClock(draft.remindAt)
+  const clock = exception ? 'exception' : !draft.remindAt ? null : timeInput !== null || !['09:00', '14:00'].includes(draftClock) ? 'custom' : draftClock
+  const custom = clock === 'custom'
   const [radioFocus, setRadioFocus] = useState(0)
   const radioStop = typeof clock === 'string' && ['09:00', '14:00'].includes(clock) && draft.planDate
     && Date.parse(`${draft.planDate}T${clock}:00+08:00`) <= now ? 0
@@ -131,9 +142,12 @@ export function DatePanel({ item, initialMode = 'plan', readonlyDue = false, con
   const selectClock = (index: number) => {
     const value = CLOCKS[index]
     setRadioFocus(index)
-    setCustom(value === 'custom')
     if (value !== 'custom') update(changeClock(draft, value))
-    else if (normalized) update(changeClock(draft, normalized))
+    else {
+      const nextTime = custom ? time : '18:30'
+      update(changeClock(draft, normalizeTime(nextTime)))
+      setTimeInput(nextTime)
+    }
   }
   const remTitle = p ? `${dayLabel(p.date)} ${p.hour}:${String(p.minute).padStart(2, '0')}` : draft.remindAt
   return <div ref={root} className="datepick" role="dialog" aria-label={mode === 'plan' ? '哪天做' : '截止日'} aria-busy={saving}
@@ -178,7 +192,7 @@ export function DatePanel({ item, initialMode = 'plan', readonlyDue = false, con
       {!draft.planDate && !exception && <div className="dp-hint" id={hintId}>先选哪天做，提醒就在那天响</div>}
       {custom && draft.planDate && <div className="dp-time"><label htmlFor={`${hintId}-time`}>钟点</label>
         <input id={`${hintId}-time`} className={`ti${invalid ? ' invalid' : ''}`} aria-label="提醒钟点，24 小时制" aria-invalid={invalid} value={time}
-          onChange={e => setTime(e.target.value)} onBlur={() => { if (normalized) { setTime(normalized); update(changeClock(draft, normalized)) } }} />
+          onChange={e => setTimeInput(e.target.value)} onBlur={() => { if (normalized) update(changeClock(draft, normalized)) }} />
         <span className="dp-hint">回车完成</span>
       </div>}
       {invalid && <div role="status" className="dp-hint red">{past ? '这个钟点已经过了' : '请输入合法钟点'}</div>}

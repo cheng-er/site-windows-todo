@@ -6,7 +6,8 @@ import './styles/views.css'
 import './styles/shapes.css'
 import './styles/v3.css'
 import './styles/date-panel.css'
-import { writeDateDraft, type DateDraft, type DateValues } from './lib/date-model'
+import { writeDateDraft, type DateDraft } from './lib/date-model'
+import { daySummaryParts } from './lib/day-summary'
 
 import type { CanonicalStatus, Item } from './types'
 import { closable } from './types'
@@ -425,27 +426,23 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     const { hour } = businessDateTimeParts(Date.now())
     const hello = hour < 11 ? '早上好' : hour < 13 ? '中午好' : hour < 18 ? '下午好' : '晚上好'
     const open = mydayTodo
-    if (open.length === 0) return `${hello}。今天的事都做完了。`
     const k = open.filter(it => it.dueAt === t).length
     const overdue = open.filter(it => it.dueAt && it.dueAt < t).length
     const nowMs = Date.now()
-    let next: { at: number; text: string } | null = null
+    let next: number | null = null
     for (const it of domItems) {
       /* 「下一条提醒」只算没做完的——已完成事项留着的提醒实际不会再响（终验 D3） */
       if (!it.remindAt || it.status === 'DONE' || !closable(it.type)) continue
       const inst = parseReminderInstant(it.remindAt)
       if (inst === null || inst <= nowMs || businessDateTimeParts(inst).date !== t) continue
-      if (!next || inst < next.at) next = { at: inst, text: it.text }
+      if (next === null || inst < next) next = inst
     }
-    const tail = next
-      ? `；${(() => {
-          const p = businessDateTimeParts(next!.at)
-          const hhmm = `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`
-          const txt = next!.text.length > 14 ? `${next!.text.slice(0, 14)}…` : next!.text
-          return `${hhmm} 要 ${txt}`
-        })()}`
-      : ''
-    return <>{hello}。还剩 {open.length} 件{(k > 0 || overdue > 0) && <>，<em>{[k > 0 ? `${k} 件今天截止` : '', overdue > 0 ? `${overdue} 件已逾期` : ''].filter(Boolean).join('、')}</em></>}{tail}。</>
+    const p = next === null ? null : businessDateTimeParts(next)
+    const summary = daySummaryParts(k, overdue, p ? [`${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`] : [])
+    if (open.length === 0) return `${hello}。今天的事都做完了。${summary.text}。`
+    return <>{hello}。还剩 {open.length} 件，{summary.deadlines ? <em>{summary.deadlines}</em> : null}
+      {summary.reminders && <>{summary.deadlines ? '；' : ''}{summary.reminders}</>}
+      {!summary.deadlines && !summary.reminders && summary.text}。</>
   }, [domItems, myDay, todayOverride, mydayTodo])
 
   /* 归属切换上的小字：该归属今天还剩几件没做（只有我的一天页显示） */
@@ -687,13 +684,16 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     }
     return true
   }, [items, handlePlanDate])
-  const commitDates = useCallback((item: Item, draft: DateDraft, original: DateValues = item) => writeDateDraft(original, draft, {
-    plan: date => requestPlanDate([item.id], date),
-    reminder: remindAt => (item.remindAt && Date.parse(item.remindAt)) === (remindAt && Date.parse(remindAt))
-      ? Promise.resolve(true) : actRef.current.patch(item.id, { remindAt }, '修改提醒'),
-    due: dueAt => (item.dueAt ?? null) === dueAt ? Promise.resolve(true) : actRef.current.patch(item.id, { dueAt }, '修改截止'),
-    delay: newDue => setDelayQueue(q => [...q, { id: item.id, newDue }]),
-  }), [requestPlanDate])
+  const commitDates = useCallback((item: Item, draft: DateDraft) => {
+    // 上一次可能只成功写了一部分；每次提交都从当前已保存状态计算差异。
+    const saved = items.find(it => it.id === item.id) ?? item
+    return writeDateDraft(saved, draft, {
+      plan: date => requestPlanDate([item.id], date),
+      reminder: remindAt => actRef.current.patch(item.id, { remindAt }, '修改提醒'),
+      due: dueAt => actRef.current.patch(item.id, { dueAt }, '修改截止'),
+      delay: newDue => setDelayQueue(q => [...q, { id: item.id, newDue }]),
+    })
+  }, [items, requestPlanDate])
   const planCommitRef = useRef<(() => void) | null>(null)
   const handleQuadPlan = useCallback((id: string, date: string | null) => {
     requestPlanDate([id], date)
@@ -923,11 +923,18 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           run: () => act.setStatus([it.id], 'FOLLOW_UP') })
       }
       /* 按正在看的日子安排，只有改截止才算延期。 */
-      const menuDay = page === 'myday' ? myDay : todayOverride
+      const menuDay = page === 'myday' && mydayView === 'list' ? myDay : todayOverride
       const dayWord = menuDay === todayOverride ? '今天' : '这天'
       acts.push({ key: 'myday', label: `${isInMyDay(it, menuDay) ? '移出' : '加到'}${dayWord}`,
         disabled: pending, disabledHint: pendingHint,
-        run: () => requestPlanDate([it.id], isInMyDay(it, menuDay) ? null : menuDay) })
+        run: async () => {
+          const removing = isInMyDay(it, menuDay)
+          if (await requestPlanDate([it.id], removing ? null : menuDay) && removing
+            && it.dueAt && it.dueAt <= todayOverride
+            && inDayTodo({ ...it, myDayDate: undefined }, menuDay, todayOverride)) {
+            toast('已移出；截止已到，仍会列在要做里')
+          }
+        } })
       /* 「改日」弹的是和详情「安排日」同一个 DatePanel。
        * 菜单本体先关（ItemMenu 的 run 在 onClose 之后），弹层另存 planPick。 */
       acts.push({ key: 'plan', label: '改日…',
@@ -948,7 +955,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     // act 每次 render 都变，但动作只在菜单打开的那一瞬间被点——
     // 用最新 act 闭包构建即可；菜单随 state 变化自然重建。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [menu, items, pendingIds, page, myDay, todayOverride, requestPlanDate])
+  }, [menu, items, pendingIds, page, mydayView, myDay, todayOverride, requestPlanDate, toast])
 
   const menuTitle = menu
     ? (items.find(i => i.id === menu.ids[0])?.text ?? '').slice(0, 40)
@@ -987,6 +994,13 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     .map(d => ({ atMs: d.atMs, rec: delayOf(d.content) }))
     .filter((d): d is { atMs: number; rec: DelayRecord } => d.rec !== null)
     .sort((a, b) => b.atMs - a.atMs), [delays, selectedId])
+
+  const batchTasks = async (op: 'status' | 'priority', arg: { status?: CanonicalStatus; priority?: 'high' | 'normal' }) => {
+    const ids = checkedList.filter(id => items.some(it => it.id === id && closable(it.type)))
+    if (!ids.length) return
+    const count = await act.batch(ids, op, arg)
+    if (count !== null && ids.length < checkedList.length) toast(`已处理 ${count} 条，记录不参与`)
+  }
 
   const mydayHeader = <MydayHeader view={mydayView} day={myDay} isToday={myDay === todayOverride} count={quadItems.length}
     onView={v => { if (v !== mydayView) { setMydayView(v); clearInteraction() } }} onBackToday={() => setMyDaySel(null)} />
@@ -1097,8 +1111,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onCheckAll={handleCheckAll}
         onOpenPhoto={handleOpenPhoto}
         onMenu={openItemMenu}
-        onBatchStatus={(s: CanonicalStatus) => act.batch(checkedList, 'status', { status: s })}
-        onBatchPriority={p => act.batch(checkedList, 'priority', { priority: p ?? 'normal' })}
+        onBatchStatus={s => batchTasks('status', { status: s })}
+        onBatchPriority={p => batchTasks('priority', { priority: p ?? 'normal' })}
         // **set 不是 toggle**：按钮叫「加到今天」，用 toggle 会把已经在里面的踢出去。
         // 批量只改哪天做，不动截止。
         onBatchMyDay={async () => {
@@ -1132,7 +1146,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           onStatus={s => act.setStatus([selected.id], s)}
           onPlanDate={d => requestPlanDate([selected.id], d)}
           onDateEditing={setDateEditorId}
-          onDateCommit={(draft, original) => commitDates(selected, draft, original)}
+          onDateCommit={draft => commitDates(selected, draft)}
           onDomain={d => act.setDomain([selected.id], d)}
           /* 截止日往后改/清空 → 延期弹窗（§3.5 due 支路） */
           onDelay={newDue => setDelayQueue(q => [...q, { id: selected.id, newDue }])}
@@ -1186,7 +1200,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         <Popover anchor={new DOMRect(planPick.at.x, planPick.at.y, 0, 0)} width={288} className="dp-pop"
           onClose={() => setPlanPick(null)} onOutside={() => planCommitRef.current?.()}>
           <DatePanel item={planPickItem} commitRef={planCommitRef} onCancel={() => setPlanPick(null)}
-            onCommit={async (draft, original) => { const ok = await commitDates(planPickItem, draft, original); if (ok) setPlanPick(null); return ok }} />
+            onCommit={async draft => { const ok = await commitDates(planPickItem, draft); if (ok) setPlanPick(null); return ok }} />
         </Popover>
       )}
 

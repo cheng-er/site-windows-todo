@@ -488,7 +488,8 @@ export function ListPane({
 
   const checkedCount = checkedIds.size
   const checkedItems = mydayRows.filter(i => checkedIds.has(i.id))
-  const allDone = checkedCount > 0 && checkedItems.every(i => i.status === 'DONE')
+  const checkedTasks = checkedItems.filter(i => closable(i.type))
+  const allDone = checkedTasks.length > 0 && checkedTasks.every(i => i.status === 'DONE')
   const checkedKinds = {
     task: checkedItems.filter(i => i.type === 'WORK_TASK').length,
     issue: checkedItems.filter(i => i.type === 'SITE_ISSUE').length,

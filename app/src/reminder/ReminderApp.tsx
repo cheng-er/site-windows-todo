@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@core/client.ts'
 import type { MissedReminder, MorningSummary, ReminderCardView } from '@core/reminder-card.ts'
-import { addDays, businessDateTimeParts, todayKey } from '@core/domain/date.ts'
+import { addDays, businessDateTimeParts, parseReminderInstant, todayKey } from '@core/domain/date.ts'
 import { md, today } from '../lib/date'
 import {
   createIpcTransport, hasBridge, onReminderCard, onReminderTheme, reportReminderHeight,
@@ -28,6 +28,8 @@ import { Icon } from '../components/icons'
 import { closable, TYPE_LABEL } from '../types'
 import { DatePanel } from '../components/pickers'
 import { doneWord } from '../lib/item'
+import { changePlan, dateDraft, reminderParts, type DateDraft } from '../lib/date-model'
+import { daySummaryParts } from '../lib/day-summary'
 
 /** 窗口四周的透明出血——与 main reminder-service 的 CARD_BLEED / reminder.css 的 body margin 同步改 */
 const BLEED = 12
@@ -227,6 +229,7 @@ function DueCard({ view, act, focused, guarded, moving, setMoving, cancelMove, m
 }) {
   const it = view.item
   const t = today()
+  const [moveDraft, setMoveDraft] = useState<DateDraft>()
 
   const chips: React.ReactNode[] = [
     <span key="dom" className="c">{DOMAIN_TEXT[it.domain]}</span>,
@@ -258,11 +261,19 @@ function DueCard({ view, act, focused, guarded, moving, setMoving, cancelMove, m
           </button>
         )}
         <button className="b lg" disabled={guarded} onClick={() => act('snooze', { option: 0 })}>稍后再提醒</button>
-        <button ref={moveButton} className="b lg" disabled={guarded} onClick={() => setMoving(!moving)} aria-expanded={moving}><Icon name="cal" size="s" />改日…</button>
+        <button ref={moveButton} className="b lg" disabled={guarded} onClick={() => {
+          const original = dateDraft({ myDayDate: it.planDate, remindAt: it.remindAt, dueAt: it.dueAt })
+          const instant = parseReminderInstant(it.remindAt)
+          setMoveDraft(it.planDate === t && reminderParts(it.remindAt)?.date === t && instant !== null && instant <= Date.now()
+            ? changePlan(original, addDays(t, 1)) : original)
+          setMoving(!moving)
+        }} aria-expanded={moving}><Icon name="cal" size="s" />改日…</button>
         <button className="b ghost lg" disabled={guarded} onClick={() => act('ack')}>知道了</button>
       </div>
       {moving && <div className="rc-move"><h4>改到哪天（提醒跟着走，钟点可改）</h4>
-        <fieldset disabled={guarded} className="dp-fields"><DatePanel item={{ myDayDate: it.planDate, remindAt: it.remindAt, dueAt: it.dueAt }} readonlyDue confirmLabel="确定改日"
+        <fieldset disabled={guarded} className="dp-fields"><DatePanel item={{ myDayDate: it.planDate, remindAt: it.remindAt, dueAt: it.dueAt }}
+          initialDraft={moveDraft}
+          readonlyDue confirmLabel="确定改日"
           onCancel={cancelMove} onCommit={draft => act('reschedule', { id: it.itemId, planDate: draft.planDate, remindAt: draft.remindAt })} /></fieldset>
       </div>}
       {!moving && view.snooze.length > 0 && (
@@ -343,29 +354,19 @@ function MorningCard({ view, act, focused, guarded }: {
   view: Extract<ReminderCardView, { kind: 'morning' }>; act: Act; focused: boolean; guarded: boolean
 }) {
   const s: MorningSummary = view.summary
-  const t = today()
-  const yesterday = addDays(t, -1)
-
-  const noteParts: string[] = []
-  if (s.dueTodayCount > 0) noteParts.push(`${s.dueTodayCount} 件今天截止`)
-  if (s.remindTimes.length > 0) noteParts.push(`${s.remindTimes.join('、')} 有提醒`)
+  const note = daySummaryParts(s.dueTodayCount, s.overdueCount, s.remindTimes)
 
   return (
     <>
       <Head icon="sun" text={`早上汇总 · ${view.morningAt}`} onClose={() => act('ack')} guarded={guarded} />
       <h3 className="big">早上好，今天 {s.todayCount} 件事</h3>
-      <p className="mnote">{noteParts.length ? `${noteParts.join('；')}。` : '今天没有截止、也没有设提醒的事。'}</p>
+      <p className="mnote">{note.text}。</p>
       {s.carried.length > 0 && (
         <div className="rsec">
           <h5><Icon name="hist" size="xs" />之前没做完 · {s.carried.length}</h5>
           {s.carried.slice(0, 8).map(c => (
             <div className="nrow" key={c.itemId}>
               <span className="bx" /><span className="tx">{c.text}</span><span className="grow" />
-              {c.dueAt !== null && c.dueAt < t && (
-                <span className="c red">
-                  {c.dueAt === yesterday ? '昨天截止' : `${md(c.dueAt, t)} 截止`}
-                </span>
-              )}
             </div>
           ))}
           {s.carried.length > 8 && (

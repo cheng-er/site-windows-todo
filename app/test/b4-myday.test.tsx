@@ -223,7 +223,7 @@ describe('我的一天页', () => {
     const hm = b.hour >= 23 ? { h: 23, m: 59 } : { h: b.hour + 1, m: b.minute }
     await transport.send('items.patch', { id: it.id, remindAt: businessReminderInstant(today(), hm.h, hm.m) })
     await waitFor(() => expect(document.querySelector('.lede')!.textContent)
-      .toMatch(new RegExp(`${String(hm.h).padStart(2, '0')}:${String(hm.m).padStart(2, '0')} 要 给监理回电话`)))
+      .toMatch(new RegExp(`${String(hm.h).padStart(2, '0')}:${String(hm.m).padStart(2, '0')} 有提醒`)))
   })
 
   /* 返工 r2-D3（终验复现）：已完成事项保留的今天提醒，不抢「下一条提醒」。 */
@@ -239,7 +239,8 @@ describe('我的一天页', () => {
     await transport.send('items.patch', { id: open.id, remindAt: businessReminderInstant(today(), 23, 59) })
     await waitFor(() => {
       const t = document.querySelector('.lede')!.textContent!
-      expect(t).toContain('23:59 要 给监理回电话')
+      expect(t).toContain('23:59 有提醒')
+      expect(t).not.toContain('23:58 有提醒')
       expect(t).not.toContain('三层回弹报告')
     })
 

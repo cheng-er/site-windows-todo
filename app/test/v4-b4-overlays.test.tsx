@@ -10,7 +10,7 @@ import { ConfirmDialog, Popover } from '../src/components/Popover'
 import { cs, cssSource, declared, injectAppCss } from './css-cascade'
 
 const noop = () => {}
-const batchProps = { count: 2, allDone: false, onStatus: noop, onPriority: noop,
+const batchProps = { count: 2, allDone: false, kinds: { task: 2, issue: 0 }, onStatus: noop, onPriority: noop,
   onMyDay: noop, onDelete: noop, onClear: noop, onSaveTemplate: noop }
 let removeCss: () => void
 beforeEach(() => { removeCss = injectAppCss() })

@@ -11,6 +11,7 @@ import { morningSummary } from '@core/reminders.ts'
 import type { Item } from '@core/types.ts'
 import App from '../src/App'
 import CaptureApp from '../src/capture/CaptureApp'
+import ReminderApp from '../src/reminder/ReminderApp'
 import { SettingsDialog } from '../src/components/SettingsDialog'
 import { setToday } from '../src/lib/date'
 import { checkupDismissed, checkupHiddenToday, resetCheckupMemory } from '../src/lib/quad'
@@ -40,6 +41,7 @@ function makeHarness() {
 let h: ReturnType<typeof makeHarness>
 let prefs: UiPrefs
 let calls: { method: string; params: unknown }[]
+let failNextField: 'remindAt' | 'dueAt' | null
 const flush = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(0) }) }
 beforeEach(() => {
   clients.forEach(client => client.clear())
@@ -47,10 +49,14 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
   Element.prototype.scrollIntoView = () => {}
   h = makeHarness()
-  prefs = { page: 'myday', domain: 'all', theme: 'light' }; calls = []
+  prefs = { page: 'myday', domain: 'all', theme: 'light' }; calls = []; failNextField = null
   window.api = {
     request: async (method, params) => {
       calls.push({ method, params })
+      if (method === 'items.patch' && failNextField && Object.hasOwn(params as object, failNextField)) {
+        failNextField = null
+        return { ok: false, code: 'ERR', message: '测试注入写入失败' }
+      }
       if (method === 'app.startupStatus') return { ok: true, value: { ok: true, code: 'READY', dbPath: '', reportPath: '' } }
       if (method === 'app.getUiState') return { ok: true, value: { prefs: structuredClone(prefs), warning: null } }
       if (method === 'app.setUiState') { prefs = { ...prefs, ...structuredClone(params as UiPrefs) }; return { ok: true, value: prefs } }
@@ -72,7 +78,7 @@ function seed(text: string, patch: Partial<Item> = {}): string {
   const id = result.item.id
   if (patch.domain === 'daily') h.svc.setDomain(id, 'daily')
   if (patch.myDayDate) h.svc.setPlanDate(id, patch.myDayDate)
-  const fields = Object.fromEntries(['dueAt', 'tags', 'note'].filter(key => key in patch).map(key => [key, patch[key as keyof Item]]))
+  const fields = Object.fromEntries(['dueAt', 'remindAt', 'tags', 'note'].filter(key => key in patch).map(key => [key, patch[key as keyof Item]]))
   if (Object.keys(fields).length) h.svc.patch(id, fields)
   if (patch.status) h.svc.setStatus(id, patch.status)
   return id
@@ -242,4 +248,150 @@ test('12 不用和整栏隐藏写入本机偏好；重挂恢复，当天之外�
   expect(checkupHiddenToday(DAY)).toBe(true); expect(checkupHiddenToday('2026-10-03')).toBe(false)
   expect(screen.queryByRole('button', { name: /看体检/ })).toBeNull()
   expect(h.svc.get(id).myDayDate).toBeUndefined(); expect(h.svc.get(id).dueAt).toBe('2026-10-01')
+})
+
+test.each(['原日', '第三日', '取消提醒', '截止失败'])('A-I2 部分保存失败后%s重试，实际 SQLite 字段与草稿一致', async retry => {
+  const id = seed('日期重试', { myDayDate: '2026-10-03', remindAt: '2026-10-03T09:00:00+08:00', dueAt: '2026-10-09' })
+  prefs.page = 'all'; prefs.view = 'all'; await mount(); menu(id)
+  fireEvent.click(screen.getByRole('menuitem', { name: '改日…' })); await flush()
+  const pick = (day: string) => fireEvent.click(document.querySelector(`[data-day="${day}"]`)!)
+  pick('2026-10-04'); fireEvent.click(screen.getByRole('radio', { name: '14:00' }))
+  if (retry === '截止失败') {
+    fireEvent.click(within(screen.getByRole('dialog', { name: '哪天做' })).getByRole('button', { name: /^截止10\/9/ })); pick('2026-10-08')
+  }
+  failNextField = retry === '截止失败' ? 'dueAt' : 'remindAt'
+  fireEvent.click(screen.getByRole('button', { name: '完成', exact: true })); await flush()
+  expect(screen.getByRole('alert')).toHaveTextContent('保存失败，草稿保留')
+  expect(h.svc.get(id).myDayDate).toBe('2026-10-04')
+  expect(Date.parse(h.svc.get(id).remindAt!)).toBe(Date.parse(`2026-10-04T${retry === '截止失败' ? '14:00' : '09:00'}:00+08:00`))
+  if (retry === '截止失败') fireEvent.click(screen.getByRole('button', { name: /^哪天做10\/4/ }))
+  pick(retry === '第三日' ? '2026-10-05' : '2026-10-03')
+  if (retry === '取消提醒') fireEvent.click(screen.getByRole('radio', { name: '不提醒' }))
+  fireEvent.click(screen.getByRole('button', { name: '完成', exact: true })); await flush()
+  expect(screen.queryByRole('dialog', { name: '哪天做' })).toBeNull()
+  expect(h.svc.get(id).myDayDate).toBe(retry === '第三日' ? '2026-10-05' : '2026-10-03')
+  expect(h.svc.get(id).dueAt).toBe(retry === '截止失败' ? '2026-10-08' : '2026-10-09')
+  expect(h.svc.get(id).remindAt ? Date.parse(h.svc.get(id).remindAt!) : null).toBe(retry === '取消提醒' ? null : Date.parse(`${retry === '第三日' ? '2026-10-05' : '2026-10-03'}T14:00:00+08:00`))
+})
+
+test('A-I2 反例：未失败时截止延期取消仅放弃截止，计划和提醒已经保存', async () => {
+  const id = seed('延期取消', { myDayDate: '2026-10-03', remindAt: '2026-10-03T09:00:00+08:00', dueAt: '2026-10-09' })
+  prefs.page = 'all'; prefs.view = 'all'; await mount(); menu(id)
+  fireEvent.click(screen.getByRole('menuitem', { name: '改日…' })); await flush()
+  fireEvent.click(document.querySelector('[data-day="2026-10-04"]')!); fireEvent.click(screen.getByRole('radio', { name: '14:00' }))
+  fireEvent.click(within(screen.getByRole('dialog', { name: '哪天做' })).getByRole('button', { name: /^截止10\/9/ })); fireEvent.click(document.querySelector('[data-day="2026-10-10"]')!)
+  fireEvent.click(screen.getByRole('button', { name: '完成', exact: true })); await flush()
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '取消' })); await flush()
+  expect(h.svc.get(id).myDayDate).toBe('2026-10-04'); expect(h.svc.get(id).dueAt).toBe('2026-10-09')
+  expect(Date.parse(h.svc.get(id).remindAt!)).toBe(Date.parse('2026-10-04T14:00:00+08:00'))
+})
+
+test('A-I3 / F-G2 全记录时闭环、状态、优先级禁用，删除和模板保留', async () => {
+  const note = seed('记录', { type: 'WORK_NOTE' }); prefs.page = 'all'; prefs.view = 'all'; await mount()
+  fireEvent.click(row(note), { ctrlKey: true }); await flush()
+  const bar = within(screen.getByRole('toolbar', { name: '批量操作' }))
+  for (const name of ['完成 / 闭环', '改状态', '优先级']) {
+    expect(bar.getByRole('button', { name })).toBeDisabled(); fireEvent.click(bar.getByRole('button', { name }))
+  }
+  await flush(); expect(calls.filter(c => c.method === 'items.batch')).toEqual([])
+  expect(h.svc.get(note).priority).toBe('normal'); expect(h.svc.get(note).status).toBe('OPEN')
+  expect(bar.getByRole('button', { name: '删除' })).toBeEnabled(); expect(bar.getByRole('button', { name: '存为模板' })).toBeEnabled()
+})
+
+test.each(['完成', '状态', '优先级'])('A-I3 / F-G2 混选%s只发送待办和问题 ID，真实记录字段不改', async operation => {
+  const note = seed('记录', { type: 'WORK_NOTE' }), task = seed('待办'), issue = seed('问题', { type: 'SITE_ISSUE' })
+  prefs.page = 'all'; prefs.view = 'all'; await mount()
+  fireEvent.click(row(note), { ctrlKey: true }); fireEvent.click(row(task)); fireEvent.click(row(issue)); await flush()
+  const bar = within(screen.getByRole('toolbar', { name: '批量操作' }))
+  if (operation === '完成') fireEvent.click(bar.getByRole('button', { name: '完成 / 闭环' }))
+  else {
+    fireEvent.click(bar.getByRole('button', { name: operation === '状态' ? '改状态' : '优先级' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: operation === '状态' ? '改成跟进中' : '高', exact: true }))
+  }
+  await flush()
+  expect((calls.find(c => c.method === 'items.batch')!.params as { ids: string[] }).ids.toSorted()).toEqual([task, issue].toSorted())
+  expect(h.svc.get(note).priority).toBe('normal'); expect(h.svc.get(note).status).toBe('OPEN')
+  for (const id of [task, issue]) {
+    expect(operation === '优先级' ? h.svc.get(id).priority : h.svc.get(id).status).toBe(operation === '优先级' ? 'high' : operation === '状态' ? 'FOLLOW_UP' : 'DONE')
+  }
+  expect(document.querySelector('.toast-stack')).toHaveTextContent('已处理 2 条，记录不参与')
+})
+
+test('A-I3 反例：已完成待办混选记录，按钮仍撤销完成，记录保持原状态', async () => {
+  const note = seed('记录', { type: 'WORK_NOTE' }), task = seed('已完成待办', { status: 'DONE' })
+  prefs.page = 'all'; prefs.view = 'all'; await mount()
+  fireEvent.click(row(note), { ctrlKey: true }); fireEvent.click(row(task)); await flush()
+  fireEvent.click(within(screen.getByRole('toolbar', { name: '批量操作' })).getByRole('button', { name: '撤销完成' })); await flush()
+  expect(h.svc.get(task).status).toBe('OPEN'); expect(h.svc.get(note).status).toBe('OPEN')
+})
+
+test.each([1, 3])('A-G4 看 10/%i 后切四象限，右键按今天，切回保留所看日', async viewed => {
+  const id = seed('四象限右键', { myDayDate: `2026-10-0${viewed}` })
+  await mount(); await day(viewed)
+  fireEvent.click(screen.getByRole('button', { name: '四象限', exact: true })); await flush()
+  fireEvent.contextMenu(document.querySelector(`.qrow[data-item-id="${id}"]`)!, { clientX: 400, clientY: 250 })
+  fireEvent.click(screen.getByRole('menuitem', { name: '加到今天' })); await flush()
+  expect(h.svc.get(id).myDayDate).toBe(DAY)
+  fireEvent.contextMenu(document.querySelector(`.qrow[data-item-id="${id}"]`)!, { clientX: 400, clientY: 250 })
+  fireEvent.click(screen.getByRole('menuitem', { name: '移出今天' })); await flush()
+  expect(h.svc.get(id).myDayDate).toBeUndefined()
+  fireEvent.click(screen.getByRole('button', { name: '清单', exact: true })); await flush()
+  expect(document.querySelector('.mg .d[aria-pressed="true"]')).toHaveTextContent(String(viewed))
+})
+
+test.each(['2026-10-01', DAY, '2026-10-03', undefined])('F-G3 移出今天截止 %s：清计划提醒，仅到期仍列出时提示', async dueAt => {
+  const id = seed('移出今天', { myDayDate: DAY, remindAt: DAY + 'T14:00:00+08:00', dueAt })
+  await mount(); menu(id); fireEvent.click(screen.getByRole('menuitem', { name: '移出今天' })); await flush()
+  expect(h.svc.get(id).myDayDate).toBeUndefined(); expect(h.svc.get(id).remindAt).toBeUndefined(); expect(h.svc.get(id).dueAt).toBe(dueAt)
+  const retained = !!dueAt && dueAt <= DAY
+  expect(ids().includes(id)).toBe(retained)
+  expect(document.querySelector('.toast-stack')?.textContent?.includes('已移出；截止已到，仍会列在要做里') ?? false).toBe(retained)
+})
+
+test.each([
+  [1, 2, ['14:00'], '1 件今天截止、2 件已逾期；14:00 有提醒'],
+  [0, 2, [], '2 件已逾期'], [1, 0, [], '1 件今天截止'], [0, 0, ['14:00'], '14:00 有提醒'],
+  [0, 0, [], '今天没有到期和定时提醒的事'],
+] as const)('A-G2 / F-R1 早上汇总与我的一天同措辞：%s / %s / %s', async (due, overdue, times, expected) => {
+  seed('今天安排', { myDayDate: DAY })
+  for (let n = 0; n < due; n++) seed(`今天截止${n}`, { dueAt: DAY })
+  for (let n = 0; n < overdue; n++) seed(`逾期${n}`, { dueAt: '2026-10-01', myDayDate: '2026-10-05' })
+  if (times.length) seed('提醒', { remindAt: DAY + 'T14:00:00+08:00' })
+  seed('记录逾期', { type: 'WORK_NOTE', dueAt: '2026-10-01' }); seed('已完成逾期', { status: 'DONE', dueAt: '2026-10-01' })
+  seed('未来截止', { dueAt: '2026-10-03' })
+  const summary = morningSummary(h.db, NOW)
+  expect(summary.todayCount).toBe(1 + due + overdue); expect(summary.dueTodayCount).toBe(due)
+  expect(summary).toHaveProperty('overdueCount', overdue); expect(summary.remindTimes).toEqual(times)
+  await mount(); expect(document.querySelector('.lede')).toHaveTextContent(expected)
+  cleanup(); await flush()
+  const raw = window.api!.request
+  window.api!.request = async (method, params) => method === 'reminders.state'
+    ? { ok: true, value: { kind: 'morning', cardId: 'morning', morningAt: '08:00', summary } } : raw(method, params)
+  render(<ReminderApp />); await flush()
+  expect(document.querySelector('.mnote')).toHaveTextContent(expected)
+  expect(document.querySelector('.big')).toHaveTextContent(`今天 ${1 + due + overdue} 件事`)
+})
+
+test('A-G2 / F-R1 空的一天也显示没有到期和定时提醒，不改变已完成导语', async () => {
+  await mount()
+  expect(document.querySelector('.lede')).toHaveTextContent('今天的事都做完了。今天没有到期和定时提醒的事。')
+})
+
+test('A-I3 混选的处理数量取实际结果，不把已是高优先级的条目计入', async () => {
+  const note = seed('记录', { type: 'WORK_NOTE' }), task = seed('待办'), unchanged = seed('已经高优先级')
+  h.svc.patch(unchanged, { priority: 'high' })
+  prefs.page = 'all'; prefs.view = 'all'; await mount()
+  fireEvent.click(row(note), { ctrlKey: true }); fireEvent.click(row(task)); fireEvent.click(row(unchanged)); await flush()
+  fireEvent.click(within(screen.getByRole('toolbar', { name: '批量操作' })).getByRole('button', { name: '优先级' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '高', exact: true })); await flush()
+  expect(h.svc.get(task).priority).toBe('high'); expect(h.svc.get(note).priority).toBe('normal')
+  expect(document.querySelector('.toast-stack')).toHaveTextContent('已处理 1 条，记录不参与')
+})
+
+test('F-G3 取消提醒写失败时不提示已经移出成功', async () => {
+  const id = seed('取消失败', { myDayDate: DAY, remindAt: DAY + 'T14:00:00+08:00', dueAt: DAY })
+  await mount(); failNextField = 'remindAt'; menu(id)
+  fireEvent.click(screen.getByRole('menuitem', { name: '移出今天' })); await flush()
+  expect(h.svc.get(id).myDayDate).toBeUndefined(); expect(h.svc.get(id).remindAt).toBe(new Date(DAY + 'T14:00:00+08:00').toISOString())
+  expect(document.querySelector('.toast-stack')).not.toHaveTextContent('已移出；截止已到，仍会列在要做里')
 })

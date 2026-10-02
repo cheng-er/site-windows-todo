@@ -208,3 +208,70 @@ test.each([true, false])('§3 没回应=%s：详情及行尾保持账本标记�
   expect(container.querySelector('.row')?.textContent).toContain('10/6 18:30')
   expect(container.querySelector('.pr-rem')?.textContent).toBe('18:30')
 })
+
+describe('最终验收返工1：A-I1 / A-G1', () => {
+  test.each(['完成', '回车', '外点', '月历回车', '快捷今天'])('A-I1 预设过时提醒阻止%s提交，未来提醒可提交', async entry => {
+    vi.mocked(Date.now).mockReturnValue(Date.parse(DAY + 'T15:00:00+08:00'))
+    const { commit } = mount({ ...original, myDayDate: entry === '快捷今天' ? '2026-10-03' : DAY,
+      remindAt: (entry === '快捷今天' ? '2026-10-03' : DAY) + 'T14:00:00+08:00' })
+    if (entry === '完成') fireEvent.click(screen.getByRole('button', { name: '完成' }))
+    if (entry === '回车') fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Enter' })
+    if (entry === '外点') fireEvent.pointerDown(document.body)
+    if (entry === '月历回车') fireEvent.keyDown(date(2), { key: 'Enter' })
+    if (entry === '快捷今天') fireEvent.click(screen.getByRole('button', { name: /^今天，/ }))
+    await flush(); expect(commit).not.toHaveBeenCalled()
+    expect(screen.getByText('这个钟点已经过了')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^明天，/ })); await flush()
+    expect(commit).toHaveBeenCalledWith(expect.objectContaining({ planDate: '2026-10-03', remindAt: businessReminderInstant('2026-10-03', 14, 0) }), expect.any(Object))
+  })
+
+  test.each(['完成', '回车', '外点', '快捷今天'])('A-I1 等待跨过预设时刻后%s重新校验', async entry => {
+    const { commit } = mount({ ...original, myDayDate: DAY, remindAt: DAY + 'T09:00:00+08:00' })
+    expect(screen.getByRole('button', { name: '完成' })).toBeEnabled()
+    // 不等待 UI 的一秒刷新，提交入口本身必须读取当前时刻。
+    vi.mocked(Date.now).mockReturnValue(Date.parse(DAY + 'T09:00:01+08:00'))
+    if (entry === '完成') fireEvent.click(screen.getByRole('button', { name: '完成' }))
+    if (entry === '回车') fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Enter' })
+    if (entry === '外点') fireEvent.pointerDown(document.body)
+    if (entry === '快捷今天') fireEvent.click(screen.getByRole('button', { name: /^今天，/ }))
+    await flush(); expect(commit).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('radio', { name: '不提醒' })); fireEvent.click(screen.getByRole('button', { name: '完成' })); await flush()
+    expect(commit).toHaveBeenCalledWith(expect.objectContaining({ planDate: DAY, remindAt: null }), expect.any(Object))
+  })
+
+  test('A-I1 例外提醒按实际时刻校验，改日不挪例外，打开不提交', async () => {
+    const { commit } = mount({ ...original, remindAt: '2026-10-01T09:00:00+08:00' })
+    expect(commit).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /^明天，/ })); await flush()
+    expect(commit).not.toHaveBeenCalled(); expect(screen.getByText(/提醒在 10\/1/)).toBeInTheDocument()
+    cleanup()
+    const future = mount({ ...original, remindAt: '2026-10-05T09:00:00+08:00' })
+    fireEvent.click(screen.getByRole('button', { name: /^明天，/ })); await flush()
+    expect(future.commit).toHaveBeenCalledWith(expect.objectContaining({ planDate: '2026-10-03', remindAt: '2026-10-05T09:00:00+08:00' }), expect.any(Object))
+  })
+
+  test.each(['改日', '取消提醒'])('A-G1 18:30 对齐后显示自定义和输入框，再%s按可见草稿保存', async action => {
+    const { commit } = mount({ ...original, remindAt: '2026-10-05T18:30:00+08:00' })
+    expect(screen.queryByRole('textbox')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '对齐到这天' }))
+    expect(screen.getByRole('radio', { name: '自定义' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('textbox')).toHaveValue('18:30'); expect(commit).not.toHaveBeenCalled()
+    if (action === '改日') fireEvent.click(date(7))
+    else fireEvent.click(screen.getByRole('radio', { name: '不提醒' }))
+    fireEvent.click(screen.getByRole('button', { name: '完成' })); await flush()
+    expect(commit).toHaveBeenCalledWith(expect.objectContaining({ planDate: action === '改日' ? '2026-10-07' : original.myDayDate,
+      remindAt: action === '改日' ? businessReminderInstant('2026-10-07', 18, 30) : null }), expect.any(Object))
+    if (action === '取消提醒') expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  test('A-G1 预设 9:00 对齐后仍选预设，孤立 18:30 采纳后显示自定义', () => {
+    mount({ ...original, remindAt: '2026-10-05T09:00:00+08:00' })
+    fireEvent.click(screen.getByRole('button', { name: '对齐到这天' }))
+    expect(screen.getByRole('radio', { name: '9:00' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.queryByRole('textbox')).toBeNull()
+    cleanup(); render(<DatePanel item={{ remindAt: '2026-10-05T18:30:00+08:00' }} onCommit={vi.fn()} onCancel={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: '就定在 10/5' }))
+    expect(screen.getByRole('radio', { name: '自定义' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('textbox')).toHaveValue('18:30')
+  })
+})

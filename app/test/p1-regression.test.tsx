@@ -225,11 +225,13 @@ describe('G-1 提醒日期统一', () => {
     expect(screen.getByText('2025/12/31')).toBeInTheDocument()
   })
 
-  test('早上汇总的跨年截止日带年份', async () => {
+  test('早上汇总只列未到期旧安排，不生成截止红字（F-S4）', async () => {
     reminderApi({ kind: 'morning', cardId: 'date-morning', morningAt: '08:00', summary: {
-      todayCount: 0, dueTodayCount: 0, remindTimes: [], carried: [{ itemId: item.id, text: item.text, dueAt: '2025-12-31' }],
+      todayCount: 0, dueTodayCount: 0, overdueCount: 0, remindTimes: [], carried: [{ itemId: item.id, text: item.text, dueAt: '2027-01-02' }],
     } })
     await act(async () => { render(<ReminderApp />) })
-    expect(screen.getByText('2025/12/31 截止')).toBeInTheDocument()
+    expect(document.querySelector('.nrow')).toHaveTextContent(item.text)
+    expect(document.querySelector('.nrow .red')).toBeNull()
+    expect(document.querySelector('.mnote')).toHaveTextContent('今天没有到期和定时提醒的事')
   })
 })

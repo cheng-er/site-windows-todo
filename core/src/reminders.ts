@@ -575,6 +575,7 @@ export function morningSummary(db: Db, nowMs: number): MorningSummary {
   )
   let todayCount = 0
   let dueTodayCount = 0
+  let overdueCount = 0
   const times = new Set<string>()
   const carried: MorningCarried[] = []
   for (const r of rows) {
@@ -582,6 +583,7 @@ export function morningSummary(db: Db, nowMs: number): MorningSummary {
     if (inDayTodo(r, day, day)) {
       todayCount++
       if (r.dueAt === day) dueTodayCount++
+      if (r.dueAt && r.dueAt < day) overdueCount++
     }
     if (inDayCarried(r, day)) {
       carried.push({ itemId: r.id, text: r.text, dueAt: r.dueAt ?? null })
@@ -597,6 +599,7 @@ export function morningSummary(db: Db, nowMs: number): MorningSummary {
   return {
     todayCount,
     dueTodayCount,
+    overdueCount,
     remindTimes: [...times].toSorted(),
     carried: carried.toSorted((a, b) => a.itemId.localeCompare(b.itemId)),
   }

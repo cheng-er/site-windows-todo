@@ -309,7 +309,7 @@ describe('早上汇总卡', () => {
   const MORNING: ReminderCardView = {
     kind: 'morning', cardId: 'g1', morningAt: '08:30',
     summary: {
-      todayCount: 3, dueTodayCount: 1, remindTimes: ['09:30', '14:00'],
+      todayCount: 3, dueTodayCount: 1, overdueCount: 0, remindTimes: ['09:30', '14:00'],
       carried: [{ itemId: 'c1', text: '上周没做完的', dueAt: '2026-01-31' }],
     },
   }
@@ -405,7 +405,7 @@ describe('r2-D5：守卫期按钮 disabled', () => {
       },
       {
         kind: 'morning', cardId: 'g1', morningAt: '08:00',
-        summary: { todayCount: 1, dueTodayCount: 0, remindTimes: [], carried: [] },
+        summary: { todayCount: 1, dueTodayCount: 0, overdueCount: 0, remindTimes: [], carried: [] },
       },
     ]
     for (const v of views) {
@@ -569,7 +569,7 @@ describe('r4-D5-R：卡片快捷键不受按钮焦点影响', () => {
     stateView = kind === 'missed'
       ? { kind, cardId: 'm1', rows: [] }
       : { kind, cardId: 'g1', morningAt: '08:00',
-        summary: { todayCount: 0, dueTodayCount: 0, remindTimes: [], carried: [] } }
+        summary: { todayCount: 0, dueTodayCount: 0, overdueCount: 0, remindTimes: [], carried: [] } }
     render(<ReminderApp />)
     await flush()
     await focusCard()
