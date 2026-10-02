@@ -249,11 +249,13 @@ describe('8 出错与提示', () => {
     expect(onOpenPhoto).toHaveBeenCalledTimes(1)
   })
 
-  test('8-2 提示条默认中性左边，失败才红', () => {
+  test('8-2 提示条前置状态图标：成功绿、失败红，删除左色条（v4）', () => {
     const { container } = render(<div><div className="toast">备份已生成</div><div className="toast err">备份失败</div></div>)
     const [ok, err] = [...container.querySelectorAll('.toast')]
-    expect(cs(ok!).borderLeft).toContain('var(--ink3)')
-    expect(cs(err!).borderLeftColor).toBe('var(--red)')
+    expect(cs(ok!).borderLeft).toBe('')
+    expect(cs(err!).borderLeftColor).toBe('')
+    expect(cs(ok!, '::before').background).toBe('var(--green)')
+    expect(cs(err!, '::before').background).toBe('var(--red)')
   })
 })
 
@@ -365,7 +367,7 @@ describe('14 细节质感', () => {
     expect(cs(fold).borderBottom).toBe('1px solid var(--rule)')
   })
 
-  test('14-3 样式里没有引用未定义的令牌', () => {
+  test('14-3 样式令牌都有产品定义', () => {
     const all = ['tokens.css', 'app.css', 'views.css', 'v3.css', 'shapes.css'].map(cssSource).join('\n')
     const defined = new Set([...all.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]))
     /* 带兜底值的 var(--x, …) 不算（如 --sbw 由脚本写入，缺省 0） */

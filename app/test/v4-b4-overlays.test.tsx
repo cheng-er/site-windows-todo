@@ -1,0 +1,183 @@
+/* v4-opt §10 b4：核对产品 CSS 层叠、令牌定义与现有菜单内容。
+ * 布局、var() 解析与系统标题栏另用隔离免安装产物实机验收。 */
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { BatchBar } from '../src/components/BatchBar'
+import { FilterPopover } from '../src/components/FilterPopover'
+import { ItemMenu } from '../src/components/ItemMenu'
+import { ConfirmDialog, Popover } from '../src/components/Popover'
+import { cs, cssSource, declared, injectAppCss } from './css-cascade'
+
+const noop = () => {}
+const batchProps = { count: 2, allDone: false, onStatus: noop, onPriority: noop,
+  onMyDay: noop, onDelete: noop, onClear: noop, onSaveTemplate: noop }
+let removeCss: () => void
+beforeEach(() => { removeCss = injectAppCss() })
+afterEach(() => { cleanup(); removeCss() })
+
+describe('v4 b4 · 弹层与对话框', () => {
+  test('B4-C0 产品令牌提供 8 / 12px 圆角与 40px 标题带', () => {
+    expect(declared(document.documentElement, '--r-md')).toBe('8px')
+    expect(declared(document.documentElement, '--r-lg')).toBe('12px')
+    expect(declared(document.documentElement, '--tb-h')).toBe('40px')
+  })
+
+  test('B4-C10 筛选内容宽 300px，外壳 padding 与边框加在外面', () => {
+    const { container } = render(<Popover anchor={new DOMRect(700, 80, 20, 20)} width={300} onClose={noop}>
+      <FilterPopover filter={{}} tags={[]} onChange={noop} onSave={noop} onClear={noop} />
+    </Popover>)
+    expect(cs(container.querySelector('.popover')!).boxSizing).toBe('content-box')
+    expect(cs(container.querySelector('.popover')!).translate).toBe('-10px 0')
+    expect(cs(container.querySelector('.filter-pop')!).width).toBe('300px')
+  })
+
+  test('B4-C11 启动失败路径的 12px 字体覆盖普通段落', () => {
+    const { container } = render(<div className="startup-card"><p className="startup-path">D:\\isolated\\records.db</p></div>)
+    expect(cs(container.querySelector('.startup-path')!).font).toBe('12px/1.5 var(--mono)')
+    expect(cssSource('app.css')).toMatch(/\.startup-card p\.startup-path \{/)
+  })
+
+  test('B4-C1 弹层和菜单绑定 8px 圆角令牌、raise 底与 fline 边', () => {
+    const { container } = render(<Popover anchor={new DOMRect(40, 80, 20, 20)} onClose={noop}>
+      <button>选日期</button>
+    </Popover>)
+    render(<ItemMenu x={100} y={100} actions={[{ key: 'open', label: '查看详情', run: noop }]} onClose={noop} />)
+    for (const el of [container.querySelector('.popover')!, screen.getByRole('menu')]) {
+      expect(cs(el).position).toBe('fixed')
+      expect(cs(el).borderRadius).toBe('var(--r-md)')
+      expect(cs(el).background).toBe('var(--raise)')
+      expect(cs(el).border).toBe('1px solid var(--fline)')
+      expect(cs(el).boxShadow).toBe('var(--pop)')
+    }
+    expect(cs(container.querySelector('.popover')!).overflowY).toBe('auto')
+    expect(cs(screen.getByRole('menuitem')).height).toBe('30px')
+    expect(cssSource('app.css')).toMatch(/\.ctx-item:focus-visible \{ background: var\(--hover\); outline-offset: -2px; \}/)
+  })
+
+  test('B4-C2 对话框绑定 12px 圆角令牌，遮罩固定从 40px 标题带令牌下方开始', () => {
+    render(<ConfirmDialog title="删除这条？" onConfirm={noop} onCancel={noop} />)
+    const dlg = screen.getByRole('alertdialog')
+    expect(cs(dlg).borderRadius).toBe('var(--r-lg)')
+    expect(cs(dlg).background).toBe('var(--raise)')
+    expect(cs(dlg).border).toBe('1px solid var(--fline)')
+    expect(cs(dlg).width).toBe('min(400px, 100% - 48px)')
+    expect(cs(dlg.parentElement!).position).toBe('fixed')
+    expect(cs(dlg.parentElement!).inset).toBe('var(--tb-h) 0 0 0')
+    expect(cs(dlg).animationName).toMatch(/^dlg-in\b/)
+    expect(cs(dlg.parentElement!).animationName).toMatch(/^fade-in\b/)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '删除' }))
+  })
+
+  test('B4-C3 批量浮条高 40px、raise 底、按钮高 30px，toast 在有栏时抬到 76px', () => {
+    const view = (selected: boolean) => <div className="app">
+      {selected && <BatchBar {...batchProps} />}
+      <div className="toast-stack"><div className="toast">已加到今天：2 条</div></div>
+    </div>
+    const { container, rerender } = render(view(false))
+    const stack = container.querySelector('.toast-stack')!
+    expect(cs(stack).bottom).toBe('20px')
+    rerender(view(true))
+    const bar = container.querySelector('.bbar')!
+    expect(cs(bar).height).toBe('40px')
+    expect(cs(bar).bottom).toBe('20px')
+    expect(cs(bar).background).toBe('var(--raise)')
+    expect(cs(bar).borderRadius).toBe('var(--r-md)')
+    expect(cs(bar.querySelector('button')!).height).toBe('30px')
+    expect(cs(bar.querySelector('button')!).borderRadius).toBe('var(--r-sm)')
+    expect(cs(bar.querySelector('.danger')!).color).toBe('var(--red)')
+    expect(cs(stack).bottom).toBe('76px')
+    fireEvent.click(screen.getByRole('button', { name: '改状态' }))
+    expect(cs(screen.getByRole('button', { name: '改状态' })).background).toBe('var(--hover)')
+    rerender(view(false))
+    expect(cs(stack).bottom).toBe('20px')
+  })
+
+  test('B4-C4 toast 前置 16px 勾圈，失败为红色叹号圈，删除旧左色条', () => {
+    const { container } = render(<div><div className="toast">成功</div><div className="toast err">失败</div></div>)
+    const [ok, err] = [...container.querySelectorAll('.toast')]
+    for (const el of [ok!, err!]) {
+      expect(cs(el).minHeight).toBe('36px')
+      expect(cs(el).borderRadius).toBe('var(--r-md)')
+      expect(cs(el).borderLeft).toBe('')
+      expect(cs(el).borderLeftColor).toBe('')
+      expect(cs(el, '::before').content).toBe('""')
+      expect(cs(el, '::before').width).toBe('16px')
+      expect(cs(el, '::before').height).toBe('16px')
+      expect(cs(el).animationName).toMatch(/^toast-in\b/)
+    }
+    expect(cs(ok!, '::before').background).toBe('var(--green)')
+    expect(cs(err!, '::before').background).toBe('var(--red)')
+    expect(cs(ok!, '::before').mask).toContain('M8 12.2l2.8 2.6L16.2 9.4')
+    expect(cs(err!, '::before').maskImage).toContain('M12 7.5v5.5M12 16.4v.1')
+    expect(cs(err!).background).toBe('var(--raise)')
+  })
+
+  test.each(['dim', 'viewer'])('B4-C5 %s 打开时标题带三段压暗、禁点，关闭后恢复', overlay => {
+    const view = (open: boolean) => <div className="app">
+      <div className="tb"><button data-band>筛选</button></div>
+      <div className="side-tb"><button data-band>收起侧栏</button></div>
+      <div className="detail-host inline"><div className="detail-head"><button data-band>关闭详情</button></div></div>
+      <div className="detail-host drawer"><div className="detail-head"><button data-drawer>抽屉关闭</button></div></div>
+      {open && <div className={overlay} />}
+    </div>
+    const { container, rerender } = render(view(true))
+    for (const el of container.querySelectorAll('[data-band]')) {
+      expect(cs(el).opacity).toBe('0.4')
+      expect(cs(el).pointerEvents).toBe('none')
+    }
+    expect(cs(container.querySelector('[data-drawer]')!).opacity).toBe('')
+    rerender(view(false))
+    for (const el of container.querySelectorAll('[data-band]')) {
+      expect(cs(el).opacity).toBe('')
+      expect(cs(el).pointerEvents).toBe('')
+    }
+  })
+
+  test('B4-C6 查看器从标题带下沿开始，颜色与缩放、缩略图尺寸规则保留', () => {
+    const { container } = render(<div className="viewer"><div className="viewer-stage"><div className="viewer-pan" /></div>
+      <div className="viewer-strip"><button className="strip-item"><div className="photo-image" /></button></div>
+    </div>)
+    const viewer = container.querySelector('.viewer')!
+    expect(cs(viewer).position).toBe('fixed')
+    expect(cs(viewer).top).toBe('var(--tb-h)')
+    expect(cs(viewer).background).toBe('var(--viewer-bg)')
+    expect(cs(container.querySelector('.viewer-stage')!).touchAction).toBe('none')
+    expect(cs(container.querySelector('.viewer-pan')!).transformOrigin).toBe('0 0')
+    expect(cs(container.querySelector('.strip-item')!).width).toBe('72px')
+    expect(cs(container.querySelector('.strip-item')!).height).toBe('56px')
+    expect(cs(container.querySelector('.strip-item')!).borderRadius).toBe('var(--r-xs)')
+  })
+
+  test('B4-C7 筛选组沿用全局分段轨道与浮起选中格', () => {
+    const { container } = render(<FilterPopover filter={{ types: ['WORK_TASK'] }} tags={['方案']} onChange={noop} onSave={noop} onClear={noop} />)
+    const pop = container.querySelector('.filter-pop')!
+    expect(cs(pop).width).toBe('300px')
+    expect(cs(pop.querySelector('.segment')!).background).toBe('var(--chip)')
+    const selected = pop.querySelector('[aria-pressed="true"]')!
+    expect(cs(selected).background).toBe('var(--onbg)')
+    expect(cs(selected).color).toBe('var(--ink)')
+    expect(cs(selected).boxShadow).toBe('var(--lift)')
+    expect(cs(pop.querySelector('.picker-foot')!).margin).toBe('0px')
+    expect(cs(pop.querySelector('.picker-note')!).margin).toBe('0px')
+  })
+
+  test.each([
+    ['改状态', '状态', ['改成跟进中', '改回未处理']],
+    ['优先级', '优先级', ['高', '普通']],
+  ])('B4-C8 批量 %s 菜单逐项照 1.0.2，不增加快捷键提示', (trigger, title, labels) => {
+    render(<BatchBar {...batchProps} />)
+    fireEvent.click(screen.getByRole('button', { name: trigger }))
+    const menu = screen.getByRole('menu', { name: title })
+    expect(within(menu).getAllByRole('menuitem').map(el => el.textContent)).toEqual(labels)
+    expect(menu.querySelector('kbd')).toBeNull()
+  })
+
+  test('B4-C9 覆盖层声明 no-drag（jsdom 丢弃 Electron 专用属性，直接核对规则）', () => {
+    for (const selector of ['.popover', '.ctx-menu', '.toast-stack', '.viewer']) {
+      const escaped = selector.replace('.', '\\.')
+      expect(cssSource('app.css')).toMatch(new RegExp(`^${escaped} \\{[^}]*-webkit-app-region: no-drag`, 'm'))
+    }
+    expect(cssSource('app.css')).toMatch(/^\.popover-backdrop, \.ctx-backdrop \{[^}]*-webkit-app-region: no-drag/m)
+    expect(cssSource('v3.css')).toMatch(/^\.dim \{[^}]*-webkit-app-region: no-drag/m)
+  })
+})

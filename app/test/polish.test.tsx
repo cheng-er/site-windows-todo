@@ -67,7 +67,7 @@ describe('G9 颜色一律走令牌', () => {
     expect(found).toEqual([])
   })
 
-  test('所有样式表里用到的令牌都有定义（含随手记、提醒卡、公共控件）', () => {
+  test('所有样式令牌都有产品定义（含小窗、公共控件）', () => {
     const all = SHEETS.map(readIf).join('\n')
     const defined = new Set([...all.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]))
     const used = new Set([...all.matchAll(/var\((--[\w-]+)\)/g)].map(m => m[1]))
@@ -638,11 +638,11 @@ describe('r2-N1 多选栏「存为模板」名字框：只留一层、圆角 8�
 })
 
 describe('r2 筛选「存为清单」输入框平时样子和设置输入框一套（补验建议）', () => {
-  test('输入底色、--fline 描边、圆角 8', () => {
+  test('输入底色、--fline 描边、圆角 4（v4）', () => {
     const r = rulesOf('styles/app.css').find(x => x.sel.includes('.save-row input'))
     expect(r?.decls['background']).toBe('var(--field)')
     expect(r?.decls['border']).toBe('1px solid var(--fline)')
-    expect(r?.decls['border-radius']).toBe('8px')
+    expect(r?.decls['border-radius']).toBe('var(--r-xs)')
   })
 })
 

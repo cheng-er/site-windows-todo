@@ -441,39 +441,33 @@ button, a[href], input, textarea, select, summary, [tabindex]:not(.row) { scroll
 /* 月历里晚于截止日的安排日也标出来（tooltip 写全句，色点做记号）。 */
 .cal-day.late { color: var(--amber); font-weight: 600; }
 
-/* 延期弹窗（v3 .dim/.dlg → v4：遮罩从标题栏带下沿起，右上角系统按钮盖不暗、也不该盖）。 */
-.dim { position: fixed; inset: var(--tb-h) 0 0 0; z-index: 45; display: grid; place-items: center; background: var(--scrim); animation: fade-in var(--t-fast); }
-/* 确认框（修复单 11-2）：和延期弹窗同一套 .dim > .dlg，只是窄一些 */
-.dlg.confirm { width: min(440px, calc(100vw - 48px)); }
+/* v4 弹窗：遮罩从标题栏带下沿开始，动画与第 2 步禁用规则保留。 */
+.dim { position: fixed; inset: var(--tb-h) 0 0 0; z-index: 45; display: grid; place-items: center; background: var(--scrim); -webkit-app-region: no-drag; animation: fade-in var(--t-fast); }
 .dlg {
-  width: min(600px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow-y: auto;
-  padding: 28px 32px 24px; border-radius: 18px; background: var(--sheet); box-shadow: var(--pop);
+  width: min(520px, calc(100% - 48px)); max-height: calc(100% - 48px); overflow-y: auto;
+  padding: 20px 24px 18px; border-radius: var(--r-lg); background: var(--raise); border: 1px solid var(--fline); box-shadow: var(--pop);
 }
-.dlg h3 { font: 700 22px/1.4 var(--sans); }
-.dlg h3 small { font: 400 13px/1 var(--sans); color: var(--ink3); }
-.dlg .sub { margin-top: 6px; color: var(--ink2); font-size: 14.5px; }
-.dlg .fl { display: flex; align-items: baseline; gap: 10px; margin-top: 20px; font-size: 13px; color: var(--ink3); }
-.dlg .fl b { font-size: 15px; font-weight: 600; color: var(--ink); }
-.dlg .fl.dis, .dlg .dis { opacity: .42; }
-.dlg .dis { pointer-events: none; }
-.dlg .chs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.dlg .ch {
-  height: 32px; display: inline-flex; align-items: center; gap: 6px;
-  padding: 0 14px; border-radius: 999px; border: 1px solid var(--rule);
-  font-size: 14px; color: var(--ink2); background: transparent;
-}
+.dlg.confirm { width: min(400px, calc(100% - 48px)); }
+.dlg h3 { font: 600 var(--fs-lg)/1.4 var(--sans); color: var(--ink); }
+.dlg h3 small { margin-left: 6px; font: 400 12px/1 var(--sans); color: var(--ink3); }
+.dlg .sub { margin-top: 6px; color: var(--ink2); font-size: 13px; line-height: 1.6; }
+.dlg .fl { display: flex; align-items: baseline; gap: 8px; margin-top: 18px; font-size: 12px; color: var(--ink3); }
+.dlg .fl b { font-size: 13px; font-weight: 600; color: var(--ink); }
+.dlg .fl.dis, .dlg .dis { opacity: .45; }
+.dlg .chs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.dlg .ch { height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--fline); font-size: 13px; color: var(--ink2); background: var(--raise); }
 .dlg .ch:hover { color: var(--ink); border-color: var(--dim); }
 .dlg .ch.on { background: var(--btn); color: var(--btnfg); border-color: transparent; }
-.dlg .ta {
-  display: block; width: 100%; margin-top: 10px; min-height: 60px;
-  padding: 10px 14px; border-radius: 12px; border: 1px solid var(--fline);
-  background: var(--field); font-size: 14.5px; color: var(--ink); resize: vertical;
-}
-.dlg .dl-date { margin-top: 10px; font-size: 14.5px; color: var(--ink); }
+.dlg .ta { display: block; width: 100%; margin-top: 8px; min-height: 56px; padding: 8px 10px; border-radius: var(--r-sm); border: 1px solid var(--fline); background: var(--field); font-size: 14px; color: var(--ink); resize: vertical; }
+.dlg .dl-date { margin-top: 8px; font-size: 14px; color: var(--ink); }
+.dlg .acts { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.dlg .dis { pointer-events: none; }
 .dlg .dl-date s { color: var(--ink3); }
 .dlg .cal-grid { margin-top: 10px; }
 .dlg .note { margin-top: 16px; font-size: 13px; color: var(--ink3); }
-.dlg .acts { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+/* S8 / M1：标题栏带本身仍可拖动，只压暗并禁用它的子元素。 */
+.viewer { top: var(--tb-h); }
+
 
 /* 详情里的延期记录（v3 .dly）：宋体「截止 M/D → M/D」，下面是原因和说明。 */
 .detail-host .dly {
@@ -639,23 +633,27 @@ button, a[href], input, textarea, select, summary, [tabindex]:not(.row) { scroll
 
 /* ══ 前端显示修复（P1）══════════════════════════════════════════ */
 
-/* 批量栏（v3 .bbar，修复单 15-1）：墨色胶囊，钉在窗口底部 26px、对准纸页中线。
- * 中线由 BatchBar 量纸页后写进 style.left；量到之前按主区居中兜底。 */
+/* v4 批量栏：浅色浮条；水平位置仍由 BatchBar 按 .sheet 实测。 */
 .bbar {
-  position: fixed; bottom: 26px; left: 50%; z-index: 5; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 2px; padding: 5px 6px 5px 18px; border-radius: 999px;
-  background: var(--btn); color: var(--btnfg); box-shadow: var(--pop); font-size: 14px; white-space: nowrap;
+  position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 5;
+  height: 40px; display: flex; align-items: center; gap: 2px; padding: 0 4px 0 12px; border-radius: var(--r-md);
+  background: var(--raise); color: var(--ink); border: 1px solid var(--fline); box-shadow: var(--pop); font-size: 13px; white-space: nowrap;
 }
-.bbar b { margin-right: 10px; font-weight: 600; }
-.bbar button { height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 11px; border-radius: 999px; color: inherit; }
-.bbar button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
-.bbar button:active { background: color-mix(in srgb, currentColor 24%, transparent); }
-/* 墨色焦点圈落在墨色栏上看不见，栏内改用栏的前景色 */
-.bbar :focus-visible { outline-color: currentColor; }
-.bbar .sep { width: 1px; height: 18px; margin: 0 4px; background: currentColor; opacity: .25; }
+.bbar b { margin-right: 8px; font-weight: 600; }
+.bbar button { height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: var(--r-sm); color: var(--ink); }
+.bbar button:hover { background: var(--hover); }
+.bbar button:active { background: var(--selbg); }
+.bbar button.danger { color: var(--red); }
+.bbar button.danger:hover { background: var(--redbg); }
+.bbar .sep { width: 1px; height: 18px; margin: 0 4px; background: var(--rule); }
+.bbar .bbar-split .caret { padding: 0 6px; margin-left: -4px; }
+.bbar button[aria-expanded="true"] { background: var(--hover); }
+.bbar button:disabled { opacity: .45; pointer-events: none; }
+.bbar :focus-visible { outline-color: var(--ink); }
+/* M7：底 20 + 栏高 40 + 间隔 16。 */
+.app:has(.bbar) .toast-stack { bottom: 76px; }
 /* 「完成 / 闭环」和它右边改状态的 ▾ 是一组 */
 .bbar .bbar-split { display: flex; align-items: center; }
-.bbar .bbar-split .caret { padding: 0 8px; margin-left: -4px; }
 .bbar .bbar-name { display: flex; align-items: center; gap: 2px; }
 /* 边框、圆角、内边距、聚焦走 controls.css 的「带框输入框」约定（返工 r2 · N1），这里只管尺寸和颜色 */
 .bbar .bbar-name input { width: 120px; height: 28px; background: transparent; color: inherit; }
@@ -688,16 +686,17 @@ button, a[href], input, textarea, select, summary, [tabindex]:not(.row) { scroll
  * 只在远程浏览器里出现（AppInner 之前），主题跟 tokens 默认（纸色）。 */
 .remote-login { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--canvas); }
 .remote-card {
-  width: min(100%, 380px); padding: 32px 32px 24px;
-  background: var(--sheet); border: 1px solid var(--rule); border-radius: 18px; box-shadow: var(--shadow);
+  width: min(100%, 360px); padding: 28px 28px 22px; border-radius: var(--r-lg);
+  background: var(--raise); border: 1px solid var(--fline); box-shadow: var(--lift);
 }
 .remote-card .brand { display: flex; align-items: center; gap: 12px; }
-.remote-card h1 { font: 700 22px/1.3 var(--sans); color: var(--ink); }
-.remote-card .sub { margin-top: 2px; font-size: 13.5px; color: var(--ink2); }
-.remote-card .set-input { width: 100%; height: 38px; margin-top: 24px; }
-.remote-card .b { width: 100%; margin-top: 12px; }
-.remote-card .err { margin-top: 12px; padding: 8px 12px; border-radius: 10px; background: var(--redbg); color: var(--red); font-size: 13.5px; }
-.remote-card .note { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--rule); font-size: 12.5px; line-height: 1.7; color: var(--ink2); }
+.remote-card .brand img { width: 36px; height: 36px; }
+.remote-card h1 { font: 600 var(--fs-lg)/1.3 var(--sans); color: var(--ink); }
+.remote-card .sub { margin-top: 2px; font-size: 12px; color: var(--ink2); }
+.remote-card .set-input { width: 100%; height: 34px; margin-top: 20px; }
+.remote-card .b { width: 100%; margin-top: 10px; }
+.remote-card .err { margin-top: 10px; padding: 7px 10px; border-radius: var(--r-sm); background: var(--redbg); color: var(--red); font-size: 12px; }
+.remote-card .note { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--rule); font-size: 12px; line-height: 1.7; color: var(--ink2); }
 .remote-card .note b { color: var(--ink); font-weight: 600; }
 
 /* 用户明确要求减少动态时（修复单 10-2 挪到这里、补全）：不仅关 CSS，JS 的确认延时与列表 FLIP 也会旁路。 */
