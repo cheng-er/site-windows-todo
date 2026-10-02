@@ -287,7 +287,7 @@ function DetailItem({
             )}
             <textarea
               value={title.value}
-              rows={Math.max(1, Math.ceil(title.value.length / 26))}
+              rows={1}
               onFocus={title.onFocus}
               onChange={e => title.onChange(e.target.value)}
               onBlur={title.onBlur}

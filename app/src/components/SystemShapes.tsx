@@ -161,7 +161,7 @@ export function SystemShapes({ onClose }: { onClose: () => void }) {
                 <div className="tw-body">中断 2 小时 · 已补齐 4 条</div>
                 <div className="tw-time num">现在</div>
               </div>
-              <div className="shape-cross">✕</div>
+              <div className="shape-cross" aria-hidden="true" />
             </div>
 
             <Spec title="不做的通知（划掉的这类）">

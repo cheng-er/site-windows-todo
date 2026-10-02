@@ -180,7 +180,7 @@ button, a[href], input, textarea, select, summary, [tabindex]:not(.row) { scroll
 .sheet .listpane { display: block; overflow: visible; min-height: 0; background: transparent; }
 /* 页头搬进标题栏带后（S2），内容区页头只剩问候语与导语 */
 .sheet .chart-title {
-  font: 700 19px/1.5 var(--sans); color: var(--ink);
+  font: 600 17px/1.5 var(--sans); color: var(--ink);
 }
 /* v4-opt ②：小标与列表；§9.0 产品规则保留。 */
 .sheet .c {
@@ -302,7 +302,8 @@ button, a[href], input, textarea, select, summary, [tabindex]:not(.row) { scroll
 .detail-host .detail-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 20px; }
 .detail-host .detail-title { padding: 0; display: flex; gap: 10px; align-items: flex-start; }
 .detail-host .detail-title .row-box { width: 18px; height: 18px; margin-top: 4px; }
-.detail-host .detail-title textarea { font: 600 17px/1.45 var(--sans); color: var(--ink); }
+/* 按实际宽度与文字换行增长；固定字数估算行数会裁掉长标题的末行。 */
+.detail-host .detail-title textarea { font: 600 17px/1.45 var(--sans); color: var(--ink); field-sizing: content; }
 .detail-host .detail-title.done textarea { color: var(--ink3); text-decoration: line-through; }
 .detail-host .dchips { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 0 28px; }
 .detail-host .props { margin-top: 14px; border-top: 1px solid var(--rule); }
