@@ -15,7 +15,8 @@ import { PhotoImage } from '../src/components/PhotoImage'
 import { dateHeading, dayLabel, dueText, md, setToday, stampLabel } from '../src/lib/date'
 import { planLabel } from '../src/lib/item'
 import { installRingReveal } from '../src/lib/focus-ring'
-import { cs, cssSource, injectAppCss } from './css-cascade'
+import { cs, injectAppCss } from './css-cascade'
+import { b2CssSource as cssSource } from './v4-b2-css'
 
 let removeCss: () => void
 beforeAll(() => { removeCss = injectAppCss(); setToday('2026-09-29') })
@@ -85,17 +86,17 @@ describe('2 文字与按键提示', () => {
   test('2-3 kbd 是小键帽', () => {
     const { container } = render(<div className="sheet"><div className="newl"><kbd>Enter</kbd></div></div>)
     const k = container.querySelector('kbd')!
-    expect(cs(k).height).toBe('20px')
-    expect(cs(k).borderBottomWidth).toBe('2px')
-    expect(cs(k).background).toBe('var(--sheet)')
+    expect(cs(k).height).toBe('18px')
+    expect(cs(k).border).toBe('1px solid var(--fline)')
+    expect(cs(k).background).toBe('var(--raise)')
   })
 })
 
 describe('3 框选符号', () => {
-  test('3-2 步骤：15px 圆框，勾上墨色实心；「添加步骤」是加号', () => {
+  test('3-2 步骤：14px 圆框，勾上墨色实心；「添加步骤」是加号', () => {
     const { container } = renderDetail({ ...base, steps: [{ id: 's1', text: '一步', done: true }, { id: 's2', text: '两步', done: false }] })
     const [on, off] = [...container.querySelectorAll('.step-box')]
-    expect(cs(off!).width).toBe('15px')
+    expect(cs(off!).width).toBe('14px')
     expect(cs(off!).border).toMatch(/^1\.5px solid var\(--box\)/)
     expect(cs(on!).backgroundColor).toBe('var(--btn)')
     expect(cs(on!).color).toBe('var(--btnfg)')
@@ -114,7 +115,7 @@ describe('3 框选符号', () => {
 describe('4 对齐和节奏', () => {
   test('4-2 缩略图和标题对齐，和下一行留距', () => {
     const { container } = renderRow({ ...base, photos: ['2026-09-29/原图/bc-1/01.png'] })
-    expect(cs(container.querySelector('.row-thumbs')!).margin).toBe('4px 0px 8px 29px')
+    expect(cs(container.querySelector('.row-thumbs')!).margin).toBe('0px 0px 8px 26px')
   })
 
   test('4-3 日历、统计、设置的说明放在 h1 上方的眉题，不再是贴着内容的副行', () => {
@@ -135,13 +136,13 @@ describe('4 对齐和节奏', () => {
 })
 
 describe('5 尺寸一致', () => {
-  test('5-1 按钮只有 32 / 28 / 38 三档胶囊；.btn 和 .b 同一套', () => {
+  test('5-1 按钮走 ctl-h / sm / lg 三档、圆角 r-sm；.btn 和 .b 同一套', () => {
     const { container } = render(<div><button className="btn">a</button><button className="b sm">b</button><button className="b lg">c</button><button className="btn danger">d</button></div>)
     const [a, b, c, d] = [...container.querySelectorAll('button')]
-    expect(cs(a!).height).toBe('32px')
-    expect(cs(a!).borderRadius).toBe('999px')
-    expect(cs(b!).height).toBe('28px')
-    expect(cs(c!).height).toBe('38px')
+    expect(cs(a!).height).toBe('var(--ctl-h)')
+    expect(cs(a!).borderRadius).toBe('var(--r-sm)')
+    expect(cs(b!).height).toBe('var(--ctl-h-sm)')
+    expect(cs(c!).height).toBe('var(--ctl-h-lg)')
     expect(cs(d!).color).toBe('var(--red)')
   })
 
@@ -251,10 +252,10 @@ describe('8 出错与提示', () => {
 })
 
 describe('9 暖墨与颜色', () => {
-  test('9-1 开关圆钮跟主题：关着 --sheet，开着 --btnfg', () => {
+  test('9-1 开关圆钮跟主题：关着 --raise，开着 --btnfg', () => {
     const { container } = render(<div><button className="toggle"><span className="knob" /></button><button className="toggle on"><span className="knob" /></button></div>)
     const [off, on] = [...container.querySelectorAll('.knob')]
-    expect(cs(off!).background).toBe('var(--sheet)')
+    expect(cs(off!).background).toBe('var(--raise)')
     expect(cs(on!).background).toBe('var(--btnfg)')
   })
 
@@ -381,14 +382,14 @@ describe('15 页面按 v3 换装', () => {
     expect(overdue).toHaveClass('red')
     expect(cs(overdue.querySelector('i')!).background).toBe('var(--red)')
     expect(cs(overdue).color).toBe('var(--ink)')
-    expect(cs(container.querySelector('.cd')!).height).toBe('126px')
+    expect(cs(container.querySelector('.cd')!).height).toBe('112px')
     expect(container.querySelector('.cd.t')).toBeTruthy()
   })
 
-  test('15-3 统计：KPI 一行、宋体 34px 数字；图不套框；看图/看表是分段选择', () => {
+  test('15-3 统计：KPI 一行、黑体 fs-num 数字；图不套框；看图/看表是分段选择', () => {
     const { container } = render(<div className="sheet"><StatsView items={[base]} /></div>)
     expect(container.querySelectorAll('.kpi > div')).toHaveLength(5)
-    expect(cs(container.querySelector('.kpi .v')!).font).toBe('700 34px/1.2 var(--serif)')
+    expect(cs(container.querySelector('.kpi .v')!).font).toBe('600 var(--fs-num)/1.2 var(--sans)')
     const card = container.querySelector('.chart-card')!
     expect(cs(card).border || 'none').toBe('none')
     const seg = screen.getByRole('group', { name: '展示方式' })
@@ -400,9 +401,9 @@ describe('15 页面按 v3 换装', () => {
     expect(container.querySelector('.chart-card .chart-title')!.textContent).toContain('近 8 周')
   })
 
-  test('15-4 分段选择是胶囊轨道，选中那格 --onbg 浮起', () => {
+  test('15-4 分段选择是 r-sm 轨道，选中那格 --onbg 浮起', () => {
     const { container } = render(<span className="segment"><button aria-pressed="true">a</button><button aria-pressed="false">b</button></span>)
-    expect(cs(container.querySelector('.segment')!).borderRadius).toBe('999px')
+    expect(cs(container.querySelector('.segment')!).borderRadius).toBe('var(--r-sm)')
     expect(cs(container.querySelector('.segment')!).background).toBe('var(--chip)')
     const on = container.querySelector('[aria-pressed="true"]')!
     expect(cs(on).background).toBe('var(--onbg)')

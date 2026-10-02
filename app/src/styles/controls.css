@@ -8,14 +8,14 @@
  * 三个入口（App.tsx、capture/main.tsx、reminder/main.tsx）都在自己的样式之前引它。
  *
  * 五种状态的约定（全软件一致）：
- *   悬停 --hover 底 / 主按钮混 14% 纸色；按下 --selbg 底 / 主按钮混 26% 纸色；
+ *   悬停 --hover 底 / 主按钮混 12% 画布；按下 --selbg 底 / 主按钮混 24% 画布；
  *   选中 --onbg 浮起 + --lift（导航类）或墨色实心（筛选胶囊）；
  *   禁用 opacity .45、不响应指针；焦点 = 全局 2px 墨色圈（app.css / v3.css）。
  * 过渡一律 var(--t-fast)。
  *
  * 文本框的聚焦（返工 r1 定的约定，全站只有这两种，都只有一层指示）：
  *   · 就地编辑框——平时看起来就是一段字，点进去才能改：详情标题、添加步骤、备注、随手记识别结果的标题格、索引栏的清单命名。
- *     平时预留 1px 透明边框和内边距，悬停出 --rule 细框，聚焦是「圆角 8 的墨色细框 + 输入底色」；
+ *     平时预留 1px 透明边框和内边距，悬停出 --rule 细框，聚焦是「墨色细框 + 输入底色」（详情圆角 6）；
  *     文字到框线 ≥6px；边框和内边距聚焦前后不变，用负外边距抵掉，所以文字不跳位、和周围对齐。
  *   · 带框的输入框——平时就有 --fline 框：设置页输入框、延期理由框、选择器里的自定义输入、筛选的清单名、
  *     多选栏的模板名。聚焦时框线换墨色，不再叠全局 2px 外圈；多选栏是墨色底，那里的「墨色」换成栏的前景色。
@@ -36,6 +36,9 @@
 .detail-host .detail-title textarea:focus, .detail-host .step-row input:focus, .detail-host .note-area:focus, .qc .fg-title:focus, .idx .naming input:focus { border-color: var(--ink); background: var(--field); }
 .detail-host .detail-title textarea:focus-visible, .detail-host .step-row input:focus-visible, .detail-host .note-area:focus-visible, .qc .fg-title:focus-visible, .idx .naming input:focus-visible { outline: none; }
 
+/* v4 详情就地编辑框圆角；其余窗口沿用各批的约定。 */
+.detail-host .detail-title textarea, .detail-host .step-row input, .detail-host .note-area { border-radius: var(--r-sm); }
+
 /* ---------- 带框的输入框：聚焦只换框线，不叠外圈 ---------- */
 .set-input:focus, .dlg .ta:focus, .picker-custom input:focus, .save-row input:focus { border-color: var(--ink); }
 .set-input:focus-visible, .dlg .ta:focus-visible, .picker-custom input:focus-visible, .save-row input:focus-visible { outline: none; }
@@ -53,47 +56,41 @@ svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor;
 svg.i.s { width: 16px; height: 16px; stroke-width: 1.8; }
 svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 
-/* ---------- 按键提示（v3 kbd，修复单 2-3） ---------- */
-kbd {
-  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px;
-  border-radius: 5px; border: 1px solid var(--rule); border-bottom-width: 2px;
-  background: var(--sheet); color: var(--ink2); font: 11.5px/1 var(--sans);
-}
-
-/* ---------- 按钮（v3 .b，修复单 5-1）：只有三档——32 / .sm 28 / .lg 38，全部胶囊 ----------
- * .btn 是老组件的类名，并进同一套规则；.btn.danger 就是 .b.warn。 */
+/* v4-opt ②：按钮、kbd、分段；保留 .btn 老类名与禁用态。 */
 .b, .btn {
-  height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
-  padding: 0 14px; border-radius: 999px; border: 1px solid var(--rule);
-  background: var(--sheet); color: var(--ink); font-size: 13.5px; white-space: nowrap;
+  height: var(--ctl-h); display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
+  padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--fline);
+  background: var(--raise); color: var(--ink); font-size: 13px; white-space: nowrap;
   transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast);
 }
 .b:hover, .btn:hover { background: var(--hover); border-color: var(--dim); }
 .b:active, .btn:active { background: var(--selbg); }
 .b:disabled, .btn:disabled { opacity: .45; cursor: default; pointer-events: none; }
 .b.pri, .btn.primary { background: var(--btn); color: var(--btnfg); border-color: transparent; }
-.b.pri:hover, .btn.primary:hover { background: color-mix(in srgb, var(--btn) 86%, var(--sheet)); }
-.b.pri:active, .btn.primary:active { background: color-mix(in srgb, var(--btn) 74%, var(--sheet)); }
+.b.pri:hover, .btn.primary:hover { background: color-mix(in srgb, var(--btn) 88%, var(--canvas)); }
+.b.pri:active, .btn.primary:active { background: color-mix(in srgb, var(--btn) 76%, var(--canvas)); }
 .b.ghost { background: none; border-color: transparent; color: var(--ink2); }
 .b.ghost:hover { background: var(--hover); color: var(--ink); border-color: transparent; }
 .b.ghost:active { background: var(--selbg); }
-/* 危险：红字 + 淡红描边，比普通按钮多一层提醒，但不做红色实心（红只表示状态，见 tokens.css 纪律 1） */
 .b.warn, .btn.danger { color: var(--red); }
-.b.warn:not(.ghost), .btn.danger { border-color: color-mix(in srgb, var(--red) 35%, var(--rule)); }
-.b.warn:not(.ghost):hover, .btn.danger:hover { background: var(--redbg); border-color: color-mix(in srgb, var(--red) 55%, var(--rule)); }
-.b.ghost.warn:hover { color: var(--red); background: var(--redbg); }
-.b.sm { height: 28px; padding: 0 10px; font-size: 13px; }
-.b.lg { height: 38px; padding: 0 18px; font-size: 14.5px; }
-
-/* ---------- 分段选择（v3 .sg，修复单 15-4）：胶囊轨道，选中那格用 --onbg 浮起 ----------
- * 主窗口的类名是 .segment，随手记沿用渲染稿的 .sg（还带 .on）；同一套规则。 */
-.segment, .sg { display: inline-flex; flex-wrap: nowrap; gap: 2px; padding: 3px; border-radius: 999px; background: var(--chip); }
+.b.warn:not(.ghost), .btn.danger { border-color: color-mix(in srgb, var(--red) 35%, var(--fline)); }
+.b.warn:hover, .btn.danger:hover { background: var(--redbg); border-color: color-mix(in srgb, var(--red) 50%, var(--fline)); }
+.b.ghost.warn:hover { border-color: transparent; }
+.b.sm { height: var(--ctl-h-sm); padding: 0 10px; font-size: 12px; }
+.b.lg { height: var(--ctl-h-lg); padding: 0 16px; font-size: 14px; }
+.b kbd { margin-left: 2px; }
+kbd {
+  display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px;
+  border-radius: var(--r-xs); border: 1px solid var(--fline); background: var(--raise); color: var(--ink3);
+  font: 11px/1 var(--sans); white-space: nowrap;
+}
+.b.pri kbd { background: transparent; color: inherit; border-color: currentColor; opacity: .6; }
+.segment, .sg { display: inline-flex; flex-wrap: nowrap; gap: 2px; padding: 2px; border-radius: var(--r-sm); background: var(--chip); }
 .segment button, .sg button {
-  height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px;
-  border: 0; border-radius: 999px; background: transparent; color: var(--ink2);
-  font-size: 13.5px; white-space: nowrap; transition: background-color var(--t-fast), color var(--t-fast);
+  height: 24px; display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; border-radius: var(--r-xs);
+  border: 0; background: transparent; color: var(--ink2); font-size: 13px; white-space: nowrap; transition: background-color var(--t-fast), color var(--t-fast);
 }
 .segment button:hover, .sg button:hover { color: var(--ink); background: color-mix(in srgb, var(--onbg) 55%, transparent); }
-.segment button:active, .sg button:active { background: var(--onbg); }
+.segment button[aria-pressed="true"], .sg button[aria-pressed="true"], .sg button.on { background: var(--onbg); color: var(--ink); box-shadow: var(--lift); font-weight: 600; }
 .segment button:disabled, .sg button:disabled { opacity: .45; cursor: default; pointer-events: none; }
-.segment button[aria-pressed="true"], .sg button[aria-pressed="true"] { background: var(--onbg); color: var(--ink); box-shadow: var(--lift); }
+.segment button:active, .sg button:active { background: var(--onbg); }

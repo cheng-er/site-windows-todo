@@ -562,7 +562,7 @@ describe('四象限页', () => {
        标题 flex:1 1 auto + min-width:45%（≥45% 且占满剩余），
        小标容器不吃 auto margin（否则自由空间全被 margin 抢走，grow 失效——r1 的 bug 就这个） */
     const css = readFileSync('app/src/styles/v3.css', 'utf8')
-    const titleRule = css.match(/\.qrow \.row-title \{([^}]*)\}/)![1]!
+    const titleRule = css.match(/\.qc4 \.row-title \{([^}]*)\}/)![1]!
     expect(titleRule).toContain('flex: 1 1 auto')
     expect(titleRule).toContain('min-width: 45%')
     const metaRule = css.match(/\.qrow \.qmeta \{([^}]*)\}/)![1]!

@@ -383,7 +383,7 @@ describe('详情：宽、窄两种形态', () => {
       css.walkAtRules('media', media => {
         if (!/\b(?:min|max)-width\b/.test(media.params)) return
         media.walkRules(rule => {
-          if (/\.detail-host|\.detailpane|\.detail-backdrop/.test(rule.selector)) offenders.push(`${name}: ${rule.selector}`)
+          if (rule.selectors.some(sel => /\.(?:detail-host(?:\.(?:inline|drawer))?|detailpane|detail-backdrop)$/.test(sel))) offenders.push(`${name}: ${rule.selector}`)
           if (rule.selector.includes('.app')) rule.walkDecls(decl => {
             if (decl.prop === 'display' || decl.prop === 'grid-template-columns') offenders.push(`${name}: ${rule.selector} ${decl.prop}`)
           })
@@ -392,9 +392,9 @@ describe('详情：宽、窄两种形态', () => {
     }
     expect(offenders).toEqual([])
     const v3 = readFileSync(join(process.cwd(), 'app', 'src', 'styles', 'v3.css'), 'utf8')
-    /* 修复单 12-2：并排详情由 relative 改为 sticky 吸顶（不跟列表滚走）；宽度断言不变 */
-    expect(v3).toMatch(/\.detail-host\.inline\s*\{[^}]*position:\s*sticky;[^}]*width:\s*440px/)
-    expect(v3).toMatch(/\.detail-host\.inline \.detailpane\s*\{[^}]*position:\s*static/)
+    /* v4：停靠栏用 flex，媒体查询只调内部留白/缩略图，不决定停靠形态。 */
+    expect(v3).toMatch(/\.detail-host\.inline\s*\{[^}]*width:\s*var\(--detail-w\)[^}]*display:\s*flex/)
+    expect(v3).toMatch(/\.detail-host \.detailpane\s*\{[^}]*flex:\s*1;[^}]*min-height:\s*0/)
   })
 
   test('判断逻辑看主区宽度：放得下 620 纸页 + 20 间距 + 440 详情（加两侧 28）才是卡片', () => {

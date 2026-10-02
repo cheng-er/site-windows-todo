@@ -44,14 +44,14 @@ const renderRow = (item: Item) => render(
 describe('3-1 勾选框的对勾是线条，不是默认黑色填充', () => {
   const svgOf = (container: HTMLElement) => container.querySelector('.row-box svg')!
 
-  test('列表行：没勾、做完两种状态，对勾都是 fill:none + currentColor 描边 2.1', () => {
+  test('列表行：没勾、做完两种状态，对勾都是 fill:none + currentColor 描边 2.4', () => {
     for (const status of ['OPEN', 'DONE'] as const) {
       const { container, unmount } = renderRow({ ...baseItem, status })
       const box = container.querySelector('.row-box')!
       const svg = svgOf(container)
       expect(cs(svg).fill).toBe('none')
       expect(cs(svg).stroke.toLowerCase()).toBe('currentcolor')
-      expect(cs(svg).strokeWidth).toBe('2.1')
+      expect(cs(svg).strokeWidth).toBe('2.4')
       /* 做完：墨色底 + --btnfg 颜色的勾；没勾：--ink2 */
       if (status === 'DONE') {
         expect(box).toHaveClass('is-done')
@@ -76,9 +76,9 @@ describe('3-1 勾选框的对勾是线条，不是默认黑色填充', () => {
     const svg = box.querySelector('svg')!
     expect(cs(svg).fill).toBe('none')
     expect(cs(svg).stroke.toLowerCase()).toBe('currentcolor')
-    expect(cs(svg).strokeWidth).toBe('2.1')
+    expect(cs(svg).strokeWidth).toBe('2.4')
     expect(cs(box).color).toBe('var(--btnfg)')
-    expect(cs(box).width).toBe('19px')
+    expect(cs(box).width).toBe('18px')
     /* 同一种样式只写一处：详情不再各写一份 hover/is-done */
     expect(cssSource('v3.css')).not.toMatch(/\.detail-title \.row-box[^{]*(:hover|\.is-done)/)
   })
@@ -136,17 +136,17 @@ describe('12 滚动：纸页随内容长高、并排详情吸顶、展开按钮�
     expect(cs(container.querySelector('.sheet')!).minHeight).toBe('100%')
   })
 
-  test('12-2 并排详情 sticky 吸在窗口顶下 116px（内容框起算 44 + 主区内边距 72），高一屏减 116', () => {
+  test('12-2 v4 并排详情 flex 停靠，抽屉相对 work 从标题栏带下沿定位', () => {
     const { container } = render(<div className="mainwrap"><div className="detail-host inline" /></div>)
     const host = container.querySelector('.detail-host')!
-    expect(cs(host).position).toBe('sticky')
-    expect(cs(host).top).toBe('44px')
-    expect(cs(host).height).toBe('calc(100vh - 116px)')
-    expect(cs(host).alignSelf).toBe('flex-start')
-    expect(cs(host).marginTop).toBe('44px')
-    /* 抽屉形态不受影响 */
+    expect(cs(host).display).toBe('flex')
+    expect(cs(host).width).toBe('var(--detail-w)')
+    expect(cs(host).position).toBe('')
+    expect(cs(host).height).toBe('')
+    expect(cs(host).marginTop).toBe('0px')
     const { container: c2 } = render(<div className="detail-host drawer" />)
-    expect(cs(c2.querySelector('.detail-host')!).position).toBe('fixed')
+    expect(cs(c2.querySelector('.detail-host')!).position).toBe('absolute')
+    expect(cs(c2.querySelector('.detail-host')!).top).toBe('var(--tb-h)')
   })
 
   test('12-5 「展开这一栏」position:fixed，钉在图标栏右侧 20px', () => {

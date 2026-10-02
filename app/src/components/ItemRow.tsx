@@ -19,7 +19,7 @@ const showsTypeTag = (v: RowView) =>
   v === 'myday' || v === 'plan' || v === 'all'
   || v === 'search' || v === 'filter'
 
-/* 事项行（v3 .ti）：高 38、圆角 10；悬停 --hover，选中 --selbg。
+/* 事项行（v4）：高 36、圆角 6；悬停 --hover，选中 --selbg。
  * 从左到右：勾选框（多选时换成圆圈，二者不同时出现）→ 类型标记 → 标题 → 重要旗 → 行尾小标 → ⋯。
  * 行尾只放小标；⋯ 只在悬停或行内有焦点时出现，只用键盘也能操作。
  * 带照片的行在标题下面多一排缩略图——点缩略图直接开照片查看器。 */
@@ -117,10 +117,10 @@ export const ItemRow = memo(function ItemRow({
     const openSteps = item.steps?.filter(s => !s.done).length ?? 0
     if (due) {
       const hot = due.overdue || item.dueAt === today()
-      chips.push({ key: 'due', cls: `num${hot ? ' red' : ''}${due.overdue ? ' overdue' : ''}`, label: due.text })
+      chips.push({ key: 'due', cls: `num plain${hot ? ' red' : ''}${due.overdue ? ' overdue' : ''}`, label: due.text })
     }
     const rm = remindChip(item)
-    if (rm) chips.push({ key: 'rm', cls: 'num', label: rm, icon: 'bell' })
+    if (rm) chips.push({ key: 'rm', cls: 'num plain', label: rm, icon: 'bell' })
     /* 「提醒没回应」跟在提醒小标后面：没有它的话单看这个标看不出是没回应 */
     if (unanswered) chips.push({ key: 'unans', cls: 'amber', label: '没回应', icon: 'bell' })
     if (item.type === 'SITE_ISSUE' && item.severity) {
@@ -135,7 +135,7 @@ export const ItemRow = memo(function ItemRow({
     /* 标签拼成一枚，限宽省略；全文放 title */
     if (item.tags.length) {
       const tagText = item.tags.map(t => `#${t}`).join(' ')
-      chips.push({ key: 'tg', cls: 'tags', label: tagText, title: tagText })
+      chips.push({ key: 'tg', cls: 'tags plain', label: tagText, title: tagText })
     }
   }
   const rowSig = JSON.stringify([item.text, item.type, item.status, item.priority, item.dueAt, item.remindAt,
