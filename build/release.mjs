@@ -25,7 +25,7 @@ function run(command, args) {
 run(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build'])
 run(process.execPath, ['build/pack.mjs', '--dist'])
 
-const filenames = [`gongcheng-jilu-${version}-x64-setup.exe`, `gongcheng-jilu-${version}-x64-portable.zip`]
+const filenames = [`shanji-${version}-x64-setup.exe`, `shanji-${version}-x64-portable.zip`]
 for (const filename of filenames) {
   if (!existsSync(join(root, 'release', filename))) throw new Error(`打包未生成 ${filename}`)
 }

@@ -61,12 +61,12 @@ export function SystemShapes({ onClose }: { onClose: () => void }) {
               <div className="tray-icons">
                 <span className="tray-ico">▲</span>
                 <span className="tray-ico">🌐</span>
-                <span className="tray-ico app" title="工程记录"><TrayGlyph x1={trayIdle16} x2={trayIdle32} /></span>
+                <span className="tray-ico app" title="闪记"><TrayGlyph x1={trayIdle16} x2={trayIdle32} /></span>
                 <span className="tray-clock num">15:24<br />2026/8/22</span>
               </div>
 
               <div className="tray-menu">
-                <button className="tm-item strong">打开工程记录</button>
+                <button className="tm-item strong">打开闪记</button>
                 <div className="tm-sep" />
                 <div className="tm-status">
                   今天 <b className="num">3</b> 条 · 已逾期 <b className="num overdue">1</b> 条
@@ -91,7 +91,7 @@ export function SystemShapes({ onClose }: { onClose: () => void }) {
               <li><b>「快速添加待办…」</b>：开一个只有一行输入的小窗，回车即建、Esc 关。不唤起主窗口</li>
               <li>菜单里的<b>状态行不可点</b>，只报数——今天与已逾期，逾期数为 0 时那半句不显示</li>
               <li>图标三态：<b>常态</b> ／ <b>同步中</b>（转圈角标） ／ <b>同步失败</b>（红点角标）</li>
-              <li>tooltip：<code>工程记录 — 今天 3 条，已逾期 1 条</code></li>
+              <li>tooltip：<code>闪记 — 今天 3 条，已逾期 1 条</code></li>
             </Spec>
           </div>
 
@@ -103,7 +103,7 @@ export function SystemShapes({ onClose }: { onClose: () => void }) {
                 <span className="tray-clock num">15:26<br />2026/8/22</span>
               </div>
               <div className="tray-menu">
-                <button className="tm-item strong">打开工程记录</button>
+                <button className="tm-item strong">打开闪记</button>
                 <div className="tm-sep" />
                 <div className="tm-status fail">同步失败 · 已连续 3 次</div>
                 <button className="tm-item">
@@ -132,7 +132,7 @@ export function SystemShapes({ onClose }: { onClose: () => void }) {
             <div className="shape-canvas desktop">
               <div className="toast-win">
                 <div className="tw-app">
-                  <span className="tw-ico">▦</span>工程记录
+                  <span className="tw-ico">▦</span>闪记
                 </div>
                 <div className="tw-title">补测 B 区 3 层混凝土回弹</div>
                 <div className="tw-body">待办 · 今天到期 · 0/2 步骤</div>
@@ -156,7 +156,7 @@ export function SystemShapes({ onClose }: { onClose: () => void }) {
           <div className="shape-row">
             <div className="shape-canvas desktop">
               <div className="toast-win muted">
-                <div className="tw-app"><span className="tw-ico">▦</span>工程记录</div>
+                <div className="tw-app"><span className="tw-ico">▦</span>闪记</div>
                 <div className="tw-title">同步已恢复</div>
                 <div className="tw-body">中断 2 小时 · 已补齐 4 条</div>
                 <div className="tw-time num">现在</div>

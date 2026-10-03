@@ -1,5 +1,5 @@
 appId: com.chenghuanyu.gongchengjilu
-productName: 工程记录
+productName: 闪记
 copyright: Copyright (c) 2026 程环宇. All rights reserved.
 
 directories:
@@ -34,12 +34,13 @@ asar: true
 npmRebuild: false
 
 win:
+  executableName: 工程记录
   target:
     - target: nsis
       arch: [x64]
     - target: zip
       arch: [x64]
-  artifactName: gongcheng-jilu-${version}-${arch}-portable.${ext}
+  artifactName: shanji-${version}-${arch}-portable.${ext}
   # 显式指到那个 ico，不靠自动发现。
   # 不设的话打包日志只会轻描淡写一句 `default Electron icon is used`，
   # 结果是安装包、桌面快捷方式、任务栏全都顶着 Electron 的原子图标——
@@ -50,13 +51,13 @@ win:
   icon: build/resources/icon.ico
 
 nsis:
-  artifactName: gongcheng-jilu-${version}-${arch}-setup.${ext}
+  artifactName: shanji-${version}-${arch}-setup.${ext}
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: 工程记录
+  shortcutName: 闪记
   deleteAppDataOnUninstall: false
   installerIcon: build/resources/icon.ico
   uninstallerIcon: build/resources/icon.ico

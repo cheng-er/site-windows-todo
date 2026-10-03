@@ -205,7 +205,7 @@ describe('b3 设置对话框', () => {
     expect(image).toHaveAttribute('width', '44')
     expect(image).toHaveAttribute('height', '44')
     expect(image).toHaveAttribute('src', logoUrl)
-    expect(about).toHaveTextContent('工程记录')
+    expect(about).toHaveTextContent('闪记')
     expect(about).toHaveTextContent('版本 开发中')
     expect(about.nextElementSibling).toHaveClass('set-card')
     expect(group.querySelector('.set-fold')).toHaveAttribute('open')

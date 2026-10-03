@@ -11,7 +11,7 @@ export async function downloadRemotePhotos(
 ): Promise<PhotoDownloadResult[]> {
   const out: PhotoDownloadResult[] = []
   for (const index of indices) {
-    const filename = `工程记录-${safeFilePart(itemId)}-${String(index + 1).padStart(2, '0')}.jpg`
+    const filename = `闪记-${safeFilePart(itemId)}-${String(index + 1).padStart(2, '0')}.jpg`
     try {
       const response = await fetch(`/api/photos/${encodeURIComponent(itemId)}/${index}`, {
         credentials: 'same-origin',

@@ -99,7 +99,7 @@ const setBounds = (bounds) => {
       : `[C.W32]::MoveWindow($h, ${bounds.left ?? 80}, ${bounds.top ?? 40}, ${bounds.width}, ${bounds.height}, $true) | Out-Null`
   const script = `
 Add-Type -Name W32 -Namespace C -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool MoveWindow(System.IntPtr h,int x,int y,int w,int h2,bool r);[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h,int n);' -ErrorAction SilentlyContinue
-$p = Get-Process | Where-Object { $_.MainWindowTitle -eq '工程记录' } | Select-Object -First 1
+$p = Get-Process | Where-Object { $_.MainWindowTitle -eq '闪记' } | Select-Object -First 1
 if (-not $p) { Write-Error '窗口不存在'; exit 1 }
 $h = $p.MainWindowHandle
 ${ps}

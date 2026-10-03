@@ -1,4 +1,4 @@
-# Gongcheng Jilu (工程记录)
+# Shanji (闪记)
 
 A Windows desktop organizer for issues, tasks and notes, with WebDAV synchronization to the Shanji mobile app. **Version 1.0.0 · Windows x64.**
 
@@ -7,6 +7,8 @@ A Windows desktop organizer for issues, tasks and notes, with WebDAV synchroniza
 Features include work / daily scopes, My Day, quadrants, search, capture drafts, reminder cards, photo viewing, local backups and guarded synchronization. All screenshots in the Chinese README use synthetic data.
 
 ## Install and data
+
+From 1.2.0, the desktop app is named **Shanji (闪记)**. New artifacts use `shanji-<version>-x64-setup.exe` / `shanji-<version>-x64-portable.zip` and still run `工程记录.exe`. Existing data directories, executable filename and app identity stay unchanged. The published 1.0.0 filenames below remain valid.
 
 Local delivery: `release/1.0.0/gongcheng-jilu-1.0.0-x64-setup.exe` or `gongcheng-jilu-1.0.0-x64-portable.zip`. Check `SHA256SUMS.txt` first. Extract the entire ZIP and run `工程记录.exe`. The installer does not launch the app automatically; uninstalling preserves user data.
 

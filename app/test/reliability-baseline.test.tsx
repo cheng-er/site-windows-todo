@@ -234,6 +234,7 @@ describe('P0/P1 renderer 回归基线（任务 A）', () => {
 
     const results = await downloadRemotePhotos('item/evil', [0, 1])
     expect(results.map(x => x.ok)).toEqual([true, false])
+    expect(results[0].filename).toBe('闪记-item_evil-01.jpg')
     expect(fetchMock.mock.calls.map(call => call[0])).toEqual([
       '/api/photos/item%2Fevil/0', '/api/photos/item%2Fevil/1',
     ])

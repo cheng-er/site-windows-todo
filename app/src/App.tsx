@@ -205,7 +205,7 @@ function StartupFailureScreen({ status }: { status: StartupStatus }) {
       <div className="solo-tb" />
       <div className="startup-card">
         <div className="startup-code">{status.code}</div>
-        <h1>无法打开工程记录</h1>
+        <h1>无法打开闪记</h1>
         <p>{status.summary}</p>
         {status.dbPath && <p className="startup-path">数据文件：{status.dbPath}</p>}
         {status.reportPath && <p className="startup-path">诊断报告：{status.reportPath}</p>}
