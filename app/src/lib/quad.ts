@@ -3,9 +3,10 @@
  * 体检只有**规则**，没有 AI——AI 的建议在任务单里是明确排除项，
  * 这里一个占位都不留，省得将来有人照着半拉结构往里接。
  *
- * 「不用」和「今天不再显示」都是**会话内存**：当天有效、重开就忘。
- * 不落盘——偏好文件里多一根刺比记住一次忽略更亏。 */
+ * 「不用」和「今天不再显示」存本机界面偏好，按业务日失效。 */
 
+import type { CheckupPrefs } from '@core/domain/checkup-prefs.ts'
+import { saveUiPrefs } from './ui-prefs'
 import type { Item } from '../types'
 import { addDays, diffDays, today } from './date'
 import { md, quadrant } from './item'
@@ -24,7 +25,7 @@ export const QUAD_WARN_LIMIT = 5
 
 /** 三条规则，按任务单 §3.1 措辞：
  *  1. 「重要且紧急」超过 5 件——一条总提示，没有操作
- *  2. 逾期、还没排进今天——「加进今天」（逾期会走延期弹窗）
+ *  2. 逾期、还没排进今天——「加进今天」（只改哪天做）
  *  3. 重要不紧急、7 天内截止、还没安排日——「排个日子」 */
 export function quadCheckup(items: Item[], t = today()): CheckupItem[] {
   const out: CheckupItem[] = []
@@ -41,7 +42,7 @@ export function quadCheckup(items: Item[], t = today()): CheckupItem[] {
       out.push({
         key: `ov:${it.id}`, kind: 'overdue', itemId: it.id,
         text: `「${it.text}」逾期 ${-diffDays(t, it.dueAt)} 天，还没排进今天`,
-        sub: '点「加进今天」会先写延期说明——和列表里的延期是同一个流程。',
+        sub: '只改哪天做，截止日保留；要挪截止请在详情里修改。',
       })
     }
   }
@@ -58,21 +59,33 @@ export function quadCheckup(items: Item[], t = today()): CheckupItem[] {
   return out
 }
 
-/* ── 「不用」与「今天不再显示」的内存存根 ── */
+/* 当天体检状态；偏好只保存一天，换天会自然失效。 */
+let checkupPrefs: CheckupPrefs | undefined
 
-const dismissed = new Set<string>()
-let hiddenDay: string | null = null
-
-export const dismissCheckup = (key: string, t = today()): void => { dismissed.add(`${t}:${key}`) }
-export const checkupDismissed = (key: string, t = today()): boolean => dismissed.has(`${t}:${key}`)
-export const hideCheckupToday = (t = today()): void => { hiddenDay = t }
-export const checkupHiddenToday = (t = today()): boolean => hiddenDay === t
-
-/** 测试与 DevPanel 用：把当天记忆清掉，体检回到没点过的样子 */
-export function resetCheckupMemory(): void {
-  dismissed.clear()
-  hiddenDay = null
+export function restoreCheckupPrefs(prefs: CheckupPrefs | undefined): void {
+  checkupPrefs = prefs ? { ...prefs, dismissed: [...prefs.dismissed] } : undefined
 }
+
+function currentCheckup(t: string): CheckupPrefs {
+  if (checkupPrefs?.day !== t) checkupPrefs = { day: t, dismissed: [], hidden: false }
+  return checkupPrefs
+}
+
+export function dismissCheckup(key: string, t = today(), fail: (message: string) => void = console.warn): void {
+  const prefs = currentCheckup(t)
+  prefs.dismissed = [...new Set([...prefs.dismissed, key])]
+  saveUiPrefs({ checkup: prefs }, fail)
+}
+export const checkupDismissed = (key: string, t = today()): boolean => checkupPrefs?.day === t && checkupPrefs.dismissed.includes(key)
+export function hideCheckupToday(t = today(), fail: (message: string) => void = console.warn): void {
+  const prefs = currentCheckup(t)
+  prefs.hidden = true
+  saveUiPrefs({ checkup: prefs }, fail)
+}
+export const checkupHiddenToday = (t = today()): boolean => checkupPrefs?.day === t && checkupPrefs.hidden
+
+/** 测试与 DevPanel：只清当前进程缓存，不写磁盘。 */
+export function resetCheckupMemory(): void { checkupPrefs = undefined }
 
 /* ── 行小标的「+N」折叠（返工 r1，终验 D4 修正量法）──
  * 行宽不够时小标**从后往前**收进一枚「+N」，前排的截止日/提醒只要放得下

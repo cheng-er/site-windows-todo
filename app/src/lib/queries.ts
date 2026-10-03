@@ -273,14 +273,14 @@ export interface Actions {
   setStatus(ids: string[], to: CanonicalStatus): void
   toggleMyDay(ids: string[], today: string): void
   /** 安排日：设成哪天，`null` = 不安排 */
-  setPlanDate(ids: string[], date: string | null): void
+  setPlanDate(ids: string[], date: string | null): Promise<boolean>
   /** 归属：工程 / 日常（本地字段，问题只能是工程） */
   setDomain(ids: string[], domain: 'work' | 'daily'): void
-  /** 延期（阶段 B）：写新截止日（plan 支路连安排日一起）＋ 本地延期记录。 */
-  delay(id: string, args: DelayInput): void
+  /** 写新截止日与本地延期记录。 */
+  delay(id: string, args: DelayInput): Promise<boolean>
   create(input: { type: Item['type']; text: string; dueAt?: string; myDayDate?: string },
          domain?: 'work' | 'daily'): void
-  batch(ids: string[], op: BatchOp, arg?: { status?: CanonicalStatus; priority?: Priority }): void
+  batch(ids: string[], op: BatchOp, arg?: { status?: CanonicalStatus; priority?: Priority }): Promise<number | null>
   saveFilter(input: { id?: string; name: string; filter: Filter }): void
   deleteFilter(id: string): void
   /* true=落库成功；false=失败（回滚与报错已在内部完成）。
@@ -294,7 +294,7 @@ export interface Actions {
   /** 把选中的几条存成模板 */
   saveTemplate(name: string, rows: TemplateRow[]): void
   /** 一键按模板建多条 */
-  applyTemplate(id: string): void
+  applyTemplate(id: string, domain?: 'work' | 'daily' | 'all'): void
   deleteTemplate(id: string): void
   /** 尚未实现的写方法。**明说，不静默吞掉** */
   notYet(what: string): void
@@ -358,11 +358,11 @@ export function useActions(
   }, [m])
 
   const setPlanDate = useCallback((ids: string[], date: string | null) => {
-    m.mutate({
-      method: 'items.setPlanDate', ids, label: '改安排日',
+    return m.mutateAsync({
+      method: 'items.setPlanDate', ids, label: '改哪天做',
       params: () => ({ date }),
       optimistic: it => planDatePatch(it, date ?? undefined),
-    })
+    }).then(() => true, () => false)
   }, [m])
 
   const setDomain = useCallback((ids: string[], domain: 'work' | 'daily') => {
@@ -374,11 +374,11 @@ export function useActions(
   }, [m])
 
   const delay = useCallback((id: string, args: DelayInput) => {
-    m.mutate({
+    return m.mutateAsync({
       method: 'items.delay', ids: [id], label: '延期',
       params: () => ({ ...args }),
       optimistic: it => delayPatch(it, args),
-    })
+    }).then(() => true, () => false)
   }, [m])
 
   /* 新建与删除会改变列表的**条数**，不只是改某一条。
@@ -430,21 +430,21 @@ export function useActions(
    * 不逐条发的两个原因：revision 会涨 N 次、广播 N 次；
    * 而且一条失败之后剩下的就不发了（try/catch 包着整个循环）。
    */
-  const batch = useCallback((ids: string[], op: BatchOp,
+  const batch = useCallback(async (ids: string[], op: BatchOp,
                              arg?: { status?: CanonicalStatus; priority?: Priority }) => {
-    void (async () => {
-      try {
-        const r = await client.mutate<{ done: string[]; failed: { id: string; code: string }[] }>(
-          'items.batch', { ids, op, ...arg })
-        // **失败要说清楚是几条**，只说「批量失败」等于让人自己去猜
-        const real = r.failed.filter(f => f.code !== 'NO_CHANGE')
-        if (real.length) toast(`${r.done.length} 条已处理，${real.length} 条没动（${real[0]!.code}）`)
-      } catch (e) {
-        toast(e instanceof ClientError ? e.message : '批量操作失败')
-      } finally {
-        void qc.invalidateQueries({ queryKey: ITEMS_KEY })
-      }
-    })()
+    try {
+      const r = await client.mutate<{ done: string[]; failed: { id: string; code: string }[] }>(
+        'items.batch', { ids, op, ...arg })
+      // **失败要说清楚是几条**，只说「批量失败」等于让人自己去猜
+      const real = r.failed.filter(f => f.code !== 'NO_CHANGE')
+      if (real.length) toast(`${r.done.length} 条已处理，${real.length} 条没动（${real[0]!.code}）`)
+      return r.done.length
+    } catch (e) {
+      toast(e instanceof ClientError ? e.message : '批量操作失败')
+      return null
+    } finally {
+      void qc.invalidateQueries({ queryKey: ITEMS_KEY })
+    }
   }, [client, qc, toast])
 
   const saveFilter = useCallback((input: { id?: string; name: string; filter: Filter }) => {
@@ -527,11 +527,11 @@ export function useActions(
     })()
   }, [client, qc, toast])
 
-  const applyTemplate = useCallback((id: string) => {
+  const applyTemplate = useCallback((id: string, domain: 'work' | 'daily' | 'all' = 'work') => {
     void (async () => {
       try {
         const r = await client.mutate<{ created: string[]; failed: string[] }>(
-          'templates.apply', { id })
+          'templates.apply', { id, domain })
         /* **失败的要说出来。** 服务端是「建成几条算几条」，
          * 只报成功数的话用户不会知道有一条没建上。 */
         toast(r.failed.length === 0

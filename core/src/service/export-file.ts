@@ -38,7 +38,7 @@ export function buildExport(items: readonly Item[], format: ExportFormat, today:
 
 const COLUMNS = [
   '编号', '类型', '状态', '内容', '业务日', '截止', '提醒',
-  '分类', '严重度', '优先级', '标签', '照片数', '闭环结果', '闭环时间', '备注',
+  '分类', '严重度', '优先级', '标签', '照片数', '闭环结果', '闭环时间', '备注', '归属', '哪天做',
 ] as const
 
 /** UTF-8 BOM。**没它 Excel 就把中文解成乱码**——这是这个功能唯一的硬要求。 */
@@ -58,7 +58,7 @@ export function toCsv(items: readonly Item[]): string {
       it.priority === 'high' ? '高' : it.priority === 'normal' ? '普通' : '',
       it.tags.join(' '), String(it.photos.length),
       it.result ?? '', it.closedAtMs ? isoLocal(it.closedAtMs) : '',
-      it.note ?? '',
+      it.note ?? '', it.domain === 'daily' ? '日常' : '工程', it.myDayDate ?? '',
     ].map(cell).join(','))
   }
   /* **CRLF**：Excel 与记事本都认，纯 LF 在老记事本里会连成一行。 */
@@ -94,7 +94,7 @@ export function toMarkdown(items: readonly Item[], today: string): string {
     out.push(`## ${TYPE_LABEL[t]}（${group.length}）`, '')
     for (const it of group) {
       const box = it.status === 'DONE' ? 'x' : ' '
-      const bits = [it.businessDate]
+      const bits = [it.businessDate, `归属 ${it.domain === 'daily' ? '日常' : '工程'}`, `哪天做 ${it.myDayDate ?? '未安排'}`]
       if (it.dueAt) bits.push(`截止 ${it.dueAt}`)
       if (it.category) bits.push(it.category)
       if (it.status !== 'DONE') bits.push(STATUS_LABEL[it.status])
@@ -115,7 +115,7 @@ const escapeMd = (s: string): string => s.replace(/\r?\n/g, ' ').replace(/^([-*#
 
 /** 原始数据。**不裁字段**——这个格式存在的意义就是「什么都在」。 */
 export function toJson(items: readonly Item[]): string {
-  return JSON.stringify(items, null, 2)
+  return JSON.stringify(items.map(item => ({ ...item, domain: item.domain ?? 'work', myDayDate: item.myDayDate ?? null })), null, 2)
 }
 
 /** 毫秒 → 本地 `YYYY-MM-DD HH:MM`。Excel 认这个格式，ISO 的 `T` 它不认。 */

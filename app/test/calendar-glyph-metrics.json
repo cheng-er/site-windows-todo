@@ -1,0 +1,326 @@
+{
+  "measuredWith": "Windows 11 / packaged Electron 43.4.1 Chromium, Canvas TextMetrics + DOM screenshot pixel bounds (1-31, 400/600)",
+  "fontFamily": "\"Segoe UI Variable Text\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+  "fontSize": 12,
+  "rasterBaselineOffset": 0,
+  "fontBox": {
+    "ascent": 13,
+    "descent": 3
+  },
+  "samples": {
+    "400": [
+      {
+        "text": "1",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "2",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "3",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "4",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "5",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "6",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "7",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "8",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "9",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "10",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "11",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "12",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "13",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "14",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "15",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "16",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "17",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "18",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "19",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "20",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "21",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "22",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "23",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "24",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "25",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "26",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "27",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "28",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "29",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "30",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "31",
+        "ascent": 8,
+        "descent": 0
+      }
+    ],
+    "600": [
+      {
+        "text": "1",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "2",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "3",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "4",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "5",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "6",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "7",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "8",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "9",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "10",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "11",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "12",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "13",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "14",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "15",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "16",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "17",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "18",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "19",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "20",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "21",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "22",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "23",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "24",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "25",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "26",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "27",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "28",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "29",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "30",
+        "ascent": 8,
+        "descent": 0
+      },
+      {
+        "text": "31",
+        "ascent": 8,
+        "descent": 0
+      }
+    ]
+  }
+}

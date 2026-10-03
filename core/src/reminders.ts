@@ -111,6 +111,7 @@ export function pruneFired(db: Db, beforeMs: number): void {
  * 这样「读设置」「读标记」永远是纯读，不会在查询里藏副作用。
  * ══════════════════════════════════════════════════════════════════ */
 
+import { inDayTodo, inDayCarried, type DayItem } from './domain/day-pools.ts'
 import { addDays, businessDateTimeParts, todayKey } from './domain/date.ts'
 import type { CanonicalStatus, CanonicalType } from './types.ts'
 import { closable } from './types.ts'
@@ -568,25 +569,24 @@ export function markMorningShown(db: Db, nowMs: number): void {
 
 export function morningSummary(db: Db, nowMs: number): MorningSummary {
   const day = todayKey(nowMs)
-  const rows = db.all<{
-    id: string; text: string; due_at: string | null; remind_at: string | null; my_day_date: string | null
-  }>(
-    `SELECT id, text, due_at, remind_at, my_day_date
-       FROM items
-      WHERE canonical_status <> 'DONE'
-        AND canonical_type <> 'WORK_NOTE'`,
+  const rows = db.all<DayItem & { id: string; text: string; remind_at: string | null }>(
+    `SELECT id, text, remind_at, canonical_type AS type, canonical_status AS status,
+            due_at AS dueAt, my_day_date AS myDayDate FROM items`,
   )
   let todayCount = 0
   let dueTodayCount = 0
+  let overdueCount = 0
   const times = new Set<string>()
   const carried: MorningCarried[] = []
   for (const r of rows) {
-    if (r.my_day_date === day) {
+    if (r.type === 'WORK_NOTE' || r.status === 'DONE') continue
+    if (inDayTodo(r, day, day)) {
       todayCount++
-      if (r.due_at === day) dueTodayCount++
+      if (r.dueAt === day) dueTodayCount++
+      if (r.dueAt && r.dueAt < day) overdueCount++
     }
-    if (r.my_day_date !== null && r.my_day_date < day) {
-      carried.push({ itemId: r.id, text: r.text, dueAt: r.due_at })
+    if (inDayCarried(r, day)) {
+      carried.push({ itemId: r.id, text: r.text, dueAt: r.dueAt ?? null })
     }
     if (r.remind_at) {
       const inst = parseReminderInstant(r.remind_at)
@@ -599,6 +599,7 @@ export function morningSummary(db: Db, nowMs: number): MorningSummary {
   return {
     todayCount,
     dueTodayCount,
+    overdueCount,
     remindTimes: [...times].toSorted(),
     carried: carried.toSorted((a, b) => a.itemId.localeCompare(b.itemId)),
   }

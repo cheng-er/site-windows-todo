@@ -43,7 +43,6 @@ describe('识别 → 草稿行', () => {
     expect(r.domain).toBe('work')
     expect(r.planDate).toBe('2026-09-30')
     expect(parts(r.remindAt)).toEqual({ date: '2026-09-30', hour: 15, minute: 0 })
-    expect(r.remindBy).toBe('rule')
     expect(r.checked).toBe(true)
   })
 
@@ -106,21 +105,18 @@ describe('改字段', () => {
     const r = editRow(base(), { field: 'plan', value: '2026-10-08' })
     expect(r.planDate).toBe('2026-10-08')
     expect(parts(r.remindAt)).toEqual({ date: '2026-10-08', hour: 15, minute: 0 })
-    expect(r.remindStale).toBe(false)
   })
 
-  test('自己设的提醒不动，旁边提示一句', () => {
+  test('自定义钟点也跟着哪天做走', () => {
     const own = editRow(base(), { field: 'remind', value: '2026-09-30 17:30:00' })
-    expect(own.remindBy).toBe('user')
     const r = editRow(own, { field: 'plan', value: '2026-10-08' })
-    expect(parts(r.remindAt)).toEqual({ date: '2026-09-30', hour: 17, minute: 30 })
-    expect(r.remindStale).toBe(true)
+    expect(parts(r.remindAt)).toEqual({ date: '2026-10-08', hour: 17, minute: 30 })
   })
 
-  test('清空安排日：提醒不动', () => {
+  test('以后再说：提醒一起取消', () => {
     const r = editRow(base(), { field: 'plan', value: null })
     expect(r.planDate).toBeNull()
-    expect(parts(r.remindAt)).toEqual({ date: '2026-09-30', hour: 15, minute: 0 })
+    expect(r.remindAt).toBeNull()
   })
 
   test('改过的字段不再算拿不准', () => {

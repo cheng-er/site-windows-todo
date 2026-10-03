@@ -26,21 +26,23 @@
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { parseCheckupPrefs, type CheckupPrefs } from '@core/domain/checkup-prefs.ts'
 import { RpcError } from '@core/errors.ts'
 
 export const UI_STATE_VERSION = 1
 
 const THEMES = new Set(['light', 'dark', 'system'])
-const PAGES = new Set(['myday', 'quad', 'calendar', 'all', 'stats', 'find', 'settings'])
+const PAGES = new Set(['myday', 'calendar', 'all', 'stats', 'find', 'settings'])
 /** 只在读旧文件时认；界面拿到后自己换算成新页面，不会再写回来。 */
-const LEGACY_PAGES = new Set(['list'])
+const LEGACY_PAGES = new Set(['list', 'quad'])
+const MYDAY_VIEWS = new Set(['list', 'quad'])
 const VIEWS = new Set(['myday', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE'])
 /** 撤掉的「今天」视图：旧文件里还读得出来，界面落到「我的一天」；写入不收。 */
 const LEGACY_VIEWS = new Set(['today'])
 const DOMAINS = new Set(['work', 'daily', 'all'])
 
 export type UiTheme = 'light' | 'dark' | 'system'
-export type UiPage = 'myday' | 'quad' | 'calendar' | 'all' | 'stats' | 'find' | 'settings'
+export type UiPage = 'myday' | 'calendar' | 'all' | 'stats' | 'find' | 'settings'
 export type UiView = 'myday' | 'today' | 'plan' | 'all' | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'
 export type UiDomain = 'work' | 'daily' | 'all'
 
@@ -48,10 +50,13 @@ export type UiDomain = 'work' | 'daily' | 'all'
 export interface UiPrefs {
   theme?: UiTheme
   /** 读出来时可能是旧值 `list`；写入只收新页面 */
-  page?: UiPage | 'list'
+  page?: UiPage | 'list' | 'quad'
+  mydayView?: 'list' | 'quad'
   /** 读出来时可能是旧值 `today`；写入只收还在的视图 */
   view?: UiView
   indexCollapsed?: boolean
+  /** 当天体检的忽略和隐藏状态；只在本机持久化。 */
+  checkup?: CheckupPrefs
   /** 当前看着哪一边：工程 / 日常 / 全部。没存过 = 工程。 */
   domain?: UiDomain
 }
@@ -96,9 +101,15 @@ export function parsePrefsPatch(raw: unknown): UiPrefs {
   }
   if ('page' in src) {
     if (typeof src['page'] !== 'string' || !PAGES.has(src['page'])) {
-      throw new RpcError('BAD_PARAMS', 'page 只认 myday / quad / calendar / all / stats / find / settings')
+      throw new RpcError('BAD_PARAMS', 'page 只认 myday / calendar / all / stats / find / settings')
     }
     out.page = src['page'] as UiPage
+  }
+  if ('mydayView' in src) {
+    if (typeof src['mydayView'] !== 'string' || !MYDAY_VIEWS.has(src['mydayView'])) {
+      throw new RpcError('BAD_PARAMS', 'mydayView 只认 list / quad')
+    }
+    out.mydayView = src['mydayView'] as 'list' | 'quad'
   }
   if ('view' in src) {
     if (typeof src['view'] !== 'string' || !VIEWS.has(src['view'])) {
@@ -111,6 +122,11 @@ export function parsePrefsPatch(raw: unknown): UiPrefs {
       throw new RpcError('BAD_PARAMS', 'indexCollapsed 只认 true / false')
     }
     out.indexCollapsed = src['indexCollapsed']
+  }
+  if ('checkup' in src) {
+    const checkup = parseCheckupPrefs(src['checkup'])
+    if (!checkup) throw new RpcError('BAD_PARAMS', 'checkup 必须含有效业务日、忽略列表和隐藏状态')
+    out.checkup = checkup
   }
   if ('domain' in src) {
     if (typeof src['domain'] !== 'string' || !DOMAINS.has(src['domain'])) {
@@ -147,12 +163,17 @@ export function sanitizeState(raw: unknown): UiState {
     const prefs = p as Record<string, unknown>
     if (typeof prefs['theme'] === 'string' && THEMES.has(prefs['theme'])) st.prefs.theme = prefs['theme'] as UiTheme
     if (typeof prefs['page'] === 'string' && (PAGES.has(prefs['page']) || LEGACY_PAGES.has(prefs['page']))) {
-      st.prefs.page = prefs['page'] as UiPage | 'list'
+      st.prefs.page = prefs['page'] as UiPage | 'list' | 'quad'
+    }
+    if (typeof prefs['mydayView'] === 'string' && MYDAY_VIEWS.has(prefs['mydayView'])) {
+      st.prefs.mydayView = prefs['mydayView'] as 'list' | 'quad'
     }
     if (typeof prefs['view'] === 'string' && (VIEWS.has(prefs['view']) || LEGACY_VIEWS.has(prefs['view']))) {
       st.prefs.view = prefs['view'] as UiView
     }
     if (typeof prefs['indexCollapsed'] === 'boolean') st.prefs.indexCollapsed = prefs['indexCollapsed']
+    const checkup = parseCheckupPrefs(prefs['checkup'])
+    if (checkup) st.prefs.checkup = checkup
     if (typeof prefs['domain'] === 'string' && DOMAINS.has(prefs['domain'])) st.prefs.domain = prefs['domain'] as UiDomain
   }
   return st

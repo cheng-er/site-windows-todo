@@ -48,7 +48,7 @@ afterEach(() => {
 const countC = () => h.metaRender.mock.calls.filter(([sig]) => String(sig).includes('事项 C')).length
 
 describe('G-3 大列表约束', () => {
-  test.each(['all', 'quad'] as const)('App 的 %s 页切换选中项，未变化的第三行不重新渲染', async page => {
+  test.each(['all', 'quad'] as const)('App 的 %s 内容切换选中项，未变化的第三行不重新渲染', async content => {
     const transport = createMockTransport({ scenario: 'normal', net: 'instant', today })
     const seeded: Item[] = []
     for (const row of items) {
@@ -58,7 +58,7 @@ describe('G-3 大列表约束', () => {
     window.api = {
       request: async (method, params) => {
         if (method === 'app.startupStatus') return { ok: true, value: { ok: true, code: 'READY', summary: '', dbPath: '', reportPath: '' } }
-        if (method === 'app.getUiState') return { ok: true, value: { prefs: { page, view: 'all', domain: 'all' }, warning: null } }
+        if (method === 'app.getUiState') return { ok: true, value: { prefs: { page: content === 'quad' ? 'myday' : 'all', mydayView: content === 'quad' ? 'quad' : 'list', view: 'all', domain: 'all' }, warning: null } }
         if (method === 'app.setUiState') return { ok: true, value: {} }
         try { return { ok: true, value: await transport.send(method, params) } }
         catch (e) { return { ok: false, code: 'ERR', message: String(e) } }

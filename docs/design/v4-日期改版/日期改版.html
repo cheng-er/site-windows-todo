@@ -1,0 +1,723 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工程记录 1.1.0 · 日期交互改版 · 设计稿</title>
+<!--
+  设计稿：日期交互改版（「哪天做」一个入口 + 可选截止 + 提醒挂在哪天做上）。
+  单文件、不联网；数据全是合成演示数据（「示例：」开头）。配套规格：同目录《日期改版-规格.md》。
+  CSS 分段：① 令牌（照抄 app/src/styles/tokens.css）② 主窗口既有样式（照抄 v4-opt 设计稿 / 产品 CSS）
+            ③ 新增：统一日期面板 .datepick 与相关小改（本稿的交付物，类名即建议的产品类名）
+            ④ 透明小窗（随手记 .qc / 提醒卡片 .rc，照抄产品 CSS）⑤ 只属于设计稿的排版
+  地址参数：#t=light|dark|both  &due=due|flag  &only=A..F（只渲染一块，截图用）
+  「今天」固定为 2026-10-02（周五）。
+-->
+<style>
+/* ① 令牌 ─────────────────────────────── 照抄 tokens.css（:root → .v4） */
+.v4 {
+  --canvas:#faf9f6; --side:#f3f1ec; --sheet:#fefdfb; --raise:#ffffff; --field:#ffffff;
+  --ink:#28251f; --ink2:#655e53; --ink3:#857c6f;
+  --rule:#ebe7e0; --fline:#ddd8ce; --dim:#cdc6b9; --dot:#b89f78; --box:#8a8172;
+  --btn:#28251f; --btnfg:#fefdfb; --chip:#f0ede7; --hover:#f2f0eb; --selbg:#ebe7df; --onbg:#ffffff;
+  --side-hover:#ebe8e1; --side-on:#e5e1d8;
+  --red:#ad3f2a; --redbg:#f9e8e2; --amber:#8a5a0c; --amberbg:#f8eedb; --green:#38702f; --greenbg:#e8f0e1;
+  --unsure:#fbeab0;
+  --pop: 0 10px 28px -6px rgba(40,30,15,.16), 0 2px 6px rgba(40,30,15,.06);
+  --lift: 0 1px 2px rgba(40,30,15,.10), 0 0 0 .5px rgba(40,30,15,.06);
+  --float: 0 4px 10px -2px rgba(40,30,15,.16), 0 1px 2px rgba(40,30,15,.08);
+  --serif: "Noto Serif SC","Source Han Serif SC","Songti SC","Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;
+  --sans: "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;
+  --fs-2xs:11px; --fs-xs:12px; --fs-sm:13px; --fs-base:14px; --fs-lg:17px; --fs-xl:20px; --fs-display:26px;
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px;
+  --tb-h:40px; --row-h:36px; --ctl-h:30px; --ctl-h-sm:26px; --ctl-h-lg:34px;
+  --r-xs:4px; --r-sm:6px; --r-md:8px; --r-lg:12px; --r-full:999px;
+  --t-fast:.15s cubic-bezier(.2,0,0,1);
+  color-scheme: light;
+}
+.v4[data-theme="dark"] {
+  --canvas:#1c1a17; --side:#171512; --sheet:#211f1b; --raise:#282521; --field:#1a1815;
+  --ink:#ece6db; --ink2:#aaa192; --ink3:#878073;
+  --rule:#2e2b26; --fline:#3b3730; --dim:#4a453d; --dot:#8a7650; --box:#7d766a;
+  --btn:#ece6db; --btnfg:#1c1a17; --chip:#2a2723; --hover:#24221e; --selbg:#2c2924; --onbg:#3c3832;
+  --side-hover:#201e1a; --side-on:#2a2722;
+  --red:#ec8e76; --redbg:#3a2620; --amber:#e0b168; --amberbg:#352c1d; --green:#93c07e; --greenbg:#24301f;
+  --unsure:rgba(224,177,104,.24);
+  --pop: 0 12px 32px -6px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.35);
+  --lift: 0 1px 2px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.06);
+  --float: 0 4px 10px -2px rgba(0,0,0,.55), 0 1px 2px rgba(0,0,0,.3);
+  color-scheme: dark;
+}
+
+/* ② 既有样式（照抄 v4-opt 设计稿 / 产品 CSS，只取本稿用得到的） ─────────── */
+.v4 { font: 14px/1.5 var(--sans); color: var(--ink); -webkit-font-smoothing: antialiased; }
+.v4 *, .v4 *::before, .v4 *::after { box-sizing: border-box; }
+:where(.v4) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+:where(.v4) :is(h1,h2,h3,h4,h5,p) { margin: 0; font-weight: inherit; }
+.v4 :focus-visible, .v4 .kf { outline: 2px solid var(--ink); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+.grow { flex: 1; }
+svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+svg.i.s { width: 16px; height: 16px; stroke-width: 1.8; }
+svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
+
+.tb { height: var(--tb-h); display: flex; align-items: center; gap: 8px; padding: 0 12px 0 20px; background: var(--canvas); border-bottom: 1px solid var(--rule); }
+.tb-title { font: 600 14px/1 var(--sans); color: var(--ink); white-space: nowrap; }
+.tb-sub { font-size: 12px; color: var(--ink3); white-space: nowrap; }
+.tb-tools { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.tbb { height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: var(--r-sm); font-size: 13px; color: var(--ink2); white-space: nowrap; transition: background-color var(--t-fast), color var(--t-fast); }
+.tbb:hover, .tbb.hv { background: var(--hover); color: var(--ink); }
+.tbb:active { background: var(--selbg); }
+.ib { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--ink2); }
+.ib:hover { background: var(--hover); color: var(--ink); }
+
+.b { height: var(--ctl-h); display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--fline); background: var(--raise); color: var(--ink); font-size: 13px; white-space: nowrap; transition: background-color var(--t-fast), border-color var(--t-fast); }
+.b:hover, .b.hv { background: var(--hover); border-color: var(--dim); }
+.b:disabled { opacity: .45; pointer-events: none; }
+.b.pri { background: var(--btn); color: var(--btnfg); border-color: transparent; }
+.b.pri:hover { background: color-mix(in srgb, var(--btn) 88%, var(--canvas)); }
+.b.ghost { background: none; border-color: transparent; color: var(--ink2); }
+.b.ghost:hover, .b.ghost.hv { background: var(--hover); color: var(--ink); border-color: transparent; }
+.b.sm { height: var(--ctl-h-sm); padding: 0 10px; font-size: 12px; }
+.b.lg { height: var(--ctl-h-lg); padding: 0 16px; font-size: 14px; }
+kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: var(--r-xs); border: 1px solid var(--fline); background: var(--raise); color: var(--ink3); font: 11px/1 var(--sans); white-space: nowrap; }
+.b kbd { margin-left: 2px; }
+.b.pri kbd { background: transparent; color: inherit; border-color: currentColor; opacity: .6; }
+
+.segment, .sg { display: inline-flex; flex-wrap: nowrap; gap: 2px; padding: 2px; border-radius: var(--r-sm); background: var(--chip); }
+.segment button, .sg button { height: 24px; display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; border-radius: var(--r-xs); color: var(--ink2); font-size: 13px; white-space: nowrap; transition: background-color var(--t-fast), color var(--t-fast); }
+.segment button:hover, .sg button:hover { color: var(--ink); background: color-mix(in srgb, var(--onbg) 55%, transparent); }
+.segment button[aria-pressed="true"], .segment button[aria-checked="true"], .sg button.on { background: var(--onbg); color: var(--ink); box-shadow: var(--lift); font-weight: 600; }
+.segment button:disabled { opacity: .45; cursor: default; pointer-events: none; }
+
+.c { height: 20px; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px 1px; border-radius: var(--r-xs); font-size: 12px; color: var(--ink2); background: var(--chip); white-space: nowrap; flex: none; }
+.c svg.i.xs { width: 12px; height: 12px; }
+.c.red { color: var(--red); background: var(--redbg); }
+.c.amber { color: var(--amber); background: var(--amberbg); }
+.c.uns { color: var(--ink); background: var(--unsure); }
+.c.plain { background: transparent; padding: 0 2px; color: var(--ink3); }
+.c.plain.red { color: var(--red); background: transparent; }
+
+.linkish { color: var(--ink2); font-size: 12px; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; }
+.linkish:hover { color: var(--ink); }
+
+/* 弹层 */
+.popover { position: absolute; z-index: 41; min-width: 220px; padding: 4px; background: var(--raise); border: 1px solid var(--fline); border-radius: var(--r-md); box-shadow: var(--pop); font-size: 13px; color: var(--ink); }
+.cal-head { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 4px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.cal-head button { width: 24px; height: 24px; border-radius: var(--r-xs); display: grid; place-items: center; color: var(--ink2); }
+.cal-head button:hover { background: var(--hover); color: var(--ink); }
+.cal-wd { height: 22px; display: grid; place-items: center; font-size: 11px; color: var(--ink3); }
+.fb { height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: var(--r-xs); font-size: 12px; color: var(--ink); background: var(--chip); }
+.fb:has(.x) { padding-right: 4px; }
+.fb .x { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 3px; color: var(--ink3); }
+.fb .x:hover { background: var(--selbg); color: var(--ink); }
+
+/* 列表 */
+.sheet { width: 100%; max-width: 720px; margin: 0 auto; padding: 16px 28px 40px; }
+.page-head { margin: 8px 0 4px; }
+.greet { margin-top: 4px; font: 600 var(--fs-display)/1.3 var(--serif); letter-spacing: .01em; color: var(--ink); }
+.lede { margin-top: 6px; font-size: 14px; color: var(--ink2); }
+.lede em { font-style: normal; color: var(--red); }
+.h2row, .listpane-myday > h2 { display: flex; align-items: center; gap: 8px; height: 32px; margin-top: 20px; font: 600 13px/1 var(--sans); color: var(--ink); }
+.h2row small, .listpane-myday > h2 small { font: 400 12px/1 var(--sans); color: var(--ink3); }
+.h2row .r { margin-left: auto; display: flex; gap: 2px; }
+.row { position: relative; display: block; min-height: var(--row-h); padding: 0 8px; margin: 0 -8px; border-radius: var(--r-sm); }
+.row-line { min-height: var(--row-h); display: flex; align-items: center; gap: 10px; min-width: 0; }
+.row:hover, .row.hv { background: var(--hover); }
+.row.sel { background: var(--selbg); }
+.row-title { min-width: 0; flex: 0 1 auto; font-size: 14px; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-meta { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
+.row-flag { display: grid; flex: none; margin-left: -4px; color: var(--amber); }
+.ty { display: grid; place-items: center; flex: none; color: var(--ink3); margin: 0 -2px; }
+.ty.p { color: var(--red); }
+.row-box { width: 16px; height: 16px; flex: none; border: 1.5px solid var(--box); border-radius: var(--r-xs); }
+.newl { min-height: var(--row-h); display: flex; align-items: center; gap: 10px; margin: 6px -8px 0; padding: 0 8px; border-radius: var(--r-sm); color: var(--ink3); }
+.newl kbd { margin-left: auto; }
+.sticky { margin-top: 16px; padding: 0 12px 6px; border-radius: var(--r-md); border: 1px solid var(--rule); }
+.sticky h4 { display: flex; align-items: center; gap: 6px; height: 36px; font: 600 13px/1 var(--sans); color: var(--ink); }
+.sticky h4 > svg.i { color: var(--amber); }
+.sticky h4 small { font-weight: 400; font-size: 12px; color: var(--ink3); }
+.sticky h4 .tbb { margin-left: auto; margin-right: -6px; font-weight: 400; }
+.si { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 13px; color: var(--ink2); }
+.si .bx { width: 6px; height: 6px; flex: none; margin: 0 4px 0 5px; border-radius: 50%; background: var(--dim); }
+.listpane-myday > .dn { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--ink3); }
+.listpane-myday > .dn svg { width: 14px; height: 14px; stroke-width: 2.1; }
+.listpane-myday > .dn s { text-decoration-color: var(--box); }
+.log { display: grid; grid-template-columns: 44px 1fr; column-gap: 12px; width: 100%; padding: 6px 8px; margin: 0 -8px; border-radius: var(--r-sm); font-size: 14px; line-height: 1.6; }
+.log .at { font: 12px/1.95 var(--sans); color: var(--ink3); font-variant-numeric: tabular-nums; }
+
+/* 详情 */
+.detail-host { width: 400px; display: flex; flex-direction: column; background: var(--sheet); border-left: 1px solid var(--rule); }
+.detail-head { height: var(--tb-h); display: flex; align-items: center; gap: 4px; padding: 0 8px 0 20px; background: var(--canvas); border-bottom: 1px solid var(--rule); }
+.crumb { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink3); white-space: nowrap; }
+.crumb b { font-weight: 400; color: var(--ink2); }
+.detail-head .ib { margin-left: auto; }
+.detail-scroll { padding: 16px 20px 20px; }
+.detail-title { display: flex; gap: 10px; align-items: flex-start; }
+.detail-title .row-box { width: 18px; height: 18px; margin-top: 4px; }
+.detail-title .tt { font: 600 17px/1.45 var(--sans); color: var(--ink); }
+.props { margin-top: 14px; border-top: 1px solid var(--rule); }
+.pr { height: 38px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--rule); font-size: 13px; text-align: left; padding: 0 4px; margin: 0 -4px; width: calc(100% + 8px); }
+.pr > svg { color: var(--ink3); }
+.pr .k { width: 52px; flex: none; color: var(--ink2); }
+.pr .v { min-width: 0; margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--ink); white-space: nowrap; }
+.pr .v.placeholder { color: var(--ink3); }
+.pr .v.red { color: var(--red); }
+button.pr:hover, button.pr.hv { background: var(--hover); }
+.pr .segment button { height: 22px; padding: 0 8px; font-size: 12px; }
+.mark-unans { padding: 0 6px; height: 18px; display: inline-flex; align-items: center; border-radius: var(--r-xs); font-size: 11px; color: var(--amber); background: var(--amberbg); }
+.dsec { margin-top: 18px; }
+.dsec h4 { margin: 0 0 4px; font: 600 12px/1.5 var(--sans); color: var(--ink2); }
+.note-area { font-size: 14px; line-height: 1.7; color: var(--ink3); padding: 6px 8px; margin: 0 -9px; }
+
+/* ③ 新增：统一日期面板（本稿交付物） ─────────────────────────────
+ * 一个组件三处用：主窗口弹层（.popover.dp-pop 包着）、随手记就地展开（.fg-edit 包着）、提醒卡片里展开（.rc 里）。
+ * 宽 288 定死；月历固定 6 行，翻月时面板不跳高。 */
+.popover.dp-pop { padding: 0; min-width: 0; }
+.datepick { width: 288px; padding: 12px; font-size: 13px; color: var(--ink); }
+.datepick > * + * { margin-top: 8px; }
+/* 截止展开后才有：顶部切换「改哪一个」，两格里带着当前值，兼做摘要 */
+.dp-mode { display: flex; width: 100%; }
+.dp-mode button { flex: 1; justify-content: center; gap: 6px; }
+.dp-mode button small { font-size: 12px; font-weight: 400; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.dp-mode button[aria-pressed="true"] small { color: var(--ink2); }
+.dp-mode button small.red { color: var(--red); }
+/* 快捷：四格，两行字（名称 13 + 日期 11），点了直接生效并关闭 */
+.dp-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.dp-quick button { height: 44px; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: var(--r-sm); border: 1px solid var(--fline); background: var(--raise); transition: background-color var(--t-fast), border-color var(--t-fast); }
+.dp-quick button:hover, .dp-quick button.hv { background: var(--hover); border-color: var(--dim); }
+.dp-quick button:active { background: var(--selbg); }
+.dp-quick button[aria-pressed="true"] { background: var(--selbg); border-color: transparent; }
+.dp-quick b { font-size: 13px; font-weight: 400; line-height: 1.2; color: var(--ink); white-space: nowrap; }
+.dp-quick button[aria-pressed="true"] b { font-weight: 600; }
+.dp-quick small { font-size: 11px; line-height: 1.2; color: var(--ink3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* 月历：7 列等分（264/7≈37.7），行高 32，日期圆 28；数字上移 3px（padding-bottom 6），圆点 4px 收在圆内底部 4px。
+ * 实测（页尾自检）：上移 2px 时字形底→圆点顶只有 2.5px，不够 3；按 fix5 的调整顺序先挪数字，上移 3px 后达标。 */
+.dp-cal .cal-head { padding: 0 0 0 4px; }
+.dp-cal .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+.dp-cal .cal-wd { height: 24px; }
+.dp-cal .cal-day { height: 32px; display: grid; place-items: center; font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.dp-cal .cal-day span { position: relative; width: 28px; height: 28px; padding-bottom: 6px; border-radius: var(--r-full); display: grid; place-items: center; line-height: 1; transition: background-color var(--t-fast); }
+.dp-cal .cal-day:hover span, .dp-cal .cal-day.hv span { background: var(--hover); }
+.dp-cal .cal-day:active span { background: var(--selbg); }
+.dp-cal .cal-day.past { color: var(--ink3); }
+.dp-cal .cal-day.out { pointer-events: none; }   /* 前后月：空格，只占位 */
+.dp-cal .cal-day.today span { box-shadow: inset 0 0 0 1px var(--ink3); font-weight: 600; }
+/* 哪天做 = 墨色实心圆（不论在哪个模式下，形状意义不变） */
+.dp-cal .cal-day.plan span { background: var(--btn); color: var(--btnfg); font-weight: 600; box-shadow: none; }
+/* 截止 = 红色圆点；和哪天做同一天时改成实心圆外一圈红线（红点压在墨色上看不清） */
+.dp-cal .cal-day.due span::after { content: ''; position: absolute; bottom: 4px; left: 50%; margin-left: -2px; width: 4px; height: 4px; border-radius: var(--r-full); background: var(--red); }
+.dp-cal .cal-day.plan.due span { box-shadow: 0 0 0 1.5px var(--raise), 0 0 0 3px var(--red); }
+.dp-cal .cal-day.plan.due span::after { display: none; }
+/* 键盘焦点画在圆上，不画在格子上 */
+.dp-cal .cal-day:focus-visible { outline: none; }
+.dp-cal .cal-day:focus-visible span, .dp-cal .cal-day.kf span { outline: 2px solid var(--ink); outline-offset: 2px; }
+.dp-cal .cal-day.kf { outline: none; }
+/* 提醒：一行分段（不提醒 / 9:00 / 14:00 / 自定义），提醒的日子恒等于哪天做 */
+.dp-rem { display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--rule); }
+.dp-rem .k { display: flex; align-items: center; gap: 4px; flex: none; font-size: 12px; color: var(--ink2); }
+.dp-rem .k svg { color: var(--ink3); }
+.dp-rem .segment { margin-left: auto; }
+.dp-rem .segment button { padding: 0 8px; font-size: 12px; }
+.dp-hint { font-size: 12px; color: var(--ink3); line-height: 1.5; }
+.dp-hint svg.i { width: 12px; height: 12px; vertical-align: -2px; }
+.dp-rem + .dp-hint { margin-top: 4px; text-align: right; }
+.dp-time { display: flex; align-items: center; justify-content: flex-end; gap: 8px; font-size: 12px; color: var(--ink2); }
+.dp-time .ti { width: 88px; height: 26px; display: inline-flex; align-items: center; padding: 0 8px; border: 1px solid var(--fline); border-radius: var(--r-xs); background: var(--field); font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.dp-time .ti.kf { border-color: var(--ink); outline: none; }
+.dp-time .ti .cur { width: 1px; height: 14px; margin-left: 1px; background: var(--ink); }
+/* 提示块：红 = 截止早于哪天做；琥珀 = 提醒不在这天（例外） */
+.dp-warn { display: flex; gap: 6px; align-items: flex-start; padding: 6px 8px; border-radius: var(--r-sm); background: var(--redbg); color: var(--red); font-size: 12px; line-height: 1.5; }
+.dp-warn.amber { background: var(--amberbg); color: var(--amber); }
+.dp-warn > svg.i.xs { width: 12px; height: 12px; margin-top: 3px; }
+.dp-warn .act { display: inline; margin-left: 2px; color: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); white-space: nowrap; }
+.dp-note { display: flex; gap: 6px; padding-top: 8px; border-top: 1px solid var(--rule); font-size: 12px; line-height: 1.5; color: var(--ink2); }
+.dp-note svg.i.xs { width: 12px; height: 12px; margin-top: 3px; color: var(--ink3); }
+.dp-foot { display: flex; align-items: center; gap: 6px; margin: 12px -12px -12px !important; padding: 8px 12px; border-top: 1px solid var(--rule); }
+.dp-foot > .tbb { margin-left: -8px; }
+.dp-foot .fb svg.i.xs { width: 12px; height: 12px; color: var(--ink2); }
+/* 嵌在随手记 / 提醒卡片里：去掉自己的底边框，宽度照旧 */
+.datepick.embed .dp-foot { margin: 12px -12px -12px !important; }
+
+/* 详情：日期区（替换原「截止 / 提醒 / 安排日」三行） */
+.prg { border-bottom: 1px solid var(--rule); }
+.prg > .pr { border-bottom: 0; }
+.pr .v .tm { display: inline-flex; align-items: center; gap: 3px; color: var(--ink2); }
+.pr .v .tm svg { color: var(--ink3); }
+.pr .v .sub { font-size: 12px; }
+.pr-x { display: flex; align-items: center; gap: 8px; padding: 0 0 8px 30px; font-size: 12px; line-height: 1.5; color: var(--amber); }
+.pr-x svg.i.xs { width: 12px; height: 12px; flex: none; }
+.pr-x .b { margin-left: auto; }
+
+/* 行尾小标（E）：截止带图标、字用 ink2（比别的日期字醒目一档）；今天到期 / 逾期 / 早于哪天做 → 红 */
+.c.plain.due { color: var(--ink2); }
+.c.plain.due.red { color: var(--red); }
+
+/* ④ 透明小窗（照抄 capture.css / reminder.css 的相关规则） ───────────── */
+.qc { width: 592px; padding: 12px 16px 14px; border-radius: var(--r-lg); background: var(--raise); border: 1px solid var(--fline); box-shadow: var(--float); }
+.qc-h { height: 26px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink3); }
+.qc-h .logo { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--ink); }
+.qc-h b { font: 600 13px/1 var(--sans); color: var(--ink); }
+.qc-h .sg button { height: 20px; font-size: 12px; padding: 0 8px; }
+.qc-h .r { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.qc .qc-in { margin-top: 8px; font: 17px/1.6 var(--sans); color: var(--ink2); }
+.qc .draft { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--rule); }
+.qc .draft-h { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--ink2); }
+.qc .draft-h .r { margin-left: auto; font-weight: 400; color: var(--ink3); }
+.qc .fg { margin-top: 4px; }
+.qc .fg-r { display: grid; grid-template-columns: 64px 1fr; }
+.qc .fg-r > span { min-height: 36px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--rule); min-width: 0; }
+.qc .fg .k { font-size: 12px; color: var(--ink2); }
+.qc .fg .v { font-size: 14px; }
+.qc .fg .why { font-size: 12px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.qc .fg .why.a { color: var(--amber); }
+.qc .fg .why.r { color: var(--red); }
+.qc .fg .uns { padding: 1px 6px; border-radius: var(--r-xs); background: var(--unsure); }
+.qc .fg .fv { display: inline-flex; align-items: center; gap: 4px; margin-left: -6px; padding: 2px 6px; border-radius: var(--r-xs); flex: none; }
+.qc .fg .fv > span { display: inline-flex; align-items: center; gap: 4px; }
+.qc .fg .fv:hover, .qc .fg .fv.hv { background: var(--hover); }
+.qc .fg .fv[aria-expanded="true"] { background: var(--chip); }
+.qc .fg .fv .sep { width: 1px; height: 12px; margin: 0 4px; background: var(--fline); }
+.qc .fg .fv .tm { color: var(--ink2); font-size: 13px; }
+.qc .fg .fv .tm svg, .qc .fg .fv .du svg { color: var(--ink3); }
+.qc .fg .fv .du { color: var(--ink2); font-size: 13px; }
+.qc .fg .fv .du.red, .qc .fg .fv .du.red svg { color: var(--red); }
+.qc .fg-edit { margin: 6px 0 8px 64px; border: 1px solid var(--rule); border-radius: var(--r-lg); overflow: hidden; background: var(--sheet); width: max-content; }
+.qc-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--ink3); }
+.qc .mr { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+.qc .bx { width: 16px; height: 16px; flex: none; margin-top: 3px; border-radius: var(--r-xs); border: 1.5px solid var(--box); display: grid; place-items: center; }
+.qc .bx.on { background: var(--btn); border-color: var(--btn); color: var(--btnfg); }
+.qc .bx svg { width: 12px; height: 12px; stroke-width: 2.4; }
+.qc .mr .t { flex: 1; min-width: 0; }
+.qc .mr b { display: block; font-size: 14px; font-weight: 600; }
+.qc .mr .mt { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.qc .mr-why { margin-top: 4px; font-size: 12px; color: var(--amber); }
+
+.rc { width: 436px; padding: 14px 18px; border-radius: var(--r-lg); background: var(--raise); border: 1px solid var(--fline); box-shadow: var(--float); color: var(--ink); user-select: none; }
+.rc-h { height: 26px; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink3); }
+.rc-h .r { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.rc-h .r button { width: 28px; height: 28px; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--ink2); }
+.rc .tm { margin-top: 6px; font: 600 30px/1.15 var(--serif); font-variant-numeric: tabular-nums; }
+.rc .tl { margin-top: 4px; font-size: 17px; font-weight: 600; line-height: 1.45; }
+.rc .mt { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.rc .acts { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.later { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 8px; }
+.later button { height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: var(--r-sm); border: 1px solid var(--fline); font-size: 12px; background: var(--raise); font-variant-numeric: tabular-nums; }
+.rc-f { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 12px; color: var(--ink3); }
+.rc-f .link { margin-left: auto; display: flex; align-items: center; gap: 4px; padding: 2px 4px; margin-right: -4px; border-radius: var(--r-xs); color: var(--ink2); white-space: nowrap; }
+/* 提醒卡片里展开的日期面板：细线隔开，面板居左，卡片高度随内容长 */
+.rc .rc-move { margin: 12px -18px 0; padding: 12px 18px 0; border-top: 1px solid var(--rule); }
+.rc .rc-move h5 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--ink2); }
+/* 卡片内宽 400：面板铺满卡片内宽（月历列宽随之变成 57），底栏铺满卡片宽 */
+.rc .rc-move .datepick { padding: 0; width: 100%; }
+.rc .rc-move .dp-foot { margin: 12px -18px -14px !important; padding: 10px 18px; }
+
+/* ⑤ 只属于设计稿 ─────────────────────────────────────── */
+html, body { margin: 0; }
+body { background: #e6e4df; color: #23211d; font: 14px/1.6 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif; }
+.top { position: sticky; top: 0; z-index: 100; display: flex; align-items: center; gap: 16px; padding: 10px 32px; background: #23211d; color: #f1ede6; font-size: 13px; }
+.top b { font-size: 15px; }
+.top .tg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; background: #3a3631; }
+.top .tg button { font: inherit; color: #d9d3c8; background: none; border: 0; padding: 3px 10px; border-radius: 4px; cursor: pointer; }
+.top .tg button.on { background: #f1ede6; color: #23211d; }
+.top nav { margin-left: auto; display: flex; gap: 12px; }
+.top nav a { color: #d9d3c8; text-decoration: none; }
+.blk { max-width: 1640px; margin: 0 auto; padding: 28px 32px 8px; }
+.blk > h2 { margin: 0 0 4px; font-size: 20px; }
+.blk > .desc { margin: 0 0 16px; max-width: 1100px; color: #4a463f; font-size: 13px; }
+.blk > .desc li { margin: 2px 0; }
+.frames { display: flex; flex-wrap: wrap; gap: 28px 32px; align-items: flex-start; }
+.frame > .cap { margin-top: 8px; max-width: 640px; font-size: 12px; color: #4a463f; }
+.frame > .cap b { color: #23211d; }
+.frame > h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.pair { display: flex; gap: 12px; align-items: flex-start; }
+.surf { position: relative; padding: 28px 20px 20px; background: var(--canvas); border-radius: 8px; box-shadow: 0 0 0 1px rgba(0,0,0,.08); }
+.surf.tight { padding: 0; overflow: hidden; }
+.surf.tight > .tag { z-index: 3; }
+.surf > .tag { position: absolute; top: 6px; left: 10px; font: 11px/1 "Segoe UI","Microsoft YaHei UI",sans-serif; color: var(--ink3); }
+.surf.tight > .tag { top: auto; bottom: 6px; left: auto; right: 10px; }
+.desk { background: color-mix(in srgb, var(--canvas) 70%, #8a8172); }
+body.only-light .v4[data-theme="dark"], body.only-dark .v4:not([data-theme="dark"]) { display: none; }
+.anno { font-size: 12px; color: var(--ink3); }
+.desc svg.i, .legend svg.i, .cap svg.i { vertical-align: -2px; }
+.legend { border-collapse: collapse; font-size: 12px; margin-top: 12px; }
+.legend td, .legend th { border-top: 1px solid #cfcac1; padding: 5px 10px 5px 0; text-align: left; vertical-align: top; }
+.legend th { color: #4a463f; font-weight: 600; }
+.old { opacity: .9; }
+.oldtag { display: inline-block; margin-bottom: 6px; padding: 0 6px; border-radius: 4px; background: #23211d; color: #f1ede6; font-size: 11px; }
+#selfcheck { max-width: 1640px; margin: 24px auto 40px; padding: 0 32px; font-size: 12px; color: #4a463f; }
+#selfcheck code { background: #d9d5cd; padding: 0 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="top">
+  <b>日期交互改版 · 设计稿</b><span>工程记录 1.1.0（v4）· 今天 = 2026-10-02 周五</span>
+  <span>主题</span><span class="tg" id="tgTheme"><button data-v="both">并排</button><button data-v="light">纸色</button><button data-v="dark">暖墨</button></span>
+  <span>截止图标</span><span class="tg" id="tgDue"><button data-v="due">沙漏（推荐）</button><button data-v="flag">小旗</button></span>
+  <nav><a href="#A">A 弹窗</a><a href="#B">B 随手记</a><a href="#C">C 详情</a><a href="#D">D 我的一天</a><a href="#E">E 行尾小标</a><a href="#F">F 提醒卡片</a></nav>
+</div>
+<main id="root"></main>
+<div id="selfcheck"></div>
+
+<script>
+/* ---------- 图标：路径照抄 app/src/components/icons.tsx ---------- */
+const FILL = 'fill="currentColor" stroke="none"';
+const P = {
+  sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"/>',
+  cal: `<rect x="3.2" y="4.8" width="17.6" height="16" rx="2.4"/><path d="M3.2 9.4h17.6M7.8 2.8v3.4M16.2 2.8v3.4"/><g ${FILL}><rect x="6.6" y="12" width="3" height="2.4" rx=".8"/><rect x="11.4" y="12" width="3" height="2.4" rx=".8"/><rect x="6.6" y="16" width="3" height="2.4" rx=".8"/></g>`,
+  flag: '<path d="M6 3.4v17.2M6 4.4h11.8l-2.6 4 2.6 4H6z"/>',
+  flagF: `<path d="M6 3.4v17.2"/><path d="M6 4.4h11.8l-2.6 4 2.6 4H6z" ${FILL}/>`,
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 2.2H4.4zM10 21.2h4"/>',
+  due: '<path d="M7 3.5h10M7 20.5h10M8 3.5c0 4.2 4 5.2 4 8.5 0-3.3 4-4.3 4-8.5M8 20.5c0-4.2 4-5.2 4-8.5 0 3.3 4 4.3 4 8.5"/>',
+  x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  chev: '<path d="M9.5 6l6 6-6 6"/>',
+  chevL: '<path d="M14.5 6l-6 6 6 6"/>',
+  warn: '<path d="M12 4.2l8.6 15H3.4z"/><path d="M12 10v4M12 16.8v.1"/>',
+  check: '<path d="M6 12l4.2 3.6L18 8.4"/>',
+  hist: '<path d="M4.4 12a7.6 7.6 0 1 0 2.2-5.4M4.2 4.2v3.9h3.9M12 8v4.3l2.9 1.8"/>',
+  filter: '<path d="M4 5.5h16l-6.2 7.3v5.4l-3.6 1.8v-7.2z"/>',
+  multi: '<path d="M4 6.6l1.8 1.8L9 5.2M4 15.6l1.8 1.8L9 14.2M12.5 7h7.5M12.5 16h7.5"/>',
+  rec: '<path d="M6 3.5h9l3.5 3.5v12.5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/><path d="M8.5 11h7M8.5 14.5h7M8.5 18h4"/>',
+  panelR: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/>',
+  layout: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
+  repeat: '<path d="M5 9a6 6 0 0 1 10.6-3.5L18 8M18 4v4h-4M19 15a6 6 0 0 1-10.6 3.5L6 16M6 20v-4h4"/>',
+  open: '<path d="M10 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19h11a1.5 1.5 0 0 0 1.5-1.5V14M14 5h5v5M19 5l-8 8"/>',
+  pencil: '<path d="M12 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V12"/><path d="M17.6 3.6l2.8 2.8-7.6 7.6-3.6.8.8-3.6z"/>',
+  more: `<circle cx="6" cy="12" r="1.6" ${FILL}/><circle cx="12" cy="12" r="1.6" ${FILL}/><circle cx="18" cy="12" r="1.6" ${FILL}/>`,
+};
+const I = (n, s = '') => `<svg class="i${s ? ' ' + s : ''}" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+const S = { theme: 'both', due: 'due' };
+const DUE = () => S.due;   // 截止图标：沙漏（due）或小旗（flag）
+
+/* ---------- 日期（今天 = 10/2 周五；只演示 2026 年 10 月） ---------- */
+const W = ['一', '二', '三', '四', '五', '六', '日'];
+const wk = d => '周' + W[(d + 2) % 7];
+const md = d => `10/${d}`;
+const word = d => d === 2 ? '今天' : d === 3 ? '明天' : d === 1 ? '昨天' : '';
+const dayV = d => `${word(d) ? word(d) + ' ' : ''}${md(d)} ${wk(d)}`;
+const TODAY = 2;
+
+/* ---------- 月历（6 行固定；前后月的日子淡显，可点） ---------- */
+function calGrid(o = {}) {
+  const cells = [];
+  for (let k = 0; k < 3; k++) cells.push(`<span class="cal-day out" role="gridcell" aria-hidden="true"></span>`);   // 前后月不显示数字（--dim 只有 1.6~1.7:1，不能当可点文字）
+  for (let d = 1; d <= 31; d++) {
+    const cls = ['cal-day', d < TODAY && 'past', d === TODAY && 'today', d === o.plan && 'plan', d === o.due && 'due', d === o.hv && 'hv', d === o.kf && 'kf'].filter(Boolean).join(' ');
+    const st = [d === TODAY && '今天', d === o.plan && '哪天做', d === o.due && '截止日'].filter(Boolean);
+    cells.push(`<button class="${cls}" tabindex="${d === (o.kf ?? o.plan ?? TODAY) ? 0 : -1}" aria-label="10月${d}日 ${wk(d)}${st.length ? '，' + st.join('，') : ''}" aria-pressed="${d === (o.mode === 'due' ? o.due : o.plan)}"><span>${d}</span></button>`);
+  }
+  while (cells.length < 42) cells.push(`<span class="cal-day out" role="gridcell" aria-hidden="true"></span>`);   // 补满 6 行，翻月不跳高
+  return `<div class="dp-cal"><div class="cal-head"><button aria-label="上个月">${I('chevL', 's')}</button><span class="num">2026 年 10 月</span><button aria-label="下个月">${I('chev', 's')}</button></div>
+    <div class="cal-grid" role="grid" aria-label="2026 年 10 月">${W.map(w => `<span class="cal-wd">${w}</span>`).join('')}${cells.join('')}</div></div>`;
+}
+
+/* ---------- 统一日期面板 ----------
+ * o: plan(日)|null, due(日)|null, mode 'plan'|'due', rem 'none'|'9'|'14'|'custom'|'off'(没日子)|'elsewhere'
+ *    custom '18:30', dueOpen 展开了截止, exc 例外文案, noPlanRem 有提醒没哪天做, hvQuick, kf, embed, foot */
+function panel(o = {}) {
+  const mode = o.mode || 'plan';
+  const showMode = (o.due || o.dueOpen) && !o.dueRO;   // dueRO：提醒卡片里截止只读（改截止可能要写延期说明，那在主窗口）
+  const late = o.plan && o.due && o.due < o.plan;
+  const modeSeg = showMode ? `<div class="segment dp-mode" role="group" aria-label="改哪一个日期">
+      <button aria-pressed="${mode === 'plan'}">哪天做<small>${o.plan ? `${md(o.plan)} ${wk(o.plan)}` : '以后再说'}</small></button>
+      <button aria-pressed="${mode === 'due'}">截止<small class="${late ? 'red' : ''}">${o.due ? `${md(o.due)} ${wk(o.due)}` : '未设'}</small></button></div>` : '';
+  const hasRem = o.rem && o.rem !== 'none' && o.rem !== 'off';
+  const quick = mode === 'plan'
+    ? [['今天', `${md(2)} ${wk(2)}`, 2], ['明天', `${md(3)} ${wk(3)}`, 3], ['下周一', md(5), 5], ['以后再说', hasRem || o.noPlanRem ? '提醒也取消' : '不定日子', null]]
+    : [['今天', md(2), 2], ['明天', md(3), 3], ['下周一', md(5), 5], ['不设截止', '清除', null]];
+  const cur = mode === 'plan' ? o.plan : o.due;
+  const quickH = `<div class="dp-quick" role="group" aria-label="${mode === 'plan' ? '快捷选哪天做' : '快捷选截止'}">${quick.map(([b, s, d]) =>
+    `<button class="${o.hvQuick === b ? 'hv' : ''}" aria-pressed="${(d ?? null) === (cur ?? null)}"><b>${b}</b><small>${s}</small></button>`).join('')}</div>`;
+  const remOpts = [['none', '不提醒'], ['9', '9:00'], ['14', '14:00'], ['custom', '自定义']];
+  const disabled = !o.plan;
+  let below = '';
+  if (mode === 'plan') {
+    below += `<div class="dp-rem" role="radiogroup" aria-label="提醒"><span class="k">${I('bell', 'xs')}提醒</span><span class="segment">${remOpts.map(([k, t]) =>
+      `<button role="radio" aria-checked="${!disabled && o.rem === k}" ${disabled ? 'disabled' : ''}>${t}</button>`).join('')}</span></div>`;
+    if (disabled && !o.noPlanRem) below += `<div class="dp-hint">先选哪天做，提醒就在那天响</div>`;
+    if (o.rem === 'custom') below += `<div class="dp-time"><span>钟点</span><span class="ti kf" role="textbox" aria-label="提醒钟点">${o.custom || '18:30'}<i class="cur"></i></span><span class="dp-hint">回车完成</span></div>`;
+    if (o.exc) below += `<div class="dp-warn amber" role="status">${I('bell', 'xs')}<span>${o.exc}</span></div>`;
+    if (late) below += `<div class="dp-warn" role="status">${I('warn', 'xs')}<span>截止 ${md(o.due)} ${wk(o.due)}，早于哪天做 ${md(o.plan)}。<button class="act">把截止挪到 ${md(o.plan)}…</button></span></div>`;
+  } else {
+    below += `<div class="dp-note">${I(DUE(), 'xs')}<span>截止那天还没做完，会自动列进「我的一天」。${o.dueWas ? '往后挪或清除截止，要写延期说明。' : ''}</span></div>`;
+  }
+  const left = o.dueRO ? `<span class="dp-hint">${I(DUE(), 'xs')} 截止 ${md(o.due)} ${wk(o.due)} · 要改到主窗口</span>` : o.due
+    ? (mode === 'plan' ? `<span class="fb">${I(DUE(), 'xs')}截止 ${md(o.due)} ${wk(o.due)}<button class="x" aria-label="清除截止日">${I('x', 'xs')}</button></span>` : `<span class="dp-hint">点「哪天做」切回去</span>`)
+    : (o.dueOpen ? `<span class="dp-hint">点月历选截止日</span>` : `<button class="tbb${o.hvAddDue ? ' hv' : ''}">${I('plus', 's')}截止日</button>`);
+  const foot = `<div class="dp-foot">${left}<span class="grow"></span><button class="b sm ghost">取消</button><button class="b sm pri">${o.ok || "完成"}</button></div>`;
+  return `<div class="datepick${o.embed ? ' embed' : ''}" role="dialog" aria-label="哪天做">${modeSeg}${quickH}${calGrid({ plan: o.plan, due: o.due, mode, hv: o.hv, kf: o.kf })}${below}${foot}</div>`;
+}
+const pop = html => `<div class="popover dp-pop" style="position:relative">${html}</div>`;
+
+/* ---------- 外壳：一对（纸色 / 暖墨） ---------- */
+const surf = (inner, theme, cls = '') => `<div class="v4 surf ${cls}" data-theme="${theme}"><span class="tag">${theme === 'dark' ? '暖墨' : '纸色'}</span>${inner}</div>`;
+const pair = (fn, cls = '') => `<div class="pair">${surf(fn(), 'light', cls)}${surf(fn(), 'dark', cls)}</div>`;
+const frame = (title, body, cap = '') => `<div class="frame">${title ? `<h3>${title}</h3>` : ''}${body}${cap ? `<div class="cap">${cap}</div>` : ''}</div>`;
+const blk = (id, h, desc, frames) => `<section class="blk" id="${id}"><h2>${h}</h2><div class="desc">${desc}</div><div class="frames">${frames}</div></section>`;
+
+/* ---------- 行与小标 ---------- */
+const dueC = (t, red, title = '') => `<span class="c plain due${red ? ' red' : ''}"${title ? ` title="${title}"` : ''}>${I(DUE(), 'xs')}${t}</span>`;
+const whenC = t => `<span class="c plain">${I('sun', 'xs')}${t}</span>`;
+const remC = t => `<span class="c plain">${I('bell', 'xs')}${t}</span>`;
+function row(t, chips = '', o = {}) {
+  const ty = o.issue ? `<span class="ty p" role="img" aria-label="问题">${I('warn', 's')}</span>` : '';
+  const flag = o.high ? `<span class="row-flag" role="img" aria-label="高优先级">${I('flagF', 'xs')}</span>` : '';
+  const act = o.act ? `<button class="tbb">${o.act}</button>` : '';
+  return `<div class="row${o.sel ? ' sel' : ''}${o.hv ? ' hv' : ''}"><div class="row-line"><span class="row-box"></span>${ty}<div class="row-title">${t}</div>${flag}<div class="row-meta">${chips}</div>${act}</div></div>`;
+}
+
+/* ======================= A 统一日期弹窗 ======================= */
+function blockA() {
+  const f = [
+    frame('A1 空状态（没定哪天、没提醒、没截止）', pair(() => pop(panel({ rem: 'off', kf: TODAY }))),
+      '打开时焦点落在今天（墨色焦点圈）。提醒一排<b>置灰</b>，下方说明「先选哪天做，提醒就在那天响」。截止只露一个「＋ 截止日」。'),
+    frame('A2 已选日子 + 提醒', pair(() => pop(panel({ plan: 6, rem: '9', hv: 8 })))),
+    frame('A3 展开截止（顶部切到「截止」）', pair(() => pop(panel({ plan: 6, due: 9, mode: 'due', rem: '9', dueWas: true })))),
+    frame('A4 截止早于哪天做 → 红色提示，不自动改', pair(() => pop(panel({ plan: 6, due: 4, rem: '14' })))),
+    frame('A5 自定义钟点', pair(() => pop(panel({ plan: 6, rem: 'custom', custom: '18:30' })))),
+    frame('A6 例外：手机同步来的提醒不在这天', pair(() => pop(panel({ plan: 3, rem: 'elsewhere', exc: `提醒在 10/5 周一 9:00，不在这天。<button class="act">对齐到这天</button>` })))),
+    frame('A7 例外：有提醒、没定哪天做', pair(() => pop(panel({ rem: 'off', noPlanRem: true, exc: `有提醒：10/5 周一 9:00，还没定哪天做。<button class="act">就定在 10/5</button>` })))),
+  ];
+  const cap2 = [
+    '', '实心墨圆 = 哪天做（10/6）。悬停的 10/8 画浅底圆。提醒选了 9:00 → 提醒时刻就是 10/6 9:00。',
+    '截止展开后顶部出现「哪天做 | 截止」切换，两格里直接带着值。月历点哪天就改当前那一个；红点 = 截止日。快捷换成「今天 / 明天 / 下周一 / 不设截止」。提醒一排在截止模式下不出现（提醒只挂在哪天做上）。',
+    '红块写清两者关系，给一个动作「把截止挪到 10/6…」（往后挪截止 → 走现有延期弹窗写说明）。不点就什么都不改。顶部「截止」格的日期也变红；底部截止小标保留，× 清除（同样走延期）。',
+    '点「自定义」→ 下面出一格钟点输入（24 小时制、HH:MM），焦点直接进去，回车 = 完成。',
+    '提醒一排<b>都不亮</b>：这一天没有提醒；琥珀块如实写出提醒在哪天。点「对齐到这天」= 提醒挪到 10/3、钟点 9:00 不变。直接点 9:00 / 14:00 也会把提醒换到这天。',
+    '没定哪天时提醒一排置灰，琥珀块写出现有的提醒。「就定在 10/5」= 把哪天做设为提醒那天（提醒不动）。「以后再说」的小字变成「提醒也取消」。',
+  ];
+  return blk('A', 'A · 统一日期弹窗「哪天做」',
+    `<ul><li>一个入口：快捷四格（今天 / 明天 / 下周一 / 以后再说）→ 月历 → 提醒一排（不提醒 / 9:00 / 14:00 / 自定义）→ 底部「＋ 截止日」。宽 288，月历固定 6 行，翻月不跳高。</li>
+     <li><b>生效方式</b>：快捷四格 = 选好并立即完成（一下关掉）；月历、提醒、截止只改面板里的草稿，按「完成」/ 回车 / 点面板外生效；Esc 或「取消」放弃。</li>
+     <li>月历几何沿用侧栏月历修好后的做法：日期圆 28、数字上移 3px、圆点 4px 收在圆内底部 4px；页尾有自动测量结果（数字字形底 → 圆点顶 ≥ 3px）。</li></ul>`,
+    f.map((x, i) => i && cap2[i] ? x.replace(/<\/div>$/, `<div class="cap">${cap2[i]}</div></div>`) : x).join(''));
+}
+
+/* ======================= B 随手记 ======================= */
+function qcShell(rows, o = {}) {
+  return `<div class="qc" role="dialog" aria-label="随手记">
+    <div class="qc-h"><span class="logo"></span><b>随手记</b><span>· 记到</span><span class="sg"><button class="on">工程</button><button>日常</button></span><span class="r"><kbd>Esc</kbd>返回修改</span></div>
+    <div class="qc-in">${o.text || '明天上午9点提醒我 联系监理复验二层楼板，10月9号前要闭环'}</div>
+    <div class="draft"><div class="draft-h">${I('pencil', 'xs')}<span>${o.multi ? '识别出 2 条' : '识别结果'}</span><span class="r">${o.multi ? '默认全部勾选，不要的取消勾选' : '拿不准的标黄，照样能保存'}</span></div>
+    ${rows}
+    <div class="qc-foot"><span>${o.multi ? '回车保存勾选的' : '确认无误按回车保存'}</span><span class="grow"></span><button class="b ghost">返回修改<kbd>Esc</kbd></button><button class="b pri">${o.multi ? '保存 2 条' : '保存'}<kbd>Enter</kbd></button></div></div></div>`;
+}
+const fgr = (k, v) => `<div class="fg-r"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+function qcFields(o = {}) {
+  const dateV = `<button class="fv${o.hv ? ' hv' : ''}" aria-expanded="${!!o.open}" aria-label="哪天做：明天 10/3 周六，提醒 9:00，截止 10/9，点开修改">
+      <span class="${o.uns ? 'uns' : ''}">明天 10/3 周六</span><span class="sep"></span><span class="tm">${I('bell', 'xs')}9:00</span>${o.noDue ? '' : `<span class="sep"></span><span class="du${o.late ? ' red' : ''}">${I(DUE(), 'xs')}${o.late ? '10/2 截止' : '10/9 截止'}</span>`}</button>
+      ${o.late ? '<span class="why r">截止早于哪天做</span>' : o.uns ? '<span class="why a">没说哪天，按提醒那天</span>' : ''}`;
+  return `<div class="fg">
+    ${fgr('标题', '<span>联系监理复验二层楼板</span><span class="why">由原话整理</span>')}
+    ${fgr('类型', '<button class="fv"><span>待办</span></button><span class="why">默认；点一下可改</span>')}
+    ${fgr('归属', '<button class="fv"><span>工程</span></button><span class="why">按你当前所在的一边</span>')}
+    ${fgr('哪天做', dateV)}
+    ${o.open ? `<div class="fg-edit">${panel({ plan: 3, due: 9, rem: '9', embed: true })}</div>` : ''}
+  </div>`;
+}
+function blockB() {
+  const old = `<div class="v4 surf old" data-theme="light"><span class="tag">原来（1.1.0 现状，只作对照）</span><div class="qc" style="width:420px"><div class="fg">
+    ${fgr('安排日', '<button class="fv"><span class="uns">明天</span></button><span class="why a">没说哪天，先按明天</span>')}
+    ${fgr('提醒', `<button class="fv"><span>${I('bell', 'xs')}明天 09:00</span></button>`)}
+    ${fgr('截止', '<button class="fv"><span>10/9 周五</span></button>')}
+  </div></div></div>`;
+  const multi = `<div class="mr"><span class="bx on">${I('check', 'xs')}</span><div class="t"><b>联系监理复验二层楼板</b><div class="mt"><span class="c">待办</span><span class="c">工程</span><span class="c uns">${I('bell', 'xs')}明天 9:00</span><span class="c">${I(DUE(), 'xs')}10/9 截止</span></div><div class="mr-why">没说哪天，按提醒那天</div></div></div>
+    <div class="mr"><span class="bx on">${I('check', 'xs')}</span><div class="t"><b>外架拆除方案报审</b><div class="mt"><span class="c">待办</span><span class="c">工程</span><span class="c">${I('sun', 'xs')}10/6 周二</span><span class="c red">${I(DUE(), 'xs')}10/4 截止 · 早于哪天做</span></div></div></div>`;
+  return blk('B', 'B · 随手记：识别结果里的日期',
+    `<ul><li>原来「安排日 / 提醒 / 截止」三格 → 合成<b>一格「哪天做」</b>：<code>明天 10/3 周六 ｜ ${I("bell","xs")}9:00 ｜ ${I(DUE(),"xs")}10/9 截止</code>，提醒和截止有才显示。点开就地展开同一个日期面板（嵌入版，无投影）。</li>
+     <li>识别出「有提醒没安排日」时（如「10月9号前…提醒我」），界面层把<b>哪天做 = 提醒那天</b>，标黄写原因。识别出截止早于哪天做：截止字变红，旁边写「截止早于哪天做」，不自动改。</li>
+     <li>多条时每条的小标：哪天做和提醒合成一枚（有提醒写「明天 9:00」带铃，没提醒写「${I("sun","xs")}10/6 周二」），截止单独一枚。</li></ul>`,
+    frame('原来', old) +
+    frame('B1 收起（拿不准：标黄）', pair(() => qcShell(qcFields({ uns: true })), 'desk')) +
+    frame('B2 点开「哪天做」：就地展开日期面板', pair(() => qcShell(qcFields({ open: true })), 'desk')) +
+    frame('B3 多条时的小标 + 截止早于哪天做', pair(() => qcShell(multi, { multi: true, text: '明天上午9点提醒我 联系监理复验二层楼板，10月9号前要闭环；外架拆除方案6号报，4号截止' }), 'desk')));
+}
+
+/* ======================= C 详情日期区 ======================= */
+function detail(datesHtml, o = {}) {
+  return `<div class="detail-host" style="position:relative${o.minH ? `;min-height:${o.minH}px` : ``}">
+    <div class="detail-head"><span class="crumb"><b>工程</b>${I('chev', 'xs')}待办</span><button class="ib" aria-label="关闭详情">${I('panelR', 's')}</button></div>
+    <div class="detail-scroll">
+      <div class="detail-title"><span class="row-box"></span><div class="tt">${o.title || '示例：联系监理复验二层楼板'}</div></div>
+      <div class="props">
+        <div class="pr">${I('layout', 's')}<span class="k">归属</span><span class="v segment"><button aria-pressed="true">工程</button><button>日常</button></span></div>
+        <div class="pr">${I('check', 's')}<span class="k">状态</span><span class="v segment"><button aria-pressed="true">未处理</button><button>跟进中</button><button>已完成</button></span></div>
+        ${datesHtml}
+        <div class="pr">${I('flag', 's')}<span class="k">优先级</span><span class="v segment"><button aria-pressed="true">普通</button><button>${I('flagF', 'xs')}高</button></span></div>
+        <button class="pr">${I('repeat', 's')}<span class="k">重复</span><span class="v placeholder">不重复</span></button>
+        <div class="pr">${I('cal', 's')}<span class="k">日期</span><span class="v num">10/1 周四</span></div>
+      </div>
+      <section class="dsec"><h4>备注</h4><div class="note-area">添加备注</div></section>
+    </div>${o.overlay || ''}</div>`;
+}
+const whenRow = (v, o = {}) => `<button class="pr${o.hv ? ' hv' : ''}" aria-haspopup="dialog" aria-label="哪天做：${o.aria || v.replace(/<[^>]+>/g, '')}，点开修改">${I('sun', 's')}<span class="k">哪天做</span><span class="v${o.ph ? ' placeholder' : ''}">${v}</span></button>`;
+const dueRow = (v, red, sub = '') => `<button class="pr" aria-haspopup="dialog">${I(DUE(), 's')}<span class="k">截止</span><span class="v${red ? ' red' : ''} num">${v}${sub ? `<span class="sub">${sub}</span>` : ''}</span></button>`;
+const tmV = t => `<span class="tm">${I('bell', 'xs')}${t}</span>`;
+function blockC() {
+  const old = `<div class="v4 surf old tight" data-theme="light"><span class="tag">原来（只作对照）</span>${detail(`
+      <button class="pr">${I('due', 's')}<span class="k">截止</span><span class="v">10/9 周五</span></button>
+      <button class="pr">${I('bell', 's')}<span class="k">提醒</span><span class="v">明天 09:00</span></button>
+      <button class="pr">${I('sun', 's')}<span class="k">安排日</span><span class="v">明天</span></button>`)}</div>`;
+  const c1 = () => detail(whenRow(`明天 10/3 周六 ${tmV('9:00')}`) + dueRow('10/9 周五'));
+  const c2 = () => detail(whenRow('以后再说', { ph: true }));
+  const c3 = () => detail(whenRow(`10/6 周二 ${tmV('14:00')}`) + dueRow('10/4 周日', true, '早于哪天做'), { title: '示例：外架拆除方案报审' });
+  const c4 = () => detail(`<div class="prg">${whenRow('明天 10/3 周六')}<div class="pr-x" role="status">${I('bell', 'xs')}<span>提醒在 10/5 周一 9:00，不在这天</span><button class="b sm">对齐到这天</button></div></div>` + dueRow('10/9 周五'), { title: '示例：东侧临边防护复查（手机记的）' });
+  const c5 = () => detail(`<div class="prg">${whenRow('以后再说', { ph: true })}<div class="pr-x" role="status">${I('bell', 'xs')}<span>有提醒：10/5 周一 9:00，还没定哪天做</span><button class="b sm">就定在 10/5</button></div></div>`, { title: '示例：东侧临边防护复查（手机记的）' });
+  const c6 = () => detail(whenRow(`明天 10/3 周六 ${tmV('9:00')} <span class="mark-unans">提醒没回应</span>`, { hv: true }) + dueRow('10/9 周五'),
+    { minH: 900, overlay: `<div class="popover dp-pop" style="top:214px;right:16px">${panel({ plan: 3, due: 9, rem: '9' })}</div>` });
+  return blk('C', 'C · 主窗口详情：日期区',
+    `<ul><li>原来三行（截止 / 提醒 / 安排日）→ <b>一行「哪天做」</b>（值里带提醒钟点）+ <b>有截止才出现的「截止」行</b>。两行点开的是同一个弹窗：点「哪天做」进哪天做模式，点「截止」直接进截止模式。</li>
+     <li>例外不藏：提醒不在这天、有提醒没定哪天，都在「哪天做」行下面加一条琥珀小字 + 一个按钮（同一组细线里，不另起一行属性）。</li>
+     <li>截止早于哪天做：截止值变红，后面跟「早于哪天做」。不自动改。</li></ul>`,
+    frame('原来', old) +
+    frame('C1 普通：哪天做 + 提醒 + 截止', pair(c1, 'tight')) +
+    frame('C2 什么都没设', pair(c2, 'tight'), '没有截止就不出现「截止」行；要设截止从弹窗底部「＋ 截止日」进。') +
+    frame('C3 截止早于哪天做', pair(c3, 'tight')) +
+    frame('C4 例外：提醒不在这天（手机同步来的）', pair(c4, 'tight'), '「对齐到这天」= 提醒挪到 10/3，钟点 9:00 不变；点完小字消失，值里出现铃铛 9:00。') +
+    frame('C5 例外：有提醒、没定哪天做', pair(c5, 'tight'), '「就定在 10/5」= 哪天做设为提醒那天；提醒不动。') +
+    frame('C6 点开：弹窗挂在「哪天做」行下方，右对齐', pair(c6, 'tight'), '弹窗定位沿用现有 Popover（贴触发行、右对齐、放不下往上翻）。「提醒没回应」小标照旧挂在值后面。'));
+}
+
+/* ======================= D 我的一天 ======================= */
+function myday() {
+  return `<div style="width:720px">
+    <header class="tb"><h1 class="tb-title">我的一天</h1><span class="tb-sub">第 40 周</span><span class="tb-tools"><span class="segment" role="group" aria-label="视图"><button aria-pressed="true">清单</button><button>四象限</button></span></span></header>
+    <div class="sheet"><section class="listpane listpane-myday">
+      <header class="page-head"><h1 class="greet">10月2日，星期五</h1><p class="lede">下午好。还剩 6 件，<em>2 件今天截止、1 件已逾期</em>；14:00 要 示例：报送塔吊月检资料。</p></header>
+      <aside class="sticky"><h4>${I('hist', 'xs')}之前安排、还没做完的<small class="num">· 2</small><button class="tbb">都挪到今天</button></h4>
+        <div class="si"><span class="bx"></span><span>示例：整理资料柜标签</span></div>
+        <div class="si"><span class="bx"></span><span>示例：编制冬季施工方案</span></div></aside>
+      <aside class="sticky"><h4>${I('plus', 'xs')}今天新记<small class="num">· 2</small><button class="tbb">都加入</button></h4>
+        ${row('示例：东侧临边防护缺一段', '', { issue: true, act: '加入今天' })}
+        ${row('示例：补拍 3 号楼外墙照片', '', { act: '加入今天' })}</aside>
+      <h2 class="h2row">要做<small class="num">6 件</small><span class="r"><button class="tbb">${I('filter', 's')}筛选</button><button class="tbb">${I('multi', 's')}多选</button></span></h2>
+      <div class="listpane-rows">
+        ${row('示例：二层楼板局部蜂窝麻面', dueC('逾期 1 天', true, '截止到了，自动列进我的一天') + '<span class="c red">严重 高</span>', { issue: true })}
+        ${row('示例：报送塔吊月检资料', dueC('今天截止', true) + remC('14:00'), { high: true })}
+        ${row('示例：签字确认钢筋隐蔽验收', dueC('今天截止', true, '截止到了，自动列进我的一天'), { hv: true })}
+        ${row('示例：复核 B 区模板支撑方案', remC('16:30'))}
+        ${row('示例：通知分包下周一安全交底', dueC('10/9 截止'))}
+        ${row('示例：更新现场人员花名册')}
+      </div>
+      <div class="newl">${I('plus', 's')}<span>添加待办</span><kbd>Enter</kbd></div>
+      <p class="dn">${I('check')}<span>做完了：<s>示例：报送安全周报、示例：领取测量仪器</s></span></p>
+      <h2>记录<small class="num">2 条 · 随手记</small></h2>
+      <div class="logs"><div class="log"><span class="at num">09:12</span><span>示例：上午例会，混凝土改为夜间浇筑，泵车 19:00 进场。</span></div><div class="log"><span class="at num">11:40</span><span>示例：钢筋进场 32 吨，抽检合格</span></div></div>
+    </section></div></div>`;
+}
+function blockD() {
+  return blk('D', 'D · 我的一天：截止到期 / 逾期 + 今天新记 + 要做',
+    `<ul><li><b>到期的并进「要做」，靠红色截止小标标出来，不另开一节。</b>理由：① 截止今天 / 已过的事今天必须做，它们和安排在今天的事是同一类，分开放等于让人再判断一次；② v4-opt 评审（M8）刚把「要做」上面的大块压轻——「要做」上面再加一节，主次又反了；③ 「要做」本来就按四象限排序（紧急 = 截止不晚于明天），到期的天然排在最前；④ Things 3 的 Today 也是这样把到期事项混进当天列表、用红旗标出。</li>
+     <li>每条只出现一次，优先级：<b>要做</b>（哪天做 = 这天，或截止 ≤ 这天且没完成）＞ <b>之前安排、还没做完的</b>（哪天做早于这天，且截止没到）＞ <b>今天新记</b>（今天创建、没安排、截止没到）。所以示例里「蜂窝麻面」（逾期、没安排）和「钢筋隐蔽验收」（今天截止、没安排）都在要做里，不在新记 / 之前安排里。</li>
+     <li>「今天新记」改成和「之前安排」同一种细线框分组（组头右边一个动作），两块都是「还没排进今天、等你决定」的东西，长得一样才看得出是一类；「要做」仍是页面主体，没有框。</li>
+     <li>导语把到期数写出来（红字）。到期的事今天做完了，照样进「做完了」那一行（规格 §D-4）。</li></ul>`,
+    frame('', pair(myday, 'tight'), '悬停行（钢筋隐蔽验收）上的红色截止小标带提示「截止到了，自动列进我的一天」。'));
+}
+
+/* ======================= E 行尾小标 ======================= */
+function blockE() {
+  const list = () => `<div style="width:640px;padding:12px 28px">
+    <div class="anno" style="margin-bottom:4px">在「全部事项」里</div>
+    ${row('示例：编制冬季施工方案', dueC('10/9 截止') + whenC('10/6 周二'))}
+    ${row('示例：联系监理复验二层楼板', dueC('10/9 截止') + remC('明天 9:00'))}
+    ${row('示例：报送安全周报', dueC('今天截止', true) + whenC('今天'))}
+    ${row('示例：二层楼板局部蜂窝麻面', dueC('逾期 1 天', true) + '<span class="c red">严重 高</span>', { issue: true })}
+    ${row('示例：外架拆除方案报审', dueC('10/4 截止', true, '截止早于哪天做 10/6') + whenC('10/6 周二'))}
+    ${row('示例：东侧临边防护复查', whenC('明天') + remC('10/5 9:00'))}
+    ${row('示例：给项目部订桶装水', remC('10/5 9:00'))}
+    ${row('示例：复核 B 区模板支撑方案', remC('今天 16:30') + '<span class="c amber">' + I('bell', 'xs') + '没回应</span>')}
+    ${row('示例：更新现场人员花名册')}
+    <div class="anno" style="margin:12px 0 4px">在「我的一天 · 10/2」里（哪天做 = 这天的不再写日子）</div>
+    ${row('示例：报送塔吊月检资料', dueC('今天截止', true) + remC('14:00'), { high: true })}
+    ${row('示例：复核 B 区模板支撑方案', remC('16:30'))}
+  </div>`;
+  const legend = `<table class="legend"><tr><th>小标</th><th>什么时候出现</th><th>颜色</th></tr>
+    <tr><td>${I(DUE(),"xs")} 截止（第一枚）</td><td>有截止且没完成。写法：今天截止 / 明天截止 / 周X截止（6 天内）/ 10/9 截止 / 逾期 N 天</td><td>平时 ink2（比其余日期字醒目一档）；今天截止、逾期、早于哪天做 → 红（悬停提示写原因）</td></tr>
+    <tr><td>${I("bell","xs")} 提醒（含日子）</td><td>提醒在哪天做那天：一枚「明天 9:00」代表两件事（哪天做 + 提醒）。在我的一天里看这天：只写「9:00」</td><td>ink3</td></tr>
+    <tr><td>${I("sun","xs")} 哪天做</td><td>有哪天做、没提醒；在我的一天里看的就是这天时不写</td><td>ink3</td></tr>
+    <tr><td>${I("sun","xs")} + ${I("bell","xs")} 两枚</td><td>例外：提醒不在哪天做那天（手机同步来的），两枚分开写，各写各的日子</td><td>ink3</td></tr>
+    <tr><td>只有 ${I("bell","xs")}</td><td>例外：有提醒、没定哪天做</td><td>ink3</td></tr>
+    <tr><td>${I("bell","xs")} 没回应</td><td>不变（批次 6）</td><td>琥珀底</td></tr></table>`;
+  return blk('E', 'E · 列表行尾的日期小标',
+    `<ul><li>顺序：<b>截止 → 哪天做 / 提醒 → 严重度 → 其余</b>（放不下时 RowMeta 从后往前收成「+N」，截止最后才被收）。截止的字比别的日期字深一档、带图标，「醒目」靠图标和字色，不靠底色块。</li>
+     <li>「哪天做」和「提醒」在同一天时合成一枚（带铃 = 有提醒），不再出现「明天」「明天 9:00」两个日子并排。</li>
+     <li>截止图标：顶栏可切「沙漏 / 小旗」对比。推荐沙漏——<b>小旗在产品里已经代表「高优先级」</b>（行内琥珀实心旗、详情「优先级」行、筛选「高优先级」），截止也用旗会撞（见规格待拍板 Q4）。</li></ul>`,
+    frame('', pair(list, 'tight')) + frame('规则', legend));
+}
+
+/* ======================= F 提醒卡片 ======================= */
+function card(o = {}) {
+  const move = o.open ? `<div class="rc-move"><h5>改到哪天（提醒跟着走，钟点可改）</h5>${panel({ plan: 6, rem: '9', due: 9, embed: true, dueRO: true, ok: '确定改日' })}</div>` : '';
+  return `<div class="rc"><div class="rc-h">${I('bell', 's')}提醒 · 第 1 次<span class="r"><span><kbd>Esc</kbd> = 知道了</span><button aria-label="关闭提醒卡片">${I('x', 's')}</button></span></div>
+    <div class="tm">9:00</div><div class="tl">示例：联系监理复验二层楼板</div>
+    <div class="mt"><span class="c">工程</span><span class="c">待办</span><span class="c">今天做</span><span class="c">${I(DUE(), 'xs')}10/9 截止</span></div>
+    <div class="acts"><button class="b pri lg">${I('check', 's')}完成</button><button class="b lg">稍后再提醒</button><button class="b lg${o.open ? ' hv' : ''}" aria-expanded="${!!o.open}">${I('cal', 's')}改日…</button><button class="b ghost lg">知道了</button></div>
+    ${o.open ? move : `<div class="later">${['10 分钟', '30 分钟', '1 小时', '今晚 20:00', '明早 9:00'].map((l, i) => `<button><kbd>${i + 1}</kbd>${l}</button>`).join('')}</div>
+    <div class="rc-f">按数字键选“稍后”；没理会 10 分钟后再响，最多 3 次<button class="link">${I('open', 'xs')}在主窗口打开</button></div>`}</div>`;
+}
+function blockF() {
+  return blk('F', 'F · 提醒卡片：「稍后」不动，「改日…」用同一个面板',
+    `<ul><li>「稍后」五格只是往后推几分钟 / 几小时，<b>不涉及选日子</b>，保持原样（数字键 1～5 不变）。</li>
+     <li>新增「改日…」：卡片原地展开同一个日期面板（嵌入版），默认选中原来的哪天做和钟点；「完成」= 改哪天做 + 提醒（钟点不变或按选的），这张卡算处理完、收起。截止在卡片里只读（往后挪截止要写延期说明，那一步在主窗口）。「取消」/ Esc 收回面板，回到卡片原样（Esc 第二下才是「知道了」）。</li>
+     <li>卡片上的小标改用新词：「安排在今天」→「今天做」，「没安排」→「没定哪天」，截止带图标。</li>
+     <li>这是新增行为（main 要多接一个动作），列在待拍板 Q5。</li></ul>`,
+    frame('F1 平时', pair(() => card(), 'desk')) + frame('F2 点「改日…」展开', pair(() => card({ open: true }), 'desk'), '打开时选中原来的哪天做（今天）；图中已在月历上点了 10/6，是草稿，按「确定改日」才写入（卡片里已有一个「完成」= 把事办完，所以面板主按钮换词）：哪天做 → 10/6、提醒 → 10/6 9:00，这张卡算处理完。'));
+}
+
+/* ---------- 渲染 ---------- */
+function render() {
+  const B = { A: blockA, B: blockB, C: blockC, D: blockD, E: blockE, F: blockF };
+  document.getElementById('root').innerHTML = (S.only ? [B[S.only]] : Object.values(B)).map(f => f()).join('');
+  document.body.className = S.theme === 'both' ? '' : 'only-' + S.theme;
+  for (const [id, k] of [['tgTheme', 'theme'], ['tgDue', 'due']])
+    document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle('on', b.dataset.v === S[k]));
+  requestAnimationFrame(selfCheck);
+}
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get('t')) S.theme = p.get('t') === 'light' || p.get('t') === 'dark' ? p.get('t') : 'both';
+  if (p.get('due')) S.due = p.get('due') === 'flag' ? 'flag' : 'due';
+  if (/^[A-F]$/.test(p.get('only') || '')) S.only = p.get('only');   // 截图用：只渲染一块
+}
+for (const [id, k] of [['tgTheme', 'theme'], ['tgDue', 'due']])
+  document.getElementById(id).addEventListener('click', e => { const v = e.target.dataset.v; if (v) { S[k] = v; render(); } });
+
+/* ---------- 自检：圆点与数字字形的距离、文字是否被截断、元素是否重叠 ---------- */
+function selfCheck() {
+  const cv = document.createElement('canvas').getContext('2d');
+  let minGap = Infinity, minEdge = Infinity, minTop = Infinity, n = 0;
+  document.querySelectorAll('.dp-cal .cal-day.due:not(.plan) span').forEach(sp => {
+    const cs = getComputedStyle(sp);
+    cv.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const m = cv.measureText(sp.firstChild.textContent);
+    const r = document.createRange(); r.selectNodeContents(sp);
+    const tr = r.getBoundingClientRect(), sr = sp.getBoundingClientRect();
+    const baseline = tr.top + m.fontBoundingBoxAscent;
+    const glyphBottom = baseline + m.actualBoundingBoxDescent;
+    const after = getComputedStyle(sp, '::after');
+    const dotBottom = sr.bottom - parseFloat(after.bottom);
+    const dotTop = dotBottom - parseFloat(after.height);
+    minGap = Math.min(minGap, dotTop - glyphBottom);
+    minEdge = Math.min(minEdge, sr.bottom - dotBottom);
+    minTop = Math.min(minTop, baseline - m.actualBoundingBoxAscent - sr.top);
+    n++;
+  });
+  const clipped = [];
+  document.querySelectorAll('.dp-quick b, .dp-quick small, .segment button, .c, .row-title, .tbb, .b, .pr .v, .fb, .dp-mode small').forEach(el => {
+    if (el.offsetParent && el.scrollWidth > el.clientWidth + 1 && !el.classList.contains('row-title')) clipped.push(el.textContent.trim().slice(0, 16));
+  });
+  /* 行内：小标区不得压到标题（标题允许省略号截断） */
+  let rowOverlap = 0;
+  document.querySelectorAll('.row-line').forEach(rl => {
+    const t = rl.querySelector('.row-title'), m = rl.querySelector('.row-meta');
+    if (t && m && t.getBoundingClientRect().right > m.getBoundingClientRect().left + .5) rowOverlap++;
+  });
+  const fx = v => isFinite(v) ? v.toFixed(2) + 'px' : '本块无';
+  document.getElementById('selfcheck').innerHTML =
+    `<b>页面自检（浏览器里算出来的）</b>：月历带截止圆点的格子 ${n} 个 · 数字字形底 → 圆点顶最小 <code id="ck-gap">${fx(minGap)}</code>（要求 ≥ 3）· 圆点底 → 日期圆底 <code id="ck-edge">${fx(minEdge)}</code>（要求 ≥ 3）· 圆顶 → 字形顶 <code id="ck-top">${fx(minTop)}</code>（数字上移后头顶留白）· 文字溢出 <code id="ck-clip">${clipped.length}</code> 处${clipped.length ? '：' + clipped.join(' / ') : ''} · 行内小标压标题 <code id="ck-row">${rowOverlap}</code> 处`;
+}
+readHash(); render();
+</script>
+</body>
+</html>

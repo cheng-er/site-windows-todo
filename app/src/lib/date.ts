@@ -68,16 +68,16 @@ export function dueText(due: string | undefined, groupName?: string): { text: st
     text = `逾期 ${diffDays(due, t)} 天`
     overdue = true
   } else if (due === t) {
-    text = '今天'
+    text = '今天截止'
   } else {
     const d = diffDays(t, due)
-    if (d === 1) text = '明天'
-    else if (d <= 6) text = `周${WEEK[parse(due).getDay()]}`
-    else text = md(due, t)
+    if (d === 1) text = '明天截止'
+    else if (d <= 6) text = `周${WEEK[parse(due).getDay()]}截止`
+    else text = `${md(due, t)} 截止`
   }
   // 分组标题已经说了「今天／明天」，行内不再重复；
   // 逾期天数、周几、具体日期仍有信息量，保留。
-  if (groupName && text === groupName) return null
+  void groupName
   return { text, overdue }
 }
 
@@ -113,3 +113,6 @@ export function dateHeading(key: string): string {
   if (key === addDays(t, -1)) return '昨天'
   return dayLabel(key, t)
 }
+
+export const dateName = (d: string) => `${Number(d.slice(5, 7))}月${Number(d.slice(8))}日 ${weekOf(d)}`
+export const whenLabel = (d: string | null | undefined) => d ? `${d === today() ? '今天 ' : d === addDays(today(), 1) ? '明天 ' : ''}${dayLabel(d)}` : '以后再说'

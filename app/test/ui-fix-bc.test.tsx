@@ -10,11 +10,12 @@ import { DetailPane } from '../src/components/DetailPane'
 import { CalendarView } from '../src/components/CalendarView'
 import { StatsView } from '../src/components/StatsView'
 import { ConfirmDialog, Popover } from '../src/components/Popover'
-import { DatePicker, RemindPicker } from '../src/components/pickers'
+import { DatePicker, DatePanel } from '../src/components/pickers'
 import { PhotoImage } from '../src/components/PhotoImage'
 import { dateHeading, dayLabel, dueText, md, setToday, stampLabel } from '../src/lib/date'
 import { planLabel } from '../src/lib/item'
 import { installRingReveal } from '../src/lib/focus-ring'
+import { TbContext } from '../src/components/TbContext'
 import { cs, cssSource, injectAppCss } from './css-cascade'
 
 let removeCss: () => void
@@ -76,8 +77,8 @@ describe('1 图标与符号', () => {
 })
 
 describe('2 文字与按键提示', () => {
-  test('2-1 归属切换按钮内容垂直居中', () => {
-    const { container } = render(<div className="top-controls"><div className="seg"><button type="button">工程<b className="ct">5</b></button></div></div>)
+  test('2-1 归属切换按钮内容垂直居中（v4：.top-controls .seg → 侧栏 .side-dom.segment）', () => {
+    const { container } = render(<div className="side-dom segment"><button type="button">工程<b className="ct">5</b></button></div>)
     expect(cs(container.querySelector('button')!).alignItems).toBe('center')
     expect(cs(container.querySelector('.ct')!).lineHeight).toBe('1')
   })
@@ -85,17 +86,17 @@ describe('2 文字与按键提示', () => {
   test('2-3 kbd 是小键帽', () => {
     const { container } = render(<div className="sheet"><div className="newl"><kbd>Enter</kbd></div></div>)
     const k = container.querySelector('kbd')!
-    expect(cs(k).height).toBe('20px')
-    expect(cs(k).borderBottomWidth).toBe('2px')
-    expect(cs(k).background).toBe('var(--sheet)')
+    expect(cs(k).height).toBe('18px')
+    expect(cs(k).border).toBe('1px solid var(--fline)')
+    expect(cs(k).background).toBe('var(--raise)')
   })
 })
 
 describe('3 框选符号', () => {
-  test('3-2 步骤：15px 圆框，勾上墨色实心；「添加步骤」是加号', () => {
+  test('3-2 步骤：14px 圆框，勾上墨色实心；「添加步骤」是加号', () => {
     const { container } = renderDetail({ ...base, steps: [{ id: 's1', text: '一步', done: true }, { id: 's2', text: '两步', done: false }] })
     const [on, off] = [...container.querySelectorAll('.step-box')]
-    expect(cs(off!).width).toBe('15px')
+    expect(cs(off!).width).toBe('14px')
     expect(cs(off!).border).toMatch(/^1\.5px solid var\(--box\)/)
     expect(cs(on!).backgroundColor).toBe('var(--btn)')
     expect(cs(on!).color).toBe('var(--btnfg)')
@@ -114,16 +115,22 @@ describe('3 框选符号', () => {
 describe('4 对齐和节奏', () => {
   test('4-2 缩略图和标题对齐，和下一行留距', () => {
     const { container } = renderRow({ ...base, photos: ['2026-09-29/原图/bc-1/01.png'] })
-    expect(cs(container.querySelector('.row-thumbs')!).margin).toBe('4px 0px 8px 29px')
+    expect(cs(container.querySelector('.row-thumbs')!).margin).toBe('0px 0px 8px 26px')
   })
 
-  test('4-3 日历、统计、设置的说明放在 h1 上方的眉题，不再是贴着内容的副行', () => {
-    for (const view of [
-      render(<div className="sheet"><CalendarView items={[]} selectedId={null} onSelect={noop} domainLabel="工程" /></div>),
-      render(<div className="sheet"><StatsView items={[]} domainLabel="工程" /></div>),
+  test('4-3 日历、统计的说明进标题栏带副标题（.tb-sub），不再是贴着内容的眉题/副行', () => {
+    /* v4 S2：页头搬进 .tb，说明文字是 .tb-sub；S5：副标题不带归属前缀 */
+    for (const node of [
+      <CalendarView key="c" items={[]} selectedId={null} onSelect={noop} />,
+      <StatsView key="s" items={[]} domain="work" />,
     ]) {
-      const head = view.container.querySelector('.page-head')!
-      expect(head.firstElementChild).toHaveClass('eye')
+      const host = document.createElement('div')
+      const view = render(<TbContext.Provider value={host}><div className="sheet">{node}</div></TbContext.Provider>)
+      const sub = host.querySelector('.tb-sub')
+      expect(sub).toBeTruthy()
+      expect(sub!.textContent).not.toMatch(/工程 ·|日常 ·|全部 ·/)
+      /* 内容区不再有旧眉题/副行 */
+      expect(view.container.querySelector('.page-head .eye')).toBeNull()
       expect(view.container.querySelector('.sub')).toBeNull()
       view.unmount()
     }
@@ -135,19 +142,19 @@ describe('4 对齐和节奏', () => {
 })
 
 describe('5 尺寸一致', () => {
-  test('5-1 按钮只有 32 / 28 / 38 三档胶囊；.btn 和 .b 同一套', () => {
+  test('5-1 按钮走 ctl-h / sm / lg 三档、圆角 r-sm；.btn 和 .b 同一套', () => {
     const { container } = render(<div><button className="btn">a</button><button className="b sm">b</button><button className="b lg">c</button><button className="btn danger">d</button></div>)
     const [a, b, c, d] = [...container.querySelectorAll('button')]
-    expect(cs(a!).height).toBe('32px')
-    expect(cs(a!).borderRadius).toBe('999px')
-    expect(cs(b!).height).toBe('28px')
-    expect(cs(c!).height).toBe('38px')
+    expect(cs(a!).height).toBe('var(--ctl-h)')
+    expect(cs(a!).borderRadius).toBe('var(--r-sm)')
+    expect(cs(b!).height).toBe('var(--ctl-h-sm)')
+    expect(cs(c!).height).toBe('var(--ctl-h-lg)')
     expect(cs(d!).color).toBe('var(--red)')
   })
 
-  test('5-3 设置页「外观」是宋体 15px 的小节标题', () => {
+  test('5-3 设置「外观」是黑体 12px、600 字重的小节标题', () => {
     const { container } = render(<section className="set-group"><h3 className="set-sub">外观</h3></section>)
-    expect(cs(container.querySelector('h3')!).font).toBe('700 15px/1.5 var(--serif)')
+    expect(cs(container.querySelector('h3')!).font).toBe('600 12px/1.5 var(--sans)')
   })
 })
 
@@ -158,7 +165,7 @@ describe('6 文字', () => {
     expect(dayLabel('2026-10-04')).toBe('10/4 周日')
     expect(stampLabel('2026-09-29', 9, 5)).toBe('9/29 09:05')
     expect(stampLabel('2025-12-31', 19, 45)).toBe('2025/12/31 19:45')
-    expect(dueText('2026-10-08')!.text).toBe('10/8')
+    expect(dueText('2026-10-08')!.text).toBe('10/8 截止')
     expect(dateHeading('2026-09-27')).toBe('9/27 周日')
     expect(planLabel('2026-09-29')).toBe('今天')
     expect(planLabel('2026-10-05')).toBe('10/5 周一')
@@ -196,10 +203,10 @@ describe('6 文字', () => {
 })
 
 describe('7 状态', () => {
-  test('7-1 索引栏滚动区四周让出 4px，焦点圈不被裁', () => {
-    const { container } = render(<div className="idx"><div className="idx-body" /></div>)
-    expect(cs(container.querySelector('.idx-body')!).padding).toBe('4px')
-    expect(cs(container.querySelector('.idx-body')!).margin).toBe('-4px')
+  test('7-1 侧栏上下文滚动区有内边距，项的焦点圈不被容器边裁掉', () => {
+    /* v4：.idx/.idx-body 合成一段 .side-ctx（padding 4px 8px 8px，盖过 2px 焦点圈） */
+    const { container } = render(<div className="side"><div className="side-ctx" /></div>)
+    expect(cs(container.querySelector('.side-ctx')!).padding).toBe('4px 8px 8px')
   })
 
   test('7-2 新建行：里面的输入框不画框，整个虚线框聚焦时变实线加焦点圈', () => {
@@ -210,7 +217,7 @@ describe('7 状态', () => {
 
   test('7-3 日期选择器：选中的那天墨色实心', () => {
     const { container } = render(<DatePicker value="2026-09-30" onPick={noop} />)
-    const picked = container.querySelector('.cal-day.picked')!
+    const picked = container.querySelector('.cal-day.plan span')!
     expect(cs(picked).backgroundColor).toBe('var(--btn)')
     expect(cs(picked).color).toBe('var(--btnfg)')
   })
@@ -242,19 +249,21 @@ describe('8 出错与提示', () => {
     expect(onOpenPhoto).toHaveBeenCalledTimes(1)
   })
 
-  test('8-2 提示条默认中性左边，失败才红', () => {
+  test('8-2 提示条前置状态图标：成功绿、失败红，删除左色条（v4）', () => {
     const { container } = render(<div><div className="toast">备份已生成</div><div className="toast err">备份失败</div></div>)
     const [ok, err] = [...container.querySelectorAll('.toast')]
-    expect(cs(ok!).borderLeft).toContain('var(--ink3)')
-    expect(cs(err!).borderLeftColor).toBe('var(--red)')
+    expect(cs(ok!).borderLeft).toBe('')
+    expect(cs(err!).borderLeftColor).toBe('')
+    expect(cs(ok!, '::before').background).toBe('var(--green)')
+    expect(cs(err!, '::before').background).toBe('var(--red)')
   })
 })
 
 describe('9 暖墨与颜色', () => {
-  test('9-1 开关圆钮跟主题：关着 --sheet，开着 --btnfg', () => {
+  test('9-1 开关圆钮跟主题：关着 --raise，开着 --btnfg', () => {
     const { container } = render(<div><button className="toggle"><span className="knob" /></button><button className="toggle on"><span className="knob" /></button></div>)
     const [off, on] = [...container.querySelectorAll('.knob')]
-    expect(cs(off!).background).toBe('var(--sheet)')
+    expect(cs(off!).background).toBe('var(--raise)')
     expect(cs(on!).background).toBe('var(--btnfg)')
   })
 
@@ -273,10 +282,10 @@ describe('9 暖墨与颜色', () => {
     expect(ratio(pick(dark, 'ink3'), pick(dark, 'sheet'))).toBeGreaterThanOrEqual(3)
   })
 
-  test('9-2 图标栏标志是定稿的「日食光环」（v3 画稿里的描边标志只是占位，返工 r1）', () => {
-    const rail = readFileSync(join(process.cwd(), 'app', 'src', 'components', 'Rail.tsx'), 'utf8')
-    expect(rail).toContain("import logoUrl from '../assets/eclipse-ring-32.svg'")
-    expect(rail).not.toContain('className="mark"')
+  test('9-2 侧栏标志是定稿的「日食光环」（v4：标志从图标栏挪进 .side-tb，Sidebar.tsx）', () => {
+    const side = readFileSync(join(process.cwd(), 'app', 'src', 'components', 'Sidebar.tsx'), 'utf8')
+    expect(side).toContain("import logoUrl from '../assets/eclipse-ring-32.svg'")
+    expect(side).not.toContain('className="mark"')
   })
 })
 
@@ -328,7 +337,7 @@ describe('11 弹层', () => {
 describe('12 滚动', () => {
   test('12-3 滚动条全应用一套细条，主区不再藏', () => {
     const v3 = cssSource('v3.css')
-    expect(v3).toMatch(/\* \{ scrollbar-width: thin; scrollbar-color: var\(--dim\) transparent; \}/)
+    expect(cssSource('app.css')).toMatch(/\* \{[^}]*scrollbar-width: thin; scrollbar-color: var\(--dim\) transparent;/)
     expect(v3).not.toMatch(/scrollbar-width:\s*none/)
     expect(v3).not.toMatch(/\.mainwrap::-webkit-scrollbar\s*\{\s*display:\s*none/)
   })
@@ -338,7 +347,7 @@ describe('12 滚动', () => {
     const note = container.querySelector('.note-area')!
     expect(cs(note).resize).toBe('none')
     expect(cs(note).overflow).toBe('hidden')
-    expect(cssSource('v3.css')).toMatch(/\.detail-host \.note-area \{[^}]*field-sizing: content/)
+    expect(cssSource('controls.css')).toMatch(/\.detail-host \.note-area \{[^}]*field-sizing: content/)
   })
 })
 
@@ -358,7 +367,7 @@ describe('14 细节质感', () => {
     expect(cs(fold).borderBottom).toBe('1px solid var(--rule)')
   })
 
-  test('14-3 样式里没有引用未定义的令牌', () => {
+  test('14-3 样式令牌都有产品定义', () => {
     const all = ['tokens.css', 'app.css', 'views.css', 'v3.css', 'shapes.css'].map(cssSource).join('\n')
     const defined = new Set([...all.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]))
     /* 带兜底值的 var(--x, …) 不算（如 --sbw 由脚本写入，缺省 0） */
@@ -381,17 +390,19 @@ describe('15 页面按 v3 换装', () => {
     expect(overdue).toHaveClass('red')
     expect(cs(overdue.querySelector('i')!).background).toBe('var(--red)')
     expect(cs(overdue).color).toBe('var(--ink)')
-    expect(cs(container.querySelector('.cd')!).height).toBe('126px')
+    expect(cs(container.querySelector('.cd')!).height).toBe('112px')
     expect(container.querySelector('.cd.t')).toBeTruthy()
   })
 
-  test('15-3 统计：KPI 一行、宋体 34px 数字；图不套框；看图/看表是分段选择', () => {
-    const { container } = render(<div className="sheet"><StatsView items={[base]} /></div>)
+  test('15-3 统计：KPI 一行、黑体 28px 数字；图不套框；看图/看表是分段选择', () => {
+    /* v4 S2：「看图/看表」分段进了标题栏带的 .tb-tools——给它挂个宿主 */
+    const tbHost = document.createElement('div')
+    const { container } = render(<TbContext.Provider value={tbHost}><div className="sheet"><StatsView items={[base]} /></div></TbContext.Provider>)
     expect(container.querySelectorAll('.kpi > div')).toHaveLength(5)
-    expect(cs(container.querySelector('.kpi .v')!).font).toBe('700 34px/1.2 var(--serif)')
+    expect(cs(container.querySelector('.kpi .v')!).font).toBe('600 var(--fs-num)/1.2 var(--sans)')
     const card = container.querySelector('.chart-card')!
     expect(cs(card).border || 'none').toBe('none')
-    const seg = screen.getByRole('group', { name: '展示方式' })
+    const seg = within(tbHost).getByRole('group', { name: '展示方式' })
     expect(seg).toHaveClass('segment')
     fireEvent.click(within(seg).getByRole('button', { name: '看表' }))
     expect(within(seg).getByRole('button', { name: '看表' })).toHaveAttribute('aria-pressed', 'true')
@@ -400,9 +411,9 @@ describe('15 页面按 v3 换装', () => {
     expect(container.querySelector('.chart-card .chart-title')!.textContent).toContain('近 8 周')
   })
 
-  test('15-4 分段选择是胶囊轨道，选中那格 --onbg 浮起', () => {
+  test('15-4 分段选择是 r-sm 轨道，选中那格 --onbg 浮起', () => {
     const { container } = render(<span className="segment"><button aria-pressed="true">a</button><button aria-pressed="false">b</button></span>)
-    expect(cs(container.querySelector('.segment')!).borderRadius).toBe('999px')
+    expect(cs(container.querySelector('.segment')!).borderRadius).toBe('var(--r-sm)')
     expect(cs(container.querySelector('.segment')!).background).toBe('var(--chip)')
     const on = container.querySelector('[aria-pressed="true"]')!
     expect(cs(on).background).toBe('var(--onbg)')
@@ -432,8 +443,8 @@ describe('返工 r2 · F2：焦点圈画在外层容器上时，整块滚进视�
 })
 describe('新页面补查与追加项', () => {
   test('Q-3 提醒选择器的说明和现状一致：到点弹出提醒卡片', () => {
-    render(<RemindPicker onPick={noop} onClear={noop} />)
-    expect(screen.getByText('到点弹出提醒卡片。')).toBeInTheDocument()
+    render(<DatePanel item={{}} onCommit={noop} onCancel={noop} />)
+    expect(screen.getByText('先选哪天做，提醒就在那天响')).toBeInTheDocument()
     expect(document.body.textContent).not.toContain('Windows 通知')
   })
 

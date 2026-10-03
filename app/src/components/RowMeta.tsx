@@ -21,7 +21,7 @@ export interface MetaChip {
   /** 追加在 `c` 后面的类名（`red`、`num`、`green`…），不带前导空格也可 */
   cls?: string
   label: string
-  icon?: 'bell' | 'repeat'
+  icon?: 'bell' | 'repeat' | 'sun' | 'due'
   /** 悬停提示；标签这类可能被省略的，放全文 */
   title?: string
 }

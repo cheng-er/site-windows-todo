@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>工程记录 · 现状（1.0.2）与 v4 设计稿前后对照</title>
+<!--
+  左：现状。1.0.2 免安装包解压后运行「工程记录.exe」，加隔离 --user-data-dir，核实 dbPath 后写入 12 条合成数据，
+      用 Chromium 调试协议按 1440×900 / 1024×640 视口截取本软件自己的页面（不含系统标题栏）。
+      现状截图里软件的「今天」是 10/2（截图时本机日期），设计稿按 10/1 画，日期差一天不影响对照。
+  右：v4。v4-全套.html 对应画面，用浏览器无头模式按同一视口渲染。
+  「整窗含标题栏」那张是用 PrintWindow 截的本软件主窗口，本机显示器只有 617px 宽，窗口被裁掉了右半边，只用来看系统标题栏的样子。
+-->
+<style>
+  body { margin: 0; background: #e8e9ec; color: #1d1f24; font: 14px/1.5 "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; padding: 14px 24px; background: rgba(247,247,249,.95); border-bottom: 1px solid #d8dade; }
+  header h1 { margin: 0; font-size: 16px; }
+  header p { margin: 4px 0 0; color: #4a4f5c; font-size: 13px; }
+  section { padding: 20px 24px 8px; }
+  section h2 { margin: 0 0 4px; font-size: 15px; }
+  section p { margin: 0 0 10px; color: #4a4f5c; font-size: 13px; max-width: 1400px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  figure { margin: 0; }
+  figcaption { margin-bottom: 6px; font-size: 12px; color: #6b7080; }
+  img { display: block; width: 100%; height: auto; border-radius: 4px; box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 8px 24px -10px rgba(0,0,0,.3); background: #fff; }
+  img.small { width: auto; max-width: 100%; }
+</style>
+</head>
+<body>
+<header><h1>现状（1.0.2）↔ v4 设计稿</h1><p>左边是现在的打包产物，右边是 v4 设计稿的同一画面。全部是合成数据。交互细节请在 <a href="../v4-全套.html">v4-全套.html</a> 里切换主题和尺寸查看。</p></header>
+
+<section><h2>窗口外壳 · 标题栏</h2><p>现状：系统默认标题栏（灰条 + 「工程记录」），下面才是应用。v4：自绘标题栏，和侧栏、工具栏连成一条 40px 的带，系统按钮由 Electron 的 titleBarOverlay 画在右上角。</p>
+<div class="pair"><figure><figcaption>现状 · 整窗（本机屏宽 617px，窗口被裁）</figcaption><img class="small" src="现状/现状-整窗含标题栏-纸色.png"></figure><figure><figcaption>v4 · 标注拖动区</figcaption><img src="v4/shell-light-1440.png"></figure></div></section>
+
+<section><h2>我的一天 · 1440 纸色</h2><p>去掉浮在画布上的纸页和外围留白；底色从 #f3eee5 提亮到 #faf9f6，侧栏从 #ebe4d7 提亮到 #f3f1ec；右上角的归属切换和主题按钮收进侧栏和设置。</p>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-我的一天-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/myday-light-1440.png"></figure></div></section>
+<section><h2>我的一天 · 1440 暖墨</h2>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-我的一天-1440-暖墨.png"></figure><figure><figcaption>v4</figcaption><img src="v4/myday-dark-1440.png"></figure></div></section>
+<section><h2>我的一天 · 1024 纸色</h2>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-我的一天-1024-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/myday-light-1024.png"></figure></div></section>
+
+<section><h2>全部事项 · 1440 纸色</h2><p>页名、条数、筛选、多选进标题栏带；32px 宋体页标题去掉；行高 38→36、标题 15.5→14px；日期类小标只留字不留底。</p>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-全部事项-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/all-light-1440.png"></figure></div></section>
+<section><h2>全部事项 · 1440 暖墨</h2>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-全部事项-1440-暖墨.png"></figure><figure><figcaption>v4</figcaption><img src="v4/all-dark-1440.png"></figure></div></section>
+<section><h2>全部事项 · 1024 纸色</h2>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-全部事项-1024-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/all-light-1024.png"></figure></div></section>
+
+<section><h2>全部事项 + 详情 · 1440 纸色</h2><p>详情从「浮卡」改成贴右边停靠的一栏，上沿就是标题栏带；关闭按钮换成「收起详情」图标，避免和窗口的 ✕ 挨在一起被误点。</p>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-全部事项加详情-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/detail-todo-light-1440.png"></figure></div></section>
+<section><h2>全部事项 + 详情 · 1440 暖墨</h2>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-全部事项加详情-1440-暖墨.png"></figure><figure><figcaption>v4</figcaption><img src="v4/detail-todo-dark-1440.png"></figure></div></section>
+<section><h2>全部事项 + 详情 · 1024 纸色</h2><p>现状在 1024 宽时详情变成盖住列表的抽屉；v4 在 1024 宽时仍能并排停靠（侧栏 220 + 列表 444 + 详情 360）。</p>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-全部事项加详情-1024-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/detail-todo-light-1024.png"></figure></div></section>
+
+<section><h2>多选 + 批量栏</h2><p>墨色胶囊 → 浅色浮条。</p>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-多选批量栏-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/all-multi-light-1440.png"></figure></div></section>
+<section><h2>筛选弹层</h2>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-筛选弹层-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/pk-filter-light-1440.png"></figure></div></section>
+<section><h2>右键菜单</h2>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-右键菜单-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/ctx-light-1440.png"></figure></div></section>
+
+<section><h2>四象限</h2>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-四象限-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/quad-light-1440.png"></figure></div></section>
+<section><h2>日历</h2>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-日历-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/calendar-light-1440.png"></figure></div></section>
+<section><h2>统计</h2>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-统计-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/stats-light-1440.png"></figure></div></section>
+<section><h2>找回</h2>
+<div class="pair"><figure><figcaption>现状（未输入）</figcaption><img src="现状/现状-找回-1440-纸色.png"></figure><figure><figcaption>v4（有结果）</figcaption><img src="v4/find-light-1440.png"></figure></div></section>
+
+<section><h2>设置 · 1440</h2><p>设置从「页面 + 索引栏」改成独立对话框：左边分组导航，右边一次一个分组。</p>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-设置-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/set-appear-light-1440.png"></figure></div></section>
+<section><h2>设置 · 1024</h2>
+<div class="pair"><figure><figcaption>现状</figcaption><img src="现状/现状-设置-1024-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/set-appear-light-1024.png"></figure></div></section>
+
+<section><h2>提醒卡片 · 早上汇总</h2><p>圆角 18→12，标题从 26px 宋体收到 22px，投影收进 12px 出血以内。</p>
+<div class="pair"><figure><figcaption>现状（卡片窗自身，含透明出血）</figcaption><img class="small" src="现状/现状-提醒卡片-早上汇总-纸色.png"></figure><figure><figcaption>v4（放在模拟桌面上）</figcaption><img src="v4/rc-morning-light-1440.png"></figure></div></section>
+</body>
+</html>

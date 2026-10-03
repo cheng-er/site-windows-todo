@@ -34,6 +34,7 @@ const MAX_TEMPLATES = 30
 export interface TemplateCreator {
   create(input: { type: Item['type']; text: string; category?: Item['category'] }):
     { item: Item }
+  setDomain(id: string, domain: 'work' | 'daily'): unknown
 }
 
 export class TemplateService {
@@ -95,7 +96,7 @@ export class TemplateService {
    * 用户看到「建了 2 条，第 3 条失败」能自己补，全撤了他得从头再来一遍。
    * 失败的原因照原样回去。
    */
-  apply(id: string, creator: TemplateCreator): { created: string[]; failed: string[] } {
+  apply(id: string, creator: TemplateCreator, domain: 'work' | 'daily' | 'all' = 'work'): { created: string[]; failed: string[] } {
     const t = this.list().find(x => x.id === id)
     if (!t) throw new DomainError('NOT_FOUND', '模板不存在')
 
@@ -103,7 +104,11 @@ export class TemplateService {
     const failed: string[] = []
     for (const r of t.rows) {
       try {
-        created.push(creator.create({ type: r.type, text: r.text, category: r.category }).item.id)
+        created.push(this.#db.tx(() => {
+          const item = creator.create({ type: r.type, text: r.text, category: r.category }).item
+          if (r.type !== 'SITE_ISSUE' && domain === 'daily') creator.setDomain(item.id, 'daily')
+          return item.id
+        }))
       } catch (e) {
         failed.push(`${r.text}：${e instanceof Error ? e.message : String(e)}`)
       }

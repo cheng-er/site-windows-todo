@@ -12,11 +12,15 @@
  * 只读不写，由 lib/nav.ts 的 resolveNav 落到新页面；indexCollapsed 是索引栏收起。
  */
 
+import { parseCheckupPrefs, type CheckupPrefs } from '@core/domain/checkup-prefs.ts'
 import { hasBridge } from './ipc-transport'
 
 export interface UiPrefs {
+  checkup?: CheckupPrefs
   theme?: 'light' | 'dark' | 'system'
   page?: 'myday' | 'quad' | 'calendar' | 'all' | 'stats' | 'find' | 'settings' | 'list'
+  /** 我的一天的本机视图，四象限仍看全部未完成。 */
+  mydayView?: 'list' | 'quad'
   /** `today` 只读不写：旧文件里读得出，由 resolveNav 落到「我的一天」 */
   view?: 'myday' | 'today' | 'plan' | 'all' | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'
   indexCollapsed?: boolean
@@ -47,13 +51,14 @@ export async function loadUiPrefs(): Promise<UiPrefsSnapshot> {
   }
 }
 
-type StringKey = 'theme' | 'page' | 'view' | 'domain'
+type StringKey = 'theme' | 'page' | 'view' | 'domain' | 'mydayView'
 
 const VALID: Record<StringKey, ReadonlySet<string>> = {
   theme: new Set(['light', 'dark', 'system']),
   page: new Set(['myday', 'quad', 'calendar', 'all', 'stats', 'find', 'settings', 'list']),
   view: new Set(['myday', 'today', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE']),
   domain: new Set(['work', 'daily', 'all']),
+  mydayView: new Set(['list', 'quad']),
 }
 
 /* main 已经校验过一遍，但 renderer 拿它来驱动状态，自己再滤一层：
@@ -68,6 +73,8 @@ function sanitizePrefs(raw: unknown): UiPrefs {
       ;(out as Record<string, string>)[key] = v
     }
   }
+  const checkup = parseCheckupPrefs(src['checkup'])
+  if (checkup) out.checkup = checkup
   if (typeof src['indexCollapsed'] === 'boolean') out.indexCollapsed = src['indexCollapsed']
   return out
 }
@@ -81,7 +88,7 @@ let failWarned = false
 export function saveUiPrefs(patch: UiPrefs, fail: (message: string) => void): void {
   const clean = sanitizePrefs(patch)
   /* 旧值只读不写：新界面不会产生它们，万一混进来也不往 main 送 */
-  if (clean.page === 'list') delete clean.page
+  if (clean.page === 'list' || clean.page === 'quad') delete clean.page
   if (clean.view === 'today') delete clean.view
   if (Object.keys(clean).length === 0) return
   if (!hasBridge() || !window.api) return

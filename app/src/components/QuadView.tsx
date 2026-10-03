@@ -10,10 +10,10 @@
  * 重要且紧急超 5 件），没有 AI——这是任务单的明确排除项。
  * 「不用」/「今天不再显示」记内存，按天过期，不落盘。 */
 
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import type { Item, Priority } from '../types'
 import { dueText, today } from '../lib/date'
-import { DOMAIN_LABEL, doneWord, isInMyDay, myDaySort, quadrant, remindChip, type DomainSel } from '../lib/item'
+import { DOMAIN_LABEL, doneWord, isInMyDay, myDaySort, quadrant, type DomainSel } from '../lib/item'
 import {
   checkupDismissed, checkupHiddenToday, dismissCheckup, hideCheckupToday,
   quadCheckup, QUAD_WARN_LIMIT, type CheckupItem,
@@ -22,7 +22,9 @@ import { CompletionButton } from './CompletionButton'
 import { Icon } from './icons'
 import { RowMeta, type MetaChip } from './RowMeta'
 import { Popover } from './Popover'
-import { PlanPicker } from './pickers'
+import { DatePanel } from './pickers'
+import { whenChip } from '../lib/item'
+import type { DateDraft, DateEditContext } from '../lib/date-model'
 import type { MenuAt } from './ItemRow'
 
 const CELL_META = {
@@ -46,16 +48,16 @@ const menuAt = (e: React.MouseEvent | React.KeyboardEvent): MenuAt => {
 }
 
 const QuadRow = memo(function QuadRow({
-  item: it, day: t, domain, selected, pending, marked,
+  item: it, day: t, viewDay, domain, selected, pending, marked,
   onSelect, onNavigate, onToggle, onMenu, onPriority, onPlan, onDrag,
 }: {
-  item: Item; day: string; domain: DomainSel; selected: boolean; pending: boolean; marked: boolean
+  item: Item; day: string; viewDay: string; domain: DomainSel; selected: boolean; pending: boolean; marked: boolean
   onSelect: (id: string) => void; onNavigate: (id: string) => void; onToggle: (id: string) => void
   onMenu: (id: string, at: MenuAt) => void; onPriority: (id: string, priority: Priority) => void
   onPlan: (id: string, date: string | null) => void; onDrag: (id: string | null) => void
 }) {
   const due = dueText(it.dueAt)
-  const hot = it.dueAt ? (due?.overdue || it.dueAt === t) : false
+  const hot = it.dueAt ? (due?.overdue || it.dueAt === t || (!!it.myDayDate && it.dueAt < it.myDayDate)) : false
   return (
     <div
       key={it.id}
@@ -100,10 +102,8 @@ const QuadRow = memo(function QuadRow({
           /* 顺序钉死：截止日 → 提醒 → 其余（今天做、归属）。
              「从后往前收」意味着排最前的截止/提醒只要放得下就必须在 */
           const chips: MetaChip[] = []
-          if (due) chips.push({ key: 'due', cls: ` num${hot ? ' red' : ''}`, label: due.text })
-          const rm = remindChip(it)
-          if (rm) chips.push({ key: 'rm', cls: ' num', label: rm, icon: 'bell' })
-          if (isInMyDay(it, t)) chips.push({ key: 'day', label: '☀ 今天做' })
+          if (due) chips.push({ key: 'due', cls: ` num plain due${hot ? ' red' : ''}`, label: due.text, icon: 'due', title: it.myDayDate !== viewDay && it.dueAt! <= viewDay ? '截止到了，自动列进我的一天' : it.myDayDate && it.dueAt! < it.myDayDate ? `截止早于哪天做 ${it.myDayDate.slice(5).replace('-', '/')}` : due.text })
+          for (const chip of whenChip(it, viewDay)) chips.push({ ...chip, cls: 'num plain' })
           if (domain === 'all') chips.push({ key: 'dom', label: DOMAIN_LABEL[it.domain] })
           return chips
         })()} key={it.id} />
@@ -126,12 +126,13 @@ const QuadRow = memo(function QuadRow({
 })
 
 export function QuadView({
-  items, domain, selectedId, pendingIds,
-  onSelect, onNavigate, onToggle, onMenu, onPriority, onPlan, toast,
+  items, domain, selectedId, pendingIds, viewDay = today(),
+  onSelect, onNavigate, onToggle, onMenu, onPriority, onPlan, onDates, toast,
 }: {
   /** 当前归属下、没做完的待办与问题（App 已经过滤好） */
   items: Item[]
   domain: DomainSel
+  viewDay?: string
   selectedId: string | null
   pendingIds: Set<string>
   onSelect: (id: string) => void
@@ -141,17 +142,18 @@ export function QuadView({
   onMenu: (id: string, at: MenuAt) => void
   /** 上下换格 = 改优先级；↑重要 / ↓不重要 按钮走同一条路 */
   onPriority: (id: string, p: Priority) => void
-  /** 安排日入口：「☀ 今天」和体检的「排个日子」共用。
-   *  逾期的安排进今天由 App 的延期队列接住，这里不感知。 */
+  /** 哪天做入口直接改计划；截止仍由单独的延期动作处理。 */
   onPlan: (id: string, date: string | null) => void
+  onDates?: (item: Item, draft: DateDraft, original: DateEditContext) => Promise<boolean>
   toast: (text: string) => void
 }) {
   const t = today()
+  const commitRef = useRef<(() => void) | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [chkOpen, setChkOpen] = useState(false)
   const [planPick, setPlanPick] = useState<{ id: string; at: DOMRect } | null>(null)
   /* 「不用」/「今天不再显示」记的是模块内存——本地 bump 一下让它重渲 */
-  const [chkVer, setChkVer] = useState(0)
+  const [, setChkVer] = useState(0)
 
   const cells = useMemo(() => ([1, 2, 3, 4] as QN[]).map(q => [
     q, myDaySort(items.filter(it => quadrant(it, t) === q), t),
@@ -160,7 +162,7 @@ export function QuadView({
   const dragFrom = dragIt ? quadrant(dragIt, t) : null
 
   const checkup = useMemo(() => quadCheckup(items, t), [items, t])
-  const findings = useMemo(() => checkup.filter(c => !checkupDismissed(c.key, t)), [checkup, t, chkVer])
+  const findings = checkup.filter(c => !checkupDismissed(c.key, t))
   const hidden = checkupHiddenToday(t)
   /* 琥珀点只在体检展开时挂到行上——收起来的时候格子里不该有来历不明的记号 */
   const marked = new Set(chkOpen ? findings.map(f => f.itemId).filter((x): x is string => !!x) : [])
@@ -197,7 +199,7 @@ export function QuadView({
           <div className="qw">同时盯 {list.length} 件太多了。挑一两件往下拖成不重要，或者跟相关的人商量往后排。</div>
         )}
         <div className="qc-list">
-          {list.length ? list.map(it => <QuadRow key={it.id} item={it} day={t} domain={domain}
+          {list.length ? list.map(it => <QuadRow key={it.id} item={it} day={t} viewDay={viewDay} domain={domain}
             selected={selectedId === it.id} pending={pendingIds.has(it.id)} marked={marked.has(it.id)}
             onSelect={onSelect} onNavigate={onNavigate} onToggle={onToggle} onMenu={onMenu}
             onPriority={onPriority} onPlan={onPlan} onDrag={setDragId} />) : <div className="qc-empty">没有</div>}
@@ -221,18 +223,15 @@ export function QuadView({
       )}
       {c.itemId && (
         <button type="button" className="b sm ghost"
-          onClick={() => { dismissCheckup(c.key, t); setChkVer(v => v + 1) }}>不用</button>
+          onClick={() => { dismissCheckup(c.key, t, toast); setChkVer(v => v + 1) }}>不用</button>
       )}
     </div>
   )
 
   return (
     <article className="quad-view" tabIndex={-1}>
-      <header className="page-head">
-        <div className="eye">{DOMAIN_LABEL[domain]} · 没做完的都在这里</div>
-        <h1>四象限</h1>
-        <p className="lede">紧急看截止日（今明两天或已逾期），重要看优先级。格子之间只能上下拖——改的是重要不重要，不动日期。</p>
-      </header>
+      {/* 标题由「我的一天」共用；说明句留在内容区一行（opt M3）。 */}
+      <p className="lede">紧急看截止日（今明两天或已逾期），重要看优先级。格子之间只能上下拖——改的是重要不重要，不动日期。</p>
 
       {!hidden && (findings.length === 0 ? (
         <p className="chk-line chk-zero">体检：没发现要调整的</p>
@@ -245,7 +244,7 @@ export function QuadView({
           <div className="chk-top">
             <b>体检</b><span>只是建议，做了才生效</span>
             <span className="sp">
-              <button type="button" className="fb" onClick={() => { hideCheckupToday(t); setChkVer(v => v + 1); setChkOpen(false) }}>今天不再显示体检</button>
+              <button type="button" className="fb" onClick={() => { hideCheckupToday(t, toast); setChkVer(v => v + 1); setChkOpen(false) }}>今天不再显示体检</button>
               <button type="button" className="fb" onClick={() => setChkOpen(false)}>收起 ▴</button>
             </span>
           </div>
@@ -264,12 +263,13 @@ export function QuadView({
       </div>
 
       {planPick && planPickItem && (
-        <Popover anchor={planPick.at} onClose={() => setPlanPick(null)}>
-          <PlanPicker
-            value={planPickItem.myDayDate}
-            dueAt={planPickItem.dueAt}
-            onPick={d => { onPlan(planPick.id, d); setPlanPick(null) }}
-          />
+        <Popover anchor={planPick.at} width={288} className="dp-pop" onOutside={() => commitRef.current?.()} onClose={() => setPlanPick(null)}>
+          <DatePanel item={planPickItem} commitRef={commitRef} onCancel={() => setPlanPick(null)} onCommit={async (draft, original) => {
+            if (!onDates) throw new Error('日期提交未接入')
+            const ok = await onDates(planPickItem, draft, original)
+            if (ok) setPlanPick(null)
+            return ok
+          }} />
         </Popover>
       )}
     </article>

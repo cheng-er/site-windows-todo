@@ -2,22 +2,24 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { pushEscape } from '../lib/esc-stack'
 import { useModalFocus } from '../lib/modal-focus'
 
-/** 锚定弹层基座。日期 / 重复 / 提醒三个选择器都长在它上面。
+/** 锚定弹层基座。统一日期面板和重复选择器共用它。
  *
  * 三条行为写死在这里，免得每个选择器各自实现一遍再各自漂移：
  *   · 点外面关、Esc 关
  *   · 贴着锚点下方，撞到视口下边就翻到上方
  *   · 打开时把焦点收进来，关闭后还给锚点（键盘可达） */
 export function Popover({
-  anchor, onClose, children, width = 264,
+  anchor, onClose, children, width = 264, onOutside, className = '',
 }: {
   anchor: DOMRect
   onClose: () => void
   children: React.ReactNode
   width?: number
+  onOutside?: () => void
+  className?: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const opener = useRef<HTMLElement | null>(null)
+  const opener = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null)
   const [pos, setPos] = useState<{ top: number; left: number; maxHeight?: number } | null>(null)
 
   useLayoutEffect(() => {
@@ -40,10 +42,19 @@ export function Popover({
     else if (roomBelow >= 240 || roomBelow >= roomAbove) next = { top: below, maxHeight: Math.max(120, roomBelow) }
     else if (h <= roomAbove) next = { top: anchor.top - gap - h }
     else next = { top: edge, maxHeight: roomAbove }
-    const left = Math.min(Math.max(8, anchor.left), window.innerWidth - width - 8)
+    const left = Math.min(Math.max(8, className === 'dp-pop' ? anchor.right - width : anchor.left), window.innerWidth - width - 8)
     setPos({ ...next, left })
-    el.focus()
-  }, [anchor, width])
+    if (!el.contains(document.activeElement)) el.focus()
+  }, [anchor, width, className])
+
+  // 首次量高时弹层仍隐藏；等定位显示后，月历才能真正接到焦点。
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (pos && el && !el.contains(document.activeElement)) {
+      const day = el.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]')
+      ;(day ?? el).focus()
+    }
+  }, [pos])
 
   /* Esc 走共享栈：叠在下层的东西收不到这次 Esc。
    * 卸载时把焦点还给打开者——读屏和键盘都不该被丢回 body。 */
@@ -55,12 +66,12 @@ export function Popover({
 
   return (
     <>
-      <div className="popover-backdrop" onClick={onClose}
+      <div className="popover-backdrop" onClick={onOutside ?? onClose}
         onContextMenu={e => { e.preventDefault(); onClose() }} />
       <div
         ref={ref}
-        className="popover"
-        role="dialog"
+        className={`popover ${className}`}
+        role={className === 'dp-pop' ? undefined : 'dialog'}
         tabIndex={-1}
         style={{
           width, top: pos?.top ?? -9999, left: pos?.left ?? -9999, visibility: pos ? 'visible' : 'hidden',

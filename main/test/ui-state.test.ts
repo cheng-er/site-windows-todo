@@ -20,6 +20,26 @@ function tmp(): string {
   return mkdtempSync(join(tmpdir(), 'ui-state-test-'))
 }
 
+test('12 体检偏好当场落盘；重建存储实例保留当天忽略和隐藏，其他偏好不丢', () => {
+  const dir = tmp()
+  try {
+    const first = new UiStateStore(dir)
+    first.savePrefs({ theme: 'light', checkup: { day: '2026-10-02', dismissed: ['ov:one'], hidden: false } })
+    first.savePrefs({ checkup: { day: '2026-10-02', dismissed: ['ov:one'], hidden: true } })
+    const second = new UiStateStore(dir)
+    expect(second.view().prefs).toEqual({ theme: 'light', checkup: { day: '2026-10-02', dismissed: ['ov:one'], hidden: true } })
+    second.savePrefs({ checkup: { day: '2026-10-03', dismissed: [], hidden: false } })
+    expect(new UiStateStore(dir).view().prefs.checkup).toEqual({ day: '2026-10-03', dismissed: [], hidden: false })
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('12 非法体检偏好拒绝写入；坏文件中仅丢坏字段，其余偏好仍恢复', () => {
+  for (const checkup of [null, { day: '2026-02-30', dismissed: [], hidden: false }, { day: '2026-10-02', dismissed: [1], hidden: false }, { day: '2026-10-02', dismissed: [], hidden: 'yes' }]) {
+    expect(() => parsePrefsPatch({ checkup })).toThrow()
+    expect(sanitizeState({ version: 1, prefs: { theme: 'dark', checkup } }).prefs).toEqual({ theme: 'dark' })
+  }
+})
+
 describe('读取：坏文件不能拖垮启动', () => {
   test('文件不存在 → 默认值，无警告', () => {
     const dir = tmp()
@@ -241,8 +261,8 @@ describe('v3 偏好字段', () => {
     expect(readTheme('auto')).toBeUndefined()
   })
 
-  test('page 接受新页面：我的一天 / 四象限 / 日历 / 全部事项 / 统计 / 找回 / 设置', () => {
-    for (const page of ['myday', 'quad', 'calendar', 'all', 'stats', 'find', 'settings']) {
+  test('page 接受独立页面：我的一天 / 全部事项 / 日历 / 统计 / 找回 / 设置', () => {
+    for (const page of ['myday', 'calendar', 'all', 'stats', 'find', 'settings']) {
       expect(parsePrefsPatch({ page })).toEqual({ page })
       expect(sanitizeState({ version: UI_STATE_VERSION, prefs: { page } }).prefs.page).toBe(page)
     }

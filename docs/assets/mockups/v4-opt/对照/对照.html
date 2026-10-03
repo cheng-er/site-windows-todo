@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>工程记录 · 现状（1.0.2）/ v4 原稿 / v4-opt 优化版 三栏对照</title>
+<!--
+  左：现状。1.0.2 免安装包，隔离 --user-data-dir、核实 dbPath 后写入合成数据，用 Chromium 调试协议按视口截取（v4 原稿作者所截，原样沿用）。
+      现状截图里软件的「今天」是 10/2（截图时本机日期），设计稿按 10/1 画，日期差一天不影响对照。
+  中：v4 原稿。../v4/ 原目录里的 v4-全套.html 同名画面（「对照/v4/」下的图：原稿作者截的沿用，原稿没截的几张由评审方用无头 Edge 按同一视口补截）。
+  右：v4-opt。本目录 ../v4-全套.html 同名画面，无头 Edge 按同一视口截取。
+  每一行下面写着 opt 改了什么，编号对应 ../评审报告.md。全部是合成数据。
+-->
+<style>
+  body { margin: 0; background: #e8e9ec; color: #1d1f24; font: 14px/1.5 "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; padding: 12px 24px; background: rgba(247,247,249,.96); border-bottom: 1px solid #d8dade; }
+  header h1 { margin: 0; font-size: 16px; }
+  header p { margin: 4px 0 0; color: #4a4f5c; font-size: 13px; }
+  section { padding: 18px 24px 6px; }
+  section h2 { margin: 0 0 4px; font-size: 15px; }
+  section p { margin: 0 0 10px; color: #4a4f5c; font-size: 13px; max-width: 1500px; }
+  section p b { color: #1d1f24; }
+  .tri { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  figure { margin: 0; }
+  figcaption { margin-bottom: 6px; font-size: 12px; color: #6b7080; }
+  figcaption b { color: #1d1f24; }
+  img { display: block; width: 100%; height: auto; border-radius: 4px; box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 8px 24px -10px rgba(0,0,0,.3); background: #fff; }
+  img.small { width: auto; max-width: 100%; }
+  .none { display: grid; place-items: center; aspect-ratio: 16 / 10; border-radius: 4px; border: 1px dashed #b9bcc4; color: #6b7080; font-size: 12px; text-align: center; padding: 12px; }
+  nav { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 12px; }
+  nav a { color: #2a5bd7; text-decoration: none; }
+</style>
+</head>
+<body>
+<header><h1>现状（1.0.2）↔ v4 原稿 ↔ v4-opt 优化版</h1>
+<p>左：现在的打包产物；中：v4 原稿同一画面；右：优化版同一画面。交互细节在 <a href="../v4-全套.html">v4-opt/v4-全套.html</a> 里切主题、切尺寸看；改了什么、为什么改，见 <a href="../评审报告.md">评审报告.md</a>。</p>
+<nav><a href="#shell">外壳</a><a href="#myday">我的一天</a><a href="#all">全部事项</a><a href="#detail">详情</a><a href="#multi">多选</a><a href="#menus">筛选与菜单</a><a href="#quad">四象限</a><a href="#cal">日历</a><a href="#stats">统计 · 找回</a><a href="#set">设置</a><a href="#dlg">对话框遮罩</a><a href="#states">状态</a><a href="#card">提醒卡片</a></nav></header>
+
+<section id="shell"><h2>窗口外壳 · 标题栏（1440 纸色）</h2><p>v4 已经把系统灰标题栏换成和侧栏连成一条的 40px 标题栏带，这一点 opt 不动。<b>opt</b>：系统按钮区高 39，让出带底分隔线（S4，避开 Electron 在 150% / 175% 缩放下的 1 像素问题）；侧栏底部加同步状态行（S2，需确认）；设置快捷键提示改成一个 <code>Ctrl+,</code>。</p>
+<div class="tri"><figure><figcaption>现状 · 整窗（原稿作者的屏宽 617px，窗口被裁）</figcaption><img class="small" src="现状/现状-整窗含标题栏-纸色.png"></figure><figure><figcaption>v4 · 标注拖动区</figcaption><img src="v4/shell-light-1440.png"></figure><figure><figcaption><b>opt</b> · 标注拖动区</figcaption><img src="opt/shell-light-1440.png"></figure></div></section>
+
+<section id="myday"><h2>我的一天 · 1440 纸色</h2><p><b>opt M8</b>：「之前安排、还没做完的」从黄色便签卡改成细线框分组——无底色，琥珀色只留在小图标和「已过截止日」那句；条目前的方框（产品里点不动）改成圆点；「都挪到今天」挪到组头右侧。<b>S5</b>：眉题「工程 · 第 40 周」去掉归属、进标题栏带副标题。<b>M3</b>：小标文字照产品（「今天」不是「今天截止」；周五 = 明天时显示「明天」），添加框、做完了、记录的顺序照产品。</p>
+<div class="tri"><figure><figcaption>现状</figcaption><img src="现状/现状-我的一天-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/myday-light-1440.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/myday-light-1440.png"></figure></div></section>
+<section><h2>我的一天 · 1440 暖墨</h2>
+<div class="tri"><figure><figcaption>现状</figcaption><img src="现状/现状-我的一天-1440-暖墨.png"></figure><figure><figcaption>v4</figcaption><img src="v4/myday-dark-1440.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/myday-dark-1440.png"></figure></div></section>
+<section><h2>我的一天 · 1024 纸色</h2><p>1024×640 下，原稿的黄卡加三层页头要占掉内容区约 40% 高；opt 少一行眉题、分组更矮，「要做」第一行上移约 40px。</p>
+<div class="tri"><figure><figcaption>现状</figcaption><img src="现状/现状-我的一天-1024-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/myday-light-1024.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/myday-light-1024.png"></figure></div></section>
+<section><h2>我的一天 · 空状态（1440 纸色）</h2><p><b>opt M3</b>：空态文案照产品；没有记录时产品不渲染「记录」小节，原稿画了「记录 0 条」。</p>
+<div class="tri"><div class="none">现状没截这一张</div><figure><figcaption>v4</figcaption><img src="v4/myday-empty-light-1440.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/myday-empty-light-1440.png"></figure></div></section>
+
+<section id="all"><h2>全部事项 · 1440 纸色</h2><p><b>S5</b>：副标题「11 条 · 按业务日倒序」。<b>M3</b>：小标文字照产品；做完的行带「已完成」。</p>
+<div class="tri"><figure><figcaption>现状</figcaption><img src="现状/现状-全部事项-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/all-light-1440.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/all-light-1440.png"></figure></div></section>
+<section><h2>全部事项 · 1440 暖墨</h2>
+<div class="tri"><figure><figcaption>现状</figcaption><img src="现状/现状-全部事项-1440-暖墨.png"></figure><figure><figcaption>v4</figcaption><img src="v4/all-dark-1440.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/all-dark-1440.png"></figure></div></section>
+<section><h2>全部事项 · 1024 纸色</h2>
+<div class="tri"><figure><figcaption>现状</figcaption><img src="现状/现状-全部事项-1024-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/all-light-1024.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/all-light-1024.png"></figure></div></section>
+
+<section id="detail"><h2>全部事项 + 详情 · 1440 纸色</h2><p>详情贴右停靠、关闭按钮换成「收起详情」图标——v4 的做法，opt 不动。</p>
+<div class="tri"><figure><figcaption>现状</figcaption><img src="现状/现状-全部事项加详情-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/detail-todo-light-1440.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/detail-todo-light-1440.png"></figure></div></section>
+<section><h2>全部事项 + 详情 · 1440 暖墨</h2><p><b>opt S8</b>：暗色分段选择的选中格（状态「跟进中」、优先级「高」）原稿几乎看不出来，opt 提亮一档并加内描边。</p>
+<div class="tri"><figure><figcaption>现状</figcaption><img src="现状/现状-全部事项加详情-1440-暖墨.png"></figure><figure><figcaption>v4</figcaption><img src="v4/detail-todo-dark-1440.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/detail-todo-dark-1440.png"></figure></div></section>
+<section><h2>全部事项 + 详情 · 1024 纸色</h2>
+<div class="tri"><figure><figcaption>现状（抽屉盖住列表）</figcaption><img src="现状/现状-全部事项加详情-1024-纸色.png"></figure><figure><figcaption>v4（并排停靠）</figcaption><img src="v4/detail-todo-light-1024.png"></figure><figure><figcaption><b>opt</b>（并排停靠）</figcaption><img src="opt/detail-todo-light-1024.png"></figure></div></section>
+<section><h2>详情 · 带照片 · 1440 暖墨</h2>
+<div class="tri"><div class="none">现状没截这一张</div><figure><figcaption>v4</figcaption><img src="v4/detail-photo-dark-1440.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/detail-photo-dark-1440.png"></figure></div></section>
+
+<section id="multi"><h2>多选 + 批量栏 · 1440 纸色</h2><p>墨色胶囊 → 浅色浮条（v4）。</p>
+<div class="tri"><figure><figcaption>现状</figcaption><img src="现状/现状-多选批量栏-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/all-multi-light-1440.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/all-multi-light-1440.png"></figure></div></section>
+<section><h2>多选 + 批量栏 · 1024 纸色</h2><p><b>opt M3</b>：1024 宽、详情关着时主区 804px，整条栏放得下，产品（BatchBar.tsx 实测）不会切紧凑态；原稿画成只剩图标，会让验收误判。</p>
+<div class="tri"><div class="none">现状没截这一张</div><figure><figcaption>v4</figcaption><img src="v4/all-multi-light-1024.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/all-multi-light-1024.png"></figure></div></section>
+
+<section id="menus"><h2>筛选弹层 · 1440 纸色</h2><p><b>opt M3</b>：照产品 FilterPopover.tsx——每组是可多选的分段选择；状态「未处理 / 跟进中 / 已闭环」；截止「有截止 / 无截止 / 已逾期 / 高优先级」；有标签时多一组；底部「清除条件 / 存为清单」和一句说明。原稿画的「没做完 / 已完成 / 今天 / 本周 / 没有截止」产品里都没有。筛选条文字照 chips()（「问题」「未处理／跟进中」）。</p>
+<div class="tri"><figure><figcaption>现状</figcaption><img src="现状/现状-筛选弹层-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/pk-filter-light-1440.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/pk-filter-light-1440.png"></figure></div></section>
+<section><h2>右键菜单 · 1440 纸色</h2><p><b>opt M2</b>：菜单项照产品，补回「改成跟进中」；去掉原稿画的快捷键提示 Enter / Space / Del——产品菜单没有这一列，空格在行上是「打开」不是「完成」，Delete 键也没有绑定。</p>
+<div class="tri"><figure><figcaption>现状</figcaption><img src="现状/现状-右键菜单-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/ctx-light-1440.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/ctx-light-1440.png"></figure></div></section>
+
+<section id="quad"><h2>四象限 · 1440 纸色</h2><p><b>opt M3</b>：格名、提示、轴说明、体检、行小标照产品；行悬停的「↓ 不重要 / ☀ 今天」（产品 .qops）原稿漏画，opt 补上并列入必须保留的规则；页头那句「紧急看截止日……只能上下拖」留在内容区。</p>
+<div class="tri"><figure><figcaption>现状</figcaption><img src="现状/现状-四象限-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/quad-light-1440.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/quad-light-1440.png"></figure></div></section>
+
+<section id="cal"><h2>日历 · 1440 纸色</h2>
+<div class="tri"><figure><figcaption>现状</figcaption><img src="现状/现状-日历-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/calendar-light-1440.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/calendar-light-1440.png"></figure></div></section>
+<section><h2>日历 · 1024 纸色</h2><p><b>opt M5</b>：产品每格固定显示最多 3 条 +「还有 N 条」；原稿窄窗格高 82，只够画 2 条（设计稿里偷偷少画了一条），照规格做出来第 3 条和「还有」会被裁掉。opt 窄窗格高 100、条目 18。</p>
+<div class="tri"><div class="none">现状没截这一张</div><figure><figcaption>v4（设计稿只画 2 条，产品是 3 条）</figcaption><img src="v4/calendar-light-1024.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/calendar-light-1024.png"></figure></div></section>
+
+<section id="stats"><h2>统计 · 1440 纸色</h2><p><b>opt M3</b>：KPI（闭环率、未闭环、已逾期、近 7 天新增、近 7 天闭环）、图表标题和说明照产品 StatsView.tsx。</p>
+<div class="tri"><figure><figcaption>现状</figcaption><img src="现状/现状-统计-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/stats-light-1440.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/stats-light-1440.png"></figure></div></section>
+<section><h2>找回 · 1440 纸色</h2><p><b>S7</b>：「类型」「时间」改成分段选择。<b>M3</b>：结果按「标题里 / 步骤里 / 备注里」分组，「包括做完的」，文案照产品。</p>
+<div class="tri"><figure><figcaption>现状（未输入）</figcaption><img src="现状/现状-找回-1440-纸色.png"></figure><figure><figcaption>v4（有结果）</figcaption><img src="v4/find-light-1440.png"></figure><figure><figcaption><b>opt</b>（有结果）</figcaption><img src="opt/find-light-1440.png"></figure></div></section>
+
+<section id="set"><h2>设置 · 1440 纸色</h2><p><b>opt M3 / D1 / D2</b>：分组名、图标照产品（常规、提醒与系统、用手机浏览器打开、运行状态都不改名）；每一行的文字和按钮照 SettingsView.tsx。<b>M1</b>：遮罩从标题栏带下沿开始，右上角系统按钮那一段不会留下一块没变暗的亮块。</p>
+<div class="tri"><figure><figcaption>现状</figcaption><img src="现状/现状-设置-1440-纸色.png"></figure><figure><figcaption>v4 · 外观</figcaption><img src="v4/set-appear-light-1440.png"></figure><figure><figcaption><b>opt</b> · 常规</figcaption><img src="opt/set-general-light-1440.png"></figure></div></section>
+<section><h2>设置 · 与手机同步 · 1440 纸色</h2><p><b>opt M3</b>：照产品——「检查同步（不发送改动）」「立即同步」两颗按钮、「云盘上的文件夹」、「暂不向手机发送改动」的完整说明。</p>
+<div class="tri"><figure><figcaption>现状（设置是长页面）</figcaption><img src="现状/现状-设置-1440-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/set-sync-light-1440.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/set-sync-light-1440.png"></figure></div></section>
+<section><h2>设置 · 1024 纸色</h2>
+<div class="tri"><figure><figcaption>现状</figcaption><img src="现状/现状-设置-1024-纸色.png"></figure><figure><figcaption>v4</figcaption><img src="v4/set-appear-light-1024.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/set-general-light-1024.png"></figure></div></section>
+
+<section id="dlg"><h2>对话框遮罩 · 延期 · 1440 纸色</h2><p><b>opt M1</b>：原稿的遮罩盖住整个窗口，但右上角最小化 / 最大化 / 关闭是 Electron 画的、盖不暗——真机上那一段会是一块亮色（设计稿里看不出来，因为设计稿的系统按钮是画上去的）。opt 让遮罩从 40px 往下，标题栏带上的控件压暗不可点，窗口仍能拖。</p>
+<div class="tri"><div class="none">现状没截这一张</div><figure><figcaption>v4（真机上右上角会有亮块）</figcaption><img src="v4/delay1-light-1440.png"></figure><figure><figcaption><b>opt</b></figcaption><img src="opt/delay1-light-1440.png"></figure></div></section>
+
+<section id="states"><h2>状态画面（opt 新增）</h2><p><b>M7</b>：批量「加到今天」后提示条抬到批量栏上面。<b>S2</b>：侧栏底部同步状态（需确认），失败时红字。<b>M6</b>：加载中骨架、启动中拖动带。</p>
+<div class="tri"><figure><figcaption><b>opt</b> · toast 与批量栏</figcaption><img src="opt/toast-bbar-light-1440.png"></figure><figure><figcaption><b>opt</b> · 同步失败</figcaption><img src="opt/sync-fail-light-1440.png"></figure><figure><figcaption><b>opt</b> · 加载中</figcaption><img src="opt/all-loading-light-1440.png"></figure></div></section>
+
+<section id="card"><h2>提醒卡片 · 早上汇总</h2><p>圆角 18→12，标题从 26px 宋体收到 22px，投影收进 12px 出血以内（v4）。opt 只把字号归档（标题行 16 → 17、说明 12.5 → 13）。</p>
+<div class="tri"><figure><figcaption>现状（卡片窗自身，含透明出血）</figcaption><img class="small" src="现状/现状-提醒卡片-早上汇总-纸色.png"></figure><figure><figcaption>v4（放在模拟桌面上）</figcaption><img src="v4/rc-morning-light-1440.png"></figure><figure><figcaption><b>opt</b>（放在模拟桌面上）</figcaption><img src="opt/rc-morning-light-1440.png"></figure></div></section>
+</body>
+</html>

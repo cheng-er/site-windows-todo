@@ -5,7 +5,7 @@
  *   · 命中的字包 <mark>
  *   · 筛选：类型（待办/问题/记录）、近 7 天 / 近 30 天、包括做完的
  *   · 另一边归属有命中时给提示，点「过去看」切过去
- *   · 行上保留操作：圆圈完成、⋯菜单（加到我的一天/改日…）、点开详情
+ *   · 行上保留操作：圆圈完成、⋯菜单（加到今天/改日…）、点开详情
  *   · 接口走 items.search（mock transport 与真库同一套语义），不改 items.list
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -192,14 +192,14 @@ describe('找回页·搜索扩展', () => {
     expect(hitTexts()).not.toContain('补测 B 区 3 层混凝土回弹')
   })
 
-  test('右键命中行 → 同一份事项菜单（加到我的一天/改日…）', async () => {
+  test('右键命中行 → 同一份事项菜单（加到今天/改日…）', async () => {
     await goFind('下料')
     const h = hits().find(x => x.querySelector('.t')!.textContent === '核对钢筋下料单与图纸')!
     fireEvent.contextMenu(h)
     const menu = await screen.findByRole('menu')
-    expect(within(menu).getByText('加到我的一天')).toBeTruthy()
+    expect(within(menu).getByText('加到今天')).toBeTruthy()
     expect(within(menu).getByText('改日…')).toBeTruthy()
-    fireEvent.click(within(menu).getByText('加到我的一天'))
+    fireEvent.click(within(menu).getByText('加到今天'))
     await waitFor(() => expect(calls.some(c => c.method === 'items.setPlanDate')).toBe(true))
   })
 

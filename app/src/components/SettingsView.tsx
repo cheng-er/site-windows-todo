@@ -1,4 +1,6 @@
+import { showDangerSettings } from '../lib/dev-flags'
 import { useEffect, useRef, useState } from 'react'
+import logoUrl from '../assets/eclipse-ring-32.svg'
 
 /* 设置页。
  *
@@ -177,19 +179,12 @@ export function SettingsView({
       ? `已配置 · ${sync.user || '未填账号'}`
       : '还没填账号密码'
 
-  return (
-    <main className="listpane setview">
-      {/* 页头（修复单 4-3）：说明放在 h1 上方的眉题 */}
-      <header className="page-head">
-        <div className="eye">同步 · 备份 · 模板 · 远程访问</div>
-        <h1>设置</h1>
-      </header>
-
-      <div className="set-scroll">
-
+  const groups = (
+    <>
         <section className="set-group" id="set-general">
           <h2>常规</h2>
           <h3 className="set-sub">外观</h3>
+          <div className="set-card">
           <Row label="主题" hint="纸色、暖墨，或跟随 Windows 外观">
             <span className="segment" role="group" aria-label="主题">
               <button aria-pressed={theme === 'light'} onClick={() => onTheme('light')}>纸色</button>
@@ -197,12 +192,13 @@ export function SettingsView({
               <button aria-pressed={theme === 'system'} onClick={() => onTheme('system')}>跟随系统</button>
             </span>
           </Row>
+          </div>
         </section>
 
         {/* ── 同步：最常动的一组，放最前 ────────────────────── */}
         <section className="set-group" id="set-sync">
           <h2>与手机同步</h2>
-
+          <div className="set-card">
           <Row label="与手机同步" hint="通过 123 云盘中转，两边各自读写自己的那份文件">
             <Toggle on={syncOn} onChange={setSyncOn} label="与手机同步" />
           </Row>
@@ -302,11 +298,13 @@ export function SettingsView({
               >放弃并重发</button>
             </Row>
           )}
+          </div>
         </section>
 
         {/* ── 备份与导出 ──────────────────────────────────── */}
         <section className="set-group" id="set-backup">
           <h2>备份与导出</h2>
+          <div className="set-card">
           <Row label="立即备份" hint="每天也会自动备一份，保留最近 14 份">
             <button className="btn" disabled={!backup || backup.running} onClick={onBackup}>
               {backup?.running ? '备份中…' : '备份一次'}
@@ -323,11 +321,13 @@ export function SettingsView({
               <button className="b" onClick={() => onExport('json')}>JSON</button>
             </span>
           </Row>
+          </div>
         </section>
 
         {/* ── 模板 ────────────────────────────────────────── */}
         <section className="set-group" id="set-templates">
           <h2>常用清单</h2>
+          <div className="set-card">
           <Row label="存好的清单模板"
             hint="在列表里多选几条 →「存为模板」。以后一键按今天的日期建出来">
             <span className="set-value">
@@ -344,6 +344,7 @@ export function SettingsView({
               </span>
             </Row>
           ))}
+          </div>
         </section>
 
         {/* ── 提醒（批次 6）：真设置，存 meta、只在本机、不同步。
@@ -354,6 +355,7 @@ export function SettingsView({
           <div className="set-callout">
             这些设置只存在这台电脑上，不同步到手机；手机和电脑的提醒各响各的。
           </div>
+          <div className="set-card">
           <Row label="没理会时再响"
             hint="提醒卡片弹出后没理会，就隔一会儿再弹一次；弹满次数还没理会就标「提醒没回应」，托盘上挂小点">
             {reminder ? (
@@ -424,17 +426,15 @@ export function SettingsView({
                   onChange={v => onReminderConfigure?.({ osNotify: v })} />
               : <span className="set-value set-muted">只在本机窗口可调</span>}
           </Row>
-          <Row label="点 ✕ 时收进托盘" hint="窗口关了应用不退；从托盘图标右键菜单里选「退出」才是真的退出">
-            <span className="set-value">已开启</span>
-          </Row>
-          <Row label="开机自动启动" hint="暂不支持在应用内开关；如需可在 Windows「设置 → 应用 → 启动」里管理">
-            <span className="set-value set-muted">未开启</span>
-          </Row>
+          <Row label="点 ✕ 会收进托盘，从托盘菜单退出" />
+          <Row label="开机自动启动：请在 Windows 设置 › 启动应用里设置" />
+          </div>
         </section>
 
         {/* ── 远程访问 ────────────────────────────────────── */}
         <section className="set-group" id="set-remote">
           <h2>用手机浏览器打开</h2>
+          <div className="set-card">
           <Row label="允许其他设备访问" hint="同一个 Wi-Fi 下，别的设备用浏览器就能打开这台电脑上的界面。默认关闭">
             <Toggle on={remote?.running ?? false}
               onChange={v => onRemoteConfigure({ enabled: v })}
@@ -500,12 +500,18 @@ export function SettingsView({
               </>
             )}
           </Fold>
+          </div>
         </section>
 
-        {/* ── 运行状态与诊断：不是设置，全部折起 ──────────────── */}
+        {/* ── 运行状态与诊断：v4 最上方放版本，诊断默认展开 ───── */}
         <section className="set-group" id="set-status">
           <h2>运行状态</h2>
-          <Fold summary={<>出问题时看这里　<span className="set-muted">
+          <div className="about-id">
+            <img src={logoUrl} width={44} height={44} alt="" />
+            <div><b>工程记录</b><span className="num">版本 {APP_VERSION}</span></div>
+          </div>
+          <div className="set-card">
+          <Fold open summary={<>出问题时看这里　<span className="set-muted">
             {syncStatus?.running ? '同步中…' : (syncStatus?.lastSummary || '尚未同步')}
           </span></>}>
             <Row label="上次同步">
@@ -548,28 +554,30 @@ export function SettingsView({
             {/* 版本号从 package.json 来，构建期注入 —— 手写的版本号一定会漂。 */}
             <Row label="版本"><span className="set-value num">{APP_VERSION}</span></Row>
           </Fold>
+          </div>
         </section>
 
         {/* ── 危险操作 ────────────────────────────────────── */}
-        <section className="set-group danger-group" id="set-danger">
+        {showDangerSettings() && <section className="set-group danger-group" id="set-danger">
           <h2>危险操作</h2>
           <div className="set-callout warn">
             下面两项会动生产数据。<b>任何时刻只能有一个程序写这个库</b>——
             执行前确认旧版电脑端没有开着。
           </div>
+          <div className="set-card">
           <Row label="从旧库重新导入" hint="会清空当前库后重建" danger>
-            <span className="set-muted">尚未实现，请勿覆盖当前数据库</span>
+            <span className="set-muted">开发占位，请勿覆盖当前数据库</span>
           </Row>
           <Row label="从备份恢复" hint="选一份备份覆盖当前库" danger>
-            <span className="set-muted">尚未实现；请退出应用后按文档手工恢复</span>
+            <span className="set-muted">开发占位；请退出应用后按文档手工恢复</span>
           </Row>
-        </section>
+          </div>
+        </section>}
 
         <CaptureSection client={captureClient ?? null} />
-
-      </div>
-    </main>
+    </>
   )
+  return groups
 }
 
 /** 「3 分钟前」这种。设置页里只要个量级，不需要精确到秒。 */
@@ -712,6 +720,7 @@ function CaptureSection({ client }: { client: AppClient | null }) {
   return (
     <section className="set-group" id="set-capture">
       <h2>随手记</h2>
+      <div className="set-card">
       <Row label="唤起快捷键" hint={hint}>
         {client && view ? (
           <>
@@ -740,6 +749,7 @@ function CaptureSection({ client }: { client: AppClient | null }) {
           </span>
         ) : <span className="set-value set-muted">只在本机窗口可调</span>}
       </Row>
+      </div>
     </section>
   )
 }

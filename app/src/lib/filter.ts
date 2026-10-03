@@ -43,19 +43,30 @@ export function matches(it: Item, f: Filter, today: string): boolean {
   return true
 }
 
-/** 条件的人话描述，用于页头 chips 和「存为清单」的默认名 */
-export function chips(f: Filter): string[] {
-  const out: string[] = []
-  if (f.types?.length) out.push(f.types.map(t => TYPE_LABEL[t]).join('／'))
-  if (f.statuses?.length) out.push(f.statuses.map(s => STATUS_LABEL[s]).join('／'))
-  if (f.categories?.length) out.push(f.categories.join('／'))
-  if (f.severities?.length) out.push(f.severities.map(s => `严重度${SEVERITY_LABEL[s]}`).join('／'))
-  if (f.priority === 'high') out.push('高优先级')
-  if (f.due === 'has') out.push('有截止')
-  if (f.due === 'none') out.push('无截止')
-  if (f.due === 'overdue') out.push('已逾期')
-  if (f.tag) out.push(`#${f.tag}`)
+export type ChipKey = 'types' | 'statuses' | 'categories' | 'severities' | 'priority' | 'due' | 'tag'
+
+/** 和 chips() 同顺序、同文字，多带一个键供「去掉这一条」使用。 */
+export function chipEntries(f: Filter): { key: ChipKey; label: string }[] {
+  const out: { key: ChipKey; label: string }[] = []
+  if (f.types?.length) out.push({ key: 'types', label: f.types.map(t => TYPE_LABEL[t]).join('／') })
+  if (f.statuses?.length) out.push({ key: 'statuses', label: f.statuses.map(s => STATUS_LABEL[s]).join('／') })
+  if (f.categories?.length) out.push({ key: 'categories', label: f.categories.join('／') })
+  if (f.severities?.length) out.push({ key: 'severities', label: f.severities.map(s => `严重度${SEVERITY_LABEL[s]}`).join('／') })
+  if (f.priority === 'high') out.push({ key: 'priority', label: '高优先级' })
+  if (f.due === 'has') out.push({ key: 'due', label: '有截止' })
+  if (f.due === 'none') out.push({ key: 'due', label: '无截止' })
+  if (f.due === 'overdue') out.push({ key: 'due', label: '已逾期' })
+  if (f.tag) out.push({ key: 'tag', label: `#${f.tag}` })
   return out
+}
+
+/** 条件的人话描述，用于页头 chips 和「存为清单」的默认名。 */
+export function chips(f: Filter): string[] { return chipEntries(f).map(c => c.label) }
+
+export function withoutChip(f: Filter, key: ChipKey): Filter {
+  const next = { ...f }
+  delete next[key]
+  return next
 }
 
 export const suggestName = (f: Filter) => chips(f).join(' · ') || '新清单'

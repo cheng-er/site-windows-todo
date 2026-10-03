@@ -18,7 +18,7 @@ const KEEP_FIRED_MS = 60 * 24 * 3600 * 1000
 
 export interface ReminderWiring {
   db: Db
-  items: Pick<ItemService, 'toggleDone'>
+  items: Pick<ItemService, 'toggleDone' | 'setPlanDate' | 'patch'>
   /** 开发态 vite 地址；打包态 undefined */
   devUrl: string | undefined
   /** 主窗当前主题偏好（'light'|'dark'|'system'）——弹卡时现读（r2-D4） */

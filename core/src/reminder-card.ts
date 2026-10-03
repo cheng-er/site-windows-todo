@@ -29,10 +29,12 @@ export interface MorningCarried {
 }
 
 export interface MorningSummary {
-  /** 安排在今天、还没做完的事（**跨归属**，记录不算） */
+  /** 今天要做：安排今天或截止已到的未完成事项（跨归属，记录不算） */
   todayCount: number
   /** 其中今天截止的 */
   dueTodayCount: number
+  /** 今天要做中，截止早于今天的未完成待办和问题 */
+  overdueCount: number
   /** 今天有提醒的钟点，升序去重（'HH:MM'） */
   remindTimes: string[]
   /** 之前安排、还没做完的 */

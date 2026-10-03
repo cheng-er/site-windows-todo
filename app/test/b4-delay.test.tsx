@@ -1,10 +1,10 @@
 /* P1 批次 4 · 阶段 B：延期规则、延期弹窗、延期记录、统计页延期原因
  *
  * 钉住的语义（任务单 §3.5）：
- *   · 三种算延期：安排日挪过截止日（plan）、截止日往后改（due）、清空截止日（due）
- *   · 三种不算：截止日之前挪、没有截止日、往前改截止日
+ *   · 2026-10-02 日期改版：只有截止往后改、清空已有截止走延期；哪天做独立修改
+ *   · 新设截止、往前改截止直接写；截止延期取消不撤回其他日期
  *   · 弹窗两步：第 1 步没完成第 2 步灰着；选「其他」或没选必须写说明
- *   · 「都挪到今天」里逾期的逐条写说明，中途取消后面都不挪
+ *   · 「都挪到今天」、右键、批量、四象限改哪天做不弹延期，不动截止
  *   · 延期记录进详情的「延期记录 N 次」和统计页的「延期原因」
  *   · 初验修：日志只列今天和以前
  */
@@ -66,9 +66,9 @@ async function openDetail(text: string) {
   await waitFor(() => expect(document.querySelector('.detailpane')).toBeTruthy())
   return document.querySelector('.detailpane') as HTMLElement
 }
-/** 详情「安排日」行 → PlanPicker；选一个快捷项 */
+/** 详情「哪天做」行 → DatePanel；选一个快捷项 */
 async function pickPlan(detail: HTMLElement, name: RegExp | string) {
-  fireEvent.click(within(detail).getByRole('button', { name: /安排日/ }))
+  fireEvent.click(within(detail).getByRole('button', { name: /哪天做/ }))
   const pop = await screen.findByRole('dialog')
   fireEvent.click(within(pop).getByRole('button', { name }))
   return pop
@@ -97,6 +97,7 @@ const FIXED_TODAY = '2026-09-16'
 
 beforeEach(() => {
   setToday(FIXED_TODAY)
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(FIXED_TODAY + 'T12:00:00+08:00'))
   Element.prototype.scrollIntoView = function () {}
   document.documentElement.removeAttribute('data-theme')
 })
@@ -110,25 +111,14 @@ afterEach(() => {
 /* ─────────────────────────────── 触发 / 不触发 ─────────────────────────────── */
 
 describe('什么时候算延期', () => {
-  test('安排日挪过截止日 → 弹延期弹窗，不直接改安排日', async () => {
+  test('哪天做挪过截止日 → 直接改计划，截止保留，不弹延期', async () => {
     await mydayReady()
-    const detail = await openDetail(JIYAO)   /* 截止今天 */
-    await pickPlan(detail, /^明天/)          /* 明天 > 今天截止 → 延期 */
-    const d = await waitFor(() => dlg())
-    expect(d.textContent).toContain('往后挪截止日')
-    expect(d.textContent).toContain(JIYAO.slice(0, 10))
-    /* 这时候还没落库 */
+    const detail = await openDetail(JIYAO)
+    await pickPlan(detail, /^明天/)
+    await waitFor(async () => expect((await itemOf(JIYAO)).myDayDate).toBe(addDays(today(), 1)))
+    expect((await itemOf(JIYAO)).dueAt).toBe(today())
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(delayCalls()).toHaveLength(0)
-    expect(calls.some(c => c.method === 'items.setPlanDate')).toBe(false)
-    /* 确认了才一笔写完：截止、安排日都挪到明天（新截止日默认 = 新安排日） */
-    await fillDelay({ reason: '等材料' })
-    await waitFor(() => expect(delayCalls()).toHaveLength(1))
-    const call = delayCalls()[0]!.params as Record<string, unknown>
-    expect(call['trigger']).toBe('plan')
-    expect(call['planDate']).toBe(addDays(today(), 1))
-    const it = await itemOf(JIYAO)
-    expect(it.dueAt).toBe(addDays(today(), 1))
-    expect(it.myDayDate).toBe(addDays(today(), 1))
   })
 
   test('截止日之前挪不算延期；没有截止日也不算；不安排不算', async () => {
@@ -136,7 +126,8 @@ describe('什么时候算延期', () => {
     /* 截止日 = 今天：安排日选「今天」不晚于它 → 直接 setPlanDate */
     let detail = await openDetail(JIYAO)
     await pickPlan(detail, /^今天/)
-    await waitFor(() => expect(calls.some(c => c.method === 'items.setPlanDate')).toBe(true))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(calls.some(c => c.method === 'items.setPlanDate')).toBe(false)
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(delayCalls()).toHaveLength(0)
 
@@ -158,6 +149,7 @@ describe('什么时候算延期', () => {
     const yesterday = [...pop.querySelectorAll<HTMLElement>('.cal-day')]
       .find(c => c.classList.contains('past') && c.textContent === String(Number(addDays(today(), -1).slice(8, 10))))!
     fireEvent.click(yesterday)
+    fireEvent.click(within(pop).getByRole('button', { name: '完成' }))
     await waitFor(() => expect(calls.some(c => c.method === 'items.patch')).toBe(true))
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(delayCalls()).toHaveLength(0)
@@ -176,7 +168,7 @@ describe('什么时候算延期', () => {
   test('清空截止日 → 弹窗第 2 步只显示「不设截止日」', async () => {
     await mydayReady()
     const detail = await openDetail(JIYAO)
-    await pickDue(detail, '清除截止日期')
+    await pickDue(detail, /^不设截止，/)
     const d = await waitFor(() => dlg())
     expect(d.textContent).toContain('不设截止日')
     await fillDelay({ reason: '图纸变更' })
@@ -191,15 +183,15 @@ describe('什么时候算延期', () => {
 /* ─────────────────────────────── 弹窗行为 ─────────────────────────────── */
 
 describe('延期弹窗', () => {
-  const openDelayViaPlan = async () => {
+  const openDelayViaDue = async () => {
     const detail = await openDetail(JIYAO)
-    await pickPlan(detail, /^明天/)
+    await pickDue(detail, /^明天/)
     return waitFor(() => dlg())
   }
 
   test('第 2 步在第 1 步完成前是灰的；选「其他」必须写说明', async () => {
     await mydayReady()
-    const d = await openDelayViaPlan()
+    const d = await openDelayViaDue()
     /* 刚打开：第 2 步灰着，确定不可用 */
     expect(d.querySelector('.dis')).toBeTruthy()
     expect(within(d).getByRole('button', { name: /确定延期/ })).toBeDisabled()
@@ -217,7 +209,7 @@ describe('延期弹窗', () => {
   /* 返工 r2-D1（终验复现）：不填原因不填说明时，第二步用键盘/程序点击也改不了日期。 */
   test('第一步没完成，第二步整块够不着：inert + disabled，键盘进不去', async () => {
     await mydayReady()
-    const d = await openDelayViaPlan()
+    const d = await openDelayViaDue()
     const step2 = () => d.querySelector<HTMLElement>('.dlg .step2')!
 
     /* 整块 inert：脱离 Tab 序；里面的按钮逐个 disabled */
@@ -248,14 +240,14 @@ describe('延期弹窗', () => {
 
   test('弹窗不再出现「只挪安排日不算延期」的提示（返工 r1）', async () => {
     await mydayReady()
-    const d = await openDelayViaPlan()
+    const d = await openDelayViaDue()
     expect(d.textContent).not.toContain('只挪安排日')
     expect(d.textContent).not.toContain('不算延期')
   })
 
   test('选了快捷原因可以不写说明', async () => {
     await mydayReady()
-    const d = await openDelayViaPlan()
+    const d = await openDelayViaDue()
     fireEvent.click(within(d).getByRole('button', { name: '天气' }))
     expect(d.querySelector('.dis')).toBeNull()
     fireEvent.click(within(d).getByRole('button', { name: /确定延期/ }))
@@ -268,7 +260,7 @@ describe('延期弹窗', () => {
   test('取消后什么都不改：没有 delay、没有 patch、截止日还在', async () => {
     await mydayReady()
     const before = await itemOf(JIYAO)
-    const d = await openDelayViaPlan()
+    const d = await openDelayViaDue()
     fireEvent.click(within(d).getByRole('button', { name: /取消/ }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(delayCalls()).toHaveLength(0)
@@ -278,9 +270,9 @@ describe('延期弹窗', () => {
     expect(after.myDayDate).toBe(before.myDayDate)
   })
 
-  test('plan 支路新截止日默认等于新安排日，可以改更晚', async () => {
+  test('截止延期默认用户选定的新截止日，可以改更晚，安排日保持', async () => {
     await mydayReady()
-    const d = await openDelayViaPlan()   /* plan 挪到明天，新截止默认明天 */
+    const d = await openDelayViaDue()   /* 截止选了明天，新截止默认明天 */
     fireEvent.click(within(d).getByRole('button', { name: '等材料' }))
     /* 快捷项里把截止再往后挪一天（后天）；默认那颗「明天」处于选中 */
     const tomorrow = addDays(today(), 1)
@@ -290,14 +282,14 @@ describe('延期弹窗', () => {
     fireEvent.click(within(d).getByRole('button', { name: /确定延期/ }))
     await waitFor(() => expect(delayCalls()).toHaveLength(1))
     const call = delayCalls()[0]!.params as Record<string, unknown>
-    expect(call['planDate']).toBe(addDays(today(), 1))
+    expect(call['planDate']).toBeUndefined()
     expect(call['toDue']).toBe(addDays(today(), 2))
     const it = await itemOf(JIYAO)
-    expect(it.myDayDate).toBe(addDays(today(), 1))
+    expect(it.myDayDate).toBe(today())
     expect(it.dueAt).toBe(addDays(today(), 2))
   })
 
-  /* 返工 r2-D2（终验复现）：走延期确认的改日，异日提醒不动也要弹「没跟着挪」。 */
+  /* 返工 r2-D2（终验复现）：直接改哪天做，异日提醒不动也要弹「没跟着挪」。 */
   test('延期改日遇异日提醒：确认后弹「提醒在 M/D，没跟着挪」，提醒不动', async () => {
     await mydayReady()
     const it = await itemOf(JIYAO)
@@ -306,8 +298,8 @@ describe('延期弹窗', () => {
 
     const detail = await openDetail(JIYAO)
     await pickPlan(detail, /^明天/)
-    await fillDelay({ reason: '天气' })
-    await waitFor(() => expect(delayCalls()).toHaveLength(1))
+    await waitFor(async () => expect((await itemOf(JIYAO)).myDayDate).toBe(addDays(today(), 1)))
+    expect(delayCalls()).toHaveLength(0)
     await waitFor(() =>
       expect(document.querySelector('.toast-stack')!.textContent).toContain('没跟着挪'))
     const md = `${Number(other.slice(5, 7))}/${Number(other.slice(8, 10))}`
@@ -323,7 +315,7 @@ describe('延期弹窗', () => {
     const it = await itemOf(JIYAO)
     await transport.send('items.patch', { id: it.id, remindAt: businessReminderInstant(addDays(today(), 4), 17, 31) })
     const detail = await openDetail(JIYAO)
-    await pickPlan(detail, /^明天/)
+    await pickDue(detail, /^明天/)
     const d = await waitFor(() => dlg())
     fireEvent.click(within(d).getByRole('button', { name: /取消/ }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
@@ -337,8 +329,8 @@ describe('延期弹窗', () => {
     await transport.send('items.patch', { id: it.id, remindAt: businessReminderInstant(today(), 9, 0) })
     const detail = await openDetail(FIRST)
     await pickPlan(detail, /^明天/)
-    await fillDelay({ reason: '等材料' })
-    await waitFor(() => expect(delayCalls()).toHaveLength(1))
+    await waitFor(async () => expect((await itemOf(FIRST)).myDayDate).toBe(addDays(today(), 1)))
+    expect(delayCalls()).toHaveLength(0)
     const after = await itemOf(FIRST)
     const p = businessDateTimeParts(parseReminderInstant(after.remindAt!)!)
     expect(p).toEqual({ date: addDays(today(), 1), hour: 9, minute: 0 })
@@ -347,10 +339,10 @@ describe('延期弹窗', () => {
   })
 })
 
-/* ────────────────────────── 都挪到今天：逾期逐条写说明 ────────────────────────── */
+/* ───────────────────── 都挪到今天：只移动未到截止的旧安排 ───────────────────── */
 
 describe('之前没做完的「都挪到今天」', () => {
-  /* 再造一件逾期的，凑两条排队 */
+  /* 再造一件逾期的，验证仍留在要做且截止不动 */
   const seedSecondOverdue = async () => {
     const r = await transport.send('items.create', {
       type: 'WORK_TASK', text: '第二件逾期没做完的事',
@@ -359,40 +351,19 @@ describe('之前没做完的「都挪到今天」', () => {
     await transport.send('items.setPlanDate', { id: r.item.id, date: addDays(today(), -1) })
   }
 
-  test('逾期的逐条弹延期弹窗；确认的挪走，取消的后面都不挪', async () => {
+  test('旧安排直接挪到今天，已逾期仍在要做；均不弹延期且保留截止', async () => {
     await mydayReady()
-    /* transport 是 mountApi 建的——种子必须在它之后下 */
     await seedSecondOverdue()
-    const sticky = await waitFor(() => {
-      const s = document.querySelector('.sticky') as HTMLElement
-      expect(s.textContent).toContain('之前安排、还没做完的 · 3')
-      return s
-    })
-    fireEvent.click(within(sticky).getByRole('button', { name: '都挪到今天 →' }))
-
-    /* 没逾期的（影像归档）直接进「要做」；第一个逾期的弹出来 */
+    const sticky = document.querySelector('.sticky') as HTMLElement
+    expect(sticky.textContent).not.toContain(OVERDUE)
+    expect(sticky.textContent).not.toContain('第二件逾期没做完的事')
+    fireEvent.click(within(sticky).getByRole('button', { name: '都挪到今天' }))
     await waitFor(() => expect(rowTexts()).toContain('整理隐蔽验收影像归档'))
-    let d = await waitFor(() => dlg())
-    const firstText = d.querySelector('.sub')!.textContent!
-
-    /* 第 1 条确认 → 挪走；第 2 条接着弹 */
-    await fillDelay({ reason: '插了急事' })
-    await waitFor(() => expect(delayCalls()).toHaveLength(1))
-    d = await waitFor(() => dlg())   /* 还是那只弹窗，换成了下一条 */
-    await waitFor(() => expect(d.querySelector('.sub')!.textContent).not.toBe(firstText))
-
-    /* 取消第 2 条 → 它留在原处，队列收掉 */
-    fireEvent.click(within(d).getByRole('button', { name: /取消/ }))
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-    expect(delayCalls()).toHaveLength(1)
-    /* 确认了的那件安排日/截止日都成了今天；被取消的还停在昨天 */
-    const confirmed = (await list()).find(i => i.myDayDate === today() && i.dueAt === today()
-      && (i.text === OVERDUE || i.text === '第二件逾期没做完的事'))!
-    expect(confirmed).toBeTruthy()
-    const stuck = (await list()).filter(i =>
-      (i.myDayDate === addDays(today(), -1) || i.myDayDate === addDays(today(), -2))
-      && (i.text === OVERDUE || i.text === '第二件逾期没做完的事' || i.text === '整理隐蔽验收影像归档'))
-    expect(stuck.map(i => i.text)).toHaveLength(1)
+    expect(rowTexts()).toContain(OVERDUE)
+    expect(rowTexts()).toContain('第二件逾期没做完的事')
+    expect(delayCalls()).toHaveLength(0)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect((await itemOf(OVERDUE)).dueAt).toBe(addDays(today(), -1))
   })
 })
 
@@ -453,18 +424,46 @@ describe('日志只看回顾', () => {
     /* 返工 r2-(b)：靠文件级 FIXED_TODAY 钉在月中——真实日期在月末时明天跨月，
      * 月历网格里「明天」落在次月补位格（class o）上，断言找错格子 → 假失败。 */
     await mydayReady()
-    const idx = within(screen.getByRole('navigation', { name: '我的一天' }))
-    const entries = [...document.querySelectorAll<HTMLElement>('.idx .je')]
+    /* v4：原索引栏并进侧栏的 .side-ctx */
+    const idx = within(document.querySelector<HTMLElement>('.side-ctx')!)
+    const entries = [...document.querySelectorAll<HTMLElement>('.side-ctx .je')]
     expect(entries.length).toBeGreaterThan(0)
     /* 明天有安排（报下周劳务实名制人数）——打点可以，日志行不能有它 */
     const tomorrow = addDays(today(), 1)
     const tm = `${Number(tomorrow.slice(5, 7))}/${Number(tomorrow.slice(8, 10))}`
     expect(entries.every(e => !e.querySelector('b')!.textContent!.includes(tm))).toBe(true)
     /* 但月历上明天的点还在 */
-    const cells = [...document.querySelectorAll<HTMLElement>('.idx .mg .d')]
+    const cells = [...document.querySelectorAll<HTMLElement>('.side-ctx .mg .d')]
     const tomorrowCell = cells.find(c =>
       !c.classList.contains('o') && c.querySelector('.num')?.textContent === String(Number(tomorrow.slice(8, 10))))
     expect(tomorrowCell?.classList.contains('r')).toBe(true)
     void idx
   })
+})
+
+
+test('面板分步写入：提醒失败后保留草稿，重试不重复改已经写入的哪天做', async () => {
+  await mydayReady()
+  const raw = window.api!.request
+  let fail = true
+  window.api!.request = async (method, params) => {
+    if (method === 'items.patch' && (params as { remindAt?: unknown }).remindAt && fail) {
+      fail = false; return { ok: false, code: 'ERR', message: '提醒写入失败' }
+    }
+    return raw(method, params)
+  }
+  const detail = await openDetail('给监理回电话')
+  fireEvent.click(within(detail).getByRole('button', { name: /哪天做/ }))
+  const next = addDays(today(), 1)
+  fireEvent.click(document.querySelector(`[data-day="${next}"]`)!)
+  fireEvent.click(screen.getByRole('radio', { name: '14:00' }))
+  fireEvent.click(screen.getByRole('button', { name: '完成', exact: true }))
+  await screen.findByRole('alert')
+  expect((await itemOf('给监理回电话')).myDayDate).toBe(next)
+  expect(businessDateTimeParts(parseReminderInstant((await itemOf('给监理回电话')).remindAt!)!).hour).toBe(15)
+  const before = calls.filter(c => c.method === 'items.setPlanDate').length
+  fireEvent.click(screen.getByRole('button', { name: '完成', exact: true }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '哪天做' })).toBeNull())
+  expect(calls.filter(c => c.method === 'items.setPlanDate')).toHaveLength(before)
+  expect(businessDateTimeParts(parseReminderInstant((await itemOf('给监理回电话')).remindAt!)!)).toEqual({ date: next, hour: 14, minute: 0 })
 })
