@@ -7,19 +7,24 @@
  * 所以这一组起真服务器、发真请求，验的是**装配**而不是逻辑。
  */
 
-import { test, describe, before, after } from 'node:test'
+import { test, describe, before, after, mock, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { request as httpsRequest } from 'node:https'
+import { Agent, Server as HttpsServer, request as httpsRequest } from 'node:https'
+import type { IncomingMessage } from 'node:http'
+import { channel } from 'node:diagnostics_channel'
+import { createHook } from 'node:async_hooks'
+import { createServer as createTcpServer } from 'node:net'
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { makeHarness } from './helpers.ts'
 import { RemoteServer } from '../src/remote/server.ts'
-import { saveRemote } from '../src/remote/settings.ts'
+import { saveRemote, loadRemote } from '../src/remote/settings.ts'
 import { hashPassword } from '../src/remote/session.ts'
 import { PhotoCacheService } from '../src/photo-cache.ts'
 
 const PW = '工地口令-测试'
+const agent = new Agent({ keepAlive: false })
 
 let dir: string
 let srv: RemoteServer
@@ -27,6 +32,7 @@ let port = 0
 let h: ReturnType<typeof makeHarness>
 
 before(async () => {
+  mock.timers.enable({ apis: ['setInterval'] })
   dir = mkdtempSync(join(tmpdir(), 'remote-'))
   mkdirSync(join(dir, 'web'), { recursive: true })
   writeFileSync(join(dir, 'web', 'index.html'), '<h1>工程记录</h1>', 'utf8')
@@ -49,6 +55,7 @@ before(async () => {
     rpc: () => h.rpc,
     webRoot: join(dir, 'web'),
     stateDir: dir,
+    listenHost: '127.0.0.1',
     photoCache: new PhotoCacheService({
       cacheDir: join(dir, 'photos'), source: null,
       state: () => ({ enabled: false, configured: false }),
@@ -60,8 +67,13 @@ before(async () => {
 })
 
 after(async () => {
-  await srv.stop()
-  rmSync(dir, { recursive: true, force: true })
+  agent.destroy()
+  try { await srv?.stop() }
+  finally {
+    mock.timers.reset()
+    h?.db.close()
+    if (dir) rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 interface Res { status: number; body: string; bytes: Buffer; headers: Record<string, string | string[] | undefined> }
@@ -80,9 +92,10 @@ function call(opts: {
     const req = httpsRequest({
       host: '127.0.0.1', port, path: opts.path, method: opts.method ?? 'GET',
       rejectUnauthorized: false,
+      agent,
       headers: {
         Host: opts.host ?? `127.0.0.1:${port}`,
-        ...(opts.origin ? { Origin: opts.origin } : {}),
+        ...(opts.origin !== undefined ? { Origin: opts.origin } : {}),
         ...(opts.cookie ? { Cookie: opts.cookie } : {}),
         ...(opts.csrf ? { 'X-CSRF': opts.csrf } : {}),
         ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
@@ -90,15 +103,45 @@ function call(opts: {
     }, res => {
       const chunks: Buffer[] = []
       res.on('data', c => { chunks.push(Buffer.from(c)) })
+      res.on('error', fail)
       res.on('end', () => {
         const bytes = Buffer.concat(chunks)
         done({ status: res.statusCode ?? 0, body: bytes.toString(), bytes, headers: res.headers })
       })
     })
     req.on('error', fail)
+    req.setTimeout(3000, () => req.destroy(new Error('HTTPS 请求超时')))
     if (opts.body) req.write(opts.body)
     req.end()
   })
+}
+
+/** SSE 由调用方拥有并销毁；请求错误与流错误都进入 await 链。 */
+function openEvents(cookie: string): Promise<IncomingMessage> {
+  return new Promise((done, fail) => {
+    const req = httpsRequest({
+      host: '127.0.0.1', port, path: '/api/events', method: 'GET',
+      rejectUnauthorized: false, agent,
+      headers: { Host: `127.0.0.1:${port}`, Cookie: cookie },
+    }, done)
+    req.on('error', fail)
+    req.setTimeout(3000, () => req.destroy(new Error('SSE 请求超时')))
+    req.end()
+  })
+}
+
+/** HTTP chunk 边界不等于 SSE 帧边界，跨 chunk 累积到完整帧再断言。 */
+async function* eventFrames(res: IncomingMessage): AsyncGenerator<string> {
+  let buffer = ''
+  for await (const chunk of res) {
+    buffer += String(chunk)
+    let end: number
+    while ((end = buffer.indexOf('\n\n')) >= 0) {
+      yield buffer.slice(0, end)
+      buffer = buffer.slice(end + 2)
+    }
+  }
+  assert.equal(buffer, '', 'SSE 不应在半帧处结束')
 }
 
 /** 登录一次，拿回 cookie 与 csrf 票。 */
@@ -116,16 +159,18 @@ describe('HTTPS 起得来', () => {
     /* 强制 HTTPS 是裁定的一部分：`Secure` cookie 属性必须有 HTTPS。
      * 这里验的是**确实没有 HTTP 端口**。 */
     const { request } = await import('node:http')
-    await new Promise<void>((done) => {
+    const status = await new Promise<number>((done, fail) => {
       const req = request({ host: '127.0.0.1', port, path: '/', timeout: 2000 }, res => {
         // TLS 服务器收到明文请求要么断开要么回 400，绝不会 200
-        assert.notEqual(res.statusCode, 200)
-        done()
+        res.on('error', fail)
+        res.on('end', () => done(res.statusCode ?? 0))
+        res.resume()
       })
-      req.on('error', () => done())     // 直接断开也是对的
-      req.on('timeout', () => { req.destroy(); done() })
+      req.on('error', () => done(0))     // 直接断开也是对的
+      req.on('timeout', () => { req.destroy(); done(0) })
       req.end()
     })
+    assert.notEqual(status, 200)
   })
 })
 
@@ -148,6 +193,30 @@ describe('装配：守卫真的挂在请求路径上', () => {
 
   test('**没有 Origin 要放行** —— 否则页面自己都打不开', async () => {
     assert.equal((await call({ path: '/' })).status, 200)
+  })
+
+  test('null、空值、跨协议和畸形 Origin 在入口拒绝，合法 HTTPS 同源继续通过', async () => {
+    for (const origin of ['null', '', `http://127.0.0.1:${port}`,
+      `https://user@127.0.0.1:${port}`, `https://127.0.0.1:${port}/path`]) {
+      const r = await call({ path: '/api/login', method: 'POST', origin,
+        body: JSON.stringify({ password: PW }) })
+      assert.equal(r.status, 403, `${origin} 应在口令验证前拒绝`)
+      assert.equal(r.body, 'bad origin')
+      assert.equal(r.headers['set-cookie'], undefined)
+    }
+    const r = await call({ path: '/api/login', method: 'POST',
+      origin: `https://127.0.0.1:${port}`, body: JSON.stringify({ password: PW }) })
+    assert.equal(r.status, 200)
+    assert.ok(r.headers['set-cookie'])
+  })
+
+  test('畸形 Host 拒绝，localhost 与链路本地 Host 保持可用', async () => {
+    for (const host of ['[::1]evil', '127.0.0.1:bad', '192.168..1']) {
+      assert.equal((await call({ path: '/', host })).status, 421)
+    }
+    for (const host of [`localhost:${port}`, `169.254.1.1:${port}`]) {
+      assert.equal((await call({ path: '/', host, origin: `https://${host}` })).status, 200)
+    }
   })
 })
 
@@ -255,6 +324,21 @@ describe('RPC：没登录不给，登录了按权限给', () => {
     assert.equal(r.status, 403)
   })
 
+  test('缺失 Origin 的原生客户端仍须会话与正确 CSRF，伪造票不能写事项', async () => {
+    const s = await login()
+    assert.equal(s.status, 200)
+    const countBefore = h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM items')!.n
+    for (const csrf of [undefined, 'forged-token']) {
+      const r = await call({ path: '/api/rpc', method: 'POST', cookie: s.cookie, csrf,
+        body: JSON.stringify({ method: 'items.create', params: {} }) })
+      assert.equal(r.status, 403)
+    }
+    assert.equal(h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM items')!.n, countBefore)
+    const r = await call({ path: '/api/rpc', method: 'POST', cookie: s.cookie, csrf: s.csrf,
+      body: JSON.stringify({ method: 'items.counts', params: {} }) })
+    assert.equal(JSON.parse(r.body).ok, true)
+  })
+
   test('cookie ＋ CSRF 都对 → remote-allowed 的方法能调', async () => {
     const s = await login()
     const r = await call({
@@ -322,7 +406,7 @@ describe('SSE', () => {
     assert.equal((await call({ path: '/api/events' })).status, 401)
   })
 
-  test('**登录后订阅得到，广播真的送达**', async () => {
+  test('**登录后订阅得到，广播真的送达**', async (t) => {
     /* 这条是远程界面的命脉：本机改一条，远程页面靠这个信号重拉。
      * 不测的话，`broadcast()` 忘了接进 rpc 的 onChange 也不会有人发现——
      * 远程页面就只是「不自动刷新」，看着像慢，不像坏。 */
@@ -330,28 +414,565 @@ describe('SSE', () => {
     const s = await login()
     assert.equal(s.status, 200)
 
-    const got = await new Promise<number>((done, fail) => {
-      const req = httpsRequest({
-        host: '127.0.0.1', port, path: '/api/events', method: 'GET',
-        rejectUnauthorized: false,
-        headers: { Host: `127.0.0.1:${port}`, Cookie: s.cookie },
-      }, res => {
-        assert.equal(res.statusCode, 200)
-        assert.match(String(res.headers['content-type']), /event-stream/)
-        let buf = ''
-        res.on('data', c => {
-          buf += String(c)
-          const m = /data: (\{.*?\})/.exec(buf)
-          if (m) { res.destroy(); done((JSON.parse(m[1]!) as { revision: number }).revision) }
-        })
-        // 连上之后再广播，否则可能先于订阅发生
-        setTimeout(() => srv.broadcast(42), 100)
-      })
-      req.on('error', fail)
-      req.end()
-      setTimeout(() => fail(new Error('等了 3 秒没收到广播')), 3000)
+    const res = await openEvents(s.cookie)
+    t.after(() => res.destroy())
+    assert.equal(res.statusCode, 200)
+    assert.match(String(res.headers['content-type']), /event-stream/)
+    const chunks = eventFrames(res)
+    assert.match(String((await chunks.next()).value), /: open/)
+    srv.broadcast(42)
+    assert.match(String((await chunks.next()).value), /data: {"revision":42}/)
+  })
+
+  test('登出立刻关闭该会话 SSE，其他合法会话仍能订阅与收广播', async (t) => {
+    const revoked = await login()
+    const live = await login()
+    const res = await openEvents(revoked.cookie)
+    const other = await openEvents(live.cookie)
+    t.after(() => { res.destroy(); other.destroy() })
+    const oldChunks = eventFrames(res)
+    const liveChunks = eventFrames(other)
+    await oldChunks.next()
+    await liveChunks.next()
+    const ended = oldChunks.next()
+    await call({ path: '/api/logout', method: 'POST', cookie: revoked.cookie })
+    assert.equal((await ended).done, true, '登出后旧流必须结束')
+    srv.broadcast(43)
+    assert.match(String((await liveChunks.next()).value), /"revision":43/)
+  })
+
+  test('12 小时过期 SSE 不再收广播；有效会话照常收', async (t) => {
+    const s = await login()
+    const res = await openEvents(s.cookie)
+    t.after(() => res.destroy())
+    const chunks = eventFrames(res)
+    await chunks.next()
+    srv.broadcast(44)
+    assert.match(String((await chunks.next()).value), /"revision":44/)
+    const future = Date.now() + 13 * 3600_000
+    t.mock.method(Date, 'now', () => future)
+    srv.broadcast(45)
+    assert.equal((await chunks.next()).done, true, '过期流必须结束，不能收到45')
+  })
+
+  test('心跳在无广播时清理过期 SSE，普通心跳不能续期', async (t) => {
+    const s = await login()
+    const res = await openEvents(s.cookie)
+    t.after(() => res.destroy())
+    const chunks = eventFrames(res)
+    await chunks.next()
+    const start = Date.now()
+    let now = start + 11 * 3600_000
+    t.mock.method(Date, 'now', () => now)
+    mock.timers.tick(25_000)
+    assert.match(String((await chunks.next()).value), /: ping/)
+    now = start + 13 * 3600_000
+    mock.timers.tick(25_000)
+    assert.equal((await chunks.next()).done, true)
+  })
+
+  test('第九个会话挤出旧会话后，旧 SSE 不再收广播', async (t) => {
+    const s = await login()
+    const res = await openEvents(s.cookie)
+    t.after(() => res.destroy())
+    const chunks = eventFrames(res)
+    await chunks.next()
+    for (let i = 0; i < 8; i++) assert.equal((await login()).status, 200)
+    srv.broadcast(46)
+    assert.equal((await chunks.next()).done, true)
+  })
+
+  test('8 条 SSE 满额后，第九个会话挤出旧会话即可立即订阅', async (t) => {
+    const streams: IncomingMessage[] = []
+    t.after(() => { for (const stream of streams) stream.destroy() })
+    for (let i = 0; i < 8; i++) {
+      const s = await login()
+      assert.equal(s.status, 200)
+      const stream = await openEvents(s.cookie)
+      streams.push(stream)
+      assert.equal(stream.statusCode, 200)
+      stream.resume()
+    }
+    const ninth = await login()
+    assert.equal(ninth.status, 200)
+    const subscribed = await openEvents(ninth.cookie)
+    streams.push(subscribed)
+    assert.equal(subscribed.statusCode, 200, '不能等广播或心跳后才释放失效流的名额')
+    const chunks = eventFrames(subscribed)
+    assert.match(String((await chunks.next()).value), /: open/)
+    srv.broadcast(47)
+    assert.match(String((await chunks.next()).value), /"revision":47/)
+  })
+})
+
+/** 换口令、重开后检查在途登录；finally 恢复共享夹具，失败也不污染其他用例。 */
+async function assertStoppedLogin(r: Res, stopping: Promise<void>): Promise<void> {
+  await stopping
+  const remaining = srv.status.sessions.length
+  const cookies = r.headers['set-cookie']
+  const cookie = Array.isArray(cookies) ? cookies[0]!.split(';')[0]! : ''
+  const replacement = '返工-替换后的口令'
+  try {
+    saveRemote(h.db, { passwordHash: await hashPassword(replacement) })
+    await srv.start(0)
+    port = srv.actualPort
+    const me = await call({ path: '/api/me', cookie })
+    const legitimate = await login(replacement)
+    assert.equal(legitimate.status, 200, '新一代服务使用新口令仍能正常登录')
+    assert.equal(r.status, 503, '关闭期间的登录必须被撤销')
+    assert.equal(cookies, undefined, '旧代登录不得签发 cookie')
+    assert.equal(remaining, 0, '关闭完成后不能留下会话')
+    assert.equal(JSON.parse(me.body).ok, false, '旧代登录不能在换口令重开后复用')
+  } finally {
+    await srv.stop()
+    saveRemote(h.db, { passwordHash: await hashPassword(PW) })
+    await srv.start(0)
+    port = srv.actualPort
+  }
+}
+
+/** 确定已进入读体的真实 POST，供关闭与重开交错测试复用。 */
+async function pendingPost(t: TestContext, opts: {
+  path: string; prefix: string; suffix: string; cookie?: string; csrf?: string
+}): Promise<{ finish: () => void; response: Promise<Res> }> {
+  const started = channel('http.server.request.start')
+  const observed = Promise.withResolvers<void>()
+  const onRequest = (message: unknown): void => {
+    const { request } = message as { request: IncomingMessage }
+    if (request.socket.localPort === port && request.url === opts.path) observed.resolve()
+  }
+  started.subscribe(onRequest)
+  t.after(() => started.unsubscribe(onRequest))
+  const result = Promise.withResolvers<Res>()
+  const req = httpsRequest({ host: '127.0.0.1', port, path: opts.path, method: 'POST',
+    rejectUnauthorized: false, agent, headers: { 'Content-Type': 'application/json',
+      ...(opts.cookie ? { Cookie: opts.cookie } : {}), ...(opts.csrf ? { 'X-CSRF': opts.csrf } : {}),
+    } }, res => {
+    const chunks: Buffer[] = []
+    res.on('data', chunk => { chunks.push(Buffer.from(chunk)) })
+    res.on('error', result.reject)
+    res.on('end', () => {
+      const bytes = Buffer.concat(chunks)
+      result.resolve({ status: res.statusCode ?? 0, body: bytes.toString(), bytes, headers: res.headers })
     })
-    assert.equal(got, 42)
+  })
+  req.on('error', result.reject)
+  req.setTimeout(3000, () => req.destroy(new Error('在途 POST 请求超时')))
+  t.after(() => req.destroy())
+  req.write(opts.prefix)
+  await Promise.race([observed.promise, result.promise.then(() => {
+    throw new Error('POST 处理开始前请求已结束')
+  })])
+  return { finish: () => { if (!req.writableEnded) req.end(opts.suffix) }, response: result.promise }
+}
+
+function pendingLogin(t: TestContext): ReturnType<typeof pendingPost> {
+  return pendingPost(t, { path: '/api/login', prefix: '{"password":', suffix: JSON.stringify(PW) + '}' })
+}
+
+describe('关闭撤销在途登录', () => {
+  test('读请求体期间关闭，换口令重开后不能留下可复用会话', async (t) => {
+    const pending = await pendingLogin(t)
+    const stopping = srv.stop()
+    pending.finish()
+    await assertStoppedLogin(await pending.response, stopping)
+  })
+
+  test('scrypt 计算期间关闭，换口令重开后不能留下可复用会话', async (t) => {
+    let stopping: Promise<void> | undefined
+    // 在真实 scrypt 异步资源初始化时关闭，早于回调；无需睡眠或模拟验证结果。
+    const hook = createHook({ init(_id, type) {
+      if (type === 'SCRYPTREQUEST') { hook.disable(); stopping = srv.stop() }
+    } })
+    t.after(() => hook.disable())
+    hook.enable()
+    const result = await call({ path: '/api/login', method: 'POST', body: JSON.stringify({ password: PW }) })
+    assert.ok(stopping, '必须确实进入真实 scrypt 等待点')
+    await assertStoppedLogin(result, stopping)
+  })
+})
+
+/** 在真实 listen 边界记录实例，检查实际 socket 而非只检查产品 running 字段。 */
+function captureServers(t: TestContext, observe?: (server: HttpsServer) => void): HttpsServer[] {
+  const servers: HttpsServer[] = []
+  const original = HttpsServer.prototype.listen
+  t.mock.method(HttpsServer.prototype, 'listen', function (this: HttpsServer, ...args: unknown[]) {
+    servers.push(this)
+    observe?.(this)
+    return Reflect.apply(original, this, args) as HttpsServer
+  })
+  return servers
+}
+
+/** 修前失败也清理捕获的合成监听，再恢复共享夹具。 */
+async function restoreServer(servers: HttpsServer[]): Promise<void> {
+  await srv.stop()
+  for (const server of servers) {
+    if (server.listening) await new Promise<void>(done => server.close(() => done()))
+  }
+  saveRemote(h.db, { ...loadRemote(h.db), enabled: true, port: 0 })
+  await srv.start(0)
+  port = srv.actualPort
+}
+
+describe('启动、运行和停止交错', () => {
+  test('固定端口 start/stop/start 不等待：最后一代在原端口正常登录', async (t) => {
+    const fixedPort = port // 来自夹具的真实环回 listen(0)，之后固定复用。
+    await srv.stop()
+    const servers = captureServers(t)
+    try {
+      const first = srv.start(fixedPort)
+      const closing = srv.stop()
+      const latest = srv.start(fixedPort)
+      await Promise.all([first, closing, latest])
+      port = srv.actualPort
+      t.diagnostic(JSON.stringify({ running: srv.status.running, port, lastError: srv.status.lastError }))
+      assert.equal(srv.status.running, true)
+      assert.equal(port, fixedPort)
+      assert.equal(srv.status.lastError, '')
+      assert.equal(servers.length, 2)
+      assert.equal(servers[0]!.listening, false)
+      assert.equal(servers[1]!.listening, true)
+      assert.equal((await login()).status, 200)
+      await srv.stop()
+      assert.ok(servers.every(server => !server.listening))
+      assert.equal(srv.status.sessions.length, 0)
+    } finally { await restoreServer(servers) }
+  })
+
+  test('固定端口 sync 开启/关闭/开启不等待：最终开启配置可正常登录', async (t) => {
+    const fixedPort = port
+    await srv.stop()
+    const servers = captureServers(t)
+    try {
+      saveRemote(h.db, { ...loadRemote(h.db), enabled: true, port: fixedPort })
+      const first = srv.sync()
+      saveRemote(h.db, { ...loadRemote(h.db), enabled: false })
+      const closing = srv.sync()
+      saveRemote(h.db, { ...loadRemote(h.db), enabled: true })
+      const latest = srv.sync()
+      await Promise.all([first, closing, latest])
+      port = srv.actualPort
+      t.diagnostic(JSON.stringify({ enabled: loadRemote(h.db).enabled, running: srv.status.running,
+        port, lastError: srv.status.lastError }))
+      assert.equal(loadRemote(h.db).enabled, true)
+      assert.equal(srv.status.running, true)
+      assert.equal(port, fixedPort)
+      assert.equal(srv.status.lastError, '')
+      assert.equal(servers.length, 2)
+      assert.equal(servers[0]!.listening, false)
+      assert.equal(servers[1]!.listening, true)
+      assert.equal((await login()).status, 200)
+      saveRemote(h.db, { ...loadRemote(h.db), enabled: false })
+      await srv.sync()
+      assert.ok(servers.every(server => !server.listening))
+      assert.equal(srv.status.sessions.length, 0)
+    } finally { await restoreServer(servers) }
+  })
+
+  test('固定端口等待旧启动关闭期间再 stop：等待中的新启动不 listen、不留会话', async (t) => {
+    const fixedPort = port
+    await srv.stop()
+    const servers = captureServers(t)
+    const intervals = t.mock.method(globalThis, 'setInterval')
+    try {
+      const first = srv.start(fixedPort)
+      const closing = srv.stop()
+      const waiting = srv.start(fixedPort)
+      assert.equal(servers.length, 1, '新启动应等待旧 stopped，而非抢先调用 listen')
+      const finalStop = srv.stop()
+      await Promise.all([first, closing, waiting, finalStop])
+      assert.equal(srv.status.running, false)
+      assert.equal(srv.actualPort, 0)
+      assert.ok(servers.every(server => !server.listening))
+      assert.equal(servers.length, 1, '等待途中撤销的实例不能迟到 listen')
+      assert.equal(intervals.mock.callCount(), 0)
+      assert.equal(srv.status.sessions.length, 0)
+      await srv.start(fixedPort)
+      port = srv.actualPort
+      assert.equal(port, fixedPort)
+      assert.equal((await login()).status, 200)
+    } finally { await restoreServer(servers) }
+  })
+
+  test('旧固定端口连接仍排空：同端口新服务先完成合法登录', async (t) => {
+    const fixedPort = port
+    const servers = captureServers(t)
+    const pending = await pendingLogin(t)
+    try {
+      const closing = srv.stop()
+      await srv.start(fixedPort)
+      port = srv.actualPort
+      assert.equal(port, fixedPort)
+      const current = await login()
+      assert.equal(current.status, 200, '不等待旧请求体排空即可在原端口正常登录')
+      pending.finish()
+      const old = await pending.response
+      await closing
+      assert.equal(old.status, 503)
+      assert.equal(old.headers['set-cookie'], undefined)
+      assert.equal(srv.status.running, true)
+      assert.equal(JSON.parse((await call({ path: '/api/me', cookie: current.cookie })).body).ok, true)
+    } finally { pending.finish(); await restoreServer(servers) }
+  })
+
+  test('已准入旧代 RPC 在 stop 后正常排空：原端口新服务和新会话保持有效', async (t) => {
+    const fixedPort = port
+    const servers = captureServers(t)
+    const session = await login()
+    assert.equal(session.status, 200)
+    const pending = await pendingPost(t, { path: '/api/rpc', prefix: '{"method":"items.counts",',
+      suffix: '"params":{}}', cookie: session.cookie, csrf: session.csrf })
+    try {
+      const closing = srv.stop()
+      await srv.start(fixedPort)
+      port = srv.actualPort
+      assert.equal(port, fixedPort)
+      const current = await login()
+      assert.equal(current.status, 200)
+      pending.finish()
+      const old = await pending.response
+      await closing
+      assert.equal(old.status, 200, '已准入 RPC 继续 dispatch，不能泛称为全部旧代业务都返回503')
+      assert.equal(JSON.parse(old.body).ok, true)
+      assert.equal(JSON.parse((await call({ path: '/api/me', cookie: session.cookie })).body).ok, false)
+      assert.equal(JSON.parse((await call({ path: '/api/me', cookie: current.cookie })).body).ok, true)
+      assert.equal(srv.status.running, true)
+    } finally { pending.finish(); await restoreServer(servers) }
+  })
+
+  test('固定端口顺序启停：每次释放监听，正常登录且旧会话失效', async (t) => {
+    const fixedPort = port
+    const servers = captureServers(t)
+    try {
+      for (let i = 0; i < 3; i++) {
+        const previous = await login()
+        assert.equal(previous.status, 200)
+        await srv.stop()
+        assert.ok(servers.every(server => !server.listening))
+        await srv.start(fixedPort)
+        port = srv.actualPort
+        assert.equal(port, fixedPort)
+        assert.equal(JSON.parse((await call({ path: '/api/me', cookie: previous.cookie })).body).ok, false)
+        assert.equal((await login()).status, 200)
+      }
+    } finally { await restoreServer(servers) }
+  })
+
+  test('旧启动刚绑定但未 close 时在 listening 事件重开：同端口仍等待释放', async (t) => {
+    const fixedPort = port
+    await srv.stop()
+    let latest: Promise<void> | undefined
+    const servers = captureServers(t, server => {
+      if (!latest) server.once('listening', () => { latest = srv.start(fixedPort) })
+    })
+    try {
+      const first = srv.start(fixedPort)
+      const closing = srv.stop()
+      await Promise.all([first, closing])
+      assert.ok(latest, '必须进入旧实例已绑定、关闭续体尚未运行的窗口')
+      await latest
+      port = srv.actualPort
+      assert.equal(srv.status.running, true)
+      assert.equal(port, fixedPort)
+      assert.equal(srv.status.lastError, '')
+      assert.equal(servers.length, 2)
+      assert.equal(servers[0]!.listening, false)
+      assert.equal(servers[1]!.listening, true)
+      assert.equal((await login()).status, 200)
+    } finally { t.mock.restoreAll(); await restoreServer(servers) }
+  })
+
+  test('启动尚未完成即 stop：无监听、心跳或可签发会话', async (t) => {
+    await srv.stop()
+    const servers = captureServers(t)
+    const intervals = t.mock.method(globalThis, 'setInterval')
+    try {
+      const starting = srv.start(0)
+      const stopping = srv.stop()
+      await Promise.all([starting, stopping])
+      port = srv.actualPort
+      const attempted = srv.status.running ? await login() : null
+      t.diagnostic(JSON.stringify({ running: srv.status.running, listening: servers.map(s => s.listening),
+        loginStatus: attempted?.status, cookieIssued: !!attempted?.cookie }))
+      assert.equal(srv.status.running, false)
+      assert.equal(srv.actualPort, 0)
+      assert.equal(servers.length, 1)
+      assert.ok(servers.every(server => !server.listening), '捕获的真实实例也必须已关闭')
+      assert.equal(intervals.mock.callCount(), 0, '撤销的启动不能安装心跳')
+      assert.equal(srv.status.sessions.length, 0)
+    } finally { await restoreServer(servers) }
+  })
+
+  test('sync 开启未完成即关闭：最终关闭配置不能留下可登录服务', async (t) => {
+    await srv.stop()
+    const servers = captureServers(t)
+    const intervals = t.mock.method(globalThis, 'setInterval')
+    try {
+      saveRemote(h.db, { ...loadRemote(h.db), enabled: true, port: 0 })
+      const enabling = srv.sync()
+      saveRemote(h.db, { ...loadRemote(h.db), enabled: false })
+      await srv.sync()
+      await enabling
+      port = srv.actualPort
+      const attempted = srv.status.running ? await login() : null
+      t.diagnostic(JSON.stringify({ configuredEnabled: loadRemote(h.db).enabled, running: srv.status.running,
+        listening: servers.map(s => s.listening), loginStatus: attempted?.status, cookieIssued: !!attempted?.cookie }))
+      assert.equal(loadRemote(h.db).enabled, false)
+      assert.equal(srv.status.running, false)
+      assert.equal(srv.actualPort, 0)
+      assert.ok(servers.every(server => !server.listening))
+      assert.equal(intervals.mock.callCount(), 0)
+      assert.equal(srv.status.sessions.length, 0)
+    } finally { await restoreServer(servers) }
+  })
+
+  test('socket 已绑定、启动续体未完成时关闭：仍清理监听且不安装心跳', async (t) => {
+    await srv.stop()
+    let stopping: Promise<void> | undefined
+    let bound = false
+    const servers = captureServers(t, server => {
+      server.once('listening', () => { bound = server.listening; stopping = srv.stop() })
+    })
+    const intervals = t.mock.method(globalThis, 'setInterval')
+    try {
+      await srv.start(0)
+      assert.equal(bound, true, '必须确实经过底层已绑定的窗口')
+      assert.ok(stopping)
+      await stopping
+      assert.equal(srv.status.running, false)
+      assert.ok(servers.every(server => !server.listening))
+      assert.equal(intervals.mock.callCount(), 0)
+      assert.equal(srv.status.sessions.length, 0)
+    } finally {
+      // 恢复夹具的正常启动不再触发这条用例的关闭观察。
+      t.mock.restoreAll()
+      await restoreServer(servers)
+    }
+  })
+
+  test('旧 stop 排空时启动新服务：旧登录被撤销，新会话保持有效且心跳正常', async (t) => {
+    const servers = captureServers(t)
+    const pending = await pendingLogin(t)
+    let stream: IncomingMessage | undefined
+    try {
+      const stopping = srv.stop()
+      await srv.start(0)
+      port = srv.actualPort
+      const current = await login()
+      assert.equal(current.status, 200)
+      pending.finish()
+      const old = await pending.response
+      await stopping
+      assert.equal(old.status, 503)
+      assert.equal(old.headers['set-cookie'], undefined)
+      assert.equal(JSON.parse((await call({ path: '/api/me', cookie: current.cookie })).body).ok, true)
+      assert.equal(srv.status.running, true)
+      stream = await openEvents(current.cookie)
+      const frames = eventFrames(stream)
+      await frames.next()
+      mock.timers.tick(25_000)
+      assert.match(String((await frames.next()).value), /: ping/)
+    } finally { pending.finish(); stream?.destroy(); await restoreServer(servers) }
+  })
+
+  test('被撤销启动的迟到 listening/error 不覆盖新一代状态或会话', async (t) => {
+    await srv.stop()
+    const servers = captureServers(t)
+    try {
+      const oldStart = srv.start(0)
+      const oldStop = srv.stop()
+      await srv.start(0)
+      port = srv.actualPort
+      const current = await login()
+      assert.equal(current.status, 200)
+      await Promise.all([oldStart, oldStop])
+      const errorBefore = srv.status.lastError
+      servers[0]!.emit('listening')
+      servers[0]!.emit('error', new Error('synthetic stale lifecycle error'))
+      assert.equal(srv.status.running, true)
+      assert.equal(srv.status.lastError, errorBefore)
+      assert.equal(servers[0]!.listening, false)
+      assert.equal(servers[1]!.listening, true)
+      assert.equal(JSON.parse((await call({ path: '/api/me', cookie: current.cookie })).body).ok, true)
+    } finally { await restoreServer(servers) }
+  })
+
+  test('连续三次正常 stop/start：每次旧会话失效，新登录通过', async (t) => {
+    const servers = captureServers(t)
+    try {
+      for (let i = 0; i < 3; i++) {
+        const previous = await login()
+        assert.equal(previous.status, 200)
+        await srv.stop()
+        assert.equal(srv.status.running, false)
+        assert.equal(srv.status.sessions.length, 0)
+        await srv.start(0)
+        port = srv.actualPort
+        assert.equal(JSON.parse((await call({ path: '/api/me', cookie: previous.cookie })).body).ok, false)
+        assert.equal((await login()).status, 200)
+      }
+    } finally { await restoreServer(servers) }
+  })
+
+  test('普通 sync 一次开启一次关闭：登录正常，关闭后无监听或会话', async (t) => {
+    await srv.stop()
+    const servers = captureServers(t)
+    try {
+      saveRemote(h.db, { ...loadRemote(h.db), enabled: true, port: 0 })
+      await srv.sync()
+      port = srv.actualPort
+      assert.equal(srv.status.running, true)
+      assert.equal((await login()).status, 200)
+      saveRemote(h.db, { ...loadRemote(h.db), enabled: false })
+      await srv.sync()
+      assert.equal(srv.status.running, false)
+      assert.equal(srv.status.sessions.length, 0)
+      assert.ok(servers.every(server => !server.listening))
+    } finally { await restoreServer(servers) }
+  })
+
+  test('sync 开启、关闭、再开启交错：最后一代仍能正常登录', async (t) => {
+    await srv.stop()
+    const servers = captureServers(t)
+    try {
+      saveRemote(h.db, { ...loadRemote(h.db), enabled: true, port: 0 })
+      const oldStart = srv.sync()
+      saveRemote(h.db, { ...loadRemote(h.db), enabled: false })
+      const oldStop = srv.sync()
+      saveRemote(h.db, { ...loadRemote(h.db), enabled: true })
+      await srv.sync()
+      await Promise.all([oldStart, oldStop])
+      port = srv.actualPort
+      assert.equal(srv.status.running, true)
+      assert.equal(servers.length, 2, '被关闭的启动与最新启动应分别管理')
+      assert.equal(servers[0]!.listening, false)
+      assert.equal(servers[1]!.listening, true)
+      assert.equal((await login()).status, 200)
+    } finally { await restoreServer(servers) }
+  })
+
+  test('当前启动遇到真实端口冲突：报告错误、清理状态并能再次开启', async (t) => {
+    await srv.stop()
+    const servers = captureServers(t)
+    const blocker = createTcpServer()
+    try {
+      await new Promise<void>(done => blocker.listen(0, '127.0.0.1', done))
+      const address = blocker.address()
+      assert.ok(address && typeof address === 'object')
+      await srv.start(address.port)
+      assert.equal(srv.status.running, false)
+      assert.match(srv.status.lastError, /EADDRINUSE/)
+      assert.ok(servers.every(server => !server.listening))
+      assert.equal(srv.status.sessions.length, 0)
+      await srv.start(0)
+      port = srv.actualPort
+      assert.equal(srv.status.lastError, '')
+      assert.equal((await login()).status, 200)
+    } finally {
+      if (blocker.listening) await new Promise<void>(done => blocker.close(() => done()))
+      await restoreServer(servers)
+    }
   })
 })
 
@@ -379,9 +1000,7 @@ describe('状态可见（§10.5.7 —— 整张清单里性价比最高的一条
     assert.equal(srv.status.running, false)
     assert.equal(srv.status.sessions.length, 0)
 
-    /* 重起在一个新端口。**同端口立刻重起是另一回事**——
-     * `stop()` 已经等 socket 关完，但系统的 TIME_WAIT 仍可能咬一下，
-     * 那属于运行环境，不该混进这条用例要证明的事。 */
+    // 此处仅验证会话撤销；固定端口交接与正常重开由生命周期专项另外覆盖。
     await srv.start(0)
     port = srv.actualPort
     assert.ok(port > 0, '重起失败')

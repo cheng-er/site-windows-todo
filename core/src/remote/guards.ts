@@ -9,6 +9,8 @@
  * 拆成纯函数之后没有借口。
  */
 
+import { isIP } from 'node:net'
+
 /* ── 来源地址 ──────────────────────────────────────────────── */
 
 /**
@@ -35,8 +37,8 @@ export function isPrivatePeer(addr: string | undefined): boolean {
   if (!ip) return false
   if (ip === '127.0.0.1' || ip === '::1') return true
 
+  if (isIP(ip) !== 4) return false
   const p = ip.split('.')
-  if (p.length !== 4) return false
   const n = p.map(Number)
   if (n.some(x => !Number.isInteger(x) || x < 0 || x > 255)) return false
   const [a, b] = n as [number, number, number, number]
@@ -53,47 +55,53 @@ export function isPrivatePeer(addr: string | undefined): boolean {
   return false
 }
 
-/** `::ffff:192.168.1.5` → `192.168.1.5`；其余原样返回。 */
+/** IPv4-mapped IPv6（点分、规范十六进制或完整形式）归一成 IPv4。 */
 export function normalizeIp(addr: string | undefined): string {
   if (!addr) return ''
-  const s = addr.trim()
-  return s.toLowerCase().startsWith('::ffff:') ? s.slice(7) : s
+  const s = addr.trim().toLowerCase()
+  const ip = s.startsWith('[') && s.endsWith(']') ? s.slice(1, -1) : s
+  if (isIP(ip) !== 6 || ip.includes('%')) return ip
+  // 先校验 IPv6，再由 URL 做语义归一；只转换 ::ffff:0:0/96 映射前缀。
+  const canonical = new URL(`https://[${ip}]`).hostname.slice(1, -1)
+  const mapped = /^::ffff:([\da-f]+):([\da-f]+)$/.exec(canonical)
+  if (!mapped) return ip
+  const high = parseInt(mapped[1]!, 16)
+  const low = parseInt(mapped[2]!, 16)
+  return [high >>> 8, high & 255, low >>> 8, low & 255].join('.')
 }
 
 /* ── Host 头 ───────────────────────────────────────────────── */
 
 /**
- * Host 头白名单。**只收 IP 字面量，不收任何域名。**
+ * Host 头白名单。只收私网 IP 字面量与精确的 localhost。
  *
  * 挡的是 DNS rebinding：一个公网网页把自己的域名解析到 `192.168.x.x`，
  * 浏览器就替攻击者向这台机器发请求。那种请求的 Host 是攻击者的域名，
  * 而浏览器的 Host 来自 URL、页面伪造不了——所以按 Host 挡得住。
  *
- * **但它不是主闸。** 强制 HTTPS 之后 rebinding 已经死在 TLS 握手上
- * （攻击者域名对不上我们的自签证书）。这一条的残余价值只剩
- * 「万一将来开了 HTTP 模式」。五行代码，留着不亏——但别把它当唯一防线。
+ * HTTPS 的证书身份校验也会阻断域名不匹配，但不能假设所有客户端
+ * 都正确验证证书。保留 Host 检查，不把它当唯一防线。
  *
  * 对**非浏览器**攻击者它完全无效：那种攻击者自己就能设 Host 头。
  *
  * 所以判得**宽**：任何私网 IP 字面量 ＋ localhost 都收。
  * 精确匹配某一个 IP 会在换网络之后把用户自己关在外面，
- * 而它的安全收益≈0，不值得那个支持成本。
+ * 本产品仅支持私网直连，不扩展到自定义域名白名单。
  */
 export function hostAllowed(host: string | undefined): boolean {
-  if (!host) return false
-  const h = stripPort(host.trim().toLowerCase())
-  if (h === 'localhost') return true
-  return isPrivatePeer(h)
+  return authorityOrigin(host) !== null
 }
 
-/** 去掉端口。IPv6 字面量在 Host 头里写作 `[::1]:8443`。 */
-function stripPort(host: string): string {
-  if (host.startsWith('[')) {
-    const end = host.indexOf(']')
-    return end < 0 ? host : host.slice(1, end)
-  }
-  const i = host.lastIndexOf(':')
-  return i > 0 && !host.slice(i + 1).includes(':') ? host.slice(0, i) : host
+/** 先验证完整 authority，再归一 HTTPS 的有效端口；不让 URL 修复畸形输入。 */
+function authorityOrigin(host: string | undefined): string | null {
+  if (!host) return null
+  const value = host.trim().toLowerCase()
+  const match = /^(\[[\da-f:.]+\]|[a-z\d.]+)(?::(\d{1,5}))?$/.exec(value)
+  if (!match || (match[2] !== undefined && Number(match[2]) > 65535)) return null
+  const name = match[1]!
+  const ip = name.startsWith('[') ? name.slice(1, -1) : name
+  if (ip !== 'localhost' && (!isIP(ip) || !isPrivatePeer(ip))) return null
+  try { return new URL(`https://${value}`).origin } catch { return null }
 }
 
 /* ── Origin 头 ─────────────────────────────────────────────── */
@@ -101,19 +109,16 @@ function stripPort(host: string): string {
 /**
  * Origin 必须与 Host 同源，或者根本没有。
  *
- * **「没有」要放行**：同源的 GET 导航、`EventSource`、以及很多正常请求
- * 都不带 Origin。拒掉的话页面自己就打不开了。
+ * 缺失要放行：导航、部分同源 GET 和原生脚本可以没有这个头。
+ * 显式空值与字符串 null 不等于缺失；不透明来源不是同源。
  *
  * 真正要挡的是「有 Origin 且指向别处」——那是跨站发来的。
  */
 export function originAllowed(origin: string | undefined, host: string | undefined): boolean {
-  if (!origin || origin === 'null') return true
-  if (!host) return false
-  try {
-    const u = new URL(origin)
-    return u.host.toLowerCase() === host.trim().toLowerCase()
-  } catch {
-    // Origin 解不开就是畸形的，拒
-    return false
-  }
+  const target = authorityOrigin(host)
+  if (target === null) return false
+  if (origin === undefined) return true
+  // 序列化 Origin 只有协议和 authority，没有凭据、路径、查询或片段。
+  const match = /^https:\/\/([^/?#\\@\s]+)$/i.exec(origin)
+  return !!match && authorityOrigin(match[1]) === target
 }
