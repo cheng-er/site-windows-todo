@@ -28,9 +28,9 @@ export interface ExportResult {
 
 export function buildExport(items: readonly Item[], format: ExportFormat, today: string): ExportResult {
   switch (format) {
-    case 'csv': return { filename: `工程记录-${today}.csv`, ext: 'csv', content: toCsv(items) }
-    case 'markdown': return { filename: `工程记录-${today}.md`, ext: 'md', content: toMarkdown(items, today) }
-    case 'json': return { filename: `工程记录-${today}.json`, ext: 'json', content: toJson(items) }
+    case 'csv': return { filename: `闪记-${today}.csv`, ext: 'csv', content: toCsv(items) }
+    case 'markdown': return { filename: `闪记-${today}.md`, ext: 'md', content: toMarkdown(items, today) }
+    case 'json': return { filename: `闪记-${today}.json`, ext: 'json', content: toJson(items) }
   }
 }
 
@@ -84,7 +84,7 @@ function cell(v: string): string {
 /* ── Markdown ─────────────────────────────────────────────────── */
 
 export function toMarkdown(items: readonly Item[], today: string): string {
-  const out = [`# 工程记录导出 ${today}`, '', `共 ${items.length} 条。`, '']
+  const out = [`# 闪记导出 ${today}`, '', `共 ${items.length} 条。`, '']
   /* 按类型分组：留档是给人看的，一坨平铺没法读。
    * 组内按业务日倒序——最近的在上面，跟界面一致。 */
   for (const t of ['SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE'] as const) {

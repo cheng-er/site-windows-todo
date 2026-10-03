@@ -77,7 +77,7 @@ export function Sidebar({
     <nav className="side" aria-label="页面">
       <div className="side-tb">
         <img className="logo" src={logoUrl} width={18} height={18} alt="" draggable={false} />
-        <b>工程记录</b>
+        <b>闪记</b>
         <button type="button" className="ib" aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
           title={collapsed ? '展开侧栏' : '收起侧栏'} onClick={onToggleCollapsed}>
           <Icon name="layout" size="s" />

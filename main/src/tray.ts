@@ -67,7 +67,7 @@ export class AppTray {
     this.#taskbar = this.#tone.readSync()
     console.log(`  托盘：任务栏深浅（启动时读注册表）→ ${this.#taskbar}`)
     this.#tray = new Tray(icon(this.#taskbar, 'idle'))
-    this.#tray.setToolTip('工程记录')
+    this.#tray.setToolTip('闪记')
     /* 触发重读的两个来源之一；另一个是主窗口的 WM_SETTINGCHANGE，见 hookSettingChange。 */
     nativeTheme.on('updated', this.#onThemeUpdated)
 
@@ -162,7 +162,7 @@ export class AppTray {
     const remote = this.#remote
 
     const items: Electron.MenuItemConstructorOptions[] = [
-      { label: '工程记录', enabled: false },
+      { label: '闪记', enabled: false },
       { type: 'separator' },
       /* 状态行不可点，只报数。**逾期为 0 时不显示那半句**——
        * 「今天 3 · 已逾期 0」里的后半句是纯噪声。 */
@@ -246,7 +246,7 @@ export class AppTray {
     this.#tray.setContextMenu(Menu.buildFromTemplate(items))
     /* tooltip 两态都写：同步失败与没回应互不覆盖（r2-D7「两者都要显示」） */
     const tip = [
-      '工程记录',
+      '闪记',
       ...(failed ? ['同步失败'] : []),
       ...(this.#unanswered > 0 ? [`${this.#unanswered} 条提醒没回应`] : []),
     ].join(' · ')

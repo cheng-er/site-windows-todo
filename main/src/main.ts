@@ -37,9 +37,14 @@ import { canEnable, loadRemote, saveRemote, setRemotePassword } from '@core/remo
 import { installPhotoProtocol, registerPhotoScheme } from './photo-protocol.ts'
 import { writeGateLock, META_CUTOVER_IMPORT_AT_MS, META_SOAK_IMPORT_AT_MS } from '@core/sync/write-gate.ts'
 import { hasPasswordCipher, isConfigured, loadSettings, loadStoredSettings, saveSettings, toView, type SyncSettings } from './sync-settings.ts'
+import { APP_USER_MODEL_ID, configureUserData } from './user-data.ts'
 
 const DEV_URL = process.env['VITE_DEV_SERVER_URL']
 const isDev = !!DEV_URL
+
+/* 数据身份固定为工程记录，与展示名无关。必须在单实例锁和任何 userData 读取前设置；
+ * dev 保留工程记录-dev，SHOT 的 appData 隔离及正式版 --user-data-dir 保持有效。 */
+configureUserData(app, process.env)
 
 /* ── 单写者第一道闸（`01-架构` §3.5）────────────────────────────
  * 第二个实例连窗口都不建，直接退。DB 句柄只在 main 里，
@@ -59,24 +64,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 function main(): void {
-  app.setAppUserModelId('com.chenghuanyu.gongchengjilu')
-
-  /* ── 开发态与打包态必须用不同的数据目录 ─────────────────────
-   * 默认两边都是 `%APPDATA%\工程记录`（Electron 取 package.json 的 productName），
-   * 也就是说 `npm run dev` 会直接读写生产库。
-   * 那踩的是 `00-总体规划.md` §八红线 3「不在生产库上试验」。
-   * 必须在 app.whenReady() 之前改，之后再改不生效。
-   *
-   * `SHOT=1` 隔离冒烟必须把 `APPDATA` 指到临时目录。Electron 的
-   * `app.getPath('appData')` 走 Windows Known Folder，**不读环境变量**，
-   * 不在这里钉上去就会写进真实的 `工程记录-dev`。只在 SHOT 时改，平时不动。 */
-  if (process.env['SHOT'] === '1') {
-    const isolated = process.env['SHOT_APPDATA'] || process.env['APPDATA']
-    if (isolated) app.setPath('appData', isolated)
-  }
-  if (!app.isPackaged) {
-    app.setPath('userData', join(app.getPath('appData'), '工程记录-dev'))
-  }
+  app.setAppUserModelId(APP_USER_MODEL_ID)
   if (process.env['SHOT'] === '1') {
     console.log(`  SHOT 隔离 APPDATA=${process.env['APPDATA']} SHOT_APPDATA=${process.env['SHOT_APPDATA'] ?? ''} userData=${app.getPath('userData')}`)
   }
@@ -643,7 +631,7 @@ async function exportPhotos(
 
   const dir = picked.filePaths[0]
   for (const item of ready) {
-    const filename = `工程记录-${safeFilePart(input.itemId)}-${String(item.index + 1).padStart(2, '0')}${item.ext}`
+    const filename = `闪记-${safeFilePart(input.itemId)}-${String(item.index + 1).padStart(2, '0')}${item.ext}`
     try {
       copyFileSync(item.path, join(dir, filename))
       results.push({ index: item.index, ok: true, filename })
@@ -772,7 +760,7 @@ function createWindow(): BrowserWindow {
      * **不加 frame:false / thickFrame:false / transparent**——那些会丢掉贴靠与边框拉伸。 */
     titleBarStyle: 'hidden',
     titleBarOverlay: titleBarOverlay(),
-    title: '工程记录',
+    title: '闪记',
     /* 窗口图标只在开发态显式给：开发态跑的是 node_modules 里的 electron.exe，
      * 不给就顶着 Electron 的原子图标。打包态不给——exe 里已经由 electron-builder
      * 写进了 `build/resources/icon.ico`（10 个手调尺寸），窗口和任务栏直接取它；

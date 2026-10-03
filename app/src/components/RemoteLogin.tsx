@@ -40,7 +40,7 @@ export function RemoteLogin({ onDone }: { onDone: () => void }) {
         <div className="brand">
           <img src={logoUrl} width={32} height={32} alt="" draggable={false} />
           <div>
-            <h1>工程记录</h1>
+            <h1>闪记</h1>
             <div className="sub">远程访问 —— 请输入访问口令</div>
           </div>
         </div>

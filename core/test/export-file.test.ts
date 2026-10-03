@@ -159,6 +159,8 @@ describe('文件名', () => {
       assert.equal(r.ext, ext)
       assert.ok(r.filename.endsWith('.' + ext), r.filename)
       assert.ok(r.filename.includes('2026-08-23'))
+      assert.equal(r.filename, `闪记-2026-08-23.${ext}`)
+      if (f === 'markdown') assert.ok(r.content.startsWith('# 闪记导出 2026-08-23\n'))
     }
   })
 })

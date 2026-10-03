@@ -508,7 +508,7 @@ export function SettingsView({
           <h2>运行状态</h2>
           <div className="about-id">
             <img src={logoUrl} width={44} height={44} alt="" />
-            <div><b>工程记录</b><span className="num">版本 {APP_VERSION}</span></div>
+            <div><b>闪记</b><span className="num">版本 {APP_VERSION}</span></div>
           </div>
           <div className="set-card">
           <Fold open summary={<>出问题时看这里　<span className="set-muted">
