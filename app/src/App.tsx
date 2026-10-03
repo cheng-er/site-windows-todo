@@ -675,13 +675,11 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
 
   /* 哪天做独立于截止；只有真的往后挪截止才走延期说明。 */
   const requestPlanDate = useCallback(async (ids: string[], date: string | null): Promise<boolean> => {
-    const changed = ids.filter(id => (items.find(it => it.id === id)?.myDayDate ?? null) !== date)
+    const changed = ids.filter(id => {
+      const item = items.find(it => it.id === id)
+      return (item?.myDayDate ?? null) !== date || (date === null && !!item?.remindAt)
+    })
     if (changed.length && !await handlePlanDate(changed, date)) return false
-    if (date === null) {
-      for (const id of ids) {
-        if (items.find(it => it.id === id)?.remindAt && !await actRef.current.patch(id, { remindAt: null }, '取消提醒')) return false
-      }
-    }
     return true
   }, [items, handlePlanDate])
   const commitDates = useCallback(async (item: Item, draft: DateDraft, edit: DateEditContext) => {
@@ -701,7 +699,6 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     }
     return ok
   }, [backend.client, handlePlanDate, toast])
-  const planCommitRef = useRef<(() => void) | null>(null)
   const handleQuadPlan = useCallback((id: string, date: string | null) => {
     requestPlanDate([id], date)
   }, [requestPlanDate])
@@ -1154,6 +1151,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           onPlanDate={d => requestPlanDate([selected.id], d)}
           onDateEditing={setDateEditorId}
           onDateCommit={(draft, edit) => commitDates(selected, draft, edit)}
+          onDateWarning={toast}
           onDomain={d => act.setDomain([selected.id], d)}
           /* 截止日往后改/清空 → 延期弹窗（§3.5 due 支路） */
           onDelay={newDue => setDelayQueue(q => [...q, { id: selected.id, newDue }])}
@@ -1205,8 +1203,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
 
       {planPick && planPickItem && (
         <Popover anchor={new DOMRect(planPick.at.x, planPick.at.y, 0, 0)} width={288} className="dp-pop"
-          onClose={() => setPlanPick(null)} onOutside={() => planCommitRef.current?.()}>
-          <DatePanel item={planPickItem} commitRef={planCommitRef} onCancel={() => setPlanPick(null)}
+          onClose={() => setPlanPick(null)} onOutside={false}>
+          <DatePanel item={planPickItem} onCancel={() => setPlanPick(null)}
             onCommit={async (draft, edit) => { const ok = await commitDates(planPickItem, draft, edit); if (ok) setPlanPick(null); return ok }} />
         </Popover>
       )}

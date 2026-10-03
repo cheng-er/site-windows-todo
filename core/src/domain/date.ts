@@ -90,6 +90,23 @@ export function businessReminderInstant(dateKey: string, hour: number, minute: n
   return normalizeReminderInstant(`${dateKey} ${hh}:${mm}:00`)
 }
 
+/** 哪天做变更后的提醒：清空一起取消，同日提醒平移，异日或孤立提醒保留。 */
+export function reminderForPlan(
+  remindAt: string | null | undefined, previous: string | null | undefined, next: string | null | undefined,
+): string | undefined {
+  if (!next) return undefined
+  const instant = remindAt ? parseReminderInstant(remindAt) : null
+  if (instant === null || !previous) return remindAt ?? undefined
+  const parts = businessDateTimeParts(instant)
+  return parts.date === previous ? businessReminderInstant(next, parts.hour, parts.minute) : remindAt ?? undefined
+}
+
+/** 面板及立即生效入口共用同一过时边界；恰好到点也不能设置为新提醒。 */
+export function reminderExpired(remindAt: string | null | undefined, nowMs: number): boolean {
+  const instant = remindAt ? parseReminderInstant(remindAt) : null
+  return instant !== null && instant <= nowMs
+}
+
 export interface BusinessDateTimeParts {
   date: string
   hour: number

@@ -15,7 +15,8 @@ export function Popover({
   onClose: () => void
   children: React.ReactNode
   width?: number
-  onOutside?: () => void
+  /** false：外点交由内容处理（日期面板在 pointerdown 保存，失败保持打开）。 */
+  onOutside?: (() => void) | false
   className?: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -66,7 +67,7 @@ export function Popover({
 
   return (
     <>
-      <div className="popover-backdrop" onClick={onOutside ?? onClose}
+      <div className="popover-backdrop" onClick={onOutside === false ? undefined : onOutside ?? onClose}
         onContextMenu={e => { e.preventDefault(); onClose() }} />
       <div
         ref={ref}

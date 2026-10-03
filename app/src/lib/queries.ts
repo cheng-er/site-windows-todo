@@ -271,7 +271,6 @@ function downloadInBrowser(filename: string, content: string): void {
 export interface Actions {
   toggleDone(ids: string[]): void
   setStatus(ids: string[], to: CanonicalStatus): void
-  toggleMyDay(ids: string[], today: string): void
   /** 安排日：设成哪天，`null` = 不安排 */
   setPlanDate(ids: string[], date: string | null): Promise<boolean>
   /** 归属：工程 / 日常（本地字段，问题只能是工程） */
@@ -347,13 +346,6 @@ export function useActions(
       method: 'items.setStatus', ids, label: '改状态',
       params: () => ({ status: to }),
       optimistic: it => ({ ...it, status: to }),
-    })
-  }, [m])
-
-  const toggleMyDay = useCallback((ids: string[], today: string) => {
-    m.mutate({
-      method: 'items.toggleMyDay', ids, label: '我的一天',
-      optimistic: it => ({ ...it, myDayDate: it.myDayDate === today ? undefined : today }),
     })
   }, [m])
 
@@ -555,7 +547,7 @@ export function useActions(
     toast(`${what}：写路径在阶段 2 实现，当前只通了闭环 / 状态 / 我的一天`)
   }, [toast])
 
-  return { toggleDone, setStatus, toggleMyDay, setPlanDate, setDomain, delay, create, patch, remove,
+  return { toggleDone, setStatus, setPlanDate, setDomain, delay, create, patch, remove,
            batch, saveFilter, deleteFilter, exportFile, exportPhotos,
            saveTemplate, applyTemplate, deleteTemplate, notYet, pendingIds }
 }

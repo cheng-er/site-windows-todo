@@ -1,15 +1,14 @@
 /* P1 批次 4 阶段 B：延期（items.delay）
  *
  * 盯住设计决定（任务单 §3.5 / §5.1）：
- *   · 触发只有两种：改安排日超截止（trigger='plan'）、截止日往后改/清空（'due'）
+ *   · 新延期只由截止日往后改/清空（'due'）触发；旧 plan 记录继续读取
  *   · 说明纪律：选了快捷选项（非「其他」）可以不写正文；没选或选「其他」必须写
- *   · 一个事务落四样：新截止日、（plan 支路）新安排日和跟随提醒、
+ *   · 一个事务落笔：新截止日、
  *     timeline 一条 delay、edit_log 照常写且与延期记录共用 batch_id
  *   · 手机看不到延期记录：local-only，同步不带它走；due 本身照常进发件箱
  */
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { businessDateTimeParts, parseReminderInstant } from '../src/domain/date.ts'
 import { makeHarness } from './helpers.ts'
 
 const DAY = '2026-09-29'
@@ -52,13 +51,9 @@ const DUE_FIELD = 'dueAt'
 /* ─────────────────────────── 触发与拒绝 ─────────────────────────── */
 
 describe('items.delay：什么情况才算延期', () => {
-  it('plan 支路：安排日没超截止日不算延期；due 支路：截止日提前、不变也不算', () => {
+  it('due 支路：截止日提前、不变也不算延期', () => {
     const h = env()
     const id = late(h)
-    const base = { toDue: '2026-10-01', planDate: '2026-09-30', reason: '等材料', note: '' }
-    assert.throws(
-      () => h.rpc.dispatch('items.delay', { id, trigger: 'plan', ...base, planDate: DUE }),
-      (e: { code?: string }) => e.code === 'BAD_FIELD')
     assert.throws(
       () => h.rpc.dispatch('items.delay', { id, trigger: 'due', toDue: '2026-09-27', reason: '等材料', note: '' }),
       (e: { code?: string }) => e.code === 'BAD_FIELD')
@@ -132,30 +127,14 @@ describe('items.delay：一个事务落四样', () => {
     assert.equal(c.note, '不用赶了')
   })
 
-  it('plan 支路：安排日、截止日一起改；原安排日上的提醒跟着挪', () => {
+  it('旧数据 trigger: plan 的延期记录仍能从事项与延期列表原样读取', () => {
     const h = env()
     const id = late(h)
-    h.db.run('DELETE FROM sync_outbox')   // 清掉 create 事件，只看延期的增量
-    const after = itemOf(h.rpc.dispatch('items.delay', {
-      id, trigger: 'plan', toDue: '2026-10-01', planDate: '2026-09-30', reason: '天气', note: '',
-    }))
-    assert.equal(after.myDayDate, '2026-09-30')
-    assert.equal(after.dueAt, '2026-10-01')
-    const p = businessDateTimeParts(parseReminderInstant(after.remindAt!)!)
-    assert.deepEqual(p, { date: '2026-09-30', hour: 15, minute: 0 })
-    /* 提醒挪了要进发件箱；due 也进 */
-    const events = h.db.all<{ event: string }>(`SELECT event FROM sync_outbox ORDER BY id`).map(r => r.event)
-    assert.deepEqual(events, ['due', 'remind'])
-  })
-
-  it('plan 支路：新截止日不能早于新安排日', () => {
-    const h = env()
-    const id = late(h)
-    assert.throws(
-      () => h.rpc.dispatch('items.delay', {
-        id, trigger: 'plan', toDue: '2026-09-29', planDate: '2026-09-30', reason: '天气', note: '',
-      }),
-      (e: { code?: string; message?: string }) => e.code === 'BAD_FIELD' && /早于/.test(e.message ?? ''))
+    const content = JSON.stringify({ fromDue: DUE, toDue: '2026-10-01', reason: '天气', note: '暴雨', trigger: 'plan' })
+    h.db.run("INSERT INTO timeline (item_id, at_ms, action, content, event_id) VALUES (?, ?, 'delay', ?, 'old-plan')", id, 123, content)
+    assert.equal(get(h, id).timeline.find(t => t.action === 'delay')!.content, content)
+    const list = h.rpc.dispatch('items.delays', {}) as { itemId: string; content: string }[]
+    assert.deepEqual(list, [{ itemId: id, atMs: 123, content }])
   })
 
   it('事务性：发件箱写不进，截止日、安排日、记录全都不留', () => {
@@ -163,7 +142,7 @@ describe('items.delay：一个事务落四样', () => {
     const id = late(h)
     h.db.exec(`DROP TABLE sync_outbox`)
     assert.throws(() => h.rpc.dispatch('items.delay', {
-      id, trigger: 'plan', toDue: '2026-10-01', planDate: '2026-09-30', reason: '天气', note: '',
+      id, trigger: 'due', toDue: '2026-10-01', reason: '天气', note: '',
     }))
     const after = get(h, id)
     assert.equal(after.dueAt, DUE)

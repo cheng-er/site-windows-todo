@@ -5,7 +5,7 @@ import { Popover } from '../src/components/Popover'
 import { DatePanel, MonthGrid } from '../src/components/pickers'
 import { DetailPane } from '../src/components/DetailPane'
 import { ItemRow } from '../src/components/ItemRow'
-import { changeClock, changePlan, dateDraft, writeDateDraft } from '../src/lib/date-model'
+import { changeClock, changePlan, dateDraft, writeDateDraft, writeEditedDateDraft } from '../src/lib/date-model'
 import { businessReminderInstant } from '@core/domain/date.ts'
 import { setToday } from '../src/lib/date'
 import { inDayDone, inDayTodo, whenChip } from '../src/lib/item'
@@ -23,10 +23,147 @@ const mount = (item = original) => {
 const date = (n: number) => document.querySelector<HTMLButtonElement>(`[data-day="2026-10-${String(n).padStart(2, '0')}"]`)!
 const flush = async () => { await act(async () => {}) }
 
+describe('d111 返工1 M2 只校验本次要写入的提醒', () => {
+  test.each(['2026-10-03T19:30:00+08:00', null])('M2 外部提醒更新为 %s，只改截止放行且不覆盖提醒', async remindAt => {
+    vi.mocked(Date.now).mockReturnValue(Date.parse(DAY + 'T15:00:00+08:00'))
+    const saved = { myDayDate: DAY, remindAt: DAY + 'T09:00:00+08:00', dueAt: null }
+    const latest = { ...saved, remindAt }
+    const ports = { plan: vi.fn(async () => true), reminder: vi.fn(async () => true), due: vi.fn(async () => true), delay: vi.fn() }
+    const commit = vi.fn((draft, edit) => writeEditedDateDraft(latest, draft, edit, ports))
+    const props = { initialMode: 'due' as const, onCommit: commit, onCancel() {} }
+    const view = render(<DatePanel {...props} item={saved} />)
+    view.rerender(<DatePanel {...props} item={latest} />)
+    fireEvent.click(date(5))
+    expect(screen.getByRole('button', { name: '完成' })).toBeEnabled()
+    expect(screen.queryByText('这个钟点已经过了')).toBeNull()
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Enter' }); await flush()
+    expect(commit).toHaveBeenCalledTimes(1)
+    expect(commit.mock.lastCall![1].edited.has('remindAt')).toBe(false)
+    expect(ports.due).toHaveBeenCalledExactlyOnceWith('2026-10-05')
+    expect(ports.plan).not.toHaveBeenCalled(); expect(ports.reminder).not.toHaveBeenCalled()
+  })
+
+  test('M2 反例：外部更新后本次改出另一个过时提醒仍拦截', async () => {
+    vi.mocked(Date.now).mockReturnValue(Date.parse(DAY + 'T15:00:00+08:00'))
+    const saved = { myDayDate: DAY, remindAt: DAY + 'T09:00:00+08:00', dueAt: null }
+    const commit = vi.fn()
+    const view = render(<DatePanel item={saved} onCommit={commit} onCancel={() => {}} />)
+    view.rerender(<DatePanel item={{ ...saved, remindAt: '2026-10-03T19:30:00+08:00' }} onCommit={commit} onCancel={() => {}} />)
+    fireEvent.click(screen.getByRole('radio', { name: '自定义' }))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '08:59' } })
+    fireEvent.blur(screen.getByRole('textbox'))
+    fireEvent.pointerDown(document.body); await flush()
+    expect(screen.getByRole('button', { name: '完成' })).toBeDisabled()
+    expect(commit).not.toHaveBeenCalled()
+  })
+
+  test('M2 反例：提醒卡初始草稿提出的新过时提醒仍校验，改回原值放行', async () => {
+    vi.mocked(Date.now).mockReturnValue(Date.parse(DAY + 'T15:00:00+08:00'))
+    const saved = { myDayDate: DAY, remindAt: DAY + 'T09:00:00+08:00', dueAt: null }
+    const commit = vi.fn()
+    render(<DatePanel item={saved} initialDraft={changeClock(dateDraft(saved), '08:59')} onCommit={commit} onCancel={() => {}} />)
+    fireEvent.pointerDown(document.body); await flush()
+    expect(screen.getByRole('button', { name: '完成' })).toBeDisabled()
+    expect(commit).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '09:00' } })
+    fireEvent.blur(screen.getByRole('textbox'))
+    fireEvent.click(screen.getByRole('button', { name: '完成' })); await flush()
+    expect(commit).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('d111 N8 提醒和已保存值比较', () => {
+  test.each(['完成', '回车', '外点'])('N8 提醒改了又改回已保存的过时值，%s允许提交', async entry => {
+    vi.mocked(Date.now).mockReturnValue(Date.parse(DAY + 'T15:00:00+08:00'))
+    const saved = { myDayDate: DAY, remindAt: DAY + 'T09:00:00+08:00', dueAt: null }
+    const commit = vi.fn(() => true)
+    render(<DatePanel item={saved} onCommit={commit} onCancel={() => {}} />)
+    fireEvent.click(screen.getByRole('radio', { name: '自定义' }))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '09:00' } })
+    fireEvent.blur(screen.getByRole('textbox'))
+    expect(screen.queryByText('这个钟点已经过了')).toBeNull()
+    expect(screen.getByRole('button', { name: '完成' })).toBeEnabled()
+    if (entry === '完成') fireEvent.click(screen.getByRole('button', { name: '完成' }))
+    if (entry === '回车') fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Enter' })
+    if (entry === '外点') fireEvent.pointerDown(document.body)
+    await flush()
+    expect(commit).toHaveBeenCalledTimes(1)
+    expect(Date.parse(commit.mock.lastCall![0].remindAt)).toBe(Date.parse(saved.remindAt))
+  })
+
+  test('N8 反例：改回另一个过时钟点仍拦截，连续点今天也不放行', async () => {
+    vi.mocked(Date.now).mockReturnValue(Date.parse(DAY + 'T15:00:00+08:00'))
+    const commit = vi.fn()
+    render(<DatePanel item={{ myDayDate: DAY, remindAt: DAY + 'T09:00:00+08:00' }} onCommit={commit} onCancel={() => {}} />)
+    fireEvent.click(screen.getByRole('radio', { name: '自定义' }))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '08:59' } })
+    fireEvent.blur(screen.getByRole('textbox'))
+    expect(screen.getByText('这个钟点已经过了')).toBeInTheDocument()
+    for (let n = 0; n < 2; n++) fireEvent.click(screen.getByRole('button', { name: /^今天，/ }))
+    fireEvent.pointerDown(document.body); await flush()
+    expect(commit).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '完成' })).toBeDisabled()
+  })
+})
+
+describe('d111 S2 面板外一次点击只提交一次', () => {
+  test.each([true, false])('S2 详情日期保存返回 %s，pointerdown 到 click 只提交一次', async ok => {
+    const commit = vi.fn(async () => ok)
+    const noop = () => {}
+    render(<DetailPane item={{ id: 'outside', type: 'WORK_TASK', status: 'OPEN', text: '外点保存', businessDate: DAY,
+      createdBy: 'pc', createdAtMs: 1, updatedAtMs: 1, statusUpdatedAtMs: 1, photos: [], tags: [], timeline: [], ...original }}
+      drafts={new Map()} onPatch={async () => true} onToggle={noop} onStatus={noop} onPlanDate={noop}
+      onDateCommit={commit} onDomain={noop} onDelete={noop} onOpenPhoto={noop} onClose={noop} />)
+    fireEvent.click(screen.getByRole('button', { name: /^哪天做：/ }))
+    fireEvent.click(date(7))
+    const backdrop = document.querySelector('.popover-backdrop')!
+    fireEvent.pointerDown(backdrop); await flush()
+    fireEvent.pointerUp(backdrop); fireEvent.click(backdrop); await flush()
+    expect(commit).toHaveBeenCalledTimes(1)
+    if (!ok) {
+      expect(screen.getByText('保存失败，草稿保留，请重试')).toBeInTheDocument()
+      fireEvent.pointerDown(backdrop); await flush()
+      fireEvent.click(backdrop); await flush()
+      expect(commit).toHaveBeenCalledTimes(2)
+    } else expect(screen.queryByRole('dialog', { name: '哪天做' })).toBeNull()
+  })
+
+  test('S2 反例：面板内编辑不提交，完成只提交一次', async () => {
+    const { commit } = mount()
+    fireEvent.pointerDown(date(7)); fireEvent.click(date(7)); await flush()
+    expect(commit).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '完成' })); await flush()
+    expect(commit).toHaveBeenCalledTimes(1)
+  })
+})
+
+test('d111 S1 清空草稿只写计划一次，不另写取消提醒；反例仅改钟点仍写提醒', async () => {
+  const ports = { plan: vi.fn(async () => true), reminder: vi.fn(async () => true), due: vi.fn(async () => true), delay: vi.fn() }
+  await writeDateDraft(original, changePlan(dateDraft(original), null), ports)
+  expect(ports.plan).toHaveBeenCalledExactlyOnceWith(null)
+  expect(ports.reminder).not.toHaveBeenCalled()
+  await writeDateDraft(original, changeClock(dateDraft(original), null), ports)
+  expect(ports.reminder).toHaveBeenCalledExactlyOnceWith(null)
+})
+
+test.each(['取消', 'Escape'])('d111 S1 编辑计划提醒草稿后%s恢复原值，不提交', async entry => {
+  const commit = vi.fn(), cancel = vi.fn()
+  const view = render(<DatePanel item={original} onCommit={commit} onCancel={cancel} />)
+  // 月历先改计划、再不提醒，仍属于未保存的日期草稿。
+  fireEvent.click(date(7)); fireEvent.click(screen.getByRole('radio', { name: '不提醒' }))
+  if (entry === '取消') fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  else fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+  expect(cancel).toHaveBeenCalledOnce(); expect(commit).not.toHaveBeenCalled()
+  view.unmount()
+  render(<DatePanel item={original} onCommit={commit} onCancel={cancel} />)
+  expect(date(6)).toHaveAttribute('aria-selected', 'true')
+  expect(screen.getByRole('textbox')).toHaveValue('18:30')
+})
+
 describe('最终验收返工2：R-N1 / Fable N3', () => {
   test.each(['25:00', ''])('R-N1 非法钟点 %j 重选自定义仍保留输入与有效草稿，所有入口不能提交', async raw => {
-    const commit = vi.fn(), changed = vi.fn(), commitRef = { current: null as (() => void) | null }
-    render(<DatePanel item={original} onCommit={commit} onCancel={() => {}} onDraftChange={changed} commitRef={commitRef} />)
+    const commit = vi.fn(), changed = vi.fn()
+    render(<DatePanel item={original} onCommit={commit} onCancel={() => {}} onDraftChange={changed} />)
     const input = screen.getByRole('textbox', { name: '提醒钟点，24 小时制' })
     fireEvent.change(input, { target: { value: raw } }); fireEvent.blur(input)
     fireEvent.click(screen.getByRole('radio', { name: '自定义' }))
@@ -35,7 +172,7 @@ describe('最终验收返工2：R-N1 / Fable N3', () => {
     expect(changed).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: '完成' })).toBeDisabled()
     fireEvent.keyDown(input, { key: 'Enter' }); fireEvent.pointerDown(document.body)
-    act(() => commitRef.current?.()); await flush()
+    fireEvent.click(screen.getByRole('button', { name: '完成' })); await flush()
     expect(commit).not.toHaveBeenCalled()
     fireEvent.change(input, { target: { value: '19:15' } }); fireEvent.blur(input)
     fireEvent.click(screen.getByRole('button', { name: '完成' })); await flush()

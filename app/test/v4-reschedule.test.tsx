@@ -51,20 +51,104 @@ const ready = async () => {
   fireEvent.click(screen.getByRole('button', { name: '改日…' })); await flush()
   expect(screen.getByRole('dialog', { name: '哪天做' })).toBeInTheDocument()
 }
+const orphan = () => {
+  service.stop()
+  const id = items.list()[0].id
+  items.setPlanDate(id, null)
+  items.patch(id, { remindAt: '2026-10-02T14:59:00+08:00' })
+  service = makeService(); service.start(); service.bootTick()
+  const raw = window.api!.request, rpc = new Rpc({ reminders: service } as Services)
+  window.api!.request = async (method, params) => {
+    if (!method.startsWith('reminders.')) return raw(method, params)
+    requests.push({ method, params })
+    try { return { ok: true, value: rpc.dispatch(method, params) } }
+    catch (e) { return { ok: false, code: 'ERR', message: (e as Error).message } }
+  }
+}
+
+describe('d111 返工1 M1 改日保留未编辑的孤立提醒', () => {
+  test.each(['确定', '外点'])('M1 孤立提醒打开改日后未编辑，%s保留原提醒和截止', async entry => {
+    orphan()
+    const before = items.get(items.list()[0].id)
+    await ready()
+    if (entry === '确定') fireEvent.click(screen.getByRole('button', { name: '确定改日' }))
+    else fireEvent.pointerDown(document.body)
+    await flush()
+    expect(requests.filter(r => r.method === 'reminders.act')).toHaveLength(1)
+    expect(items.get(before.id)).toEqual(before)
+  })
+
+  test('M1 反例：孤立提醒明确点以后再说才取消提醒', async () => {
+    orphan(); await ready()
+    fireEvent.click(screen.getByRole('button', { name: '以后再说，提醒也取消' })); await flush()
+    expect(db.get('SELECT my_day_date,remind_at,due_at FROM items')).toEqual({ my_day_date: null, remind_at: null, due_at: '2026-10-01' })
+    expect(service.state().kind).toBe('none')
+  })
+
+  test.each(['孤立提醒', '已安排提醒'])('M1 %s矛盾参数拒绝提交，原提醒、待提醒和面板草稿保留', async kind => {
+    if (kind === '孤立提醒') orphan()
+    await ready()
+    const before = items.get(items.list()[0].id), pending = loadPendingReminders(db)
+    const raw = window.api!.request
+    window.api!.request = (method, params) => raw(method, method === 'reminders.act'
+      ? { ...params as object, planDate: null, remindAt: kind === '孤立提醒' ? '2026-10-03T18:30:00+08:00' : before.remindAt } : params)
+    fireEvent.click(screen.getByRole('button', { name: /^明天，/ })); await flush()
+    expect(items.get(before.id)).toEqual(before)
+    expect(loadPendingReminders(db)).toEqual(pending)
+    expect(service.state().kind).toBe('due')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^明天，/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getAllByRole('alert').map(x => x.textContent).join()).toContain('失败')
+  })
+
+  test('M1 提醒已被外部更改时陈旧卡拒绝提交，保留最新值和草稿', async () => {
+    await ready()
+    const id = items.list()[0].id
+    items.patch(id, { remindAt: '2026-10-04T18:30:00+08:00' })
+    const before = items.get(id)
+    fireEvent.click(screen.getByRole('button', { name: /^明天，/ })); await flush()
+    expect(items.get(id)).toEqual(before)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.getAllByRole('alert').map(x => x.textContent).join()).toContain('失败')
+  })
+
+  test('M1 改日事务写提醒失败时计划提醒一起回滚，保留待提醒和草稿', async () => {
+    await ready()
+    const before = items.get(items.list()[0].id), pending = loadPendingReminders(db)
+    db.exec("CREATE TRIGGER reject_remind BEFORE INSERT ON sync_outbox WHEN NEW.event = 'remind' BEGIN SELECT RAISE(ABORT, 'fix1 rollback'); END")
+    fireEvent.click(screen.getByRole('button', { name: /^明天，/ })); await flush()
+    expect(items.get(before.id)).toEqual(before)
+    expect(loadPendingReminders(db)).toEqual(pending)
+    expect(service.state().kind).toBe('due')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^明天，/ })).toHaveAttribute('aria-pressed', 'true')
+  })
+})
+
 describe('F 真 RPC / SQLite / 主服务 / ReminderApp', () => {
-  test('F-G1 / A-S2 同日已过提醒默认明天同钟点，打开不写库，可切回今天再取消提醒', async () => {
+  test('F-G1 / A-S2 同日已过提醒默认明天同钟点，打开不写库；改出过时提醒仍可取消', async () => {
     const before = db.get('SELECT my_day_date,remind_at,due_at FROM items')
     await ready()
     expect(screen.getByRole('button', { name: /^明天，/ })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('textbox')).toHaveValue('14:59')
     expect(db.get('SELECT my_day_date,remind_at,due_at FROM items')).toEqual(before)
     expect(requests.filter(r => r.method === 'reminders.act')).toEqual([])
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '14:58' } })
+    fireEvent.blur(screen.getByRole('textbox'))
     fireEvent.click(screen.getByRole('button', { name: /^今天，/ })); await flush()
     expect(screen.getByRole('button', { name: /^今天，/ })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: '确定改日' })).toBeDisabled()
     expect(db.get('SELECT my_day_date,remind_at,due_at FROM items')).toEqual(before)
     fireEvent.click(screen.getByRole('radio', { name: '不提醒' })); fireEvent.click(screen.getByRole('button', { name: '确定改日' })); await flush()
     expect(db.get('SELECT my_day_date,remind_at FROM items')).toEqual({ my_day_date: '2026-10-02', remind_at: null })
+  })
+  test('d111 N8 提醒卡改回已保存的过时原值允许提交，保持截止且不重写提醒', async () => {
+    const before = db.get('SELECT my_day_date,remind_at,due_at FROM items')
+    await ready()
+    fireEvent.click(screen.getByRole('button', { name: /^今天，/ })); await flush()
+    expect(db.get('SELECT my_day_date,remind_at,due_at FROM items')).toEqual(before)
+    expect(requests.filter(r => r.method === 'reminders.act')).toHaveLength(1)
+    expect(service.state().kind).toBe('none')
   })
   test.each(['未来安排', '异日提醒', '没有哪天做'])('F-G1 / A-S2 反例 %s显示真实原值，打开不写库', async kind => {
     service.stop()

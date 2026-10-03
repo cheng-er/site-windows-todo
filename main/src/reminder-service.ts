@@ -529,11 +529,15 @@ export class ReminderService {
           const it = cardItem(db, itemId)
           if (!it || !it.closable || it.status === 'DONE' || it.remindAt !== cur.view.item.remindAt) return { ok: false }
           const reminder = input.remindAt === null ? null : normalizeReminderInstant(input.remindAt)
-          if (input.planDate === null && reminder !== null) throw new Error('以后再说必须取消提醒')
+          // 无改动的孤立提醒可以原样提交；清空计划却另带提醒的矛盾请求不能静默修正。
+          const unchangedOrphan = it.planDate === null && reminder !== null && Date.parse(reminder) === Date.parse(it.remindAt!)
+          if (input.planDate === null && reminder !== null && !unchangedOrphan) throw new Error('以后再说必须取消提醒')
           db.tx(() => {
-            if (it.planDate !== input.planDate) this.#d.items.setPlanDate(itemId, input.planDate!)
+            if (it.planDate !== input.planDate || (input.planDate === null && reminder === null && it.remindAt)) {
+              this.#d.items.setPlanDate(itemId, input.planDate!)
+            }
             const afterPlan = cardItem(db, itemId)!
-            if ((afterPlan.remindAt && Date.parse(afterPlan.remindAt)) !== (reminder && Date.parse(reminder))) {
+            if ((afterPlan.remindAt ? Date.parse(afterPlan.remindAt) : null) !== (reminder ? Date.parse(reminder) : null)) {
               this.#d.items.patch(itemId, { remindAt: reminder })
             }
             dropPending(db, itemId)
