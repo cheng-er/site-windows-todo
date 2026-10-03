@@ -5,7 +5,7 @@ export { inDayTodo, inDayCarried } from '@core/domain/day-pools.ts'
 import type { CanonicalStatus, Item, RepeatRule, TimelineEntry } from '../types'
 import { STATUS_LABEL } from '../types'
 import {
-  businessDateTimeParts, businessReminderInstant, parseReminderInstant,
+  businessDateTimeParts, parseReminderInstant, reminderForPlan,
 } from '@core/domain/date.ts'
 import { addDays, addMonths, dayLabel, md, today } from './date'
 
@@ -94,11 +94,6 @@ export function isInMyDay(item: Item, day = today()): boolean {
   return item.myDayDate === day
 }
 
-/** 没排在今天就排到今天；排在今天就撤成「不安排」。 */
-export function toggleMyDay(item: Item): Item {
-  return { ...item, myDayDate: isInMyDay(item) ? undefined : today(), updatedAtMs: Date.now() }
-}
-
 /** 安排日的短标签：今天 / 明天 / `10/5 周一`（修复单 6-1 统一写法）；没安排 → null。 */
 export function planLabel(d: string | undefined, t = today()): string | null {
   if (!d) return null
@@ -115,19 +110,10 @@ export function reminderDay(item: Item): string | null {
 }
 
 /** 改安排日的乐观补丁——和 core domain 的 setPlanDate 同一份规则：
- *  提醒在原安排日那天的跟着挪（钟点不变），其余不动。权威结果以 main 返回为准。 */
+ *  同日提醒跟着挪，异日提醒保留，清空哪天做一起取消。权威结果以 main 返回为准。 */
 export function planDatePatch(item: Item, date: string | undefined): Item {
-  const next: Partial<Item> = { myDayDate: date, updatedAtMs: Date.now() }
-  if (date && item.myDayDate) {
-    const day = reminderDay(item)
-    if (day && day === item.myDayDate && item.remindAt) {
-      const inst = parseReminderInstant(item.remindAt)
-      if (inst !== null) {
-        const at = businessDateTimeParts(inst)
-        next.remindAt = businessReminderInstant(date, at.hour, at.minute)
-      }
-    }
-  }
+  const next: Partial<Item> = { myDayDate: date, updatedAtMs: Date.now(),
+    remindAt: reminderForPlan(item.remindAt, item.myDayDate, date) }
   return { ...item, ...next, timeline: push(item, 'note', date ? `安排日改为 ${date}` : '改为不安排') }
 }
 

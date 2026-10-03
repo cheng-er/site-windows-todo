@@ -10,7 +10,7 @@
  * 重要且紧急超 5 件），没有 AI——这是任务单的明确排除项。
  * 「不用」/「今天不再显示」记内存，按天过期，不落盘。 */
 
-import { memo, useMemo, useRef, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import type { Item, Priority } from '../types'
 import { dueText, today } from '../lib/date'
 import { DOMAIN_LABEL, doneWord, isInMyDay, myDaySort, quadrant, type DomainSel } from '../lib/item'
@@ -148,7 +148,6 @@ export function QuadView({
   toast: (text: string) => void
 }) {
   const t = today()
-  const commitRef = useRef<(() => void) | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [chkOpen, setChkOpen] = useState(false)
   const [planPick, setPlanPick] = useState<{ id: string; at: DOMRect } | null>(null)
@@ -263,8 +262,8 @@ export function QuadView({
       </div>
 
       {planPick && planPickItem && (
-        <Popover anchor={planPick.at} width={288} className="dp-pop" onOutside={() => commitRef.current?.()} onClose={() => setPlanPick(null)}>
-          <DatePanel item={planPickItem} commitRef={commitRef} onCancel={() => setPlanPick(null)} onCommit={async (draft, original) => {
+        <Popover anchor={planPick.at} width={288} className="dp-pop" onOutside={false} onClose={() => setPlanPick(null)}>
+          <DatePanel item={planPickItem} onCancel={() => setPlanPick(null)} onCommit={async (draft, original) => {
             if (!onDates) throw new Error('日期提交未接入')
             const ok = await onDates(planPickItem, draft, original)
             if (ok) setPlanPick(null)

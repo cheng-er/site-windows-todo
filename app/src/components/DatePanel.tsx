@@ -1,8 +1,8 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { addDays, dayLabel, md, parse, today, toKey, dateName } from '../lib/date'
 import { changeClock, changePlan, dateDraft, dateEditContext, DATE_FIELDS, sameDateField, observeSavedDates, normalizeTime, reminderClock, reminderException, reminderParts, type DateDraft, type DateValues, type DateField, type DateEditContext } from '../lib/date-model'
 import { isComposing } from '../lib/ime'
-import { parseReminderInstant } from '@core/domain/date.ts'
+import { reminderExpired } from '@core/domain/date.ts'
 import { Icon } from './icons'
 
 const WEEK = ['一', '二', '三', '四', '五', '六', '日']
@@ -76,20 +76,19 @@ export function MonthGrid({ value, planDate, dueAt, min, onPick, onEnter, autoFo
 }
 
 const CLOCKS = [null, '09:00', '14:00', 'custom'] as const
-export function DatePanel({ item, initialDraft, initialMode = 'plan', readonlyDue = false, confirmLabel = '完成', onCommit, onCancel, commitRef, onDraftChange }: {
+export function DatePanel({ item, initialDraft, initialMode = 'plan', readonlyDue = false, confirmLabel = '完成', onCommit, onCancel, onDraftChange }: {
   item: DateValues; initialMode?: 'plan' | 'due'; readonlyDue?: boolean; confirmLabel?: string
   initialDraft?: DateDraft
   onCommit(draft: DateDraft, original: DateEditContext): Promise<boolean> | boolean | void; onCancel(): void
-  commitRef?: React.MutableRefObject<(() => void) | null>
   onDraftChange?(draft: DateDraft): void
 }) {
-  const original = useRef(dateEditContext(item))
+  const [edited, setEdited] = useState(() => dateEditContext(item, initialDraft).edited)
+  const original = useRef({ ...dateEditContext(item), edited })
   const [draft, setDraft] = useState(() => initialDraft ?? dateDraft(item))
   const [mode, setMode] = useState(initialMode)
   const [showDue, setShowDue] = useState(!!item.dueAt || initialMode === 'due')
   // 仅保留正在输入的原文；提醒选项和已保存钟点从草稿推导。
   const [timeInput, setTimeInput] = useState<string | null>(null)
-  const [reminderEdited, setReminderEdited] = useState(false)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
   const inFlight = useRef(false)
@@ -107,40 +106,36 @@ export function DatePanel({ item, initialDraft, initialMode = 'plan', readonlyDu
   const conflict = !!draft.dueAt && !!draft.planDate && draft.dueAt < draft.planDate
   const time = timeInput ?? (reminderClock(draft.remindAt) || '18:30')
   const normalized = normalizeTime(time)
-  const finalDraft = (next: DateDraft) => timeInput !== null && next.planDate && next.remindAt && !reminderException(next) && normalized
-    ? changeClock(next, normalized) : next
-  const invalidTime = (next: DateDraft) => timeInput !== null && !!next.planDate && !!next.remindAt && !reminderException(next) && !normalized
-  const expiredReminder = (next: DateDraft, at: number) => {
-    const instant = next.remindAt ? parseReminderInstant(next.remindAt) : null
-    return instant !== null && instant <= at
-  }
-  const reminderTouched = (final: DateDraft) =>
-    reminderEdited || !sameDateField('remindAt', final, draft)
-  const reminderExpired = expiredReminder(finalDraft(draft), now)
-  const past = reminderExpired && reminderTouched(finalDraft(draft))
+  const finalDraft = useCallback((next: DateDraft) => timeInput !== null && next.planDate && next.remindAt && !reminderException(next) && normalized
+    ? changeClock(next, normalized) : next, [timeInput, normalized])
+  const invalidTime = useCallback((next: DateDraft) => timeInput !== null && !!next.planDate && !!next.remindAt && !reminderException(next) && !normalized, [timeInput, normalized])
+  const markEdited = useCallback((...fields: DateField[]) => {
+    const next = new Set(original.current.edited)
+    for (const field of fields) next.add(field)
+    original.current.edited = next
+    setEdited(next)
+  }, [])
+  const reminderTouched = useCallback((final: DateDraft, fields = edited) => fields.has('remindAt')
+    && !sameDateField('remindAt', final, dateDraft(item)), [edited, item])
+  const expired = reminderExpired(finalDraft(draft).remindAt, now)
+  const past = expired && reminderTouched(finalDraft(draft))
   const invalid = invalidTime(draft) || past
   const update = (value: DateDraft, field?: DateField, resetTime = false) => {
-    if (field) original.current.edited.add(field)
-    for (const changed of DATE_FIELDS) if (!sameDateField(changed, draft, value)) original.current.edited.add(changed)
-    if (original.current.edited.has('remindAt')) setReminderEdited(true)
+    markEdited(...(field ? [field] : []), ...DATE_FIELDS.filter(changed => !sameDateField(changed, draft, value)))
     setDraft(value)
     if (resetTime || !value.remindAt) setTimeInput(null)
     onDraftChange?.(value); setFailed(false)
   }
-  const apply = async (next = draft) => {
+  const apply = useCallback(async (next = draft) => {
     const final = finalDraft(next)
     const at = Date.now()
-    if (inFlight.current || invalidTime(next) || (expiredReminder(final, at) && reminderTouched(final))) { setNow(at); return }
-    if (!sameDateField('remindAt', draft, final)) original.current.edited.add('remindAt')
+    if (inFlight.current || invalidTime(next) || (reminderExpired(final.remindAt, at) && reminderTouched(final, original.current.edited))) { setNow(at); return }
+    if (!sameDateField('remindAt', draft, final)) markEdited('remindAt')
     inFlight.current = true; setSaving(true)
     try { const ok = await onCommit(final, original.current); if (ok === false) setFailed(true) }
     catch { setFailed(true) }
     finally { inFlight.current = false; setSaving(false) }
-  }
-  useEffect(() => {
-    if (commitRef) commitRef.current = () => { void apply() }
-    return () => { if (commitRef) commitRef.current = null }
-  })
+  }, [draft, finalDraft, invalidTime, reminderTouched, markEdited, onCommit])
   useEffect(() => {
     const outside = (e: PointerEvent) => {
       if (e.target instanceof Node && !root.current?.contains(e.target)) void apply()
@@ -211,7 +206,7 @@ export function DatePanel({ item, initialDraft, initialMode = 'plan', readonlyDu
       {!draft.planDate && !exception && <div className="dp-hint" id={hintId}>先选哪天做，提醒就在那天响</div>}
       {custom && draft.planDate && <div className="dp-time"><label htmlFor={`${hintId}-time`}>钟点</label>
         <input id={`${hintId}-time`} className={`ti${invalid ? ' invalid' : ''}`} aria-label="提醒钟点，24 小时制" aria-invalid={invalid} value={time}
-          onChange={e => { setTimeInput(e.target.value); original.current.edited.add('remindAt'); setReminderEdited(true) }} onBlur={() => { if (normalized) update(changeClock(draft, normalized), 'remindAt', true) }} />
+          onChange={e => { setTimeInput(e.target.value); markEdited('remindAt') }} onBlur={() => { if (normalized) update(changeClock(draft, normalized), 'remindAt', true) }} />
         <span className="dp-hint">回车完成</span>
       </div>}
       {exception && <div className="dp-warn amber" role="status" aria-live="polite"><Icon name="bell" size="xs" /><span>
@@ -219,13 +214,13 @@ export function DatePanel({ item, initialDraft, initialMode = 'plan', readonlyDu
         {exception === 'off-plan' && <button type="button" className="act" onClick={() => {
           update(changeClock(draft, reminderClock(draft.remindAt)), 'remindAt', true)
         }}>对齐到这天</button>}
-        {reminderExpired ? <button type="button" className="act" onClick={() => update(changeClock(draft, null), 'remindAt', true)}>不提醒</button>
+        {expired ? <button type="button" className="act" onClick={() => update(changeClock(draft, null), 'remindAt', true)}>不提醒</button>
           : exception === 'no-plan' && <button type="button" className="act" onClick={() => {
             if (p) update({ ...draft, planDate: p.date, preserveReminder: false }, 'planDate')
           }}>就定在 {p ? md(p.date) : ''}</button>}
       </span></div>}
       {conflict && <div className="dp-warn" role="status" aria-live="polite"><Icon name="due" size="xs" /><span>截止 {dayLabel(draft.dueAt!)}，早于哪天做 {md(draft.planDate!)}。
-        {!readonlyDue && <button type="button" className="act" onClick={() => { original.current.edited.add('dueAt'); void apply({ ...draft, dueAt: draft.planDate }) }}>把截止挪到 {md(draft.planDate!)}…</button>}
+        {!readonlyDue && <button type="button" className="act" onClick={() => { markEdited('dueAt'); void apply({ ...draft, dueAt: draft.planDate }) }}>把截止挪到 {md(draft.planDate!)}…</button>}
       </span></div>}
     </> : <div className="dp-note"><Icon name="due" size="xs" /><span>截止那天还没做完，会自动列进「我的一天」。{item.dueAt && '往后挪或清除截止，要写延期说明。'}</span></div>}
     {invalid && <div role="status" className="dp-hint red">{past ? '这个钟点已经过了' : '请输入合法钟点'}</div>}

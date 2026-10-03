@@ -1,4 +1,4 @@
-import { businessDateTimeParts, businessReminderInstant, parseReminderInstant } from '@core/domain/date.ts'
+import { businessDateTimeParts, businessReminderInstant, parseReminderInstant, reminderForPlan } from '@core/domain/date.ts'
 
 /** 三扇窗口共用的日期草稿；只表达界面模型，不改变存储协议。 */
 export interface DateDraft {
@@ -18,8 +18,11 @@ export interface DateEditContext extends DateValues {
   saved: DateDraft
   changedElsewhere: Set<DateField>
 }
-export function dateEditContext(item: DateValues): DateEditContext {
-  return { ...item, edited: new Set(), written: {}, saved: dateDraft(item), changedElsewhere: new Set() }
+export function dateEditContext(item: DateValues, initialDraft?: DateDraft): DateEditContext {
+  const saved = dateDraft(item)
+  // 提醒卡的初始建议也是本次提交意图，普通面板未编辑字段仍取最新保存值。
+  const edited = new Set(DATE_FIELDS.filter(field => initialDraft && !sameDateField(field, initialDraft, saved)))
+  return { ...item, edited, written: {}, saved, changedElsewhere: new Set() }
 }
 export function sameDateField(field: DateField, a: DateDraft, b: DateDraft): boolean {
   return field === 'remindAt' ? (a.remindAt && Date.parse(a.remindAt)) === (b.remindAt && Date.parse(b.remindAt)) : a[field] === b[field]
@@ -49,10 +52,9 @@ export function dateDraft(item: DateValues): DateDraft {
   return draft
 }
 export function changePlan(draft: DateDraft, planDate: string | null): DateDraft {
-  if (!planDate) return { ...draft, planDate, remindAt: null, preserveReminder: false }
-  const p = reminderParts(draft.remindAt)
-  return { ...draft, planDate, remindAt: p && !draft.preserveReminder
-    ? businessReminderInstant(planDate, p.hour, p.minute) : draft.remindAt }
+  return { ...draft, planDate,
+    remindAt: reminderForPlan(draft.remindAt, draft.preserveReminder ? null : draft.planDate, planDate) ?? null,
+    preserveReminder: !!planDate && draft.preserveReminder }
 }
 export function normalizeTime(raw: string): string | null {
   const match = /^(\d{1,2}):?(\d{2})$/.exec(raw.trim())
@@ -76,8 +78,7 @@ export async function writeDateDraft(original: DateValues, draft: DateDraft, por
   const old = dateDraft(original)
   const moved = old.planDate !== draft.planDate
   if (moved && !await ports.plan(draft.planDate)) return false
-  const afterPlan = draft.planDate ? changePlan(old, draft.planDate) : { ...old, planDate: null }
-  // core 的「清安排日」保持提醒，UI 的「以后再说」负责另写清提醒。
+  const afterPlan = changePlan(old, draft.planDate)
   const actualReminder = moved ? afterPlan.remindAt : old.remindAt
   if ((draft.remindAt && Date.parse(draft.remindAt)) !== (actualReminder && Date.parse(actualReminder))
     && !await ports.reminder(draft.remindAt)) return false
@@ -99,7 +100,7 @@ export async function writeEditedDateDraft(latest: DateValues, draft: DateDraft,
     plan: async date => {
       if (!await ports.plan(date)) return false
       const previous = edit.saved
-      edit.saved = date ? changePlan(previous, date) : { ...previous, planDate: null }
+      edit.saved = changePlan(previous, date)
       edit.written.planDate = date
       if (!sameDateField('remindAt', previous, edit.saved)) edit.written.remindAt = edit.saved.remindAt
       return true

@@ -3,7 +3,7 @@
  * 盯住设计决定（任务单 §3.2 / §3.4）：
  *   · 安排日就是 my_day_date，可以是未来哪天；「不安排」是正当状态
  *   · 改安排日时：提醒在原安排日那天的，挪到新日、钟点不变；
- *     提醒在别的日子的不动；「不安排」时提醒也不动
+ *     提醒在别的日子的不动；清空哪天做时提醒一起取消
  *   · 安排日、提醒跟随、时间线落笔在同一个事务里——一处失败全不留
  *   · 归属 work/daily 可以切；问题一律归工程（库约束同）
  *   · 这两个方法都是 local-only：远端不许碰，同步不带它们走
@@ -114,11 +114,11 @@ describe('items.setPlanDate：提醒跟着安排日走', () => {
     assert.equal(ev.filter(x => x.event === 'remind').length, 0)
   })
 
-  it('安排日改为「不安排」时，提醒不动', () => {
-    const { h, id, remindAt } = withReminder()
+  it('清空哪天做，提醒一起取消', () => {
+    const { h, id } = withReminder()
     const cleared = itemOf(h.rpc.dispatch('items.setPlanDate', { id, date: null }))
     assert.equal(cleared.myDayDate, undefined)
-    assert.equal(cleared.remindAt, remindAt)
+    assert.equal(cleared.remindAt, undefined)
   })
 
   it('挪提醒和改安排日在同一个事务：发件箱写不进，就谁也不留', () => {
@@ -204,10 +204,10 @@ describe('items.toggleMyDay：开关语义换了，提醒规则不换', () => {
     const p = businessDateTimeParts(parseReminderInstant(on.remindAt!)!)
     assert.deepEqual(p, { date: DAY, hour: 15, minute: 0 })
 
-    /* 已是今天 → 再点清空；提醒不再动 */
+    /* 已是今天 → 再点清空；提醒一起取消 */
     const off = itemOf(h.rpc.dispatch('items.toggleMyDay', { id }))
     assert.equal(off.myDayDate, undefined)
-    assert.equal(off.remindAt, on.remindAt)
+    assert.equal(off.remindAt, undefined)
   })
 })
 

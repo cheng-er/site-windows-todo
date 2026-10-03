@@ -97,6 +97,51 @@ const page = async (name: string) => {
   fireEvent.click(within(screen.getByRole('navigation', { name: '页面' })).getByRole('button', { name })); await flush()
 }
 
+test('d111 S1 右键清空哪天做只发一次计划事务，不另发提醒补丁', async () => {
+  const id = seed('取消计划事务', { myDayDate: DAY, remindAt: DAY + 'T14:00:00+08:00' })
+  await mount(); calls = []; menu(id)
+  fireEvent.click(screen.getByRole('menuitem', { name: '移出今天' })); await flush()
+  expect(h.svc.get(id).myDayDate).toBeUndefined()
+  expect(h.svc.get(id).remindAt).toBeUndefined()
+  expect(calls.filter(c => c.method === 'items.setPlanDate')).toHaveLength(1)
+  expect(calls.filter(c => c.method === 'items.patch')).toHaveLength(0)
+})
+
+test.each(['09:00', '10:00', '10:01', '18:30'])('d111 K3 详情对齐到今天 %s：已过及当前钟点提示，未来钟点立即保存', async clock => {
+  const id = seed('对齐钟点', { myDayDate: DAY, remindAt: '2026-10-01T' + clock + ':00+08:00', dueAt: '2026-10-09' })
+  prefs.page = 'all'; prefs.view = 'all'; await mount()
+  fireEvent.click(row(id)); await flush()
+  const before = h.svc.get(id)
+  calls = []
+  fireEvent.click(screen.getByRole('button', { name: '对齐到这天' })); await flush()
+  if (clock <= '10:00') {
+    expect(h.svc.get(id)).toEqual(before)
+    expect(calls.filter(c => c.method === 'items.patch' || c.method === 'items.setPlanDate')).toHaveLength(0)
+    expect(document.querySelector('.toast-stack')).toHaveTextContent('这个钟点已经过了，请在日期面板里改钟点或选不提醒')
+  } else {
+    expect(Date.parse(h.svc.get(id).remindAt!)).toBe(Date.parse(DAY + 'T' + clock + ':00+08:00'))
+    expect(h.svc.get(id).myDayDate).toBe(DAY)
+    expect(h.svc.get(id).dueAt).toBe(before.dueAt)
+    expect(document.querySelector('.toast-stack')).not.toHaveTextContent('这个钟点已经过了')
+  }
+})
+
+test('d111 S3 旧 plan 延期在真实详情中照常显示；新改日不生成延期', async () => {
+  const id = seed('旧延期兼容', { myDayDate: DAY, dueAt: '2026-10-09' })
+  const content = JSON.stringify({ fromDue: '2026-09-28', toDue: '2026-10-09', reason: '天气', note: '暴雨停工', trigger: 'plan' })
+  h.db.run("INSERT INTO timeline (item_id, at_ms, action, content, event_id) VALUES (?, ?, 'delay', ?, 'legacy-plan')", id, NOW, content)
+  prefs.page = 'all'; prefs.view = 'all'; await mount()
+  fireEvent.click(row(id)); await flush()
+  expect(document.querySelector('.dly')).toHaveTextContent('截止 9/28 → 10/9')
+  expect(document.querySelector('.dly')).toHaveTextContent('天气：暴雨停工')
+  menu(id); fireEvent.click(screen.getByRole('menuitem', { name: '改日…' })); await flush()
+  fireEvent.click(screen.getByRole('button', { name: /^明天，/ })); await flush()
+  expect(h.svc.get(id).myDayDate).toBe('2026-10-03')
+  expect(h.svc.delays()).toHaveLength(1)
+  expect(h.svc.delays()[0].content).toBe(content)
+  expect(calls.filter(c => c.method === 'items.delay')).toHaveLength(0)
+})
+
 test('1 我的一天与早上汇总跨归属共用今天和旧安排口径；记录与闭环均排除', async () => {
   const planned = seed('计划今天', { myDayDate: DAY })
   const overdue = seed('日常逾期', { dueAt: '2026-10-01', domain: 'daily' })
@@ -514,8 +559,11 @@ test('A-I3 混选的处理数量取实际结果，不把已是高优先级的条
 
 test('F-G3 取消提醒写失败时不提示已经移出成功', async () => {
   const id = seed('取消失败', { myDayDate: DAY, remindAt: DAY + 'T14:00:00+08:00', dueAt: DAY })
-  await mount(); failNextField = 'remindAt'; menu(id)
+  await mount()
+  h.db.exec("CREATE TRIGGER reject_remind BEFORE INSERT ON sync_outbox WHEN NEW.event = 'remind' BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+  menu(id)
   fireEvent.click(screen.getByRole('menuitem', { name: '移出今天' })); await flush()
-  expect(h.svc.get(id).myDayDate).toBeUndefined(); expect(h.svc.get(id).remindAt).toBe(new Date(DAY + 'T14:00:00+08:00').toISOString())
+  expect(h.svc.get(id).myDayDate).toBe(DAY); expect(h.svc.get(id).remindAt).toBe(new Date(DAY + 'T14:00:00+08:00').toISOString())
+  expect(row(id)).toHaveTextContent('14:00')
   expect(document.querySelector('.toast-stack')).not.toHaveTextContent('已移出；截止已到，仍会列在要做里')
 })
