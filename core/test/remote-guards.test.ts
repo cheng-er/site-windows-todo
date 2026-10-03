@@ -37,6 +37,27 @@ describe('来源必须是私网', () => {
     assert.equal(isPrivatePeer('::ffff:8.8.8.8'), false)
   })
 
+  test('IPv4 映射地址的浏览器规范形式与点分形式遵守相同白名单', () => {
+    const typed = 'https://[::ffff:192.168.1.5]:8443'
+    const canonical = new URL(typed).origin
+    assert.equal(canonical, 'https://[::ffff:c0a8:105]:8443')
+    for (const addr of ['::ffff:192.168.1.5', '::ffff:c0a8:105', '[::ffff:c0a8:105]',
+      '0:0:0:0:0:ffff:c0a8:105']) {
+      assert.equal(normalizeIp(addr), '192.168.1.5')
+      assert.equal(isPrivatePeer(addr), true)
+    }
+    for (const authority of ['[::ffff:192.168.1.5]:8443', '[::ffff:c0a8:105]:8443']) {
+      assert.equal(hostAllowed(authority), true)
+      assert.equal(originAllowed(canonical, authority), true)
+      assert.equal(originAllowed(typed, authority), true)
+    }
+    assert.equal(normalizeIp('::ffff:808:808'), '8.8.8.8')
+    assert.equal(isPrivatePeer('::ffff:808:808'), false)
+    assert.equal(hostAllowed('[::ffff:808:808]:8443'), false)
+    assert.equal(originAllowed('https://[::ffff:808:808]:8443', '[::ffff:c0a8:105]:8443'), false)
+    assert.equal(isPrivatePeer('::c0a8:105'), false, 'IPv4-compatible 地址不能冒充 IPv4-mapped')
+  })
+
   test('**`100.64/10` 故意不放行**（Tailscale 与运营商 CGNAT 同段）', () => {
     /* 预先放行等于在移动网络下开一个口子。
      * 真上 Tailscale 那天再显式加——这条注释就是给那天看的。 */
@@ -45,7 +66,8 @@ describe('来源必须是私网', () => {
   })
 
   test('畸形输入不放行也不炸', () => {
-    for (const v of ['', undefined, 'abc', '1.2.3', '1.2.3.4.5', '999.1.1.1', '-1.0.0.1', '10.0.0']) {
+    for (const v of ['', undefined, 'abc', '1.2.3', '1.2.3.4.5', '999.1.1.1', '-1.0.0.1', '10.0.0',
+      '::ffff:c0a8:105%eth0', '[::ffff:gggg:105]']) {
       assert.equal(isPrivatePeer(v as string | undefined), false, `${String(v)} 应拒`)
     }
   })
@@ -74,6 +96,16 @@ describe('Host 白名单：只收 IP 字面量', () => {
     assert.equal(hostAllowed(undefined), false)
     assert.equal(hostAllowed(''), false)
   })
+
+  test('畸形 Host authority 拒绝，合法地址不靠宽松 Number 转换', () => {
+    for (const host of ['[::1]evil', '[::1]:8443evil', '127.0.0.1:bad', '127.0.0.1:65536',
+      '127.0.0.1:', '192.168..1', '192.168.0x1.1', '192.168.1.1/path', 'localhost:443:8443']) {
+      assert.equal(hostAllowed(host), false, `${host} 应拒`)
+    }
+    for (const host of ['localhost:443', '169.254.1.1:8443', '[::ffff:192.168.1.5]:8443']) {
+      assert.equal(hostAllowed(host), true, `${host} 应放行`)
+    }
+  })
 })
 
 describe('Origin 同源', () => {
@@ -81,11 +113,39 @@ describe('Origin 同源', () => {
     /* 同源 GET 导航、EventSource 都不带 Origin。
      * 拒掉的话页面自己就打不开——这是个很容易写反的地方。 */
     assert.equal(originAllowed(undefined, '192.168.1.5:8443'), true)
-    assert.equal(originAllowed('null', '192.168.1.5:8443'), true)
+  })
+
+  test('显式空 Origin 与不透明来源 null 拒绝', () => {
+    for (const origin of ['', ' ', 'null']) {
+      assert.equal(originAllowed(origin, '192.168.1.5:8443'), false)
+    }
   })
 
   test('同源放行', () => {
     assert.equal(originAllowed('https://192.168.1.5:8443', '192.168.1.5:8443'), true)
+    assert.equal(originAllowed('https://LOCALHOST:8443', 'localhost:8443'), true)
+    assert.equal(originAllowed('https://169.254.1.1:8443', '169.254.1.1:8443'), true)
+    assert.equal(originAllowed('https://[::1]:8443', '[::1]:8443'), true)
+  })
+
+  test('HTTPS 默认端口 443 按有效端口比较', () => {
+    assert.equal(originAllowed('https://192.168.1.5', '192.168.1.5:443'), true)
+    assert.equal(originAllowed('https://192.168.1.5:443', '192.168.1.5'), true)
+    assert.equal(originAllowed('https://192.168.1.5', '192.168.1.5:8443'), false)
+  })
+
+  test('相同 host 的 HTTP 与其他协议 Origin 拒绝', () => {
+    for (const scheme of ['http', 'ftp', 'ws', 'wss']) {
+      assert.equal(originAllowed(`${scheme}://192.168.1.5:8443`, '192.168.1.5:8443'), false)
+    }
+  })
+
+  test('可解析 URL 不等于合法 Origin：凭据、路径、查询、片段与反斜杠拒绝', () => {
+    for (const origin of ['https://user@192.168.1.5:8443', 'https://192.168.1.5:8443/',
+      'https://192.168.1.5:8443/path', 'https://192.168.1.5:8443?x=1',
+      'https://192.168.1.5:8443#x', 'https://192.168.1.5:8443' + String.fromCharCode(92)]) {
+      assert.equal(originAllowed(origin, '192.168.1.5:8443'), false, `${origin} 应拒`)
+    }
   })
 
   test('跨站拒', () => {

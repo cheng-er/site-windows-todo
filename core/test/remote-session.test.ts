@@ -66,6 +66,16 @@ describe('会话', () => {
     assert.equal(st.touch(s.id, T + 13 * 3600_000), null)
   })
 
+  test('只检查有效性不续期：SSE 广播与心跳不能延长会话', () => {
+    const st = new SessionStore()
+    const s = st.create('a', T)
+    assert.ok(st.get(s.id, T + 11 * 3600_000))
+    assert.equal(st.get(s.id, T + 13 * 3600_000), null)
+    const active = st.create('a', T)
+    assert.ok(st.touch(active.id, T + 11 * 3600_000))
+    assert.ok(st.get(active.id, T + 13 * 3600_000), '普通请求仍可续期')
+  })
+
   test('**用一下就续期**——一直在用的会话不该突然掉线', () => {
     const st = new SessionStore()
     const s = st.create('a', T)

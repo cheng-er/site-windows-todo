@@ -70,19 +70,36 @@ export interface RemoteDeps {
   webRoot: string
   /** 证书存哪儿 */
   stateDir: string
+  /** 测试可收窄到环回；生产默认仍是显式 IPv4 0.0.0.0。 */
+  listenHost?: '127.0.0.1'
   /** 本地受控照片缓存；远程只传 itemId/index，不能传引用或路径。 */
   photoCache?: PhotoCacheService
   onStatus?: (s: RemoteStatus) => void
+}
+
+/** 从创建起拥有实例；停止中的旧实例可以与新一代并存，资源各自结算。 */
+interface RemoteInstance {
+  server: Server
+  generation: number
+  phase: 'starting' | 'running' | 'stopping'
+  port: number
+  listenPhase: 'waiting' | 'pending' | 'settled'
+  ready: Promise<void>
+  settleReady: () => void
+  started: Promise<void>
+  stopped: Promise<void> | null
+  timer: NodeJS.Timeout | null
 }
 
 export class RemoteServer {
   readonly #deps: RemoteDeps
   readonly #sessions = new SessionStore()
   readonly #backoff = new LoginBackoff()
-  readonly #streams = new Set<ServerResponse>()
-  #server: Server | null = null
+  readonly #streams = new Map<ServerResponse, string>()
+  readonly #instances = new Set<RemoteInstance>()
+  #current: RemoteInstance | null = null
+  #generation = 0
   #cert: SelfSigned | null = null
-  #timer: NodeJS.Timeout | null = null
   #inflight = 0
   #lastAccessMs = 0
   #lastError = ''
@@ -92,10 +109,11 @@ export class RemoteServer {
   get status(): RemoteStatus {
     const now = Date.now()
     const s = loadRemote(this.#deps.db)
+    const running = this.#current?.phase === 'running'
     return {
-      running: !!this.#server,
+      running,
       port: s.port,
-      urls: this.#server ? localIps().map(ip => `https://${ip}:${s.port}/`) : [],
+      urls: running ? localIps().map(ip => `https://${ip}:${s.port}/`) : [],
       fingerprint: this.#cert?.fingerprint ?? '',
       sessions: this.#sessions.list(now)
         .map(x => ({ peer: x.peer, sinceMs: x.createdMs, lastSeenMs: x.lastSeenMs })),
@@ -109,8 +127,8 @@ export class RemoteServer {
   async sync(): Promise<void> {
     const s = loadRemote(this.#deps.db)
     const want = s.enabled && canEnable(s)
-    if (want && !this.#server) await this.start(s.port)
-    else if (!want && this.#server) await this.stop()
+    if (want) await this.start(s.port)
+    else await this.stop() // 启动中或旧实例排空中也必须关闭，不能只看 running。
   }
 
   /**
@@ -119,16 +137,32 @@ export class RemoteServer {
    * 而那个错误会以「远程打不开了」的形式出现在用户面前，跟原因毫无关系。
    */
   async stop(): Promise<void> {
-    for (const r of this.#streams) { try { r.end() } catch { /* 已经断了 */ } }
+    // 同步撤销这一代服务：读体或 scrypt 尚未完成的登录也不能再签发会话。
+    this.#generation++
+    for (const r of this.#streams.keys()) { try { r.end() } catch { /* 已经断了 */ } }
     this.#streams.clear()
-    if (this.#timer) { clearInterval(this.#timer); this.#timer = null }
     /* **关掉远程 = 所有会话立刻作废。** 不清的话重新打开时旧 cookie 还能用，
      * 而用户以为「我关过一次」等于「谁都得重新登」。 */
     this.#sessions.revokeAll()
-    const server = this.#server
-    this.#server = null
-    if (server) await new Promise<void>(done => server.close(() => done()))
+    // 只等待本次关闭时已拥有的实例；随后新启动的资源不由旧 stop 撤销。
+    await Promise.all([...this.#instances].map(instance => this.#closeInstance(instance)))
     this.#emit()
+  }
+
+  #closeInstance(instance: RemoteInstance): Promise<void> {
+    if (instance.stopped) return instance.stopped
+    instance.phase = 'stopping'
+    if (instance.timer) { clearInterval(instance.timer); instance.timer = null }
+    if (this.#current === instance) this.#current = null
+    // 尚未调用 listen 的启动直接撤销，不等它所等待的旧实例，更不会反向等 started。
+    if (instance.listenPhase === 'waiting') instance.settleReady()
+    const close = (): Promise<void> => new Promise(done => instance.server.close(() => done()))
+    // 已绑定的实例立即关闭；尚未绑定的等待 listen/error 结算，再关闭实际 socket。
+    // ready 只表示底层监听结算，不等待 started，避免启动撤销互相等待。
+    instance.stopped = (instance.server.listening ? close() : instance.ready.then(() => {
+      if (instance.server.listening) return close()
+    })).finally(() => { this.#instances.delete(instance) })
+    return instance.stopped
   }
 
   /**
@@ -145,49 +179,88 @@ export class RemoteServer {
 
   /** 变更广播：推给所有 SSE 订阅者。 */
   broadcast(revision: number): void {
-    for (const r of this.#streams) {
-      try { r.write(`data: ${JSON.stringify({ revision })}\n\n`) } catch { /* 断了下轮清 */ }
-    }
+    this.#writeStreams(`data: ${JSON.stringify({ revision })}\n\n`)
   }
 
   /** 起服务。**测试直接调它**，所以不是私有的。 */
   async start(port: number): Promise<void> {
+    if (this.#current) { await this.#current.started; return }
+    // 只等待仍可能绑定同端口的已撤销实例。已 close 的监听即使仍排空旧请求，也已释放端口。
+    // 端口 0 由系统分别分配，不存在固定端口交接；等待只指向旧 stopped，不能反向等 started。
+    const releasing = [...this.#instances].filter(old => port !== 0 && old.port === port
+      && old.phase === 'stopping' && (old.listenPhase === 'pending' || old.server.listening)).map(old => old.stopped!)
     const ips = localIps()
     this.#cert = this.#loadOrMakeCert(ips)
     this.#lastError = ''
 
+    const generation = ++this.#generation
     const server = createServer({ key: this.#cert.key, cert: this.#cert.cert },
-      (req, res) => { void this.#handle(req, res) })
-
-    server.on('error', (e: Error) => {
+      (req, res) => { void this.#handle(req, res, generation) })
+    let resolveReady!: () => void
+    const ready = new Promise<void>(done => { resolveReady = done })
+    const settleReady = (): void => { instance.listenPhase = 'settled'; resolveReady() }
+    const instance: RemoteInstance = { server, generation, phase: 'starting', port,
+      listenPhase: 'waiting', ready, settleReady,
+      started: ready, stopped: null, timer: null }
+    this.#instances.add(instance)
+    this.#current = instance
+    instance.started = this.#finishStart(instance)
+    server.once('listening', settleReady)
+    server.once('close', settleReady)
+    const onError = (e: Error): void => {
+      settleReady()
+      if (this.#current !== instance || instance.phase === 'stopping') return
       /* 端口被占是最常见的一种。**要说出来**——
        * 静默失败的话设置页显示「已开启」而实际没在听。 */
       this.#lastError = e.message
-      this.#server = null
-      this.#emit()
-    })
+      void this.stop()
+    }
+    server.on('error', onError)
 
-    await new Promise<void>((done) => {
-      let settled = false
-      const once = (): void => { if (!settled) { settled = true; done() } }
+    if (releasing.length) await Promise.all(releasing)
+    if (this.#current !== instance || instance.phase !== 'starting' || generation !== this.#generation) {
+      settleReady()
+      await instance.started
+      return
+    }
+    try {
       /* **显式 IPv4。** 省掉 host 参数时 Node 监听 `::` 双栈：
        * ① 有全局 IPv6 地址的机器上端口会直通公网（IPv6 无 NAT）；
        * ② IPv4 客户端的 remoteAddress 变成 `::ffff:…`，白名单不归一就把所有人拒掉。
        * 写死 IPv4 一并解决两件事。 */
-      server.listen(port, '0.0.0.0', once)
-      server.once('error', once)
-    })
-    if (server.listening) {
-      this.#server = server
-      this.#timer = setInterval(() => this.#heartbeat(), HEARTBEAT_MS)
-      this.#timer.unref?.()
+      instance.listenPhase = 'pending'
+      server.listen(port, this.#deps.listenHost ?? '0.0.0.0')
+    } catch (e) {
+      onError(e as Error)
+      await instance.started
+      throw e
     }
+    await instance.started
+  }
+
+  async #finishStart(instance: RemoteInstance): Promise<void> {
+    await instance.ready
+    if (this.#current !== instance || instance.phase !== 'starting'
+      || instance.generation !== this.#generation || !instance.server.listening) {
+      await this.#closeInstance(instance)
+      return
+    }
+    instance.phase = 'running'
+    instance.timer = setInterval(() => {
+      if (this.#isActive(instance.generation)) this.#heartbeat()
+    }, HEARTBEAT_MS)
+    instance.timer.unref?.()
     this.#emit()
+  }
+
+  #isActive(generation: number): boolean {
+    return generation === this.#generation && this.#current?.generation === generation
+      && this.#current.phase === 'running'
   }
 
   /** 实际监听的端口。测试用 0 让系统分配，要问回来。 */
   get actualPort(): number {
-    const a = this.#server?.address()
+    const a = this.#current?.server.address()
     return a && typeof a === 'object' ? a.port : 0
   }
 
@@ -198,8 +271,22 @@ export class RemoteServer {
   get certPem(): string { return this.#cert?.cert ?? '' }
 
   #heartbeat(): void {
-    for (const r of this.#streams) {
-      try { r.write(': ping\n\n') } catch { this.#streams.delete(r) }
+    this.#writeStreams(': ping\n\n')
+  }
+
+  #pruneStreams(now: number): void {
+    for (const [res, id] of this.#streams) {
+      if (!this.#sessions.get(id, now)) {
+        this.#streams.delete(res)
+        res.end()
+      }
+    }
+  }
+
+  #writeStreams(data: string): void {
+    this.#pruneStreams(Date.now())
+    for (const res of this.#streams.keys()) {
+      try { res.write(data) } catch { this.#streams.delete(res); res.destroy() }
     }
   }
 
@@ -214,7 +301,7 @@ export class RemoteServer {
     if (certUsable(cur, ips, Date.now())) return cur as SelfSigned
 
     /* 重新生成意味着**浏览器会重新报一次警**。这是预期行为：
-     * 证书变了本来就该报警，那是唯一起作用的 MITM 信号。
+     * 证书变了本来就该报警；客户端还需要重新核对身份。
      * 触发它的只有换网段（IP 变了）和到期，两者都不常见。 */
     const made = makeSelfSigned(ips, Date.now())
     try {
@@ -224,17 +311,18 @@ export class RemoteServer {
     return made
   }
 
-  async #handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  async #handle(req: IncomingMessage, res: ServerResponse, generation: number): Promise<void> {
     try {
+      if (!this.#isActive(generation)) { deny(res, 503, 'remote stopped'); return }
       /* ── 第一道：来源必须是私网 ────────────────────────────
        * 挡的是公网直连（本来 NAT 也挡着）。**挡不住共享 Wi-Fi 上的人**——
        * 那一层靠口令 ＋ HTTPS ＋ 状态可见，见 §10.5.1。 */
       const peer = normalizeIp(req.socket.remoteAddress ?? undefined)
       if (!isPrivatePeer(peer)) { deny(res, 403, 'not a private peer'); return }
 
-      /* ── 第二道：Host 必须是 IP 字面量 ──────────────────────
-       * 防 DNS rebinding。强制 HTTPS 之后这一条已是冗余
-       * （rebinding 死在 TLS 握手上），留着是万一将来开 HTTP 模式。 */
+      /* ── 第二道：Host 必须是私网 IP 或精确 localhost ───────
+       * 防 DNS rebinding；证书身份校验也提供保护，但不能假定
+       * 所有客户端都正确验证证书，因此保留独立的 Host 检查。 */
       if (!hostAllowed(req.headers.host)) { deny(res, 421, 'bad host'); return }
       if (!originAllowed(req.headers.origin, req.headers.host)) { deny(res, 403, 'bad origin'); return }
 
@@ -242,7 +330,7 @@ export class RemoteServer {
       this.#inflight++
       try {
         this.#lastAccessMs = Date.now()
-        await this.#route(req, res, peer)
+        await this.#route(req, res, peer, generation)
       } finally { this.#inflight-- }
     } catch (e) {
       /* **内部细节绝不出门**：栈、路径、SQL 一律不回。 */
@@ -251,14 +339,19 @@ export class RemoteServer {
     }
   }
 
-  async #route(req: IncomingMessage, res: ServerResponse, peer: string): Promise<void> {
+  async #route(req: IncomingMessage, res: ServerResponse, peer: string, generation: number): Promise<void> {
     const url = new URL(req.url ?? '/', 'https://x')
     const path = url.pathname
     const session = this.#sessions.touch(cookieOf(req, COOKIE), Date.now())
 
-    if (path === '/api/login' && req.method === 'POST') { await this.#login(req, res, peer); return }
+    if (path === '/api/login' && req.method === 'POST') { await this.#login(req, res, peer, generation); return }
     if (path === '/api/logout' && req.method === 'POST') {
-      if (session) this.#sessions.revoke(session.id)
+      if (session) {
+        this.#sessions.revoke(session.id)
+        for (const [stream, id] of this.#streams) {
+          if (id === session.id) { this.#streams.delete(stream); stream.end() }
+        }
+      }
       res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`)
       json(res, 200, { ok: true })
       return
@@ -277,7 +370,7 @@ export class RemoteServer {
     this.#static(res, path)
   }
 
-  async #login(req: IncomingMessage, res: ServerResponse, peer: string): Promise<void> {
+  async #login(req: IncomingMessage, res: ServerResponse, peer: string, generation: number): Promise<void> {
     const now = Date.now()
     const wait = this.#backoff.waitMs(peer, now)
     if (wait > 0) {
@@ -289,12 +382,14 @@ export class RemoteServer {
     }
 
     const body = await readBody(req)
+    if (!this.#isActive(generation)) { deny(res, 503, 'remote stopped'); return }
     if (body === null) { deny(res, 413, 'body too large'); return }
     let pw = ''
     try { pw = String((JSON.parse(body) as { password?: unknown }).password ?? '') } catch { /* 空口令必失败 */ }
 
     const s = loadRemote(this.#deps.db)
     const ok = !!s.passwordHash && await verifyPassword(pw, s.passwordHash)
+    if (!this.#isActive(generation)) { deny(res, 503, 'remote stopped'); return }
     if (!ok) {
       this.#backoff.fail(peer, now)
       this.#emit()
@@ -393,6 +488,8 @@ export class RemoteServer {
     /* SSE 复用同一个 session cookie。理由是事实不是偏好：
      * **`EventSource` 根本不能设请求头**，cookie 是唯一选项。 */
     if (!session) { deny(res, 401, 'unauthorized'); return }
+    // 第九个会话可能刚挤出旧会话；先释放失效流，不必等下一次心跳或广播。
+    this.#pruneStreams(Date.now())
     if (this.#streams.size >= MAX_STREAMS) { deny(res, 503, 'too many streams'); return }
 
     res.writeHead(200, {
@@ -402,7 +499,7 @@ export class RemoteServer {
       'X-Accel-Buffering': 'no',
     })
     res.write(': open\n\n')
-    this.#streams.add(res)
+    this.#streams.set(res, session.id)
     const drop = (): void => { this.#streams.delete(res) }
     req.on('close', drop)
     res.on('close', drop)

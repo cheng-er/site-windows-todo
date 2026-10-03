@@ -38,6 +38,16 @@ export async function checkSession(): Promise<boolean> {
 
 export interface LoginResult { ok: boolean; message: string }
 
+/** 入口守卫与关闭边界返回纯文本；在 JSON 解码前给出能指导用户恢复的提示。 */
+async function entryRejection(res: Response): Promise<string | null> {
+  if (res.status !== 403 && res.status !== 421 && res.status !== 503) return null
+  const reason = (await res.clone().text()).trim()
+  if (res.status === 503) return reason === 'remote stopped' ? '远程访问已关闭或正在重启，请稍后重试' : null
+  if (res.status === 403 && reason === 'bad origin') return '请求来源被拒绝，请从设置页提供的 HTTPS 地址打开'
+  if (res.status === 421 && reason === 'bad host') return '访问地址被拒绝，请使用设置页提供的局域网地址'
+  return '没有权限'
+}
+
 export async function login(password: string): Promise<LoginResult> {
   try {
     const r = await fetch('/api/login', {
@@ -46,6 +56,8 @@ export async function login(password: string): Promise<LoginResult> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password }),
     })
+    const rejected = await entryRejection(r)
+    if (rejected) return { ok: false, message: rejected }
     const v = await r.json() as { ok?: boolean; csrf?: string; error?: string }
     if (r.ok && v.ok && v.csrf) { csrf = v.csrf; return { ok: true, message: '' } }
     /* 429 是退避。**要把等待时间说出来**——
@@ -84,7 +96,8 @@ export function createHttpTransport(): Transport {
       }
 
       if (res.status === 401) throw new ClientError('FORBIDDEN', '会话已过期，请重新登录')
-      if (res.status === 403) throw new ClientError('FORBIDDEN', '没有权限')
+      const rejected = await entryRejection(res)
+      if (rejected) throw new ClientError(res.status === 503 ? 'INTERNAL' : 'FORBIDDEN', rejected)
 
       const v = await res.json() as { ok?: boolean; value?: unknown; code?: string; message?: string }
       if (v.ok) return v.value

@@ -103,11 +103,17 @@ export class SessionStore {
 
   /** 取会话并续期。过期的当作不存在。 */
   touch(id: string | undefined, nowMs: number): Session | null {
+    const s = this.get(id, nowMs)
+    if (s) s.lastSeenMs = nowMs
+    return s
+  }
+
+  /** 检查会话但不续期；SSE 广播与心跳不能延长登录。 */
+  get(id: string | undefined, nowMs: number): Session | null {
     if (!id) return null
     const s = this.#map.get(id)
     if (!s) return null
     if (nowMs - s.lastSeenMs > TTL_MS) { this.#map.delete(id); return null }
-    s.lastSeenMs = nowMs
     return s
   }
 
