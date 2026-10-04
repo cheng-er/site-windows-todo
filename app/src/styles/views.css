@@ -216,11 +216,15 @@
 .ai-pick-block svg.i { margin-left: auto; flex: none; }
 .ai-pick-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-fld-note { display: block; margin-top: 3px; font-size: 11px; color: var(--ink3); line-height: 1.4; }
+/* r2-6：「格式」分段默认铺满 1fr 列，灰底拉太宽——收窄到按钮自己的宽度 */
+.ai-fld > .segment { justify-self: start; }
 .ai-raw { display: block; margin-top: 1px; font-size: 11px; color: var(--ink3); }
 /* 顶部说明拆两段 + pretty 折行：1440 / 1024 下都不许孤字 */
 .ai-note p { margin: 0; text-wrap: pretty; }
 /* m-6：第一段用 balance，1440 宽时不会把「规则」两个字单独剩一行 */
 .ai-note p:first-child { text-wrap: balance; }
+/* r2-7：balance 会把「回答问题」四个字拆成两行——四个字包起来不许折 */
+.ai-note .nb { text-wrap: nowrap; }
 .ai-note p + p { margin-top: 6px; }
 
 /* v4-opt ②：开关，保留产品 .knob 标记、悬停/按下/禁用态。 */

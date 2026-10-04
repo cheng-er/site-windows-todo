@@ -22,6 +22,7 @@ import { RpcError, type RpcErrorCode } from './errors.ts'
 import { buildExport, type ExportFormat } from './service/export-file.ts'
 import { AI_METHODS, type AiFacade } from './rpc-ai-settings.ts'
 import { CAPTURE_AI_METHODS } from './rpc-capture-ai.ts'
+import { ASSIST_METHODS } from './rpc-assist.ts'
 import { todayKey } from './domain/date.ts'
 import { normalizeReminderInstant } from './domain/date.ts'
 import { TemplateService, type TemplateRow } from './service/templates.ts'
@@ -843,6 +844,12 @@ export const METHODS: Record<string, MethodDef> = {
    * 三条全是 local-only（key 是本机凭据）。方法体在 rpc-ai-settings.ts，
    * 这里只展开，方便 B 线合并不撞车。 */
   ...AI_METHODS,
+
+  /* ── 页边 AI 助手（P2 线 D1）────────────────────────────────
+   * 两条都是 local-only + read、不带 AI 标记：
+   * 它们是「界面替 AI 要建议」，不是「AI 能调用的方法」。
+   * 方法体在 rpc-assist.ts，这里只展开（同 AI_METHODS 的放法）。 */
+  ...ASSIST_METHODS,
 
   'ai.undo': {
     permission: 'local-only',

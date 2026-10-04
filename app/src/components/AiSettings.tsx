@@ -113,6 +113,10 @@ export function AiSection({ client }: { client: AppClient | null }) {
   /* view 的 ref 镜像：探测循环是 async，读最新视图不能只靠闭包里的 state */
   const viewRef = useRef<AiSettingsView | null>(null)
   useEffect(() => { viewRef.current = view }, [view])
+  /* r2-5：确认删除/清 key 后，触发按钮随行/随表单消失，焦点会掉回 body。
+   * 落点选这一组里最稳的控件：删除回「添加一家」，清 key 回「保存」。 */
+  const addAnchorRef = useRef<HTMLButtonElement>(null)
+  const saveBtnRef = useRef<HTMLButtonElement>(null)
 
   /* 添加表单 */
   const [addPreset, setAddPreset] = useState<string>(PRESETS[0]!.id)
@@ -188,7 +192,10 @@ export function AiSection({ client }: { client: AppClient | null }) {
       confirmText: '删除',
       run: () => {
         if (editing === p.id) setEditing(null)
-        void configure({ removeProvider: p.id })
+        void configure({ removeProvider: p.id }).then(ok => {
+          /* 被删的行没了——焦点回「添加一家」（r2-5） */
+          if (ok) requestAnimationFrame(() => addAnchorRef.current?.focus())
+        })
       },
     })
   }
@@ -271,10 +278,14 @@ export function AiSection({ client }: { client: AppClient | null }) {
     if (visionOnly && list.length === 0 && !route) {
       return <span className="set-value set-muted">没有能看图的模型</span>
     }
-    /* m-4：「没测过」和「测过不能看图」是两回事，分开写 */
+    /* m-4：「没测过」和「测过不能看图」是两回事，分开写；
+     * r2-2：测过但失败是第三回事，标「上次测试没通过」，不装没测过 */
     const missingLabel = (r: ModelRef): string => {
       const cap = view?.providers.find(p => p.id === r.providerId)?.capabilities[r.model]
-      return `${providerName(r.providerId)} · ${r.model}（已选，${visionOnly && cap?.ok ? '但探测说不能看图' : '还没测试'}）`
+      const why = !visionOnly || !cap ? '还没测试'
+        : !cap.ok ? '上次测试没通过'
+        : '但探测说不能看图'
+      return `${providerName(r.providerId)} · ${r.model}（已选，${why}）`
     }
     const opts = [
       { key: '', label: '（不选）' },
@@ -290,7 +301,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
   }
 
   const presetPick = (
-    <Pick selKey={addPreset} placeholder="选预设" width={320} block
+    <Pick selKey={addPreset} placeholder="选预设" width={320} block ariaLabel="预设"
       options={[...PRESETS.map(p => ({ key: p.id, label: p.name })), { key: 'custom', label: '自定义' }]}
       onPick={pickPreset} />
   )
@@ -299,7 +310,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
     <section className="set-group" id="set-ai">
       <h2>AI</h2>
       <div className="set-callout ai-note">
-        <p>AI 用来识别随手记、排今天先做什么、体检四象限、回答问题。不填 key 就完全不外发，这些功能退回规则版。</p>
+        <p>AI 用来识别随手记、排今天先做什么、体检四象限、<span className="nb">回答问题</span>。不填 key 就完全不外发，这些功能退回规则版。</p>
         <p>key 加密存在这台电脑上，不同步。AI 能改什么：只出草稿和建议，写库一律要你点确认，AI 引起的改动可以按一次整批撤回。<b>这一条固定，不能改。</b></p>
       </div>
       <div className="set-card">
@@ -394,13 +405,18 @@ export function AiSection({ client }: { client: AppClient | null }) {
                           : view.encryptionAvailable === false ? '看上面的黄字提示' : '填了才加密存下'} />
                     </label>
                     <div className="ai-form-actions">
-                      <button className="btn" disabled={!editName.trim()} onClick={() => submitEdit(p)}>保存</button>
+                      {/* r2-1：这家正在探测时表单只读——保存会把测试中的旧模型名单写回去 */}
+                      <button className="btn" ref={saveBtnRef} disabled={!editName.trim() || probing?.id === p.id}
+                        onClick={() => submitEdit(p)}>保存</button>
                       {p.hasKey && (
-                        <button className="btn" onClick={() => setConfirming({
+                        <button className="btn" disabled={probing?.id === p.id} onClick={() => setConfirming({
                           title: `清掉「${p.name}」的 key？`,
                           body: '清掉后这家不能再用，重新填一个才能恢复。',
                           confirmText: '清掉 key',
-                          run: () => void configure({ setKey: { id: p.id, value: '' } }),
+                          run: () => void configure({ setKey: { id: p.id, value: '' } }).then(ok => {
+                            /* 按钮随 hasKey 消失——焦点回「保存」（r2-5） */
+                            if (ok) requestAnimationFrame(() => saveBtnRef.current?.focus())
+                          }),
                         })}>清掉 key</button>
                       )}
                       <button className="btn" onClick={() => setEditing(null)}>取消</button>
@@ -417,7 +433,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
 
             {/* ── 添加一家 ── */}
             <Row label="添加一家" hint="预设或自定义；key 是密码框，加密存在本机">
-              <button className="btn" onClick={openAdd}>{adding ? '收起来' : '添加一家'}</button>
+              <button className="btn" ref={addAnchorRef} onClick={openAdd}>{adding ? '收起来' : '添加一家'}</button>
             </Row>
             {adding && (
               <div className="set-edit ai-form">

@@ -8,6 +8,7 @@
 
 import { act, fireEvent, render, within } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { declared, injectAppCss } from './css-cascade'
 import { SettingsView } from '../src/components/SettingsView'
 import { PRESETS } from '@core/ai/presets.ts'
 import { humanizeProbeError, splitModels } from '../src/lib/ai-fail'
@@ -544,6 +545,144 @@ describe('失败文案映射（humanizeProbeError）', () => {
     expect(h('已取消')).toEqual({ text: '测试失败', raw: '已取消' })
     expect(h(undefined)).toEqual({ text: '测试失败', raw: null })
     expect(h('')).toEqual({ text: '测试失败', raw: null })
+  })
+})
+
+/* ── 复核 r2（P2 线 D1 顺手修的线 A 遗留）───────────────────── */
+describe('复核 r2', () => {
+  /* r2-1：这家正在测试时，编辑表单里的「保存」「清掉 key」禁用——
+   * 不然测试中途改模型名/清 key，回来的结论和表单对不上 */
+  test('r2-1：探测进行中，编辑表单的「保存」「清掉 key」禁用', async () => {
+    withProvider()
+    const d1 = deferred<void>()
+    probeQueue = [{ cap: CAP(), wait: d1.p }]
+    await mount()
+    await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: '编辑' })) })
+    const save = within(section()).getByRole('button', { name: '保存' })
+    const clear = within(section()).getByRole('button', { name: '清掉 key' })
+    expect(save).toBeEnabled()
+    expect(clear).toBeEnabled()
+    fireEvent.click(within(section()).getByRole('button', { name: '测试一下' }))
+    await act(async () => {})
+    expect(within(section()).getByRole('button', { name: '保存' })).toBeDisabled()
+    expect(within(section()).getByRole('button', { name: '清掉 key' })).toBeDisabled()
+    await act(async () => { d1.res(); await d1.p })
+    await act(async () => {})
+    expect(within(section()).getByRole('button', { name: '保存' })).toBeEnabled()
+  })
+
+  /* r2-2：测过但失败 ≠ 没测过——标「上次测试没通过」，不标「还没测试」 */
+  test('r2-2：已选模型上次测试失败 → 「上次测试没通过」', async () => {
+    withProvider()
+    view.providers[0]!.capabilities = {
+      'deepseek-flash': CAP({ ok: false, latencyMs: null, error: 'HTTP 500：internal error' }),
+    }
+    view.routes.vision = { providerId: 'deepseek', model: 'deepseek-flash' }
+    await mount()
+    await act(async () => {
+      fireEvent.click(within(section()).getByRole('button', { name: '看图的用途模型' }))
+    })
+    const items = [...document.querySelectorAll('.popover .picker-list button')].map(b => b.textContent)
+    expect(items[1]).toBe('DeepSeek · deepseek-flash（已选，上次测试没通过）✓')
+  })
+
+  /* r2-3 · I-1 补锁：取消后紧跟新一轮——旧结果不清新忙碌、也不写行 */
+  test('r2-3a：取消后立刻新测试，旧结果回来不清掉新的忙碌', async () => {
+    withProvider()
+    view.providers[0]!.models = ['m1']
+    const d1 = deferred<void>()
+    probeQueue = [{ cap: CAP({ vision: true }), wait: d1.p }]
+    await mount()
+    fireEvent.click(within(section()).getByRole('button', { name: '测试一下' }))
+    await act(async () => {})
+    await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: '取消' })) })
+    const d2 = deferred<void>()
+    probeQueue = [{ cap: CAP({ vision: false }), wait: d2.p }]
+    fireEvent.click(within(section()).getByRole('button', { name: '测试一下' }))
+    await act(async () => {})
+    expect(section().textContent).toContain('正在测试 1/1')
+    /* 旧探测这时候才回来：结果丢弃（vision:true 的结论没写上），新一轮照常忙碌 */
+    await act(async () => { d1.res(); await d1.p })
+    await act(async () => {})
+    const mrow = [...section().querySelectorAll('.ai-model')].find(r => r.textContent!.includes('m1'))!
+    expect(mrow.textContent).toContain('正在测试')
+    expect(mrow.textContent).not.toContain('正常')
+    /* 新一轮回来：正常写完、正常收工 */
+    await act(async () => { d2.res(); await d2.p })
+    await act(async () => {})
+    expect(section().textContent).not.toContain('正在测试')
+    expect(section().textContent).toContain('不能看图')
+    expect(calls.filter(c => c.method === 'ai.probe')).toHaveLength(2)
+  })
+
+  /* r2-3 · I-1 补锁：新的先回、旧的后回——旧结果不许盖掉新结论 */
+  test('r2-3b：新结果先写完，迟到的旧结果不盖行', async () => {
+    withProvider()
+    view.providers[0]!.models = ['m1']
+    const d1 = deferred<void>()
+    probeQueue = [{ cap: CAP({ vision: true }), wait: d1.p }]
+    await mount()
+    fireEvent.click(within(section()).getByRole('button', { name: '测试一下' }))
+    await act(async () => {})
+    await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: '取消' })) })
+    probeQueue = [{ cap: CAP({ vision: false }) }]
+    await act(async () => {
+      fireEvent.click(within(section()).getByRole('button', { name: '测试一下' }))
+    })
+    expect(section().textContent).toContain('不能看图')
+    /* 旧探测迟到：行上的新结论不动，也没有残留忙碌 */
+    await act(async () => { d1.res(); await d1.p })
+    await act(async () => {})
+    expect(section().textContent).toContain('不能看图')
+    expect(section().textContent).not.toContain('正在测试')
+  })
+
+  /* r2-4：预设选择器得有名字 */
+  test('r2-4：「预设」按钮有 aria-label', async () => {
+    await mount()
+    await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: '添加一家' })) })
+    const btn = within(section()).getAllByRole('button').find(b => b.classList.contains('ai-pick'))!
+    expect(btn).toHaveAttribute('aria-label', '预设')
+  })
+
+  /* r2-5：确认删除后焦点回「添加一家」，不掉回 body */
+  test('r2-5：删掉服务商后，焦点落回「添加一家」按钮', async () => {
+    withProvider()
+    view.providers.push({
+      id: 'other', presetId: null, name: '别家', format: 'openai', baseUrl: 'x',
+      models: ['n1'], hasKey: false, keyTail: null, keyUndecryptable: false, capabilities: {},
+    })
+    await mount()
+    const addBtn = within(section()).getByRole('button', { name: '添加一家' })
+    const row = [...section().querySelectorAll('.ai-prov')].find(r => r.textContent!.includes('DeepSeek'))! as HTMLElement
+    await act(async () => { fireEvent.click(within(row).getByRole('button', { name: '删除' })) })
+    await act(async () => {
+      fireEvent.click(within(document.querySelector('.dlg.confirm') as HTMLElement)
+        .getByRole('button', { name: '删除' }))
+    })
+    await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+    expect(section().textContent).not.toContain('DeepSeek')
+    expect(document.activeElement).toBe(addBtn)
+  })
+
+  /* r2-6/7：样式断言走注入真样式表后的层叠求值（jsdom 不算样式） */
+  test('r2-6：「格式」分段收窄到按钮宽度；r2-7：「回答问题」不折行', async () => {
+    const remove = injectAppCss()
+    try {
+      withProvider()
+      await mount()
+      /* r2-7：说明里「回答问题」四个字包在 .nb 里，text-wrap: nowrap */
+      const nb = section().querySelector('.ai-note .nb')
+      expect(nb?.textContent).toBe('回答问题')
+      expect(declared(nb!, 'text-wrap')).toBe('nowrap')
+      /* r2-6：编辑表单里的 .segment 不铺满整列 */
+      const row = [...section().querySelectorAll('.ai-prov')].find(r => r.textContent!.includes('DeepSeek'))! as HTMLElement
+      await act(async () => { fireEvent.click(within(row).getByRole('button', { name: '编辑' })) })
+      const seg = section().querySelector('.ai-fld > .segment')!
+      expect(declared(seg, 'justify-self')).toBe('start')
+    } finally {
+      remove()
+    }
   })
 })
 
