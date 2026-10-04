@@ -348,7 +348,8 @@ ul { list-style: none; }
  * Toast（失败提示）
  * ============================================================ */
 .toast {
-  min-height: 36px; display: flex; align-items: center; gap: 8px; padding: 7px 14px 7px 12px; border-radius: var(--r-md);
+  /* flex-wrap：AI 写的 toast 副文案「按 AI 建议」占满第二行（P2 线 D1，子样式在 v3.css） */
+  min-height: 36px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 7px 14px 7px 12px; border-radius: var(--r-md);
   background: var(--raise); border: 1px solid var(--fline); box-shadow: var(--pop); font-size: 13px; color: var(--ink); max-width: 480px;
   animation: toast-in var(--t-base);
 }
