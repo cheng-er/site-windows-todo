@@ -17,6 +17,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createClient, ClientError } from '@core/client.ts'
 import { typesForSide } from '@core/domain/item-types.ts'
+import type { AiSettingsView } from '@core/service/ai-gateway.ts'
+import { captureAiAvailable, useCaptureAi } from './ai'
 import { createIpcTransport, hasBridge, onCaptureShow, reportCaptureHeight } from '../lib/ipc-transport'
 import logoUrl from '../assets/eclipse-ring-32.svg'
 import { applyTheme, resolveTheme, useSystemDark, type ThemePref } from '../lib/theme'
@@ -32,7 +34,7 @@ import { Icon } from '../components/icons'
 import { ISSUE_CATEGORIES, TYPE_LABEL, type CanonicalType, type ItemDomain } from '../types'
 import {
   EMPTY_STATE, TYPE_ORDER, draftKey, editRow, newBatchId, initialSide, recognize, restoreState, retype, serializeState,
-  toDraftInput, stateForSide, type CaptureState, type DefaultSide, type DraftRow, type RowEdit, type RowField, type Side,
+  toDraftInput, stateForSide, mergeDraftRows, uniqueReasons, type CaptureState, type DefaultSide, type DraftRow, type RowEdit, type RowField, type Side,
 } from './logic'
 
 /** 窗口四周的透明出血——与 main capture-service 的 CAPTURE_BLEED、capture.css 的 body margin 同步改 */
@@ -58,6 +60,18 @@ export default function CaptureApp() {
   const [done, setDone] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [focusSeq, setFocusSeq] = useState(0)
+  const [aiAvailable, setAiAvailable] = useState(false)
+  const [composing, setComposing] = useState(false)
+  const [discarded, setDiscarded] = useState(false)
+  const ai = useCaptureAi(ready, aiAvailable, s, setS, composing)
+  const [undoOp, setUndoOp] = useState<string | null>(null)
+  const [undoMessage, setUndoMessage] = useState<string | null>(null)
+  const [undoBusy, setUndoBusy] = useState(false)
+  const doneTimer = useRef<number | null>(null)
+  const undoHover = useRef(false)
+  const undoFocus = useRef(false)
+  const donePhase = useRef<'saved' | 'undoing' | 'result'>('saved')
+  const confirmation = useRef<{ batchId: string; opId: string } | null>(null)
 
   const rootRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -72,10 +86,12 @@ export default function CaptureApp() {
 
   /** 读主窗口偏好 + 随手记设置：定主题，没手动选过边时按「默认记到」重算。 */
   const refreshContext = useCallback(async (): Promise<void> => {
-    const [snap, settings] = await Promise.all([
+    const [snap, settings, aiSettings] = await Promise.all([
       loadUiPrefs(),
       client?.request<{ defaultSide?: DefaultSide }>('capture.settings').catch(() => null) ?? null,
+      client?.request<AiSettingsView>('ai.settings').catch(() => null) ?? null,
     ])
+    setAiAvailable(captureAiAvailable(aiSettings))
     if (snap.prefs.theme) setThemePref(snap.prefs.theme)
     const side = initialSide(settings?.defaultSide ?? 'follow', snap.prefs.domain)
     setS(cur => (cur.sideManual || cur.side === side ? cur : stateForSide(cur, side)))
@@ -161,7 +177,11 @@ export default function CaptureApp() {
     void client?.request('capture.hide').catch(() => { /* main 收不了也无害：失焦还会收 */ })
   }, [client, persistNow])
 
-  const setType = (type: CanonicalType): void => setS(cur => typesForSide(cur.side).includes(type) ? { ...cur, type, typeManual: true } : cur)
+  const setType = (type: CanonicalType): void => setS(cur => {
+    if (!typesForSide(cur.side).includes(type)) return cur
+    const next = { ...cur, type, typeManual: true, rows: cur.rows.map(r => retype(r, type, Date.now(), cur.side)) }
+    return { ...next, rowsFor: cur.rowsFor === draftKey(cur) ? draftKey(next) : cur.rowsFor }
+  })
   const setSide = (side: ItemDomain): void => {
     setEditing(null)
     setS(cur => stateForSide({ ...cur, sideManual: true }, side))
@@ -177,7 +197,7 @@ export default function CaptureApp() {
     setError(null)
     setEditing(null)
     setExpanded(null)
-    setS({ ...cur, phase: 'draft', rows, rowsFor: key, batchId: reuse && cur.batchId ? cur.batchId : newBatchId() })
+    setS({ ...cur, ...(!reuse ? { ai: undefined } : {}), phase: 'draft', rows, rowsFor: key, batchId: reuse && cur.batchId ? cur.batchId : newBatchId() })
   }
 
   /** 返回修改：回到输入框，草稿不丢（再按 Enter 时原话没变就原样拿回来） */
@@ -189,22 +209,40 @@ export default function CaptureApp() {
     setFocusSeq(n => n + 1)
   }
 
-  const chosen = s.phase === 'draft' ? (s.rows.length === 1 ? s.rows : s.rows.filter(r => r.checked)) : []
+  const chosen = s.phase === 'draft' ? s.rows.filter(r => r.checked) : []
+
+  const pauseDone = (): void => {
+    if (doneTimer.current !== null) window.clearTimeout(doneTimer.current)
+    doneTimer.current = null
+  }
+  const holdDone = (ms: number): void => {
+    pauseDone()
+    doneTimer.current = window.setTimeout(() => {
+      doneTimer.current = null; setDone(null); setUndoOp(null)
+      void client?.request('capture.hide').catch(() => {})
+      void refreshContext()
+    }, ms)
+  }
+  const resumeUndo = (): void => { if (donePhase.current === 'saved' && !undoHover.current && !undoFocus.current) holdDone(4000) }
 
   const save = async (): Promise<void> => {
-    if (busy || done !== null || !client) return
+    if (busy || savingRef.current || done !== null || !client) return
     const cur = stateRef.current
-    const list = cur.rows.length === 1 ? cur.rows : cur.rows.filter(r => r.checked)
+    const list = cur.rows.filter(r => r.checked)
     if (list.length === 0) return
     setBusy(true)
     setError(null)
     /* 保存期间不存暂存（挂着的防抖一并作废）：暂存归保存事务清 */
     if (saveTimer.current !== null) { window.clearTimeout(saveTimer.current); saveTimer.current = null }
     savingRef.current = true
+    ai.cancel()
+    if (cur.ai && confirmation.current?.batchId !== cur.batchId) confirmation.current = { batchId: cur.batchId, opId: crypto.randomUUID() }
+    const envelope = cur.ai ? { opId: confirmation.current!.opId, provider: cur.ai.provider, model: cur.ai.model } : null
     try {
       /* 已保存过（同一批第二次）main 什么都不写、回 alreadySaved——一样当成功 */
       await client.mutate('items.createDrafts', {
         drafts: list.map(toDraftInput), ...(cur.batchId ? { batchId: cur.batchId } : {}),
+        ...(envelope ? { __ai: envelope } : {}),
       })
     } catch (e) {
       savingRef.current = false
@@ -225,17 +263,50 @@ export default function CaptureApp() {
     setExpanded(null)
     setS(cleared)
     setDone(list.length)
-    window.setTimeout(() => {
-      setDone(null)
-      void client.request('capture.hide').catch(() => {})
-      void refreshContext()
-    }, DONE_HOLD_MS)
+    setUndoOp(envelope?.opId ?? null)
+    setUndoMessage(null)
+    confirmation.current = null
+    undoHover.current = false; undoFocus.current = false; donePhase.current = 'saved'
+    holdDone(envelope ? 4000 : DONE_HOLD_MS)
   }
 
-  const edit = (i: number, e: RowEdit): void =>
-    setS(cur => ({ ...cur, rows: cur.rows.map((r, k) => (k === i ? editRow(r, e) : r)) }))
-  const changeType = (i: number, t: CanonicalType): void =>
-    setS(cur => ({ ...cur, rows: cur.rows.map((r, k) => (k === i ? retype(r, t, Date.now(), cur.side) : r)) }))
+  const undo = async (): Promise<void> => {
+    if (!client || !undoOp || undoBusy) return
+    donePhase.current = 'undoing'; pauseDone()
+    setUndoBusy(true)
+    try {
+      const result = await client.mutate<{ undone: number; skipped: { itemId: string }[]; alreadyUndone?: boolean }>('ai.undo', { opId: undoOp })
+      const skipped = new Set(result.skipped.map(r => r.itemId)).size
+      setUndoMessage(result.alreadyUndone ? '这次已经撤回了' : `撤回了 ${result.undone} 条${skipped ? `，${skipped} 条已经被改过，没动` : ''}`)
+      if (result.undone > 0 || result.alreadyUndone) setUndoOp(null)
+    } catch (e) { setUndoMessage(`没撤回：${e instanceof ClientError ? e.message : '出错了'}`) }
+    finally { setUndoBusy(false); donePhase.current = 'result'; holdDone(1500) }
+  }
+  useEffect(() => () => { if (doneTimer.current !== null) window.clearTimeout(doneTimer.current) }, [])
+
+  const edit = (i: number, e: RowEdit): void => {
+    ai.markEdited(); setS(cur => ({ ...cur, rows: cur.rows.map((r, k) => (k === i ? editRow(r, e) : r)) }))
+  }
+  const changeType = (i: number, t: CanonicalType): void => {
+    ai.markEdited(); setS(cur => ({ ...cur, rows: cur.rows.map((r, k) => (k === i ? retype(r, t, Date.now(), cur.side) : r)) }))
+  }
+  const merge = (earlier: number, later: number): void => {
+    ai.markEdited(); setEditing(null); setExpanded(null); setS(cur => mergeDraftRows(cur, earlier, later))
+  }
+  const discard = (i: number): void => {
+    if (s.rows.length > 1) { edit(i, { field: 'checked', value: false }); return }
+    ai.cancel(); setEditing(null); setExpanded(null); setError(null); setDiscarded(true)
+    const cleared = { ...stateRef.current, text: '', rows: [], rowsFor: '', batchId: '', phase: 'input' as const, ai: undefined, edited: false }
+    setS(cleared); persistNow(cleared); setFocusSeq(n => n + 1)
+  }
+  const annotations = (i: number) => s.ai && <>
+    <div className="qc-original">原文：{s.rows[i]!.original}</div>
+    {s.ai.duplicates.filter(d => d.draftIndex === i).map((d, n) => <div className="qc-duplicate" key={n}>
+      <Icon name="spark" size="xs" />
+      {d.kind === 'batch' ? <>和「{s.rows[d.earlierIndex]!.title}」可能是一件事 · <button type="button" onClick={() => merge(d.earlierIndex, i)}>合并成一条</button></>
+        : <>可能和已有的「{d.title}」是一件事 · <button type="button" disabled={!s.rows[i]!.checked} onClick={() => discard(i)}>这条不记了</button></>}
+    </div>)}
+  </>
 
   /* ── 键盘：窗口层统一接（Esc 栈在它之前拦下弹层的 Esc） ── */
   const actRef = useRef({ doRecognize, save, hide, setType, backToInput, done })
@@ -297,7 +368,9 @@ export default function CaptureApp() {
       <textarea ref={inputRef} className="qc-in" aria-label="记一件事" placeholder="记一件事…"
         rows={Math.min(6, Math.max(1, s.text.split('\n').length))}
         value={s.text} readOnly={inDraft}
-        onChange={e => { const v = e.target.value; setS(cur => ({ ...cur, text: v })) }} />
+        onCompositionStart={() => { ai.cancel(); setComposing(true) }} onCompositionEnd={() => setComposing(false)}
+        onChange={e => { const v = e.target.value; ai.cancel(); setDiscarded(false); setS(cur => cur.text === v ? cur : ({ ...cur, text: v, ai: undefined, edited: false, rows: [], rowsFor: '', batchId: '' })) }} />
+      {discarded && <div className="qc-discarded" role="status">没记</div>}
 
       {!inDraft && done === null && (
         <>
@@ -324,14 +397,18 @@ export default function CaptureApp() {
       {inDraft && done === null && (
         <div className="draft">
           <div className="draft-h">
-            <Icon name="pencil" size="xs" />
-            <span>{multi ? `识别出 ${s.rows.length} 条` : '识别结果'}</span>
-            <span className="r">{multi ? '默认全部勾选，不要的取消勾选' : '拿不准的标黄，照样能保存'}</span>
+            <Icon name={s.ai ? 'sparkF' : 'pencil'} className={s.ai ? 'spark-filled' : undefined} size="xs" />
+            <span>{multi ? `识别出 ${s.rows.length} 条` : s.ai ? 'AI 识别结果' : '识别结果'}</span>
+            {s.ai && <span className="qc-ai-label">AI 识别</span>}
+            <span className="r" role={ai.status ? 'status' : undefined}>{ai.status || (multi ? '默认全部勾选，不要的取消勾选' : '拿不准的标黄，照样能保存')}</span>
           </div>
 
           {!multi && s.rows[0] && (
+            <>
             <RowFields row={s.rows[0]} side={s.side} index={0} editing={editing} setEditing={setEditing}
               edit={edit} changeType={changeType} />
+            {annotations(0)}
+            </>
           )}
 
           {multi && s.rows.map((r, i) => (
@@ -350,11 +427,13 @@ export default function CaptureApp() {
                   ? <RowFields row={r} side={s.side} index={i} editing={editing} setEditing={setEditing}
                       edit={edit} changeType={changeType} />
                   : <RowChips row={r} />}
+                {annotations(i)}
               </div>
             </div>
           ))}
 
           {error && <div className="qc-err" role="alert">{error}</div>}
+          {s.ai && <div className="qc-ai-source">AI 识别 · {s.ai.provider} · {s.ai.model}</div>}
 
           <div className="qc-foot">
             <span>{multi ? '回车保存勾选的' : '确认无误按回车保存'}</span>
@@ -370,7 +449,10 @@ export default function CaptureApp() {
 
       {done !== null && (
         <div className="qc-done" role="status">
-          <Icon name="check" size="s" /><span>已记下 {done} 条</span>
+          <Icon name="check" size="s" /><span>{undoMessage ?? `已记下 ${done} 条`}</span>
+          {undoOp && <button type="button" className="qc-undo" disabled={undoBusy} onClick={() => void undo()}
+            onMouseEnter={() => { undoHover.current = true; if (donePhase.current === 'saved') pauseDone() }} onMouseLeave={() => { undoHover.current = false; resumeUndo() }}
+            onFocus={() => { undoFocus.current = true; if (donePhase.current === 'saved') pauseDone() }} onBlur={() => { undoFocus.current = false; resumeUndo() }}>撤回</button>}
         </div>
       )}
     </div>
@@ -392,6 +474,7 @@ function RowFields({ row, side, index, editing, setEditing, edit, changeType }: 
   const toggle = (field: RowField) => () => setEditing(open(field) ? null : { row: index, field })
   const close = useCallback(() => setEditing(null), [setEditing])
   const isNote = row.type === 'WORK_NOTE'
+  const dateReasons = uniqueReasons([row.why.plan, row.why.remind, row.why.due])
 
   const typeWhy = row.typeHint ?? (row.typeBy === 'user' ? '你选的' : row.typeBy === 'rule' ? '看内容像问题' : '默认；点一下可改')
   const domainWhy = row.why.domain ?? (row.domainBy === 'side' ? '按你当前所在的一边' : row.domainBy === 'rule' ? '按内容判断' : '')
@@ -407,7 +490,7 @@ function RowFields({ row, side, index, editing, setEditing, edit, changeType }: 
         </span>
       </div>
 
-      <Field testId="row-type" k="类型" text={TYPE_LABEL[row.type]} why={typeWhy} onClick={toggle('type')} open={open('type')} />
+      <Field testId="row-type" k="类型" text={TYPE_LABEL[row.type]} unsure={row.why.type} why={typeWhy} onClick={toggle('type')} open={open('type')} />
       {open('type') && (
         <Editor testId="edit-type" onClose={close}>
           <span className="sg">
@@ -439,7 +522,7 @@ function RowFields({ row, side, index, editing, setEditing, edit, changeType }: 
       {row.domainLocked ? (
         <div className="fg-r" data-testid="row-domain">
           <span className="k">归属</span>
-          <span className="v"><span>{SIDE_TEXT[row.domain]}</span><span className="why">问题一律归工程</span></span>
+          <span className="v"><span className={row.why.domain ? 'uns' : ''}>{SIDE_TEXT[row.domain]}</span><span className={row.why.domain ? 'why a' : 'why'}>{row.why.domain ?? '问题一律归工程'}</span></span>
         </div>
       ) : (
         <>
@@ -476,11 +559,9 @@ function RowFields({ row, side, index, editing, setEditing, edit, changeType }: 
               <button type="button" className="fv when-value" aria-expanded={open('plan')} aria-haspopup="dialog" aria-label={`哪天做：${whenLabel(row.planDate)}，点开修改`} onClick={toggle('plan')}>
                 <span className={row.why.plan ? 'uns' : ''}>{whenLabel(row.planDate)}</span>
                 {row.remindAt && <span className={`date-part${row.why.remind ? ' uns' : ''}`}><Icon name="bell" size="xs" />{reminderClock(row.remindAt)}</span>}
-                {row.dueAt && <span className={`date-part${row.planDate && row.dueAt < row.planDate ? ' red' : ''}`}><Icon name="due" size="xs" />{md(row.dueAt)} 截止</span>}
+                {row.dueAt && <span className={`date-part${row.why.due ? ' uns' : ''}${row.planDate && row.dueAt < row.planDate ? ' red' : ''}`}><Icon name="due" size="xs" />{md(row.dueAt)} 截止</span>}
               </button>
-              {row.why.plan && <span className="why a">{row.why.plan}</span>}
-              {row.why.remind && <span className="why a">{row.why.remind}</span>}
-              {row.why.due && <span className="why a">{row.why.due}</span>}
+              {dateReasons && <span className="why a" title={dateReasons}>{dateReasons}</span>}
               {row.planDate && row.dueAt && row.dueAt < row.planDate && <span className="why r">截止早于哪天做</span>}
             </span>
           </div>
@@ -519,8 +600,8 @@ function Field({ testId, k, text, unsure, why, icon, onClick, open }: {
         <button type="button" className="fv" aria-expanded={open} aria-label={`${k}：${text}，点开修改`} onClick={onClick}>
           <span className={unsure ? 'uns' : ''}>{icon && <Icon name={icon} size="xs" />}{text}</span>
         </button>
-        {unsure && <span className="why a">{unsure}</span>}
-        {!unsure && why && <span className="why">{why}</span>}
+        {unsure && <span className="why a" title={uniqueReasons([unsure])}>{uniqueReasons([unsure])}</span>}
+        {!unsure && why && <span className="why" title={why}>{why}</span>}
       </span>
     </div>
   )
@@ -543,9 +624,9 @@ function Editor({ testId, onClose, children }: { testId: string; onClose: () => 
 
 /** 多条时每条下面的小标：类型、归属、日期；拿不准的标黄，原因写在下面一行。 */
 function RowChips({ row }: { row: DraftRow }) {
-  const reasons = [row.typeHint, ...Object.values(row.why)].filter(Boolean)
+  const reasons = uniqueReasons([row.typeHint, ...Object.values(row.why)])
   const chips: { key: string; text: string; uns?: boolean; red?: boolean; icon?: 'due' | 'bell' | 'sun' }[] = [
-    { key: 'ty', text: TYPE_LABEL[row.type] + (row.type === 'SITE_ISSUE' && row.category ? ` · ${row.category}` : ''), uns: !!row.why.category },
+    { key: 'ty', text: TYPE_LABEL[row.type] + (row.type === 'SITE_ISSUE' && row.category ? ` · ${row.category}` : ''), uns: !!row.why.category || !!row.why.type },
     { key: 'dm', text: SIDE_TEXT[row.domain], uns: !!row.why.domain },
   ]
   if (row.type === 'WORK_NOTE') chips.push({ key: 'dt', text: `日期 ${planLabel(row.date) ?? row.date}`, uns: !!row.why.date })
@@ -560,7 +641,7 @@ function RowChips({ row }: { row: DraftRow }) {
       <div className="mt">
         {chips.map(c => <span key={c.key} className={`c${c.uns ? ' uns' : ''}${c.red ? ' red' : ''}`}>{c.icon && <Icon name={c.icon} size="xs" />}{c.text}</span>)}
       </div>
-      {reasons.length > 0 && <div className="mr-why">{reasons.join('；')}</div>}
+      {reasons && <div className="mr-why" title={reasons}>{reasons}</div>}
     </>
   )
 }

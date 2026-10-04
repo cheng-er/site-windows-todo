@@ -109,7 +109,10 @@ body.capture-body { height: auto; background: transparent; min-width: 0;
 }
 .qc .fg .k { font-size: 12px; color: var(--ink2); }
 .qc .fg .v { font-size: 14px; }
-.qc .fg .why { font-size: 12px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.qc .fg .why { font-size: 12px; color: var(--ink3); white-space: normal; overflow: hidden; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.5; }
+.qc .mr-why { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.5; }
+.qc .spark-filled { fill: currentColor; }
+.qc-discarded { font-size: 12px; color: var(--ink3); margin-top: 8px; }
 .qc .fg .why.a { color: var(--amber); }
 .qc .fg .uns { padding: 1px 6px; border-radius: var(--r-xs); background: var(--unsure); }
 .qc .fg .fv {
@@ -157,3 +160,11 @@ body.capture-body { height: auto; background: transparent; min-width: 0;
   display: flex; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule);
   font-size: 14px; color: var(--green);
 }
+
+.qc .qc-ai-label { color: var(--ai); background: var(--aibg); padding: 1px 6px; border-radius: var(--r-xs); font-weight: 400; white-space: nowrap; }
+.qc .qc-original, .qc .qc-ai-source { margin-top: 6px; font-size: 12px; color: var(--ink3); overflow-wrap: anywhere; }
+.qc .qc-duplicate { margin-top: 6px; font-size: 12px; color: var(--ai); overflow-wrap: anywhere; }
+.qc .qc-duplicate button, .qc .qc-undo { color: var(--ai); padding: 2px 3px; border-radius: var(--r-xs); text-decoration: underline; text-underline-offset: 3px; }
+.qc .qc-duplicate button:hover, .qc .qc-undo:hover { background: var(--aibg); }
+.qc .qc-duplicate button:active, .qc .qc-undo:active { background: var(--chip); }
+.qc .qc-duplicate button:disabled, .qc .qc-undo:disabled { opacity: .45; }

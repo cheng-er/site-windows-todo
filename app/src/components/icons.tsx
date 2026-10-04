@@ -64,6 +64,7 @@ const P = {
   sync: <path d="M19 12a7 7 0 0 1-12.2 4.7M5 12a7 7 0 0 1 12.2-4.7M17.6 3.8v3.8h-3.8M6.4 20.2v-3.8h3.8" />,
   /* AI（P2 线 A）：四芒星 + 一颗小星。设置导航用，配 --ai 紫色。 */
   spark: <><path d="M11 4.2l1.7 4.4 4.4 1.7-4.4 1.7L11 16.4l-1.7-4.4-4.4-1.7 4.4-1.7z" /><path d="M18 14.8l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" /></>,
+  sparkF: <path d="M12 3.5l1.8 5.2 5.2 1.8-5.2 1.8L12 17.5l-1.8-5.2L5 10.5l5.2-1.8zM18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" style={FILL} />,
 } satisfies Record<string, ReactElement>
 
 export type IconName = keyof typeof P

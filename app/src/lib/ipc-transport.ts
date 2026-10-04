@@ -18,6 +18,7 @@ type Envelope =
   | { ok: false; code: string; message: string }
 
 interface Bridge {
+  cancelCaptureRecognition?(requestId: string): void
   request(method: string, params: unknown, requestId?: string): Promise<Envelope>
   subscribe(cb: (revision: number) => void): () => void
   onFocusItem?(cb: (itemId: string) => void): () => void
@@ -115,13 +116,24 @@ export function reportCaptureHeight(px: number): void {
   window.api?.reportCaptureHeight?.(px)
 }
 
-export function createIpcTransport(): Transport {
+export function createIpcTransport(signal?: AbortSignal): Transport {
   const api = window.api
   if (!api) throw new Error('没有 contextBridge —— 这不是在 Electron 里跑')
 
   return {
     async send(method, params, requestId) {
-      const env = await api.request(method, params, requestId)
+      const cancellable = signal && method === 'capture.recognize'
+      if (cancellable && signal.aborted) throw new DOMException('识别已取消', 'AbortError')
+      const id = cancellable ? crypto.randomUUID() : requestId
+      let stop = (): void => {}
+      const aborted = new Promise<never>((_resolve, reject) => {
+        if (!cancellable) return
+        const cancel = (): void => { api.cancelCaptureRecognition?.(id!); reject(new DOMException('识别已取消', 'AbortError')) }
+        signal.addEventListener('abort', cancel, { once: true })
+        stop = () => signal.removeEventListener('abort', cancel)
+      })
+      let env: Envelope
+      try { env = await Promise.race([api.request(method, params, id), aborted]) } finally { stop() }
       if (env.ok) return env.value
       throw new ClientError(env.code as RpcErrorCode, env.message)
     },

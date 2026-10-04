@@ -43,6 +43,9 @@ type Envelope =
   | { ok: false; code: string; message: string }
 
 contextBridge.exposeInMainWorld('api', {
+  cancelCaptureRecognition(requestId: string): void {
+    if (typeof requestId === 'string' && requestId.length <= 128) ipcRenderer.send('capture:cancel-recognition', requestId)
+  },
   /**
    * 调一个方法。method 名不校验——**校验在 main**，
    * 这边校验没有意义（页面本来就能改这里的代码）。

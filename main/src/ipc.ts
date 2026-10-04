@@ -11,9 +11,11 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent, type WebFrameMain } from 'electron'
 import { Rpc } from '@core/rpc.ts'
 import { RpcError } from '@core/errors.ts'
+import { CaptureAiRequests } from './capture-ai-requests.ts'
 
 export const RPC_CHANNEL = 'app:rpc'
 export const CHANGE_CHANNEL = 'app:changed'
+const captureAiRequests = new CaptureAiRequests()
 
 export interface StartupStatusView {
   ok: boolean
@@ -53,7 +55,12 @@ export function trustWindow(win: BrowserWindow): void {
    * 顺带：抛异常还会让这一行注销失败，id 永远留在 trusted 里。 */
   const id = win.webContents.id
   trusted.add(id)
-  win.on('closed', () => trusted.delete(id))
+  win.webContents.on('render-process-gone', () => captureAiRequests.cancel(id))
+  win.webContents.on('will-navigate', () => captureAiRequests.cancel(id))
+  win.webContents.on('did-start-navigation', (_event, _url, _inPlace, isMainFrame) => {
+    if (isMainFrame) captureAiRequests.cancel(id)
+  })
+  win.on('closed', () => { trusted.delete(id); captureAiRequests.cancel(id) })
 }
 
 /**
@@ -107,6 +114,11 @@ export type Envelope =
   | { ok: false; code: string; message: string }
 
 export function installIpc(opts: IpcOptions): void {
+  ipcMain.on('capture:cancel-recognition', (event, requestId: unknown) => {
+    if (isTrustedSender(event, opts.devUrl) && typeof requestId === 'string' && requestId.length <= 128) {
+      captureAiRequests.cancel(event.sender.id, requestId)
+    }
+  })
   ipcMain.handle(RPC_CHANNEL, async (event, raw: unknown): Promise<Envelope> => {
     if (!isTrustedSender(event, opts.devUrl)) {
       // 不解释为什么被拒——那等于告诉攻击方还差哪一条
@@ -142,8 +154,12 @@ export function installIpc(opts: IpcOptions): void {
       /* **必须 await。** dispatch 允许返回 Promise（异步方法，如同步引擎），
        * 不 await 的话结构化克隆一个 Promise 会直接炸：
        * 「An object could not be cloned」。实测踩过。 */
-      const value: unknown = await opts.rpc.dispatch(
-        payload.method, payload.params, 'local', payload.requestId)
+      const dispatch = () => opts.rpc!.dispatch(payload.method, payload.params, 'local', payload.requestId)
+      if (payload.method === 'capture.recognize' && (typeof payload.requestId !== 'string' || !payload.requestId || payload.requestId.length > 128)) {
+        throw new RpcError('BAD_PARAMS', '识别请求编号不合格')
+      }
+      const value: unknown = await (payload.method === 'capture.recognize' && typeof payload.requestId === 'string'
+        ? captureAiRequests.run(event.sender.id, payload.requestId, dispatch) : dispatch())
       return { ok: true, value }
     } catch (e) {
       const err = e instanceof RpcError ? e : new RpcError('INTERNAL', '内部错误')

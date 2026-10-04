@@ -219,7 +219,7 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
       'backup.openDirectory', 'backup.run', 'backup.status',
       /* 随手记（P1 批次 7）整套 local-only：快捷键、小窗状态都是本机的；
        * `items.createDrafts` 会定归属和安排日——那两样本来就是 local-only 的字段。 */
-      'capture.configure', 'capture.hide', 'capture.record', 'capture.saveState',
+      'capture.configure', 'capture.hide', 'capture.recognize', 'capture.record', 'capture.saveState',
       'capture.settings', 'capture.state',
       'export.save',
       'items.createDrafts',

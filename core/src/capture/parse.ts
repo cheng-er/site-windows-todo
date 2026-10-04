@@ -372,3 +372,8 @@ export function parseCapture(text: string, ctx: ParseContext): Draft[] {
   const parts = splitMulti(trimmed) ?? [trimmed]
   return parts.map(part => parseOne(part, ctx))
 }
+
+/** 随手记提醒跟安排日：缺安排日时沿用提醒那天，供规则界面和 AI 校验共用。 */
+export function captureReminderPlan(planDate: string | null, reminderDate: string): { planDate: string; reason?: string } {
+  return planDate ? { planDate } : { planDate: reminderDate, reason: '没说哪天，按提醒那天' }
+}
