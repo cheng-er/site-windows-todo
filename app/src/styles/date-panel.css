@@ -18,14 +18,17 @@
 .dp-quick b { font-size: 13px; font-weight: 400; line-height: 1.2; color: var(--ink); white-space: nowrap; }
 .dp-quick button[aria-pressed="true"] b { font-weight: 600; }
 .dp-quick small { font-size: 11px; line-height: 1.2; color: var(--ink3); white-space: nowrap; font-variant-numeric: tabular-nums; }
-/* 月历：7 列等分（264/7≈37.7），行高 32，日期圆 28；数字上移 3px（padding-bottom 6），圆点 4px 收在圆内底部 4px。
- * 实测（页尾自检）：上移 2px 时字形底→圆点顶只有 2.5px，不够 3；按 fix5 的调整顺序先挪数字，上移 3px 后达标。 */
+/* 圆内数字共用字面居中规则：裁掉字体上下留白，再将大写字面到基线的区域居中。
+ * block 的 align-content 才能配合 text-box-trim；匿名 grid 子项只会居中未裁剪的行框。
+ * 圆点绝对定位，不参与数字布局；今天/选中/有点都不改变数字位置。 */
+.side-ctx .mg .d span, .dp-cal .cal-day span, .calview .cd.t .dn span { position: relative; border-radius: var(--r-full); display: block; text-align: center; align-content: center; line-height: 1; text-box-trim: trim-both; text-box-edge: cap alphabetic; text-indent: var(--month-text-indent); }
+/* 月历：7 列等分（264/7≈37.7），格高 32，日期圆 28；圆径和圆点几何取自 month 令牌。 */
 .dp-cal .cal-head { padding: 0 0 0 4px; height: 30px; font-size: 13px; font-weight: 600; }
 .dp-cal .cal-wd { height: 24px; display: grid; place-items: center; font-size: 11px; color: var(--ink3); }
 .dp-cal .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); }
 .dp-cal .cal-wd { height: 24px; }
 .dp-cal .cal-day { height: 32px; display: grid; place-items: center; font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
-.dp-cal .cal-day span { position: relative; width: var(--month-panel-circle); height: var(--month-panel-circle); padding-bottom: var(--month-panel-text-padding); border-radius: var(--r-full); display: grid; place-items: center; line-height: 1; transition: background-color var(--t-fast); }
+.dp-cal .cal-day span { width: var(--month-panel-circle); height: var(--month-panel-circle); transition: background-color var(--t-fast); }
 .dp-cal .cal-day:hover span, .dp-cal .cal-day.hv span { background: var(--hover); }
 .dp-cal .cal-day:active span { background: var(--selbg); }
 .dp-cal .cal-day.past { color: var(--ink3); }
@@ -34,7 +37,7 @@
 /* 哪天做 = 墨色实心圆（不论在哪个模式下，形状意义不变） */
 .dp-cal .cal-day.plan span { background: var(--btn); color: var(--btnfg); font-weight: 600; box-shadow: none; }
 /* 截止 = 红色圆点；和哪天做同一天时改成实心圆外一圈红线（红点压在墨色上看不清） */
-.dp-cal .cal-day.due span::after { content: ''; position: absolute; bottom: var(--month-dot-bottom); left: 50%; margin-left: var(--month-dot-half); width: var(--month-dot-size); height: var(--month-dot-size); border-radius: var(--r-full); background: var(--red); }
+.dp-cal .cal-day.due span::after { content: ''; position: absolute; bottom: var(--month-panel-dot-bottom); left: 50%; margin-left: var(--month-dot-half); width: var(--month-dot-size); height: var(--month-dot-size); border-radius: var(--r-full); background: var(--red); }
 .dp-cal .cal-day.plan.due span { box-shadow: 0 0 0 1.5px var(--raise), 0 0 0 3px var(--red); }
 .dp-cal .cal-day.plan.due span::after { display: none; }
 /* 键盘焦点画在圆上，不画在格子上 */

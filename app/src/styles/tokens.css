@@ -18,14 +18,15 @@
  * ============================================================ */
 
 :root {
-  /* MonthGrid 与 fix5 侧栏月历共用几何令牌。不同场景保留各自圆径/字形位置。 */
+  /* 月历数字居中，圆点独立贴底；侧栏和日期面板各用自己的圆径和贴底令牌。 */
   --month-dot-size: 4px;
-  --month-dot-bottom: 4px;
+  --month-sidebar-dot-bottom: 2px;
+  --month-panel-dot-bottom: 3px;
   --month-dot-half: -2px;
+  /* 本机 Segoe UI Variable、DPR 1 实测校准值；更换字体或缩放比例后需要重新测量。 */
+  --month-text-indent: -0.25px; /* 居中行内首行缩进减半，校准数字字形的水平视觉中心。 */
   --month-panel-circle: 28px;
-  --month-panel-text-padding: 6px;
   --month-sidebar-circle: 24px;
-  --month-sidebar-text-padding: 12px;
   /* ---------- v4 · 纸色 ---------- */
   /* 面 */
   --canvas:  #faf9f6;   /* 主区（列表栏）、标题栏带；窗口底色（main.ts backgroundColor 与它一致） */
