@@ -22,6 +22,7 @@ import { RpcError, type RpcErrorCode } from './errors.ts'
 import { buildExport, type ExportFormat } from './service/export-file.ts'
 import { AI_METHODS, type AiFacade } from './rpc-ai-settings.ts'
 import { CAPTURE_AI_METHODS } from './rpc-capture-ai.ts'
+import { ASK_METHODS } from './rpc-ask.ts'
 import { todayKey } from './domain/date.ts'
 import { normalizeReminderInstant } from './domain/date.ts'
 import { TemplateService, type TemplateRow } from './service/templates.ts'
@@ -246,6 +247,7 @@ const CLEARABLE_PATCH_FIELDS = new Set(['dueAt', 'remindAt', 'repeat'])
  * 到那时再补，就要回头审每一个方法，而这种回头审最容易漏。
  */
 export const METHODS: Record<string, MethodDef> = {
+  ...ASK_METHODS,
   ...CAPTURE_AI_METHODS,
   'items.list': {
     permission: 'remote-allowed',

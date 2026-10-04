@@ -122,7 +122,7 @@ export function createIpcTransport(signal?: AbortSignal): Transport {
 
   return {
     async send(method, params, requestId) {
-      const cancellable = signal && method === 'capture.recognize'
+      const cancellable = signal && (method === 'capture.recognize' || method === 'ask.run')
       if (cancellable && signal.aborted) throw new DOMException('识别已取消', 'AbortError')
       const id = cancellable ? crypto.randomUUID() : requestId
       let stop = (): void => {}

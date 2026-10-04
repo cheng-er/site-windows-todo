@@ -215,6 +215,7 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
        * 都不该看见；probe 会拿 key 真发请求，更不能由远程发起。
        * 撤回与操作列表（P2 线 B）同样只给本机。 */
       'ai.configure', 'ai.ops', 'ai.probe', 'ai.settings', 'ai.undo',
+      'ask.run',
       /* 「写到指定路径」一律不给远程（`01-架构` §10.5.6）。 */
       'backup.openDirectory', 'backup.run', 'backup.status',
       /* 随手记（P1 批次 7）整套 local-only：快捷键、小窗状态都是本机的；

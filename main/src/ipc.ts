@@ -155,10 +155,11 @@ export function installIpc(opts: IpcOptions): void {
        * 不 await 的话结构化克隆一个 Promise 会直接炸：
        * 「An object could not be cloned」。实测踩过。 */
       const dispatch = () => opts.rpc!.dispatch(payload.method, payload.params, 'local', payload.requestId)
-      if (payload.method === 'capture.recognize' && (typeof payload.requestId !== 'string' || !payload.requestId || payload.requestId.length > 128)) {
+      const cancellable = payload.method === 'capture.recognize' || payload.method === 'ask.run'
+      if (cancellable && (typeof payload.requestId !== 'string' || !payload.requestId || payload.requestId.length > 128)) {
         throw new RpcError('BAD_PARAMS', '识别请求编号不合格')
       }
-      const value: unknown = await (payload.method === 'capture.recognize' && typeof payload.requestId === 'string'
+      const value: unknown = await (cancellable && typeof payload.requestId === 'string'
         ? captureAiRequests.run(event.sender.id, payload.requestId, dispatch) : dispatch())
       return { ok: true, value }
     } catch (e) {
