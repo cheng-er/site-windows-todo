@@ -211,6 +211,7 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
    * 两张清单都钉，registry 的进和出就都落在 diff 里。 */
   test('local-only 集合等于显式清单', () => {
     const LOCAL_ONLY = [
+      'ai.ops', 'ai.undo',
       /* 「写到指定路径」一律不给远程（`01-架构` §10.5.6）。 */
       'backup.openDirectory', 'backup.run', 'backup.status',
       /* 随手记（P1 批次 7）整套 local-only：快捷键、小窗状态都是本机的；
