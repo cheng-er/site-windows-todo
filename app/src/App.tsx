@@ -1179,6 +1179,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onOpenBackupDirectory={openBackupDirectory}
         reminder={reminderSettingsQ.data ?? null} onReminderConfigure={onReminderConfigure}
         captureClient={backend.kind === 'ipc' ? backend.client : null}
+        aiClient={backend.kind === 'ipc' ? backend.client : null}
       />}
 
       {viewerItem && (

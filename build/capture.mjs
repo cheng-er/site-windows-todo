@@ -191,7 +191,7 @@ const shot = async name => {
   console.log(`  📷 ${name}.png`)
 }
 const key = async (k) => {
-  const codes = { Escape: 27, ArrowDown: 40, ArrowUp: 38, Home: 36, End: 35, Enter: 13 }
+  const codes = { Escape: 27, ArrowDown: 40, ArrowUp: 38, Home: 36, End: 35, Enter: 13, Tab: 9 }
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code: k, windowsVirtualKeyCode: codes[k] ?? 0 })
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: codes[k] ?? 0 })
 }

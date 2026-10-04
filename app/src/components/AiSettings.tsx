@@ -1,0 +1,488 @@
+/* 设置 → AI（P2 线 A）
+ *
+ * 结构照 v3 稿那一屏：说明＋总开关 → 接了哪几家 → 添加一家 →
+ * 各用途用哪个模型 → 能发出去的内容 → 固定说明。
+ * 样式一律用 v4 令牌和设置页已有组件；紫色（--ai）只给这节的小徽章和导航图标。
+ *
+ * key 不出主进程：这里只见 hasKey / 末 4 位 / 「解不开」标记，
+ * 填 key 的框是密码框，提交后本地立刻清空。
+ *
+ * 「测试一下」把这家的每个模型挨个探测一遍（main 的 ai.probe），
+ * 结论就地写在那行上；进行中显示「正在测试 i/n」、可取消——
+ * 已发出的那次照常记进设置（真实结论），只是界面不再刷新这一行。
+ *
+ * RPC 只有三条 local-only 方法；这里**没有**「随便发提示词」的通道。 */
+
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { ClientError, type AppClient } from '@core/client.ts'
+import { PRESETS } from '@core/ai/presets.ts'
+import type { ApiFormat, Capability, ModelRef, Purpose } from '@core/ai/types.ts'
+import type { AiConfigurePatch, AiProviderView, AiSettingsView } from '@core/service/ai-gateway.ts'
+import { humanizeProbeError, splitModels } from '../lib/ai-fail'
+import { Row, Toggle } from './settings-ui'
+import { ConfirmDialog, Popover } from './Popover'
+import { Icon } from './icons'
+
+const FORMAT_LABEL: Record<ApiFormat, string> = { openai: 'OpenAI 兼容', anthropic: 'Claude' }
+
+/** 头像里的缩写：拉丁名取大写字母（DeepSeek→DS、OpenRouter→OR），其余只取第一个字 */
+const initials = (name: string): string => {
+  const caps = name.replace(/[^A-Z]/g, '')
+  return caps.length > 0 ? caps.slice(0, 2) : [...name].slice(0, 1).join('')
+}
+
+/* 模型结论行：失败时人话在前、原文（已打码）缩成灰字跟在后面 */
+const capText = (cap: Capability | undefined): ReactNode => {
+  if (!cap) return '还没测试'
+  if (!cap.ok) {
+    const h = humanizeProbeError(cap.error)
+    return <>{h.text}{h.raw && <span className="ai-raw">{h.raw}</span>}</>
+  }
+  const ms = cap.latencyMs === null ? '' : ` · ${(cap.latencyMs / 1000).toFixed(1)} 秒`
+  return `正常 · ${cap.structured ? '能' : '不能'}按固定格式输出 · ${cap.vision ? '能' : '不能'}看图${ms}`
+}
+
+/* ── Pick：软件里没有原生 <select> 的先例，统一按钮 + Popover + picker-list。
+ * 打开/关闭、Esc、焦点归还全由 Popover 管，和日期/重复选择器同一路。 */
+function Pick({ options, selKey, placeholder, onPick, disabled, ariaLabel, width = 240, alignEnd = false, block = false }: {
+  options: { key: string; label: ReactNode }[]
+  /** 当前选中项的 key；'' 也作合法键（「（不选）」）。 */
+  selKey: string | null
+  placeholder: string
+  onPick: (key: string) => void
+  disabled?: boolean
+  ariaLabel?: string
+  width?: number
+  /** 弹层右缘对齐按钮右缘——行右侧的紧凑选择器用它不伸出对话框 */
+  alignEnd?: boolean
+  /** 占满所在列、外观照输入框——表单里的预设选择器用 */
+  block?: boolean
+}) {
+  const [rect, setRect] = useState<DOMRect | null>(null)
+  const cur = options.find(o => o.key === selKey)
+  return (
+    <Fragment>
+      <button type="button" className={`btn ai-pick${block ? ' ai-pick-block' : ''}`} disabled={disabled}
+        aria-haspopup="dialog" aria-expanded={rect !== null} aria-label={ariaLabel}
+        onClick={e => { const r = e.currentTarget.getBoundingClientRect(); setRect(prev => prev ? null : r) }}>
+        <span className="ai-pick-v">{cur ? cur.label : placeholder}</span>
+        <Icon name="chevD" size="xs" />
+      </button>
+      {rect && (
+        <Popover anchor={rect} width={width} alignEnd={alignEnd} onClose={() => setRect(null)}>
+          <div className="picker-list">
+            {options.map(o => (
+              <button type="button" key={o.key} aria-pressed={o.key === selKey}
+                onClick={() => { onPick(o.key); setRect(null) }}>
+                <span>{o.label}</span>
+                {o.key === selKey && <span className="tick">✓</span>}
+              </button>
+            ))}
+          </div>
+        </Popover>
+      )}
+    </Fragment>
+  )
+}
+
+/** 两个选项用分段（同「主题」），不开弹层 */
+const FormatSeg = ({ value, onChange }: { value: ApiFormat; onChange: (f: ApiFormat) => void }) => (
+  <span className="segment" role="group" aria-label="格式">
+    <button type="button" aria-pressed={value === 'openai'} onClick={() => onChange('openai')}>OpenAI 兼容</button>
+    <button type="button" aria-pressed={value === 'anthropic'} onClick={() => onChange('anthropic')}>Claude</button>
+  </span>
+)
+
+/* 路由与下拉共用的键：providerId 不含空格，空格当分隔安全 */
+const routeKey = (r: ModelRef): string => `${r.providerId} ${r.model}`
+
+const SCOPES = [
+  ['title', '事项标题'], ['steps', '步骤'], ['note', '备注'], ['timeline', '时间线'],
+] as const
+
+export function AiSection({ client }: { client: AppClient | null }) {
+  const [view, setView] = useState<AiSettingsView | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState<string | null>(null)
+  const [probing, setProbing] = useState<{ id: string; i: number; n: number } | null>(null)
+  const [confirming, setConfirming] = useState<{ title: string; body?: string; confirmText: string; run: () => void } | null>(null)
+  /* 探测代次号：点「取消」立刻 +1——旧探测的结果回来直接丢弃，
+   * finally 也只在自己那代才清忙碌，不会误清下一轮（I-1）。 */
+  const probeGen = useRef(0)
+  /* view 的 ref 镜像：探测循环是 async，读最新视图不能只靠闭包里的 state */
+  const viewRef = useRef<AiSettingsView | null>(null)
+  useEffect(() => { viewRef.current = view }, [view])
+
+  /* 添加表单 */
+  const [addPreset, setAddPreset] = useState<string>(PRESETS[0]!.id)
+  const [addName, setAddName] = useState('')
+  const [addFormat, setAddFormat] = useState<ApiFormat>('openai')
+  const [addUrl, setAddUrl] = useState('')
+  const [addModels, setAddModels] = useState('')
+  const [addKey, setAddKey] = useState('')
+
+  /* 编辑表单（当前 editing 那家的草稿） */
+  const [editName, setEditName] = useState('')
+  const [editFormat, setEditFormat] = useState<ApiFormat>('openai')
+  const [editUrl, setEditUrl] = useState('')
+  const [editModels, setEditModels] = useState('')
+  const [editKey, setEditKey] = useState('')
+
+  useEffect(() => {
+    if (!client) return
+    let alive = true
+    void client.request<AiSettingsView>('ai.settings')
+      .then(v => { if (alive) setView(v) })
+      .catch(() => { /* 拿不到就按「只在本机窗口可调」显示 */ })
+    return () => { alive = false }
+  }, [client])
+
+  const configure = (patch: AiConfigurePatch): Promise<boolean> => {
+    if (!client) return Promise.resolve(false)
+    return client.mutate<AiSettingsView>('ai.configure', patch)
+      .then(v => { setView(v); setMsg(null); return true })
+      .catch(e => { setMsg(e instanceof ClientError ? e.message : '没能保存'); return false })
+  }
+
+  const applyCap = (providerId: string, model: string, cap: Capability): void =>
+    setView(v => v && ({
+      ...v,
+      providers: v.providers.map(p => p.id === providerId
+        ? { ...p, capabilities: { ...p.capabilities, [model]: cap } } : p),
+    }))
+
+  const probeProvider = async (p: AiProviderView): Promise<void> => {
+    if (!client || probing || p.models.length === 0) return
+    const gen = ++probeGen.current
+    const n = p.models.length
+    try {
+      for (let i = 0; i < n; i++) {
+        if (probeGen.current !== gen) return
+        /* m-1：这家已经被删了（别的窗口删的）就停 */
+        if (!viewRef.current?.providers.some(x => x.id === p.id)) return
+        setProbing({ id: p.id, i: i + 1, n })
+        const model = p.models[i]!
+        let cap: Capability | null = null
+        let err: unknown = null
+        try { cap = await client.mutate<Capability>('ai.probe', { providerId: p.id, model }) }
+        catch (e) { err = e }
+        /* 取消或新一轮开始：那次结果 main 照常记进了设置（真实结论），
+         * 这里只是不再刷新这一行、也不再探测下一个 */
+        if (probeGen.current !== gen) return
+        /* m-1：探测期间这家被删了——结果丢弃、不再探测下一个，也不报错给用户 */
+        if (!viewRef.current?.providers.some(x => x.id === p.id)) return
+        if (err) setMsg(err instanceof ClientError ? err.message : '测试没能跑完')
+        if (cap) applyCap(p.id, model, cap)
+      }
+    } finally {
+      /* 只清自己这代的忙碌：取消后若已开了新一轮，不能把它清掉 */
+      if (probeGen.current === gen) setProbing(null)
+    }
+  }
+
+  const removeProvider = (p: AiProviderView): void => {
+    setConfirming({
+      title: `删掉「${p.name}」？`,
+      body: '它的 key 和测试记录会一起删掉；用它做用途的地方会清空。',
+      confirmText: '删除',
+      run: () => {
+        if (editing === p.id) setEditing(null)
+        void configure({ removeProvider: p.id })
+      },
+    })
+  }
+
+  /* ── 添加一家 ── */
+
+  const pickPreset = (v: string): void => {
+    setAddPreset(v)
+    const p = PRESETS.find(x => x.id === v)
+    setAddName(p?.name ?? '')
+    setAddUrl(p?.baseUrl ?? '')
+    setAddModels(p?.models.join(' ') ?? '')
+    setAddFormat(p?.format ?? 'openai')
+  }
+
+  const openAdd = (): void => {
+    setMsg(null)
+    setEditing(null)
+    if (!adding) pickPreset(PRESETS[0]!.id)
+    setAdding(v => !v)
+  }
+
+  const submitAdd = (): void => {
+    const preset = PRESETS.find(x => x.id === addPreset)
+    void configure({
+      addProvider: {
+        presetId: preset?.id ?? null,
+        name: addName,
+        format: preset?.format ?? addFormat,
+        baseUrl: addUrl,
+        models: splitModels(addModels),
+        ...(addKey ? { key: addKey } : {}),
+      },
+      /* 添加成功后收起并清空——不然连点「添加」会加出两家 */
+    }).then(ok => { if (ok) { setAdding(false); pickPreset(PRESETS[0]!.id); setAddKey('') } })
+  }
+
+  /* ── 改一家 ── */
+
+  const startEdit = (p: AiProviderView): void => {
+    setAdding(false)
+    setEditing(p.id)
+    setEditName(p.name)
+    setEditFormat(p.format)
+    setEditUrl(p.baseUrl)
+    setEditModels(p.models.join(' '))
+    setEditKey('')
+  }
+
+  const submitEdit = (p: AiProviderView): void => {
+    void configure({
+      updateProvider: {
+        id: p.id, name: editName, format: editFormat,
+        baseUrl: editUrl, models: splitModels(editModels),
+      },
+      ...(editKey ? { setKey: { id: p.id, value: editKey } } : {}),
+    })
+    setEditing(null)
+  }
+
+  /* ── 用途路由 ── */
+
+  const options = (view?.providers ?? []).flatMap(p =>
+    p.models.map(m => ({
+      providerId: p.id, providerName: p.name, model: m,
+      key: `${p.id} ${m}`, vision: p.capabilities[m]?.vision === true,
+    })))
+  const providerName = (id: string): string =>
+    view?.providers.find(p => p.id === id)?.name ?? id
+  const setRoute = (purpose: Purpose, key: string): void => {
+    const hit = options.find(o => o.key === key)
+    void configure({ routes: { [purpose]: hit ? { providerId: hit.providerId, model: hit.model } : null } })
+  }
+
+  const routeSelect = (purpose: Purpose, visionOnly = false) => {
+    const route = view?.routes[purpose] ?? null
+    const list = visionOnly ? options.filter(o => o.vision) : options
+    /* 已选的模型不在可选项里（比如探测说不能看图）：挂出来标明白，别让它悄悄空着 */
+    const missing = route && !list.some(o => o.providerId === route.providerId && o.model === route.model)
+    if (visionOnly && list.length === 0 && !route) {
+      return <span className="set-value set-muted">没有能看图的模型</span>
+    }
+    /* m-4：「没测过」和「测过不能看图」是两回事，分开写 */
+    const missingLabel = (r: ModelRef): string => {
+      const cap = view?.providers.find(p => p.id === r.providerId)?.capabilities[r.model]
+      return `${providerName(r.providerId)} · ${r.model}（已选，${visionOnly && cap?.ok ? '但探测说不能看图' : '还没测试'}）`
+    }
+    const opts = [
+      { key: '', label: '（不选）' },
+      ...list.map(o => ({ key: o.key, label: `${o.providerName} · ${o.model}` })),
+      ...(missing && route ? [{ key: routeKey(route), label: missingLabel(route) }] : []),
+    ]
+    return (
+      <Pick options={opts} selKey={route ? routeKey(route) : ''} placeholder="（不选）"
+        disabled={!view} width={280} alignEnd
+        ariaLabel={purpose === 'fast' ? '快的用途模型' : purpose === 'deep' ? '深的用途模型' : '看图的用途模型'}
+        onPick={k => setRoute(purpose, k)} />
+    )
+  }
+
+  const presetPick = (
+    <Pick selKey={addPreset} placeholder="选预设" width={320} block
+      options={[...PRESETS.map(p => ({ key: p.id, label: p.name })), { key: 'custom', label: '自定义' }]}
+      onPick={pickPreset} />
+  )
+
+  return (
+    <section className="set-group" id="set-ai">
+      <h2>AI</h2>
+      <div className="set-callout ai-note">
+        <p>AI 用来识别随手记、排今天先做什么、体检四象限、回答问题。不填 key 就完全不外发，这些功能退回规则版。</p>
+        <p>key 加密存在这台电脑上，不同步。AI 能改什么：只出草稿和建议，写库一律要你点确认，AI 引起的改动可以按一次整批撤回。<b>这一条固定，不能改。</b></p>
+      </div>
+      <div className="set-card">
+        {!client ? (
+          <Row label="AI 设置"><span className="set-value set-muted">只在本机窗口可调</span></Row>
+        ) : !view ? (
+          <Row label="AI 设置"><span className="set-value set-muted">正在读取…</span></Row>
+        ) : (
+          <Fragment>
+            <Row label="用 AI" hint="关掉后所有 AI 功能退回规则版，一个请求都不发">
+              <Toggle on={view.enabled} label="用 AI"
+                onChange={v => configure({ enabled: v })} />
+            </Row>
+
+            {/* ── 接了哪几家 ── */}
+            {view.providers.length === 0 && (
+              <Row label="接了哪几家"><span className="set-value set-muted">还没接 —— 从下面添一家</span></Row>
+            )}
+            {view.providers.map(p => (
+              <Fragment key={p.id}>
+                <div className="set-row ai-prov">
+                  <span className="ai-pv" aria-hidden="true">{initials(p.name)}</span>
+                  <div className="set-text">
+                    <div className="set-label">
+                      {p.name}　<span className="set-muted">{FORMAT_LABEL[p.format]}</span>
+                    </div>
+                    <div className="set-hint">
+                      {p.hasKey
+                        ? `key 已填${p.keyTail ? ` …${p.keyTail}` : ''}`
+                        : p.keyUndecryptable
+                          ? view.encryptionAvailable === false
+                            ? '⚠ 存过 key，解不开了 —— 原因看下面的黄字提示'
+                            : '⚠ 存过 key，但这台机器解不开了 —— 点「编辑」重填一次'
+                          : '还没填 key'}
+                    </div>
+                    <div className="ai-models">
+                      {p.models.length === 0 && (
+                        <div className="ai-model"><span className="set-muted">还没填模型名，点「编辑」补上</span></div>
+                      )}
+                      {p.models.map((m, i) => (
+                        <div className="ai-model" key={m}>
+                          <span className="m">{m}</span>
+                          <span>{probing?.id === p.id && probing.i === i + 1
+                            ? `正在测试 ${probing.i}/${probing.n}…`
+                            : capText(p.capabilities[m])}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="set-control">
+                    <span className="set-actions">
+                      {probing?.id === p.id ? (
+                        <button className="btn" onClick={() => { probeGen.current++; setProbing(null) }}>取消</button>
+                      ) : (
+                        <button className="btn" disabled={!!probing || p.models.length === 0}
+                          onClick={() => void probeProvider(p)}>测试一下</button>
+                      )}
+                      {/* m-1：探测进行中这家不许编辑/删除，防止删了还把结果写回来 */}
+                      <button className="btn" disabled={probing?.id === p.id}
+                        onClick={() => editing === p.id ? setEditing(null) : startEdit(p)}>
+                        {editing === p.id ? '收起来' : '编辑'}
+                      </button>
+                      <button className="btn danger" disabled={probing?.id === p.id}
+                        onClick={() => removeProvider(p)}>删除</button>
+                    </span>
+                  </div>
+                </div>
+                {editing === p.id && (
+                  <div className="set-edit ai-form">
+                    <label className="ai-fld">名称
+                      <input className="set-input" value={editName} onChange={e => setEditName(e.target.value)} />
+                    </label>
+                    {/* I-2：label 包按钮会让点标题也触发按钮，放控件的一律 div+span */}
+                    <div className="ai-fld"><span className="ai-fld-t">格式</span>
+                      <FormatSeg value={editFormat} onChange={setEditFormat} />
+                    </div>
+                    <label className="ai-fld">地址
+                      <input className="set-input" value={editUrl} onChange={e => setEditUrl(e.target.value)} />
+                    </label>
+                    <label className="ai-fld">模型名
+                      <span>
+                        <input className="set-input" value={editModels}
+                          onChange={e => setEditModels(e.target.value)} />
+                        <span className="ai-fld-note">多个模型用空格或逗号分开</span>
+                      </span>
+                    </label>
+                    <label className="ai-fld">key
+                      <input className="set-input" type="password" value={editKey}
+                        onChange={e => setEditKey(e.target.value)}
+                        placeholder={p.hasKey ? '已保存（留空则不改）'
+                          : p.keyUndecryptable ? '请重新输入（旧的解不开了）'
+                          : view.encryptionAvailable === false ? '看上面的黄字提示' : '填了才加密存下'} />
+                    </label>
+                    <div className="ai-form-actions">
+                      <button className="btn" disabled={!editName.trim()} onClick={() => submitEdit(p)}>保存</button>
+                      {p.hasKey && (
+                        <button className="btn" onClick={() => setConfirming({
+                          title: `清掉「${p.name}」的 key？`,
+                          body: '清掉后这家不能再用，重新填一个才能恢复。',
+                          confirmText: '清掉 key',
+                          run: () => void configure({ setKey: { id: p.id, value: '' } }),
+                        })}>清掉 key</button>
+                      )}
+                      <button className="btn" onClick={() => setEditing(null)}>取消</button>
+                    </div>
+                  </div>
+                )}
+              </Fragment>
+            ))}
+            {view.encryptionAvailable === false && (
+              <div className="set-callout warn" role="alert">
+                这台电脑的系统加密用不了，key 存不住 —— 填了也不会落盘。
+              </div>
+            )}
+
+            {/* ── 添加一家 ── */}
+            <Row label="添加一家" hint="预设或自定义；key 是密码框，加密存在本机">
+              <button className="btn" onClick={openAdd}>{adding ? '收起来' : '添加一家'}</button>
+            </Row>
+            {adding && (
+              <div className="set-edit ai-form">
+                <div className="ai-fld"><span className="ai-fld-t">预设</span>
+                  {presetPick}
+                </div>
+                <label className="ai-fld">名称
+                  <input className="set-input" value={addName} onChange={e => setAddName(e.target.value)} />
+                </label>
+                {addPreset === 'custom' && (
+                  <div className="ai-fld"><span className="ai-fld-t">格式</span>
+                    <FormatSeg value={addFormat} onChange={setAddFormat} />
+                  </div>
+                )}
+                <label className="ai-fld">地址
+                  <input className="set-input" value={addUrl} onChange={e => setAddUrl(e.target.value)} />
+                </label>
+                <label className="ai-fld">模型名
+                  <span>
+                    <input className="set-input" value={addModels}
+                      onChange={e => setAddModels(e.target.value)} />
+                    <span className="ai-fld-note">多个模型用空格或逗号分开</span>
+                  </span>
+                </label>
+                <label className="ai-fld">key
+                  <input className="set-input" type="password" value={addKey}
+                    onChange={e => setAddKey(e.target.value)}
+                    placeholder={view.encryptionAvailable === false ? '看上面的黄字提示' : '填了才加密存下'} />
+                </label>
+                <div className="ai-form-actions">
+                  <button className="btn" disabled={!addName.trim()} onClick={submitAdd}>添加</button>
+                  <button className="btn" onClick={() => setAdding(false)}>取消</button>
+                </div>
+              </div>
+            )}
+
+            {/* ── 各用途用哪个模型 ── */}
+            <Row label="快的" hint="随手记识别、四象限体检">{routeSelect('fast')}</Row>
+            <Row label="深的" hint="问 AI、日报、早上排序">{routeSelect('deep')}</Row>
+            <Row label="看图的" hint="截图识别；只列探测过能看图的模型">{routeSelect('vision', true)}</Row>
+
+            {/* ── 能发出去的内容 ── */}
+            <Row label="能发出去的内容" hint="AI 提问时随提示词一起发的字段">
+              <span className="ai-scope">
+                {SCOPES.map(([k, label]) => (
+                  <span className="ai-scope-item" key={k}>
+                    <Toggle on={view.content[k]} label={label}
+                      onChange={v => configure({ content: { [k]: v } })} />{label}
+                  </span>
+                ))}
+              </span>
+            </Row>
+            <Row label="照片"><span className="set-value">一律不发</span></Row>
+
+            {msg && <div className="set-callout err" role="alert">{msg}</div>}
+
+            {confirming && (
+              <ConfirmDialog title={confirming.title} body={confirming.body}
+                confirmText={confirming.confirmText}
+                onCancel={() => setConfirming(null)}
+                onConfirm={() => { const c = confirming; setConfirming(null); c.run() }} />
+            )}
+          </Fragment>
+        )}
+      </div>
+    </section>
+  )
+}

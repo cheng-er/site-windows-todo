@@ -37,6 +37,7 @@ import { canEnable, loadRemote, saveRemote, setRemotePassword } from '@core/remo
 import { installPhotoProtocol, registerPhotoScheme } from './photo-protocol.ts'
 import { writeGateLock, META_CUTOVER_IMPORT_AT_MS, META_SOAK_IMPORT_AT_MS } from '@core/sync/write-gate.ts'
 import { hasPasswordCipher, isConfigured, loadSettings, loadStoredSettings, saveSettings, toView, type SyncSettings } from './sync-settings.ts'
+import { createAiFacade } from './ai-settings.ts'
 import { APP_USER_MODEL_ID, configureUserData } from './user-data.ts'
 
 const DEV_URL = process.env['VITE_DEV_SERVER_URL']
@@ -538,6 +539,9 @@ function openDatabase(): BootResult {
           return { ok: true }
         },
       },
+      /* AI 门面（P2 线 A）。key 加解密、AiConfig 组装都在 ai-settings 里现做现弃；
+       * 设置三条 local-only 方法和 C/D 线的调用通道共用这一个门面。 */
+      ai: createAiFacade(db, { log: line => console.log(line) }),
       /* 随手记（批次 7）。服务在 whenReady 里才起，这里挂懒引用——
        * 没起来时设置页读到「没注册」，小窗根本不会存在。 */
       capture: {

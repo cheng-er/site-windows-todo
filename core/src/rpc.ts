@@ -20,6 +20,7 @@ import {
 } from './validate.ts'
 import { RpcError, type RpcErrorCode } from './errors.ts'
 import { buildExport, type ExportFormat } from './service/export-file.ts'
+import { AI_METHODS, type AiFacade } from './rpc-ai-settings.ts'
 import { todayKey } from './domain/date.ts'
 import { normalizeReminderInstant } from './domain/date.ts'
 import { TemplateService, type TemplateRow } from './service/templates.ts'
@@ -68,6 +69,11 @@ export interface Services {
    * 设置与没保存的草稿存在 meta 里，只在本机。
    */
   capture?: CaptureFacade | null
+  /**
+   * AI 门面（P2 线 A）。**由 main 注入**——key 由 safeStorage 管、AiConfig 在 main 组装，
+   * core 碰不到。设置三条 local-only 方法走它；C、D 线的功能方法也共用 `svc.ai`。
+   */
+  ai?: AiFacade | null
 }
 
 /** 随手记小窗与设置的门面。**全是 local-only**：快捷键和小窗都只属于这台电脑。 */
@@ -812,6 +818,11 @@ export const METHODS: Record<string, MethodDef> = {
     parse: object({}),
     run: (svc) => svc.capture?.hide() ?? null,
   },
+
+  /* ── AI 设置与通道（P2 线 A）────────────────────────────────────
+   * 三条全是 local-only（key 是本机凭据）。方法体在 rpc-ai-settings.ts，
+   * 这里只展开，方便 B 线合并不撞车。 */
+  ...AI_METHODS,
 }
 
 /* ── requestId 防重 ────────────────────────────────────────────

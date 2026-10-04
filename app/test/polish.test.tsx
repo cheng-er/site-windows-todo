@@ -728,6 +728,8 @@ describe('r2 全站输入框清点：每一个输入框 / 文本域都归到一�
     'components/DatePanel.tsx': ['带框：.dp-time .ti（提醒钟点）'],
     'components/RemoteLogin.tsx': ['带框：.set-input'],
     'components/SettingsView.tsx': Array(12).fill('带框：.set-input'),
+    /* P2 线 A：AI 一节的输入框都在这个新文件里（添加/编辑两副表单各 4 个） */
+    'components/AiSettings.tsx': Array(8).fill('带框：.set-input'),
   }
   test('逐个文件数得上', () => {
     const got: Record<string, number> = {}

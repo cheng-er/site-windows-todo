@@ -5,3 +5,4 @@
 ## 本目录索引
 
 - [api-layer](api-layer/README.md)
+- [P2-线A-AI设置与通道-交付说明](P2-线A-AI设置与通道-交付说明.md)

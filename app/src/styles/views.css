@@ -93,6 +93,7 @@
 .set-nav h2 { padding: 0 10px 10px; font: 600 14px/1.3 var(--sans); color: var(--ink); }
 .set-nav .sn { height: 30px; font-size: 13px; }
 .set-nav .sn.danger { color: var(--red); }
+.set-nav .sn.ai svg.i { color: var(--ai); }
 .set-nav .sep { height: 1px; margin: 6px 10px; background: var(--rule); }
 .set-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .set-head { height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 28px; }
@@ -154,6 +155,7 @@
 .set-dlg[data-section="general"] #set-general,
 .set-dlg[data-section="capture"] #set-capture,
 .set-dlg[data-section="remind"] #set-remind,
+.set-dlg[data-section="ai"] #set-ai,
 .set-dlg[data-section="sync"] #set-sync,
 .set-dlg[data-section="remote"] #set-remote,
 .set-dlg[data-section="backup"] #set-backup,
@@ -186,6 +188,40 @@
 }
 .set-fold .set-callout { margin: var(--sp-3) 0; }
 .set-fold .set-row:last-child { border-bottom: 0; }
+
+/* ── 设置 → AI（P2 线 A）。紫色只在徽章和导航图标上用，不大面积铺 ── */
+.ai-pv {
+  width: 28px; height: 28px; flex: none; border-radius: var(--r-sm);
+  background: var(--aibg); border: 1px solid var(--ailine); color: var(--ai);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 600;
+}
+.set-row.ai-prov .set-text { min-width: 0; }
+.ai-models { display: flex; flex-direction: column; gap: 2px; margin-top: 5px; }
+.ai-model { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--ink2); }
+.ai-model .m { color: var(--ink); font-weight: 500; flex: none; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* m-11：内容开关两列排，整体靠右对齐行尾 */
+.ai-scope { display: grid; grid-template-columns: repeat(2, auto); gap: 6px 18px; justify-content: end; }
+.ai-scope-item { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); white-space: nowrap; }
+.ai-form { gap: 8px; }
+.ai-fld { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 8px; font-size: 12px; color: var(--ink2); }
+.ai-fld .set-input { width: 100%; }
+.ai-form-actions { display: flex; gap: 6px; justify-content: flex-end; padding-top: 2px; }
+/* r1：原生 select 全部换掉——多于 2 项用按钮+Popover（.ai-pick），两项用全局 .segment */
+.ai-pick { display: inline-flex; align-items: center; gap: 6px; max-width: 320px; }
+/* m-5：表单里的预设选择器占满整列、文字靠左、箭头靠右，外观照 .set-input */
+.ai-pick-block { width: 100%; max-width: none; height: 30px; padding: 0 10px; text-align: left; font-weight: 400; background: var(--field); border-color: var(--fline); }
+.ai-pick-block:hover { background: var(--field); border-color: var(--dim); }
+.ai-pick-block .ai-pick-v { flex: 1; text-align: left; }
+.ai-pick-block svg.i { margin-left: auto; flex: none; }
+.ai-pick-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-fld-note { display: block; margin-top: 3px; font-size: 11px; color: var(--ink3); line-height: 1.4; }
+.ai-raw { display: block; margin-top: 1px; font-size: 11px; color: var(--ink3); }
+/* 顶部说明拆两段 + pretty 折行：1440 / 1024 下都不许孤字 */
+.ai-note p { margin: 0; text-wrap: pretty; }
+/* m-6：第一段用 balance，1440 宽时不会把「规则」两个字单独剩一行 */
+.ai-note p:first-child { text-wrap: balance; }
+.ai-note p + p { margin-top: 6px; }
 
 /* v4-opt ②：开关，保留产品 .knob 标记、悬停/按下/禁用态。 */
 .toggle, .tg { width: 34px; height: 20px; flex: none; position: relative; border-radius: var(--r-full); background: var(--dim); transition: background-color var(--t-fast); }
