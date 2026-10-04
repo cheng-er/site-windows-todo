@@ -17,7 +17,8 @@
 .cd.we { background: color-mix(in srgb, var(--side) 45%, var(--canvas)); }
 .cd .dn { height: 22px; margin: 0; display: flex; align-items: center; font: 600 12px/1 var(--sans); color: var(--ink2); font-variant-numeric: tabular-nums; }
 .cd.o .dn { color: var(--dim); }
-.cd.t .dn span { min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; display: inline-grid; place-items: center; background: var(--btn); color: var(--btnfg); }
+/* 数字字面居中和圆角共用 date-panel.css 的圆内数字规则。 */
+.cd.t .dn span { min-width: 22px; height: 22px; padding: 0 5px; background: var(--btn); color: var(--btnfg); }
 .ce { color: var(--ink); text-align: left; width: 100%; height: 20px; display: flex; align-items: center; gap: 5px; padding: 0 4px; margin: 0 -4px; border-radius: var(--r-xs); font-size: 12px; white-space: nowrap; overflow: hidden; box-sizing: content-box; }
 .ce i { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--ink3); }
 .ce.red i { background: var(--red); }
@@ -65,7 +66,7 @@
 @media (max-width: 1279px) {
   .cd { height: 100px; }
   .cd .dn { height: 20px; }
-  .cd.t .dn span { min-width: 20px; height: 20px; border-radius: 10px; }
+  .cd.t .dn span { min-width: 20px; height: 20px; }
   .ce { height: 18px; }
   .wbars { height: 96px; }
 }

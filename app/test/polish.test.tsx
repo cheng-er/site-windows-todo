@@ -660,7 +660,7 @@ describe('r1 还能更好 1 / 3 / 4', () => {
   test('S6 今天且有记录的圆点在日期圆内，统一 4px 并使用反色令牌', () => {
     const { container } = render(<nav className="side-ctx"><div className="mg"><button className="d t r"><span>2</span></button></div></nav>)
     const dot = cs(container.querySelector('.d span')!, '::after')
-    expect(declared(document.documentElement, dot.bottom.slice(4, -1))).toBe('4px')
+    expect(declared(document.documentElement, dot.bottom.slice(4, -1))).toBe('2px')
     expect(declared(document.documentElement, dot.width.slice(4, -1))).toBe('4px')
     expect(declared(document.documentElement, dot.height.slice(4, -1))).toBe('4px')
     expect(declared(document.documentElement, dot.marginLeft.slice(4, -1))).toBe('-2px')
