@@ -75,6 +75,12 @@ body.capture-body { height: auto; background: transparent; min-width: 0;
 .qc-h .sg button { height: 20px; font-size: 12px; padding: 0 8px; }
 .qc-h .qc-auto { font-size: 12px; color: var(--ink3); }
 .qc-h .r { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.qc-shot { display: grid; place-items: center; width: 28px; height: 28px; color: var(--ink2); border-radius: var(--r-sm); }
+.qc-shot:hover { background: var(--chip); }
+.qc-shot:active { background: var(--fline); }
+.qc-shot:disabled { opacity: .4; cursor: default; }
+.qc-shot-hint { display: inline-flex; align-items: center; gap: 4px; }
+.qc-shot-notice { margin-top: 8px; font-size: 12px; line-height: 1.6; color: var(--ink3); }
 
 /* ── 输入框（产品是 textarea，设计稿画的是 div：.ph → ::placeholder，.ro → [readonly]） ── */
 .qc .qc-in {

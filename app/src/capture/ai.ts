@@ -7,12 +7,11 @@ import { typeForSide } from '@core/domain/item-types.ts'
 import type { AiSettingsView } from '@core/service/ai-gateway.ts'
 import type { CaptureRecognition } from '@core/capture/ai.ts'
 import { createIpcTransport } from '../lib/ipc-transport'
-import { humanizeProbeError } from '../lib/ai-fail'
+import { captureFailureReason } from './fail'
 import { draftKey, fromDraft, retype, newBatchId, type CaptureState } from './logic'
 
 const failureNotice = (reason?: string): string => {
-  const human = humanizeProbeError(reason).text
-  return `AI 没用上：${human === '测试失败' ? '出错了' : human}，按规则识别`
+  return `AI 没用上：${captureFailureReason(reason)}，按规则识别`
 }
 
 /** 凭据占位仅判断可用性，不用于请求。 */

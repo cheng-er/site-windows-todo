@@ -15,16 +15,17 @@ test('C01 正常识别：结构化 fast 请求，返回来源且零写库', asyn
   assert.match(request, /Asia\/Shanghai/); assert.match(request, /2026-10-04/); assert.match(request, /星期日/)
 })
 test('C02 非法字段回规则并标黄；规则已有的日期和钟点不因 AI 非法而标黄', async t => {
-  const text = '明天下午三点检查外架隐患'
+  const text = '明天下午三点检查外架隐患，月底前处理'
   const x = setup(t, { drafts: [aiDraft({ original: text, type: 'BAD', category: 'BAD', domain: 'BAD', planDate: '2026-02-30', due: '明天', remind: { date: '2026-10-05', time: '25:00' }, date: 'BAD' })], duplicates: [] })
   const d = (await x.run(text)).drafts[0]
   assert.equal(d.type, 'SITE_ISSUE'); assert.equal(d.category, '安全'); assert.equal(d.domain, 'work')
   assert.equal(d.planDate, '2026-10-05'); assert.equal(d.due, null); assert.deepEqual(d.remind, { date: '2026-10-05', time: '15:00' })
-  for (const f of ['type', 'category', 'due', 'date']) {
+  for (const f of ['type', 'category', 'due']) {
     assert.equal(d[`${f}Unsure`], true, f); assert.equal(d[`${f}Reason`], 'AI 给的不对，按规则', f)
   }
   assert.equal(d.planDateUnsure, undefined); assert.equal(d.remindUnsure, undefined)
   assert.equal(d.domainUnsure, undefined)
+  assert.equal(d.date, undefined); assert.equal(d.dateReason, undefined)
 })
 test('C03 工程问题锁工程，忽略 AI 返回日常', async t => {
   const x = setup(t, { drafts: [aiDraft({ original: '卫生间渗水', type: 'SITE_ISSUE', category: '质量', domain: 'daily' })], duplicates: [] })
@@ -116,7 +117,7 @@ test('C15 r1 规则有安排日、AI 漏了：保留规则及规则原有拿不�
   assert.equal(d.planDateReason, '“过两天”没说哪天，先按后天')
 })
 test('C16 r1 规则没有安排日、AI 有：合法值采用并标黄，非法值仍拒绝', async t => {
-  const text = '联系监理'
+  const text = '2026-10-08联系监理'
   const x = setup(t, { drafts: [aiDraft({ original: text, planDate: '2026-10-08' })], duplicates: [] })
   const d = (await x.run(text)).drafts[0]
   assert.equal(d.planDate, '2026-10-08'); assert.equal(d.planDateUnsure, true); assert.equal(d.planDateReason, '规则没认出来，按 AI 的，核对一下')
@@ -141,11 +142,11 @@ test('C18 r1 规则明确提醒：AI 给错或漏给都保留规则日期与钟�
     assert.deepEqual(d.remind, { date: '2026-10-05', time: '15:00' }); assert.equal(d.remindUnsure, undefined)
   }
 })
-test('C19 r1 AI 识别为记录时，业务日期沿用原文的规则日期', async t => {
+test('C19 E-r1-D4 AI 识别为记录时，业务日期默认记下这天，不借安排日', async t => {
   const text = '后天记录材料进场情况'
   const x = setup(t, { drafts: [aiDraft({ original: text, type: 'WORK_NOTE', date: '2026-10-04' })], duplicates: [] })
   const d = (await x.run(text)).drafts[0]
-  assert.equal(d.type, 'WORK_NOTE'); assert.equal(d.date, '2026-10-06'); assert.equal(d.dateUnsure, undefined)
+  assert.equal(d.type, 'WORK_NOTE'); assert.equal(d.date, '2026-10-04'); assert.equal(d.dateUnsure, undefined)
 })
 test('C20 r1 多条按原文片段对齐：重排仍匹配；额外拆分不借用数组序号的日期', async t => {
   const first = '明天给王工发闭水试验记录', second = '后天联系监理确认验收'
@@ -154,7 +155,7 @@ test('C20 r1 多条按原文片段对齐：重排仍匹配；额外拆分不借�
   const d = (await x.run(`${first}\n${second}`)).drafts
   assert.equal(d.length, 3); assert.equal(d[0].planDate, '2026-10-06'); assert.equal(d[1].planDate, '2026-10-05')
   assert.equal(d[0].original, second); assert.equal(d[1].original, first)
-  assert.equal(d[2].planDate, '2026-10-08'); assert.equal(d[2].planDateReason, '规则没认出来，按 AI 的，核对一下')
+  assert.equal(d[2].planDate, null); assert.equal(d[2].planDateReason, undefined)
 })
 test('C21 r2 原文片段不属于输入丢弃，全部无效则格式失败降级', async t => {
   const text = '后天联系监理'
@@ -162,13 +163,14 @@ test('C21 r2 原文片段不属于输入丢弃，全部无效则格式失败降�
   const r = await x.run(text), d = r.drafts[0]
   assert.equal(r.source, 'rules'); assert.equal(r.fail.reason, 'bad-json'); assert.equal(d.original, text); assert.equal(d.planDate, '2026-10-06')
 })
-test('C22 r1 规则没有截止、提醒、业务日期：AI 合法推断分别标黄', async t => {
-  const text = '整理材料记录'
+test('C22 E-R1 未识别但有明确原文依据的 AI 截止和提醒标黄；记录业务日期默认今天', async t => {
+  const text = '２０２６-１０-０８以前整理材料记录，１５：３０联系监理'
   const x = setup(t, { drafts: [aiDraft({ original: text, type: 'WORK_NOTE', planDate: null,
     due: '2026-10-08', remind: { date: '2026-10-08', time: '14:00' }, date: '2026-10-07' })], duplicates: [] })
   const d = (await x.run(text)).drafts[0]
-  assert.equal(d.due, '2026-10-08'); assert.deepEqual(d.remind, { date: '2026-10-08', time: '14:00' }); assert.equal(d.date, '2026-10-07')
-  for (const f of ['due', 'remind', 'date']) { assert.equal(d[`${f}Unsure`], true); assert.equal(d[`${f}Reason`], '规则没认出来，按 AI 的，核对一下') }
+  assert.equal(d.due, '2026-10-08'); assert.deepEqual(d.remind, { date: '2026-10-08', time: '14:00' }); assert.equal(d.date, '2026-10-04')
+  for (const f of ['due', 'remind']) { assert.equal(d[`${f}Unsure`], true); assert.equal(d[`${f}Reason`], '规则没认出来，按 AI 的，核对一下') }
+  assert.equal(d.dateUnsure, undefined)
 })
 test('C23 r1 规则提醒有日期时，沿用规则界面的安排日，AI 不能通过安排日改掉提醒日期', async t => {
   const text = '周五前下午三点联系监理'

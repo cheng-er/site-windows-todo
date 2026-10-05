@@ -43,6 +43,21 @@ type Envelope =
   | { ok: false; code: string; message: string }
 
 contextBridge.exposeInMainWorld('api', {
+  ...(process.env['GCJL_SHOT_DEBUG']==='1'?{
+    reportCaptureShotFocus:(evidence:{selectionStart:number;selectionEnd:number;valueLength:number;activeElementIsInput:boolean}):void=>{
+      ipcRenderer.send('capture-shot:input-focus',evidence)
+    },
+  }:{}),
+  startCaptureShot:(requestId:string):Promise<unknown>=>ipcRenderer.invoke('capture-shot:start',requestId),
+  cancelCaptureShot:(requestId:string):void=>{if(typeof requestId==='string'&&requestId.length>0&&requestId.length<=128)ipcRenderer.send('capture-shot:cancel',requestId)},
+  onCaptureShotReading:(cb:()=>void):(()=>void)=>{
+    const handler=():void=>cb();ipcRenderer.on('capture-shot:reading',handler)
+    return ()=>{ipcRenderer.off('capture-shot:reading',handler)}
+  },
+  onCaptureShotFocus:(cb:()=>void):(()=>void)=>{
+    const handler=():void=>cb();ipcRenderer.on('capture-shot:focus',handler)
+    return ()=>{ipcRenderer.off('capture-shot:focus',handler)}
+  },
   cancelCaptureRecognition(requestId: string): void {
     if (typeof requestId === 'string' && requestId.length <= 128) ipcRenderer.send('capture:cancel-recognition', requestId)
   },
