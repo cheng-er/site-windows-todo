@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { parseCapture } from '../src/capture/parse.ts'
 import { aiDraft, setup } from './capture-ai-fixture.ts'
 
 const invented = { planDate: '2026-10-08', due: '2026-10-09', remind: { date: '2026-10-08', time: '15:30' }, date: '2026-10-07' }
@@ -39,10 +40,18 @@ test('E-R1 记录默认业务日期今天保留，不能改成 AI 编出的日�
   assert.equal(d.type, 'WORK_NOTE'); assert.equal(d.date, '2026-10-04'); assert.equal(d.dateUnsure, undefined)
 })
 test('E-r1-I2 后置截止在合并层采用合法 AI 值并标黄',async t=>{
-  const text='周五截止交资料'
+  const text='2026-10-09截止交资料'
   const x=setup(t,{drafts:[aiDraft({original:text,...invented})],duplicates:[]})
   const d=(await x.run(text)).drafts[0]
   assert.equal(d.due,'2026-10-09');assert.equal(d.dueReason,'规则没认出来，按 AI 的，核对一下')
+})
+test('E-r1-I2 旧例句周五截止现在走规则路径', () => {
+  const d = parseCapture('周五截止交资料', { today: '2026-10-04', now: '10:00', side: 'work' })[0]
+  assert.ok(d)
+  assert.equal(d.planDate, null)
+  assert.equal(d.due, '2026-10-09')
+  assert.equal(d.remind, null)
+  assert.equal(d.date, undefined)
 })
 test('E-r1-D4 AI 判成记录时业务日期默认今天，不借待办安排日或 AI 日期',async t=>{
   for(const text of ['明天联系监理','记录明晚值班情况','记录2026-10-08验收情况']){

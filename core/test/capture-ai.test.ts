@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { METHODS, RpcError } from '../src/rpc.ts'
+import { parseCapture } from '../src/capture/parse.ts'
 import { setup, aiDraft } from './capture-ai-fixture.ts'
 
 test('C01 正常识别：结构化 fast 请求，返回来源且零写库', async t => {
@@ -164,13 +165,21 @@ test('C21 r2 原文片段不属于输入丢弃，全部无效则格式失败降�
   assert.equal(r.source, 'rules'); assert.equal(r.fail.reason, 'bad-json'); assert.equal(d.original, text); assert.equal(d.planDate, '2026-10-06')
 })
 test('C22 E-R1 未识别但有明确原文依据的 AI 截止和提醒标黄；记录业务日期默认今天', async t => {
-  const text = '２０２６-１０-０８以前整理材料记录，１５：３０联系监理'
+  const text = '2026-10-08以前整理材料记录，零点联系监理'
   const x = setup(t, { drafts: [aiDraft({ original: text, type: 'WORK_NOTE', planDate: null,
-    due: '2026-10-08', remind: { date: '2026-10-08', time: '14:00' }, date: '2026-10-07' })], duplicates: [] })
+    due: '2026-10-08', remind: { date: '2026-10-08', time: '00:00' }, date: '2026-10-07' })], duplicates: [] })
   const d = (await x.run(text)).drafts[0]
-  assert.equal(d.due, '2026-10-08'); assert.deepEqual(d.remind, { date: '2026-10-08', time: '14:00' }); assert.equal(d.date, '2026-10-04')
+  assert.equal(d.due, '2026-10-08'); assert.deepEqual(d.remind, { date: '2026-10-08', time: '00:00' }); assert.equal(d.date, '2026-10-04')
   for (const f of ['due', 'remind']) { assert.equal(d[`${f}Unsure`], true); assert.equal(d[`${f}Reason`], '规则没认出来，按 AI 的，核对一下') }
   assert.equal(d.dateUnsure, undefined)
+})
+test('C22 旧全角例句现在走规则路径', () => {
+  const d = parseCapture('２０２６-１０-０８以前整理材料记录，１５：３０联系监理', { today: '2026-10-04', now: '10:00', side: 'work' })[0]
+  assert.ok(d)
+  assert.equal(d.planDate, '2026-10-04')
+  assert.equal(d.due, null)
+  assert.deepEqual(d.remind, { date: '2026-10-04', time: '15:30' })
+  assert.equal(d.date, undefined)
 })
 test('C23 r1 规则提醒有日期时，沿用规则界面的安排日，AI 不能通过安排日改掉提醒日期', async t => {
   const text = '周五前下午三点联系监理'
