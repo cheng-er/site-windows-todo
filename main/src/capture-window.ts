@@ -15,6 +15,9 @@ import { BrowserWindow, globalShortcut, ipcMain, screen, shell } from 'electron'
 import { join } from 'node:path'
 import type { Db } from '@core/db.ts'
 import { trustWindow } from './ipc.ts'
+import { createAiFacade } from './ai-settings.ts'
+import { createCaptureShotWindows } from './capture-shot-window.ts'
+import {createShotDiagnostics,guardShotCallback} from './capture-shot-debug.ts'
 import {
   CAPTURE_HEIGHT_CHANNEL, CaptureService, captureWindowOptions,
   type CaptureWindowLike, type CaptureWinHandlers,
@@ -26,47 +29,57 @@ export interface CaptureWiring {
   devUrl: string | undefined
   /** 本软件别的功能已经占着的全局快捷键（快速添加） */
   ownedElsewhere: (accel: string) => boolean
+  /** 主窗唤起守卫读这一份会话；在托盘建立之前调用。 */
+  bindShots?: (shots: { isSelecting(): boolean; refocusSelectors(): void }) => void
 }
 
 function createCaptureWindow(
-  opts: { devUrl: string | undefined },
+  opts: { devUrl: string | undefined; registerShot: (win:BrowserWindow)=>void },
   handlers: CaptureWinHandlers,
 ): CaptureWindowLike {
   const win = new BrowserWindow(captureWindowOptions({ preload: join(__dirname, 'preload.cjs') }))
+  const contents=win.webContents,windowId=contents.id,debug=createShotDiagnostics()
+  const callback=(fn:()=>void):void=>{guardShotCallback(debug,windowId,fn)}
 
   trustWindow(win)
+  opts.registerShot(win)
 
-  win.on('blur', () => { handlers.onBlur() })
-  win.on('closed', () => { handlers.onClosed() })
+  win.on('blur', () => { callback(()=>{if(!win.isDestroyed())handlers.onBlur()}) })
+  win.on('closed', () => { callback(()=>handlers.onClosed()) })
 
   /* 内容高度回报。校验 sender——这个 channel 只许这扇窗的 webContents 用。 */
   const onHeight = (e: Electron.IpcMainEvent, h: unknown): void => {
-    if (e.sender !== win.webContents) return
-    if (typeof h === 'number' && Number.isFinite(h) && h > 0) handlers.onHeight(h)
+    callback(()=>{
+      if (win.isDestroyed() || e.sender !== contents) return
+      if (typeof h === 'number' && Number.isFinite(h) && h > 0) handlers.onHeight(h)
+    })
   }
   ipcMain.on(CAPTURE_HEIGHT_CHANNEL, onHeight)
-  win.on('closed', () => { ipcMain.off(CAPTURE_HEIGHT_CHANNEL, onHeight) })
+  win.on('closed', () => { callback(()=>ipcMain.off(CAPTURE_HEIGHT_CHANNEL, onHeight)) })
 
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+  contents.setWindowOpenHandler(({ url }) => {
+    if (!win.isDestroyed() && /^https?:\/\//.test(url)) void shell.openExternal(url).catch(()=>debug.stage('callback-error',windowId))
     return { action: 'deny' }
   })
-  win.webContents.on('will-navigate', (e, url) => {
+  contents.on('will-navigate', (e, url) => {
     const allowed = opts.devUrl ? url.startsWith(opts.devUrl) : url.startsWith('file://')
-    if (!allowed) e.preventDefault()
+    if (!allowed) callback(()=>{if(!win.isDestroyed())e.preventDefault()})
   })
 
-  if (opts.devUrl) void win.loadURL(`${opts.devUrl.replace(/\/?$/, '/')}capture.html`)
-  else void win.loadFile(join(__dirname, '..', 'renderer', 'capture.html'))
+  const loaded=opts.devUrl?win.loadURL(`${opts.devUrl.replace(/\/?$/, '/')}capture.html`):win.loadFile(join(__dirname, '..', 'renderer', 'capture.html'))
+  void loaded.catch(()=>{if(!win.isDestroyed())debug.stage('callback-error',windowId)})
 
   return win as CaptureWindowLike
 }
 
 /** 起随手记：挑/注册快捷键。小窗懒建——第一次按快捷键才建。 */
 export function startCapture(d: CaptureWiring): CaptureService {
+  const shots=createCaptureShotWindows(createAiFacade(d.db,{log:line=>console.log(line)}),d.devUrl)
+  d.bindShots?.(shots)
   const svc = new CaptureService({
     db: d.db,
-    createWin: (h) => createCaptureWindow({ devUrl: d.devUrl }, h),
+    createWin: (h) => createCaptureWindow({ devUrl: d.devUrl, registerShot: shots.registerOwner }, h),
+    shotSession: shots,
     cursorWorkArea: () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
     register: (accel, onPress) => {
       try {

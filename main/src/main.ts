@@ -26,6 +26,7 @@ import { focusItem, startReminders } from './reminder-scheduler.ts'
 import type { ReminderService } from './reminder-service.ts'
 import { startCapture } from './capture-window.ts'
 import type { CaptureService } from './capture-service.ts'
+import { bindMainRaise, handleActivate, handleOpenUnanswered, handleQuickAdd, interceptMainRaise, showMainWindow } from './main-raise.ts'
 import { loadReminderSettings, saveReminderSettings, unansweredIds, clearUnanswered, snoozeLabel } from '@core/reminders.ts'
 import { SyncScheduler } from './sync-scheduler.ts'
 import { createWebdavClient, davFor } from '@core/sync/webdav.ts'
@@ -39,6 +40,7 @@ import { writeGateLock, META_CUTOVER_IMPORT_AT_MS, META_SOAK_IMPORT_AT_MS } from
 import { hasPasswordCipher, isConfigured, loadSettings, loadStoredSettings, saveSettings, toView, type SyncSettings } from './sync-settings.ts'
 import { createAiFacade } from './ai-settings.ts'
 import { APP_USER_MODEL_ID, configureUserData } from './user-data.ts'
+import { checkShotDebugIsolation } from './capture-shot-debug.ts'
 
 const DEV_URL = process.env['VITE_DEV_SERVER_URL']
 const isDev = !!DEV_URL
@@ -55,16 +57,19 @@ configureUserData(app, process.env)
  * 页面加载时报一个和真实原因毫无关系的错。 */
 registerPhotoScheme()
 
-if (!app.requestSingleInstanceLock()) {
+if (!checkShotDebugIsolation(app) || !app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    showMainWindow()
-  })
+  app.on('second-instance', () => { showMainWindow() })
   main()
 }
 
 function main(): void {
+  bindMainRaise({
+    isSelecting: () => shots?.isSelecting() ?? false,
+    refocusSelectors: () => { shots?.refocusSelectors() },
+    present: presentMainWindow,
+  })
   app.setAppUserModelId(APP_USER_MODEL_ID)
   if (process.env['SHOT'] === '1') {
     console.log(`  SHOT 隔离 APPDATA=${process.env['APPDATA']} SHOT_APPDATA=${process.env['SHOT_APPDATA'] ?? ''} userData=${app.getPath('userData')}`)
@@ -174,7 +179,7 @@ function main(): void {
         devUrl: DEV_URL,
         themePref: () => uiState?.state.prefs.theme ?? 'system',
         mainWindow,
-        showMainWindow,
+        showMainWindow: presentMainWindow,
         trayDot: n => tray?.setReminderDot(n),
         broadcast: () => broadcastChange(BrowserWindow.getAllWindows(), boot!.bump()),
       })
@@ -188,7 +193,8 @@ function main(): void {
       tray = new AppTray({
         db: boot.db,
         getWindow: () => mainWindow(),
-        showWindow: () => showMainWindow(),
+        showWindow: () => { showMainWindow() },
+        interceptRaise: interceptMainRaise,
         syncNow: () => { void boot?.sync.runNow() },
         quit: () => { quitting = true; app.quit() },
         stopRemote: () => {
@@ -201,15 +207,13 @@ function main(): void {
         /* 「看没回应的提醒」：打开主窗、定位到第一条，然后清掉标记——
          * 点它这个动作本身就是「看到了」（§3.2 的第三条清除路径）。 */
         openUnanswered: () => {
-          showMainWindow()
-          const ids = reminderSvc?.unanswered() ?? []
-          const w = mainWindow()
-          if (ids.length > 0 && w) {
-            const send = (): void => { if (!w.isDestroyed()) focusItem(w, ids[0]!) }
-            if (w.webContents.isLoading()) w.webContents.once('did-finish-load', send)
-            else send()
-          }
-          reminderSvc?.clearUnanswered({})
+          handleOpenUnanswered({
+            showMainWindow,
+            unansweredIds: () => reminderSvc?.unanswered() ?? [],
+            window: () => mainWindow(),
+            focusItem: (w, id) => { focusItem(w, id) },
+            clearUnanswered: () => { reminderSvc?.clearUnanswered({}) },
+          })
         },
       })
       tray.create()
@@ -224,8 +228,7 @@ function main(): void {
        * 选 Ctrl+Alt+N 而不是 Ctrl+Shift+N —— 后者是浏览器的无痕窗口，冲突面大。
        * **注册失败不算错**：被别的软件占了是常事，不该让启动失败。 */
       if (!globalShortcut.register('CommandOrControl+Alt+N', () => {
-        showMainWindow()
-        mainWindow()?.webContents.send('app:quick-add')
+        handleQuickAdd(() => { mainWindow()?.webContents.send('app:quick-add') })
       })) {
         console.warn('  全局快捷键 Ctrl+Alt+N 注册失败（可能被别的软件占用）')
       }
@@ -237,6 +240,7 @@ function main(): void {
         db: boot.db,
         devUrl: DEV_URL,
         ownedElsewhere: accel => globalShortcut.isRegistered(accel),
+        bindShots: (next) => { shots = next },
       })
       const s = loadSettings(boot.db)
       console.log(`  同步：${isConfigured(s) ? `已配置（每 ${s.intervalMinutes} 分钟）` : '未配置，待命'}`)
@@ -272,10 +276,7 @@ function main(): void {
   })
 
   app.on('activate', () => {
-    if (!mainWindow()) {
-      const w = createWindow()
-      trustWindow(w)
-    }
+    handleActivate(!!mainWindow(), () => { trustWindow(createWindow()) })
   })
 }
 
@@ -314,6 +315,8 @@ let remote: RemoteServer | null = null
 let reminderSvc: ReminderService | null = null
 /** 随手记服务（批次 7）。库开不出来时是 null，门面那时只回兜底值。 */
 let captureSvc: CaptureService | null = null
+/** 截图会话视图。主窗守卫和随手记快捷键读的是同一份 isSelecting。 */
+let shots: { isSelecting(): boolean; refocusSelectors(): void } | null = null
 /** ui-state.json 的唯一写者。建窗口前就存在，所以 createWindow 可以直接读。 */
 let uiState: UiStateStore | null = null
 /** 真的要退出了吗。不设这个的话托盘的「退出」会被 close 事件拦回去。 */
@@ -327,8 +330,9 @@ function mainWindow(): BrowserWindow | undefined {
   return mainWin && !mainWin.isDestroyed() ? mainWin : undefined
 }
 
-/** 把主窗口叫到前面。窗口可能已经被关掉（收进托盘了），那就重建一个。 */
-function showMainWindow(): void {
+/** 把主窗口叫到前面。窗口可能已经被关掉（收进托盘了），那就重建一个。
+ *  截图守卫在 showMainWindow；提醒仍走这里，弹出和点开事项的行为不改。 */
+function presentMainWindow(): void {
   const w = mainWindow()
   if (w) {
     if (w.isMinimized()) w.restore()

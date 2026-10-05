@@ -19,6 +19,7 @@ import { createClient, ClientError } from '@core/client.ts'
 import { typesForSide } from '@core/domain/item-types.ts'
 import type { AiSettingsView } from '@core/service/ai-gateway.ts'
 import { captureAiAvailable, useCaptureAi } from './ai'
+import { captureShotAvailable, useCaptureShot } from './shot'
 import { createIpcTransport, hasBridge, onCaptureShow, reportCaptureHeight } from '../lib/ipc-transport'
 import logoUrl from '../assets/eclipse-ring-32.svg'
 import { applyTheme, resolveTheme, useSystemDark, type ThemePref } from '../lib/theme'
@@ -60,10 +61,24 @@ export default function CaptureApp() {
   const [done, setDone] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [focusSeq, setFocusSeq] = useState(0)
+  const restoreInputFocus=useCallback(()=>setFocusSeq(n=>n+1),[])
   const [aiAvailable, setAiAvailable] = useState(false)
+  const [shotAvailable, setShotAvailable] = useState(false)
   const [composing, setComposing] = useState(false)
   const [discarded, setDiscarded] = useState(false)
+  const [ocrEditable, setOcrEditable] = useState(false)
   const ai = useCaptureAi(ready, aiAvailable, s, setS, composing)
+  const shot = useCaptureShot(text => {
+    ai.cancel(); setError(null); setDiscarded(false); setEditing(null); setExpanded(null)
+    setOcrEditable(true)
+    setS(cur => {
+      const next = { ...cur, text: cur.text ? `${cur.text}\n${text}` : text, ai: undefined, edited: false }
+      const rows = recognize(next.text, next, Date.now())
+      return { ...next, rows, phase: rows.length ? 'draft' : 'input', rowsFor: draftKey(next), batchId: newBatchId() }
+    })
+  },restoreInputFocus)
+  const shotRef = useRef(shot)
+  useLayoutEffect(() => { shotRef.current = shot }, [shot])
   const [undoOp, setUndoOp] = useState<string | null>(null)
   const [undoMessage, setUndoMessage] = useState<string | null>(null)
   const [undoBusy, setUndoBusy] = useState(false)
@@ -92,6 +107,7 @@ export default function CaptureApp() {
       client?.request<AiSettingsView>('ai.settings').catch(() => null) ?? null,
     ])
     setAiAvailable(captureAiAvailable(aiSettings))
+    setShotAvailable(captureShotAvailable(aiSettings))
     if (snap.prefs.theme) setThemePref(snap.prefs.theme)
     const side = initialSide(settings?.defaultSide ?? 'follow', snap.prefs.domain)
     setS(cur => (cur.sideManual || cur.side === side ? cur : stateForSide(cur, side)))
@@ -152,12 +168,25 @@ export default function CaptureApp() {
     void refreshContext().then(() => setFocusSeq(n => n + 1))
   }), [refreshContext])
 
+  /* 截图恢复原生窗口后，和读回文字一样通过focusSeq定位原话末尾。 */
   useEffect(() => {
-    if (focusSeq === 0) return
+    let alive=true
+    const off=window.api?.onCaptureShotFocus?.(()=>{
+      if(alive&&!shotRef.current.reading&&inputRef.current?.isConnected)restoreInputFocus()
+    })
+    return ()=>{alive=false;off?.()}
+  }, [restoreInputFocus])
+
+  useEffect(() => {
+    if (focusSeq === 0 || shotRef.current.reading) return
     const el = inputRef.current
     if (!el) return
     el.focus()
     el.setSelectionRange(el.value.length, el.value.length)
+    if (window.api?.reportCaptureShotFocus) window.api.reportCaptureShotFocus({
+      selectionStart: el.selectionStart, selectionEnd: el.selectionEnd,
+      valueLength: el.value.length, activeElementIsInput: document.activeElement === el,
+    })
   }, [focusSeq])
 
   /* ── 内容高度回报：量整张小窗 + 四周出血 ── */
@@ -194,6 +223,7 @@ export default function CaptureApp() {
     const reuse = cur.rows.length > 0 && cur.rowsFor === key
     const rows = reuse ? cur.rows : recognize(cur.text, cur, Date.now())
     if (rows.length === 0) return
+    setOcrEditable(false)
     setError(null)
     setEditing(null)
     setExpanded(null)
@@ -320,10 +350,12 @@ export default function CaptureApp() {
       if (e.key === 'Escape') {
         if (isComposing(e)) return
         e.preventDefault()
+        if (shotRef.current.busy) { shotRef.current.cancel(); return }
         if (cur.phase === 'draft' && a.done === null) a.backToInput()
         else a.hide()
         return
       }
+      if (shotRef.current.reading) { if(e.key==='Enter'||e.altKey)e.preventDefault(); return }
       if (cur.phase === 'input') {
         if (e.altKey && /^Digit[123]$/.test(e.code)) {
           e.preventDefault()
@@ -358,38 +390,44 @@ export default function CaptureApp() {
         <span className="sg" role="group" aria-label="记到">
           {(['work', 'daily'] as ItemDomain[]).map(d => (
             <button key={d} type="button" aria-pressed={s.side === d} className={s.side === d ? 'on' : ''}
-              onClick={() => setSide(d)}>{SIDE_TEXT[d]}</button>
+              disabled={shot.reading} onClick={() => setSide(d)}>{SIDE_TEXT[d]}</button>
           ))}
         </span>
         {s.side === 'all' && <span className="qc-auto">按内容判断</span>}
-        <span className="r"><kbd>Esc</kbd>{inDraft && done === null ? '返回修改' : '收起，字留着'}</span>
+        <span className="r"><kbd>Esc</kbd>{shot.reading ? '取消' : inDraft && done === null ? '返回修改' : '收起，字留着'}</span>
       </div>
 
       <textarea ref={inputRef} className="qc-in" aria-label="记一件事" placeholder="记一件事…"
         rows={Math.min(6, Math.max(1, s.text.split('\n').length))}
-        value={s.text} readOnly={inDraft}
+        value={s.text} readOnly={shot.reading || (inDraft && !ocrEditable)}
         onCompositionStart={() => { ai.cancel(); setComposing(true) }} onCompositionEnd={() => setComposing(false)}
-        onChange={e => { const v = e.target.value; ai.cancel(); setDiscarded(false); setS(cur => cur.text === v ? cur : ({ ...cur, text: v, ai: undefined, edited: false, rows: [], rowsFor: '', batchId: '' })) }} />
+        onChange={e => { if(shot.reading)return; const v = e.target.value; ai.cancel(); shot.clearNotice(); setDiscarded(false); setS(cur => cur.text === v ? cur : ({ ...cur, ...(ocrEditable?{phase:'input' as const}:{}), text: v, ai: undefined, edited: false, rows: [], rowsFor: '', batchId: '' })) }} />
       {discarded && <div className="qc-discarded" role="status">没记</div>}
+      {shot.notice && <div className="qc-shot-notice" role="status">{shot.notice}</div>}
 
       {!inDraft && done === null && (
         <>
           <div className="qc-bar">
+            {shotAvailable && <button type="button" className="qc-shot" aria-label="截图" title="框选屏幕一块区域，让 AI 读出文字"
+              disabled={shot.busy || composing} onClick={() => { ai.cancel(); void shot.start() }}><Icon name="shot" size="s" /></button>}
             <span className="sg" role="group" aria-label="类型">
               {typesForSide(s.side).map(t => (
                 <button key={t} type="button" aria-pressed={s.type === t} className={s.type === t ? 'on' : ''}
-                  title={`Alt+${TYPE_ORDER.indexOf(t) + 1}`} onClick={() => setType(t)}>{TYPE_LABEL[t]}</button>
+                  disabled={shot.reading} title={`Alt+${TYPE_ORDER.indexOf(t) + 1}`} onClick={() => setType(t)}>{TYPE_LABEL[t]}</button>
               ))}
             </span>
             <span className="grow" />
             <button type="button" className="send" aria-label="识别" title="识别（Enter）"
-              disabled={!s.text.trim()} onClick={doRecognize}>
+              disabled={shot.reading || !s.text.trim()} onClick={doRecognize}>
               <Icon name="chev" size="s" />
             </button>
           </div>
           <div className="qc-hint">
+            {shot.reading ? <span><kbd>Esc</kbd>取消</span> : <>
             <span><kbd>Enter</kbd>识别</span>
             <span>{typesForSide(s.side).map((type, index) => <span key={type}>{index > 0 && ' / '}<kbd>Alt+{TYPE_ORDER.indexOf(type) + 1}</kbd></span>)} 切换类型</span>
+            {shotAvailable && <span className="qc-shot-hint"><Icon name="shot" size="xs" />截图只读文字，不存附件</span>}
+            </>}
           </div>
         </>
       )}

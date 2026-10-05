@@ -29,7 +29,7 @@ for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i]
   if (a.startsWith('--')) {
     const k = a.slice(2)
-    if (k === 'seed' || k === 'capture') { args[k] = true; continue }
+    if (k === 'seed' || k === 'capture' || k === 'fail-fast') { args[k] = true; continue }
     args[k] = process.argv[++i]
   }
 }
@@ -62,6 +62,9 @@ const connect = async url => {
       socket.send(JSON.stringify({ id, method, params }))
     }) }
 }
+
+let activePage
+let activePageUrl = 'capture.html'
 
 /* ── 启动：解析 CDP 端口 ── */
 const child = spawn(exe, [
@@ -193,6 +196,7 @@ if (args.capture) {
   if (!target) { child.kill(); throw Error('未建随手记窗口') }
   ws.close()
   const capture = await connect(target.webSocketDebuggerUrl)
+  activePage = capture
   send = capture.send
   await send('Page.enable'); await send('Runtime.enable')
 }
@@ -277,7 +281,7 @@ const desktopShot = async name => {
   console.log(`  真实桌面 ${name}.png 背景 ${String(r.stdout).trim()}`)
 }
 const key = async (k, code = k, modifiers = 0) => {
-  if (args.capture) await mainEval(`(() => { const w=__captureElectron.BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().includes('capture.html')); w.show(); w.focus() })()`)
+  if (args.capture && activePageUrl === 'capture.html') await mainEval(`(() => { const w=__captureElectron.BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().includes('capture.html')); w.show(); w.focus() })()`)
   const codes = { Escape: 27, ArrowDown: 40, ArrowUp: 38, Home: 36, End: 35, Enter: 13, Tab: 9 }
   const vk = codes[k] ?? (/^\d$/.test(k) ? k.charCodeAt(0) : 0)
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, modifiers, windowsVirtualKeyCode: vk, ...(k === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : {}) })
@@ -301,6 +305,20 @@ for (const [i, step] of steps.entries()) {
     else if (step.shot) await shot(step.shot)
     else if (step.desktopShot) await desktopShot(step.desktopShot)
     else if (step.mainEval) console.log(`  main → ${JSON.stringify(await mainEval(step.mainEval))}`)
+    else if (step.page) {
+      let target
+      const start = Date.now()
+      while (Date.now() - start < 15000) {
+        target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.url.includes(step.page))
+        if (target) break
+        await sleep(50)
+      }
+      if (!target) throw Error(`未找到页面 ${step.page}`)
+      activePage?.close(); activePage = await connect(target.webSocketDebuggerUrl); send = activePage.send
+      activePageUrl = step.page
+      await send('Page.enable'); await send('Runtime.enable')
+    }
+    else if (step.mouse) await send('Input.dispatchMouseEvent', step.mouse)
     else if (step.waitText) {
       const start = Date.now(); ok = false
       while (Date.now() - start < 15000) {
@@ -319,6 +337,7 @@ for (const [i, step] of steps.entries()) {
     if (step.optional) console.log(`  ⤼ ${i}: ${label} 跳过（${e.message}）`)
     else { failures++; console.error(`  ✗ ${i}: ${label} → ${e.message}`) }
   }
+  if (failures && args['fail-fast']) break
 }
 
 if (failures) console.error(`\n${failures} 个步骤失败`)

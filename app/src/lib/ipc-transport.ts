@@ -12,12 +12,19 @@
 
 import { ClientError, type Transport } from '@core/client.ts'
 import type { RpcErrorCode } from '@core/errors.ts'
+import type { CaptureShotResult } from '@core/capture/shot.ts'
 
 type Envelope =
   | { ok: true; value: unknown }
   | { ok: false; code: string; message: string }
 
 interface Bridge {
+  startCaptureShot?(requestId:string):Promise<CaptureShotResult>
+  cancelCaptureShot?(requestId:string):void
+  onCaptureShotReading?(cb:()=>void):()=>void
+  onCaptureShotFocus?(cb:()=>void):()=>void
+  /** 仅调试模式暴露；不传原话。 */
+  reportCaptureShotFocus?(evidence:{selectionStart:number;selectionEnd:number;valueLength:number;activeElementIsInput:boolean}):void
   cancelCaptureRecognition?(requestId: string): void
   request(method: string, params: unknown, requestId?: string): Promise<Envelope>
   subscribe(cb: (revision: number) => void): () => void
