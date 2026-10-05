@@ -48,7 +48,8 @@ for (const off of ['title', 'steps', 'note', 'timeline'] as const) {
     if (off !== 'title') assert.equal(item.title, '闭水标题秘密T')
     if (off !== 'steps') assert.match(JSON.stringify(item.steps), /闭水步骤/)
     if (off !== 'note') assert.deepEqual(item.note, ['闭水备注。…'])
-    if (off !== 'timeline') assert.equal(item.timeline.length, 1)
+    assert(!Object.hasOwn(item, 'timeline')) // 任一正文权限关闭，未知时间线文案也不得外发。
+    assert(!raw.includes('闭水时间线')); assert(!result.usage.categories.includes('时间线片段'))
     assert(!result.usage.categories.includes({ title: '标题', steps: '步骤片段', note: '备注片段', timeline: '时间线片段' }[off]))
   })
 }

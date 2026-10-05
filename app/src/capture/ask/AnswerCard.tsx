@@ -33,7 +33,7 @@ export function AnswerCard({ result: r, side, today, busy, onExpand, onRephrase,
         {r.mode === 'answer' && !r.itemsGone && <button onClick={onCopy}>复制</button>}
       </span>
     </header>
-    {r.itemsGone && <p className="ask-conclusion">这些事项已经不在了</p>}
+    {r.itemsGone && <p className="ask-conclusion">{r.mode === 'answer' ? '依据的事项已经不在了' : '这些事项已经不在了'}</p>}
     {r.mode === 'answer' && !r.itemsGone && <p className="ask-conclusion">{r.answer}</p>}
     {noAnswer && !r.itemsGone && <>
       <p className="ask-conclusion">没找到</p>

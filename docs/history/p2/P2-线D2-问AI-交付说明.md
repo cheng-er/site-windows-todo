@@ -377,3 +377,329 @@ r1 开始的进程核查未发现遗留测试进程；收尾 `process-audit-fina
 - [ ] m3：统一 createIpcTransport(signal)，取消／失败文案按方法区分；合并 E 后再改 IPC 相关接线。
 - [ ] 第 10 节接入、主窗打开／完成撤销、最终隐藏窗口图、1024 滚动与真实透明圆角等集成验证。
 - [ ] 独立方对 r1 再次终验；实施方自测通过不等于终验通过。
+
+## 15. 第二阶段 2a
+
+2026-10-04，工作副本 `D:\CCSwitch\claude\site-windows-todo-p2ask2`，分支 `codex/p2-ask2`，起点 `c15fc47`。本节记录加固后的状态，覆盖第 10 节、第 14.5 节中 m2／D3 仍未实现的历史说明；小窗接入及 m3 继续留到线 E 合并后的 2b。证据根目录与所有命令的外层 cwd 均为 `D:\CCSwitch\claude\agent-tmp\p2ask2\`，测试、类型、lint、文档和构建统一通过 `npm --prefix <副本>` 调用。
+
+### 15.1 改动与测试（实测）
+
+| 问题 | 最终行为／位置 | 对应测试 |
+| --- | --- | --- |
+| N-I1 | `core/src/ask/timeline.ts` 按完整 note 内容中任意位置的「标题／步骤／备注」分类，不依赖固定动词、锚点、分隔符或前后空白；涉及的类别必须全部开启。任意位置出现「照片」拒绝，旧 `photos改为` 文案也继续拒绝。两条查询路径仍共用一个过滤函数。 | `A2C01-L7-1～7-true/false`：复验 L7 七种写法，分别在有／无关键词路径检查实际 deep 请求；`A2C02`：各类别、混合类别、分隔符和照片；`A2C03`：现行结构及类别文案正常放行、时间线总开关。既有 R104～R107 仍通过。 |
+| N-m1 | `useAskActions.ts` 在完成人工操作前先 `items.get {id}`；读取确认 DONE 时刷新该卡片并提示「这件事已经完成了」，不写入。确认未完成才调用无信封的 `items.toggleDone {id}`，读取失败也不写入。完成撤销仍仅使用注入的已有机制，传入即时读取的事项。 | `A2U01`：过期卡片／已完成事项；`A2U02`：受控 Promise 保证先读后写及读取失败；既有 D2U03／D2U04、R111 继续锁住人工写入、禁用与重复系列。 |
+| N-m2 | `useAsk.ts` 给广播刷新递增序号，只应用最新一轮的事项、删除和错误结果；先返回的旧轮次不能改变快照来挡住新轮次。新提问、编辑、归属变化及本机操作更新也会使旧刷新失效；广播仍只读取本机、不重问 AI。 | `A2U03-false/true`：两种返回顺序；`A2U03-error`：旧错误先返回；`A2U04`：旧广播不覆盖新问题或完成动作。 |
+| N-m3 | 回答模式按剩余 sources 判断依据是否全部消失，即使仍有非依据事项，也置 `itemsGone`；`AnswerCard.tsx` 显示「依据的事项已经不在了」，隐藏结论、复制和处理行。搜索／失败列表的全删提示保持「这些事项已经不在了」。 | `A2U05`：非依据事项仍存在；`A2U06`：部分依据保留及全部依据删除。R1U04 的文案断言按本阶段规格更新，原有隐藏结论／复制／操作的断言保留。 |
+| n4 | 不修改已经正确的回查逻辑，新增直接调用 `askTimelineHits` 的防御性测试：找不到原条目、时间戳不符或片段不符均不发，正常匹配仍发。 | `A2C04`，直接抓住复验中存活的 N3。 |
+| m2／D3 | `CaptureAiRequests` 改为窗口 → 方法 → 请求 ID／controller；同方法替换才中止旧请求，异方法互不影响，迟到的旧 finally 不删除新登记。按 ID 的取消仍隔离窗口，关窗取消该窗所有方法。`main/src/ipc.ts` 仅修改调用它的一行，传入已验证为可取消方法的 `payload.method`。 | `A2M01-capture.recognize/ask.run`：双向互不取消、按 ID 取消；`A2M02` 两方法分别替换及迟到清理；`A2M03`：整窗取消、另一窗口与结束清理；`A2I01` 两种顺序通过真实 IPC handler 逻辑验证传方法和关窗（Electron 使用假对象，无窗口）。M01／M02、Q3、D2M01／D2M02 仍通过。 |
+
+新增测试共 32 项：core 17、组件 8、主进程 7，全部由正常 `npm test` 覆盖，没有新增 npm 测试入口。仅为新方法参数调整现有 CaptureAiRequests 测试；没有放宽已有数据安全、取消或隐藏控件的断言。
+
+### 15.2 红、绿与变异证据
+
+- `red-core.log`：初始 17 项中 15 项在实现前因外发／类别业务断言失败，2 项原本通过；`red-ui-main.log`：初始组件及主进程 20 项中 10 失败、10 通过，涵盖过期完成、刷新乱序、依据全删、双方法互相取消。正常放行、防御性 n4、同方法替换等原有正确行为不冒称经历红灯。
+- `green-core.log`：受影响的 core 定向套件 53／53；`green-ui-main.log`：最终组件及主进程定向套件 39／39。后补的旧错误回归也纳入最终绿灯、变异和 30 连跑。
+- `mutate.mjs` 每次只改一处行为，运行测试后在 finally 恢复原始字节；`mutation-summary.json` 记录退出码、caught、restored 和源码 SHA256。以下 10 个变异全部因对应业务断言失败被抓到，退出码均为 1，恢复哈希均一致；没有用编译／导入失败充当捕获。
+
+| 对应问题／变异 | 临时回退或破坏 | 捕获测试 | 日志（证据根下） |
+| --- | --- | --- | --- |
+| N-I1-anchors | 类别词重新要求行首／「、」和固定措辞 | A2C01-L7、A2C02 | `mutation-runs/N-I1-anchors.log` |
+| N-I1-photo | 去掉任意位置的「照片」拒绝 | A2C02 | `mutation-runs/N-I1-photo.log` |
+| N-m1 | 已 DONE 也继续 toggle | A2U01 | `mutation-runs/N-m1.log` |
+| N-m2 | 去掉刷新序号校验，恢复旧快照判定 | A2U03-false、A2U03-error | `mutation-runs/N-m2.log` |
+| N-m3 | 只在全部 items 删除时隐藏结论 | A2U05 | `mutation-runs/N-m3.log` |
+| n4-N3 | 去掉 `origins.length > 0` | A2C04 | `mutation-runs/n4-N3.log` |
+| D3-cross-method | 新请求中止窗口所有方法 | A2M01、A2I01 | `mutation-runs/D3-cross-method.log` |
+| D3-same-method | 同方法新请求不取消旧请求 | A2M02 | `mutation-runs/D3-same-method.log` |
+| D3-close | 无 requestId 时不取消整窗 | A2M03、A2I01 | `mutation-runs/D3-close.log` |
+| D3-ipc | IPC 永远登记为 capture.recognize | A2I01 | `mutation-runs/D3-ipc.log` |
+
+### 15.3 最终门槛
+
+| 检查 | 结果 | 证据根下日志 |
+| --- | --- | --- |
+| typecheck | 退出码 0；边界及四份 tsconfig 通过 | `typecheck.log` |
+| test | 退出码 0；core 1172／1172，renderer／main 1299／1299，74 文件 | `test.log` |
+| lint | 退出码 0；错误 0、警告 63（上限 65）；本轮改动文件零 lint 警告 | `lint.log`、`lint-counts.json` |
+| docs:check | 退出码 0；218 份 Markdown、825 本地链接、断链 0 | `docs.log` |
+| git diff --check／新增文件空白／范围 | 退出码 0；新增文件空白问题 0；1521 个已跟踪文件哈希复核，无越界改动；ipc.ts 仅调用一行改变 | `diff-check.log`、`scope-audit.json` |
+| 新测试连续 30 轮 | 30 轮全部通过；每轮 17＋15 项，累计 960 次成功 | `repeat.log`、`repeat-summary.json`、`repeat-01.log`～`repeat-30.log` |
+| 标准清单要求的完整 build 连续两次 | 两次退出码 0，均包含全量类型、测试、esbuild 和 Vite；没有启动产物 | `build-1.log`、`build-2.log` |
+
+### 15.4 工作树与标准自检
+
+最终修改共 12 个文件：时间线分类 1 个、独立问答组件／hooks 3 个、主进程 2 个、已有测试 3 个、新测试 2 个，以及本交付说明。各路径原因见第 15.1 节；新增测试分别为 `core/test/ask-2a.test.ts` 与 `app/test/ask-2a.test.tsx`。日志、运行器、变异脚本及审计脚本全部在指定临时目录，未加入产品。
+
+```text
+ M app/src/capture/ask/AnswerCard.tsx
+ M app/src/capture/ask/useAsk.ts
+ M app/src/capture/ask/useAskActions.ts
+ M app/test/ask.test.tsx
+ M core/src/ask/timeline.ts
+ M docs/history/p2/P2-线D2-问AI-交付说明.md
+ M main/src/capture-ai-requests.ts
+ M main/src/ipc.ts
+ M main/test/ask-ipc.test.ts
+ M main/test/capture-ai-requests.test.ts
+?? app/test/ask-2a.test.tsx
+?? core/test/ask-2a.test.ts
+```
+
+代码与已有测试的 `git diff --stat`（不含本说明及两份未跟踪的新测试）：
+
+```text
+ app/src/capture/ask/AnswerCard.tsx    |  2 +-
+ app/src/capture/ask/useAsk.ts         | 23 ++++++++++-----
+ app/src/capture/ask/useAskActions.ts  |  7 ++++-
+ app/test/ask.test.tsx                 |  4 +--
+ core/src/ask/timeline.ts              | 14 ++++-----
+ main/src/capture-ai-requests.ts       | 20 ++++++-------
+ main/src/ipc.ts                       |  2 +-
+ main/test/ask-ipc.test.ts             | 14 +++++++--
+ main/test/capture-ai-requests.test.ts | 54 ++++++++++++++++++++++++++++-------
+ 9 files changed, 99 insertions(+), 41 deletions(-)
+```
+
+- [x] 只实现六项加固；`ipc.ts` 只改上述调用一行。最终 diff 已逐文件检查，没有重复过滤、隐藏失败、权限或数据库契约变化。
+- [x] 内容过滤仍单一来源，双路径复用；完成前校验明确失败则不写入；广播序号测试使用受控 Promise，无真实延时；日期固定。
+- [x] 红、绿、每项至少一个变异、30 连跑、全量类型／测试／lint／两次 build 已实测；大日志只读取结尾、错误与汇总。
+- [x] 文档链接、git diff --check、新测试空白与禁改文件哈希均通过；本任务测试／构建进程残留为 0，见 `process-audit-final.json`。
+- [x] 没有改 CaptureApp、IPC transport、其他 capture 主进程文件、schema、同步、remote、rpc dispatch、线 B 权限或撤回。node_modules 联接保留；完整哈希范围检查见 `scope-audit.json`。
+- [x] 未 commit、push、reset、stash、clean、checkout、装依赖或使用 npx；没有显示任何窗口，没有启动 Electron、dev、打包产物、浏览器，没有截图或模拟键鼠。
+- [x] 测试只使用独立内存库、假客户端／网关及既有 loopback 假服务；未打开／复制正式或开发库，未访问真实 AI、同步或 WebDAV，未找 key。
+- [ ] 2b：等线 E 合并后接入 Tab／小窗，实施 m3 的 createIpcTransport(signal) 与按方法文案；真实小窗布局、两尺寸两主题及集成截图仍待验，本阶段不作实机通过声明。
+- [ ] 独立终验；以上是本阶段实施方实测，不代替独立验收。
+
+## 16. 2a 返工 r1
+
+日期：2026-10-04。根据终验报告「第二阶段 2a 验收」及设计方新口径，把时间线外发收紧为结构模板白名单，并修复请求撞号和取消登记残留。本节替代第 15 节关于部分关闭时允许未知／普通追加时间线的说明；原有完成校验、刷新顺序、依据全删、原条目回查及双方法隔离继续保留。不接入随手记小窗，2b 仍待线 E 合并。
+
+本轮证据目录：`D:\CCSwitch\claude\agent-tmp\p2ask2\r1\`。所有命令从该临时目录发起，用 `npm --prefix D:\CCSwitch\claude\site-windows-todo-p2ask2` 调用既有依赖；大日志只读结尾与汇总。
+
+### 16.1 时间线白名单清单
+
+实现位于 `core/src/ask/timeline.ts`，两条外发路径继续共用 `allowedAskTimeline`。只要标题、步骤、备注中任一个关闭，动作和完整原文都必须匹配下列现行模板；未知动作、英文／旧库／未知文案、混入正文的结构动作、首尾额外字符全部拒绝。三个开关全开时保留已知动作的原有自由文字外发行为，照片过滤始终优先。
+
+每个动作的模板均锚定 `^` 和 `$`，且再核对匹配结果等于完整原文，防止 JS `$` 接受末尾换行。结构模板没有自由文字通配槽位。
+
+| 动作／模板组 | 允许的完整文案 | 当前写入来源／正向回归 |
+| --- | --- | --- |
+| create | `创建` | `newItem`；R2C06-writer-create |
+| status | `闭环`、`撤销闭环`、`状态改为OPEN`、`状态改为FOLLOW_UP` | `toggleDone`、`setStatus`；writer-close、reopen、status-open、status-follow |
+| status 归档留痕 | `切换归档：自动闭环（原状态：未处理 OPEN）`、`切换归档：自动闭环（原状态：跟进中 FOLLOW_UP）` | 导入规则纯函数 `archiveTraceText`；writer-archive-OPEN、archive-FOLLOW_UP；测试未运行导入器 |
+| due | `完成一次，下次 D`；也识别下述截止模板 | 重复事项 `toggleDone`；writer-repeat-due |
+| note 独立结构 | `加入我的一天`、`移出我的一天`、`安排日改为 D`、`改为不安排`、`归属改为工程`、`归属改为日常`、`删除` | `toggleMyDay`、`setPlanDate`、`setDomain`、`deleteItem`；对应 writer-myday、plan、domain、delete |
+| note 分类 | `分类改为 安全`、`分类改为 质量`、`分类改为 进度`、`分类改为 协调` | `patchItem`；writer-category 四个枚举 |
+| note 严重度／优先级 | `严重度改为 high/mid/low`、`优先级改为 high/normal`（斜线表示分别枚举）；`清除严重度`、`清除优先级` | `patchItem`；writer-severity、priority 及两个 clear |
+| note 截止；due 同模板 | `截止改为 D`、`清除截止` | `patchItem`；writer-due-set、due-clear |
+| note 提醒；remind 同模板 | `提醒改为 I`、`清除提醒` | `patchItem` 规范化提醒后写入；writer-remind-set、remind-clear |
+| note 重复 | `重复改为每天`、`重复改为每周`、`重复改为每月`、`重复改为每年`、`重复改为每 N 天`、`清除重复` | `patchItem`、`repeatLabel`；writer-repeat 四种及 custom 两个边界、repeat-clear |
+| note 业务日／标签 | `业务日改为 D`、`清除业务日`、`改标签`、`清除标签` | `patchItem`；writer-business-date、business-clear、tags-set、tags-clear |
+| note 多字段编辑 | 上述 `patchItem` 结构字段文案按现行分隔符 `、` 连接，逐段必须完整匹配；独立结构文案不参与拼接 | writer-combined；夹备注、换分隔符、额外前后文字均拒绝 |
+| delay | 现行 `JSON.stringify` 的固定字段顺序 `fromDue,toDue,reason,note,trigger`；`fromDue` 为 D，`toDue` 为 D 或 null；reason 仅五个快捷原因，note 必须为空串，trigger 必须为 due，无额外字段或空白 | `delay`；writer-delay 五原因 × 两种目标日 |
+
+槽位约束：D 为四位年份的 `YYYY-MM-DD`，正则限制月 01～12、日 01～31，再用 `isDateKey` 检查真实日历，拒绝 2 月 30 日。I 为规范 UTC `YYYY-MM-DDTHH:mm:ss.SSSZ`，时 00～23、分秒 00～59、毫秒三位，日期同样校验。N 只允许 1～3650 的整数，无正负号或前导零。延期 reason 枚举为「等材料、等别人回复、天气、图纸变更、插了急事」；「其他」、未知原因、非空自由说明在部分关闭时均不发送。全开时仍保留普通延期说明，包括 JSON 的换行转义。
+
+`改标题`、`改步骤`、`清除备注` 等正文编辑留痕不属于纯结构白名单，部分关闭时一律不发送。分类、严重度、优先级采用领域实际写出的原始枚举，不接受「严重」「重要」等界面标签或旧写法。
+
+照片按完整原文在所有动作下检查：出现「照片」「图片」或大小写任意的 photo，出现 jpg/jpeg/png/heic/webp/gif 扩展名或格式词，出现盘符冒号、UNC 双反斜线、带扩展名的反斜线或 `/` 路径，都拒绝；`append_photo` 仍直接拒绝。检查不依赖搜索片段，避免截断后隐藏路径。
+
+### 16.2 请求登记与回归测试
+
+- `main/src/capture-ai-requests.ts` 在中止旧请求／建立新登记之前检查同窗跨方法 requestId 冲突，后来者拒绝为 `RpcError('BAD_PARAMS')`，不执行其 action，也不中止两种方法原来的任务。同方法同编号仍允许替换，不同窗口仍允许相同编号。`ipc.ts` 本轮没有再次修改，沿用 2a 已加入的方法参数；真实 IPC 信封回归确认稳定返回 BAD_PARAMS。
+- `cancel` 先删除选中方法登记，空表时同时删除窗口登记，再触发 abort。永不结束的任务也释放编号；abort 回调重入可立即复用；旧 finally 通过表与控制器身份校验，不能删除新任务。关窗仍取消整窗，两方法和其他窗口的隔离保持。
+
+新增 `core/test/ask-2a-r1.test.ts` 79 项，`main/test/capture-ai-requests-r1.test.ts` 9 项及 `main/test/ask-ipc-r1.test.ts` 4 项，共 92 项：
+
+| 回归 | 覆盖 |
+| --- | --- |
+| R2C01-ADV-permissions | 验收方全部 30 种原文 × 三开关 8 组合 × 两路径，共 480 次；七种关闭组合均断言秘密原文和 timeline 键不外发，全开保留原行为 |
+| R2C02 | 时间线总开关关闭时全部 30 种原文 × 两路径不发 |
+| R2C03-ADV-photo | F01～F12 全部转为回归，包含 F06～F12 及 status、due、remind、create 中的照片，两路径均不发 |
+| R2C04 | 图片／大小写 photo、六种扩展名、格式词、盘符、UNC、单反斜线、带空格和非图片扩展名的路径 × 六动作 × 两路径 |
+| R2C05、R2C07 | 结构文案前后夹秘密、英文和未知写法、错误枚举／日期／自定义周期、伪造延期 JSON、首尾空白／换行均拒绝；秘密类用例覆盖七种关闭组合和两路径 |
+| R2C06-writer | 52 个正向写入场景，直接调用现行领域函数及纯归档规则产生原文；每个场景均跑七种关闭组合和两路径，共 728 次。提醒先规范化、延期快捷原因从现行 UI 源码 AST 读取，文案或枚举漂移会要求同步白名单 |
+| R2C08 | 全开时普通延期自由说明及转义换行仍能外发，两路径覆盖 |
+| R2M01～R2M03 | 双方法启动顺序、同窗撞号拒绝、原方法任务不中止、同方法替换及跨窗同编号 |
+| R2M04～R2M08 | 定向／整窗取消即释放、十个不结束请求、重入、迟到 finally；只观察表引用验证窗口和方法登记归零，无生产测试接口 |
+| R2I01-IPC-R06/R09 | 两种方法先后顺序通过真实 IPC 安装函数验证同窗冲突拒绝及跨窗隔离；Electron 为假事件壳 |
+| R2I02、R2I03-IPC-R11 | 真实取消通道释放编号；调用现行 `createIpcTransport`，确认相同调用方编号变成不同 UUID，取消只影响自己；未修改 transport |
+
+已有 `ask-2a.test.ts` 的伪结构标签与普通追加文字正向断言改为按新口径拒绝，保留全开兼容断言；`ask-r1.test.ts` R102 和 `ask.test.ts` D206/D219 的部分关闭未知时间线断言同步收紧。标题／步骤／备注本身的允许字段断言没有放宽。最终 core 问答定向套件 138 项通过，主进程新套件 13 项通过。
+
+### 16.3 红绿与变异
+
+初始红测复现了外泄和撞号；随后修复正向延期测试的查找词，使它命中真实可搜索的 reason，而非 JSON 键。为保留最终测试版本的可复现红灯，`red-replay.mjs` 只读取验收备份中的这两份源文件，先核对其 SHA256 与本轮起始快照一致，再临时运行旧实现，finally 恢复当前源码原始字节。没有复制数据库或回退工作树。
+
+- `red-core.log`：79 项中 21 项因对应外泄／错误放行业务断言失败，58 项正确行为原本通过。
+- `red-main.log`：撞号和登记归零的 6 项全部业务断言失败；其余 7 项未选中。
+- `cancel-red.log`：仅加入撞号校验、尚未实现立即清理时，取消复用／整窗／重入／IPC 的 4 项业务断言全部失败。
+- `green-new-core.log`：79／79；`green-main.log`：13／13。全量和 30 轮也使用最终测试版本。
+
+`mutate.mjs` 共 18 个变异，每次运行后 finally 恢复源码；`mutation-summary.json` 的 caught、restored 全部为 true，退出码均为 1。按对应业务失败识别捕获，排除编译、导入和未处理拒绝造成的假捕获。
+
+| 变异日志名（`mutation-runs/` 下） | 临时破坏 | 捕获回归 |
+| --- | --- | --- |
+| R2-permissions | 只判断备注开关，全开条件漏掉标题／步骤 | R2C01 |
+| R2-unknown-template | 匹配不上仍发送 | R2C01 |
+| R2-full-match | 创建模板及匹配检查不再要求完整原文 | R2C05、R2C07 |
+| R2-enum-slot | 严重度槽位放开为任意文字 | R2C05 |
+| R2-date-slot | 删除真实日历校验 | R2C07 |
+| R2-all-open | 三开关全开仍强制套模板 | R2C01、R2C08 |
+| R2-photo-all-actions | 照片检查只用于 note | R2C03、R2C04 |
+| R2-photo-words | 删除照片／图片／photo 检查 | R2C04 |
+| R2-photo-extensions | 删除图片扩展名检查 | R2C04 |
+| R2-drive-path | 删除盘符检查 | R2C04 |
+| R2-file-paths | 删除 UNC 和带扩展名路径检查 | R2C04 |
+| R2-delay-no-free-note | 延期说明槽位允许自由文字 | R2C05、R2C07 |
+| R2-m1-collision | 不拒绝跨方法同编号 | R2M01、R2M02、R2I01 |
+| R2-m1-same-method | 错误拒绝同方法同编号替换 | R2M03 |
+| R2-m2-immediate-delete | cancel 仍把方法登记留给 finally | R2M04、R2M05、R2M07、R2I02 |
+| R2-m2-empty-window | 方法表空了也保留窗口登记 | R2M08 |
+| R2-m2-delete-before-abort | 先 abort 再删除登记 | R2M07 |
+| R2-m2-late-finally | 旧表 finally 不校验当前表身份 | R2M06 |
+
+### 16.4 最终门槛与范围
+
+| 检查 | 结果 | 本轮证据目录下日志 |
+| --- | --- | --- |
+| typecheck | 退出码 0，边界及四份 tsconfig 通过 | `typecheck.log` |
+| test | 退出码 0；core 1251／1251，renderer／main 1312／1312，76 文件 | `test.log` |
+| lint | 退出码 0；错误 0、警告 63 ≤ 65，本轮源代码与新测试零警告 | `lint.log`、`lint-counts.json` |
+| 新测试连续 30 轮 | 30／30 全绿；每轮 79＋13 项，累计 2760 次成功 | `repeat.log`、`repeat-summary.json`、`repeat-01.log`～`repeat-30.log` |
+| 标准清单的完整 build 两次 | 两次退出码 0，包含全量类型／测试、esbuild、Vite；未启动产物 | `build-1.log`、`build-2.log` |
+
+本轮新增／修改九个文件：两份生产源码、三份新测试、三份已有 core 测试及本交付说明。未改终验报告；验收方已存在的报告改动及上一轮改动均保留。最终文档检查、diff 空白、范围哈希及进程检查结果见下方补记。
+
+没有显示窗口或启动 Electron／dev／打包产物；没有截图或模拟键鼠。测试使用内存库、假 AI 网关、假 Electron 事件及既有测试服务，没有打开或复制正式／开发库，没有访问真实 AI、同步或 WebDAV，没有找 key。未改 CaptureApp、IPC transport、其他 capture 主进程文件、数据库／同步／remote／rpc dispatch／线 B 权限和撤回。未 commit、push、reset、stash、clean、checkout、安装依赖或使用 npx。2b 接入及真实小窗实机终验仍未执行。
+
+最终补记：`docs.log` 退出码 0，218 份 Markdown、825 本地链接、断链 0；`diff-check.log`／`diff-check-result.json` 退出码 0。`scope-audit.json` 核对 1523 个本轮起始文件哈希，仅上述九个文件新增或变化，无删除、越界或空白问题，node_modules 联接保留；因此终验报告及禁改文件均保持起始状态。最终 diff 已检查，没有新增隐藏失败或协议变化。`process-audit-final.json` 的本任务测试／构建残留进程数为 0。
+
+## 17. 2a 返工 r2
+
+日期：2026-10-04。根据终验报告「2a 复验 1」修复 R3-I1 的同步重入登记完整性及 R3-m1 的固定留痕遗漏。本节更新第 16 节把固定正文编辑标记一律排除的口径：六种不带正文的精确短句改为按自身类别授权，正文、未知文案、照片、日期及枚举槽位限制继续保留。仍未接入随手记小窗，2b 不在本轮范围。
+
+证据根：`D:\CCSwitch\claude\agent-tmp\p2ask2\r2\`。命令进程 cwd 为该临时目录，通过 `npm --prefix D:\CCSwitch\claude\site-windows-todo-p2ask2` 调用既有脚本／测试；没有安装依赖。日志全部外置，仅读取结尾和汇总。
+
+### 17.1 修复与测试对应
+
+| 问题／位置 | 最终行为 | 新回归 |
+| --- | --- | --- |
+| R3-I1；`main/src/capture-ai-requests.ts` | 捕获旧控制器，先发布新方法登记及窗口表、占住 requestId，再 abort 旧控制器。abort 返回后不再次写表；既有控制器／表身份保护继续用于 finally | R3M01-IPC-X、R3M02-IPC-X2，均覆盖两种方法启动顺序 |
+| 旧 abort 回调清理旧编号 | 清理 old 不会让 new 脱离窗口表；随后整窗 cancel 仍能中止 new | R3M01 |
+| 旧 abort 回调跨方法占相同编号 | 新编号已经占用，重入者 BAD_PARAMS，action 不执行；只启动 old 与合法 replacement 两个任务 | R3M02 |
+| 旧 abort 回调整窗取消或再次替换 | 整窗取消可看到已发布的新控制器；再次替换只留下最新控制器，外层不覆盖它，旧 finally 不删除它 | R3M03、R3M04 |
+| 整窗取消的 abort 回调中新发请求 | 取消同步调用栈内以窗口为单位标记取消状态；重入的新任务立即收到已取消信号并释放登记，另一窗口继续。标记在 finally 释放，不阻止后续普通请求 | R3M05 两顺序；R3M06 验证定向取消仍允许另一方法新任务正常登记 |
+| R3-m1；`core/src/ask/timeline.ts` | 六固定短句由一张「精确短句 → 类别」表生成白名单，并在完整模板匹配后逐段检查自己的开关；混合字段仍按现行 `、` 组合规则处理 | R3C01-NEW-OMIT、R3C02、R3C03、R3C04、R3C05，全部覆盖有／无关键词两路径 |
+
+新增固定模板及类别：
+
+| 类别开关 | 精确模板 | 当前 describe 写入与兼容范围 |
+| --- | --- | --- |
+| title | `改标题`、`清除标题` | text 分支实际写 `改标题`，包括直接领域调用的空 text；`清除标题` 为本任务明确要求纳入的固定兼容短句 |
+| steps | `改步骤`、`清除步骤` | 普通编辑／空数组写 `改步骤`；直接领域调用 steps undefined 写 `清除步骤` |
+| note | `改备注`、`清除备注` | 空串／undefined 写 `清除备注`；非空备注仍是含正文的 `备注改为 …`，部分关闭时拒绝；`改备注` 是本任务明确要求的固定兼容短句 |
+
+例如 title 开、note 关时，`改标题` 与 `改标题、截止改为 2026-10-08` 可发；title 关时两条均不发。`改标题、改步骤、清除备注、优先级改为 normal` 需要三类全部许可。新增模板没有自由文字槽位，`清除备注 私密正文`、额外未知段、`备注改为 <正文>`、换行夹正文在七种关闭组合下仍不发。时间线总开关和照片过滤仍优先。这里的拼接沿用 describe 的 PATCH 规则，不扩展独立安排日／归属等文案的组合形式。
+
+新增 `core/test/ask-2a-r2.test.ts` 26 项，`main/test/capture-ai-requests-r2.test.ts` 11 项，共 37 项。核心覆盖量：NEW-OMIT 四种真实领域文案 × 两路径共 8 项；六固定短句 × 八正文开关组合 × 时间线总开关两情形 × 两路径共 192 次；describe 六写入场景 × 七关闭组合 × 两路径共 84 次；五种合法组合 × 八开关组合 × 两路径共 80 次；六短句 × 四种正文／未知段攻击 × 七关闭组合 × 两路径共 336 次。
+
+已有 `core/test/ask-2a-r1.test.ts` 仅同步一处新规格：title 关闭、note 开时，不再要求合法的 `清除备注` 被拦，改为断言 `清除备注 私密正文` 仍被拦。没有删掉数据安全断言，其余已有测试不改。最终问答 core 定向套件 164／164，主进程／IPC 五文件定向套件 37／37。
+
+### 17.2 红绿、原探针与变异
+
+- `red-core.log`：26 项中 24 项因遗漏固定文案／合法组合的业务断言失败，两个正文拒绝测试原本通过。首轮绿测发现无关键词载荷还包含 action，修正测试对这项既有元数据的预期；`red-core-replay.mjs` 用已核对起始 SHA256 的外置源码备份复跑最终测试版红灯，finally 恢复原始字节，保留可复现证据。
+- `red-main.log`：11 项中 10 项因登记／编号／取消信号业务断言失败，定向取消正常新发请求原本通过。没有未处理拒绝、编译或导入失败。
+- `green-new-core.log` 26／26；`green-new-main.log` 11／11；受影响的既有套件也通过，见 `green-core.log`、`green-main.log`。
+- 复验 `ipc-extra.sh` 与 `omissions.sh` 对应的原探针断言均通过：IPC-X／IPC-X2 为 2／2；NEW-OMIT 为一个包含 8 用例的测试通过。复跑入口 `probes.mjs` 使用等价的外置副本，仅调整输出目录、依赖路径和测试配置，生产类、领域函数及业务断言原样保留，用 npm --prefix 调用。`ipc-extra.log`、`omissions.log` 均退出 0，`probe-summary.json` 和 `probe-origins.json` 记录结果及原件哈希；原复验日志与探针没有覆盖。
+
+`mutate.mjs` 共 8 个变异，全部退出 1，caught/restored 均 true，按对应业务断言识别捕获，排除编译／导入及未处理拒绝造成的假红灯；每次在 finally 恢复源码并核对 SHA256。
+
+| `mutation-runs/` 下日志名 | 临时破坏 | 捕获回归 |
+| --- | --- | --- |
+| R3-I1-abort-before-register | 恢复先 abort、后登记，窗口表也按旧顺序发布 | R3M01～04，两种方法共 8 项失败 |
+| R3-I1-window-reentry | 去掉整窗取消中重入的新任务处理 | R3M05，两顺序失败 |
+| R3-I1-controller-identity | finally 不判断控制器身份直接删方法 | R3M04，两顺序失败 |
+| R3-I1-selective-cancel | 定向取消也错误启用整窗取消标记 | R3M06 |
+| R3-m1-omitted-markers | 白名单再次漏掉六固定句 | R3C01、R3C02、R3C03 |
+| R3-m1-own-permission | 固定句不检查自身类别开关 | R3C02、R3C03、R3C04 |
+| R3-m1-wrong-category | 改步骤错误关联 title 开关 | R3C02、R3C03、R3C04 |
+| R3-m1-free-body | 固定句允许吞掉后续任意正文 | R3C05，两路径失败 |
+
+### 17.3 门槛
+
+| 检查 | 实测结果 | 证据根下日志 |
+| --- | --- | --- |
+| typecheck | 退出 0；边界及四份 tsconfig 通过 | `typecheck.log` |
+| test | 退出 0；core 1277／1277，renderer／main 1323／1323，77 文件 | `test.log` |
+| lint | 退出 0；错误 0、警告 63 ≤ 65；本轮源文件和新测试零警告 | `lint.log`、`lint-counts.json` |
+| 新测试连续 30 轮 | 30／30；每轮 26＋11 项，累计 1110 次成功 | `repeat.log`、`repeat-summary.json`、`repeat-01.log`～`repeat-30.log` |
+| 标准清单的完整 build 两次 | 两次退出 0，包含全量类型／测试、esbuild 和 Vite，没有启动产物 | `build-1.log`、`build-2.log` |
+
+文档、diff、范围哈希及进程检查在追加本节后完成，结果见末尾补记。
+
+### 17.4 范围与标准自检
+
+本轮只改六个文件，相对本轮起始 1526 文件快照审计，保留此前实施和验收方的全部未提交改动：
+
+| 文件 | 本轮原因 |
+| --- | --- |
+| `main/src/capture-ai-requests.ts` | 发布顺序、重入保护、整窗取消同步范围 |
+| `core/src/ask/timeline.ts` | 六固定模板及逐类别权限 |
+| `main/test/capture-ai-requests-r2.test.ts` | IPC-X／X2 及相邻生命周期回归 |
+| `core/test/ask-2a-r2.test.ts` | NEW-OMIT、全开关组合、真实 describe、混合和拒绝用例 |
+| `core/test/ask-2a-r1.test.ts` | 一处旧口径负例同步成带正文的真正非法文案 |
+| 本交付说明 | 追加本节，记录修复、证据及限制 |
+
+本节追加前的工作树快照（包含此前实施与验收方改动，非本轮改动清单；原输出见 `status-before-doc.log`、`stat-before-doc.log`）：
+
+```text
+ M app/src/capture/ask/AnswerCard.tsx
+ M app/src/capture/ask/useAsk.ts
+ M app/src/capture/ask/useAskActions.ts
+ M app/test/ask.test.tsx
+ M core/src/ask/timeline.ts
+ M core/test/ask-r1.test.ts
+ M core/test/ask.test.ts
+ M docs/history/p2/P2-线D2-问AI-交付说明.md
+ M docs/history/p2/P2-线D2-问AI-终验报告.md
+ M main/src/capture-ai-requests.ts
+ M main/src/ipc.ts
+ M main/test/ask-ipc.test.ts
+ M main/test/capture-ai-requests.test.ts
+?? app/test/ask-2a.test.tsx
+?? core/test/ask-2a-r1.test.ts
+?? core/test/ask-2a-r2.test.ts
+?? core/test/ask-2a.test.ts
+?? main/test/ask-ipc-r1.test.ts
+?? main/test/capture-ai-requests-r1.test.ts
+?? main/test/capture-ai-requests-r2.test.ts
+```
+
+```text
+ app/src/capture/ask/AnswerCard.tsx       |   2 +-
+ app/src/capture/ask/useAsk.ts            |  23 +++-
+ app/src/capture/ask/useAskActions.ts     |   7 +-
+ app/test/ask.test.tsx                    |   4 +-
+ core/src/ask/timeline.ts                 |  53 ++++++--
+ core/test/ask-r1.test.ts                 |   3 +-
+ core/test/ask.test.ts                    |   9 +-
+ docs/history/p2/P2-线D2-问AI-交付说明.md | 197 ++++++++++++++++++++++++++++
+ docs/history/p2/P2-线D2-问AI-终验报告.md | 497 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ main/src/capture-ai-requests.ts          |  44 +++++--
+ main/src/ipc.ts                          |   2 +-
+ main/test/ask-ipc.test.ts                |  14 +-
+ main/test/capture-ai-requests.test.ts    |  54 ++++++--
+ 13 files changed, 856 insertions(+), 53 deletions(-)
+```
+
+- [x] 两条外发路径继续共用一个过滤函数，固定句表同时生成模板和类别权限；未增加自由正文槽位。
+- [x] 登记先于同步通知，控制器与表身份保护保留；重入、整窗与定向取消均有业务证据。最终 diff 已逐处复核，没有隐藏失败或协议变化。
+- [x] 红灯先于实现，绿灯、每项变异、30 连跑、全量门槛及两次 build 均实测；日期固定、Promise 受控，无真实等待。
+- [x] 未改终验报告、CaptureApp、IPC transport、其他 capture 主进程文件、schema、同步、remote、rpc dispatch、线 B 权限或撤回；node_modules 联接保留。
+- [x] 测试仅内存库、假网关和既有假服务；未打开或复制正式／开发库，未访问真实 AI、同步、WebDAV，未找 key。
+- [x] 未显示任何窗口、启动 Electron／dev／打包产物、截图或模拟键鼠；未 commit、push、reset、stash、clean、checkout、安装依赖或使用 npx。
+- [ ] 真实小窗两尺寸／两主题、键鼠及集成实机验证仍属 2b；本轮没有作实机通过声明。
+- [ ] 独立复验待验；本节为实施方实测，不代替独立验收。
+
+最终补记：`docs.log` 退出 0，218 份 Markdown、825 本地链接、断链 0；`diff-check.log`／`diff-check-result.json` 退出 0。`scope-audit.json` 以起始 1526 文件哈希为准，只变化上述六文件，无删除／越界／新增文件空白问题；终验报告及禁改文件哈希未变，node_modules 联接保留。`process-audit-final.json` 本任务测试／构建残留进程为 0。`final-evidence.json` 汇总全部门槛、两份复验探针、30 连跑及 8 个变异，passed 为 true。

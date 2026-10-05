@@ -178,13 +178,13 @@ test('R1U03 库错误和参数错误显示没查成，不能归因AI', async () 
     expect(screen.getByRole('alert')).toHaveTextContent('没查成：'); expect(screen.getByRole('alert')).not.toHaveTextContent('AI 没用上')
   }
 })
-test('R1U04 广播allSettled移除已删除事项，其余刷新；全删显示这些事项已经不在了', async () => {
+test('R1U04 广播allSettled移除已删除事项，其余刷新；全删显示依据的事项已经不在了', async () => {
   const s = setup(fixture({ sources: [{ id: 'a', reason: '依据a' }, { id: 'b', reason: '依据b' }], items: [fixture().items[0], { ...fixture().items[0], id: 'b', text: '第二条' }] })); await ask()
   s.failGet('a', 'NOT_FOUND'); await act(async () => s.broadcast())
   expect(screen.queryByText('依据a')).toBeNull(); expect(screen.getByText('依据b')).toBeInTheDocument()
   expect(screen.getAllByRole('button', { name: '打开' })).toHaveLength(1); expect(screen.queryByRole('alert')).toBeNull()
   s.failGet('b', 'NOT_FOUND'); await act(async () => s.broadcast())
-  expect(screen.getByText('这些事项已经不在了')).toBeInTheDocument()
+  expect(screen.getByText('依据的事项已经不在了')).toBeInTheDocument()
   expect(screen.queryByText(fixture().answer)).toBeNull(); expect(screen.queryByRole('button', { name: '打开' })).toBeNull()
   expect(screen.queryByRole('button', { name: '复制' })).toBeNull()
   expect(s.calls.filter(c => c.method === 'ask.run')).toHaveLength(1)

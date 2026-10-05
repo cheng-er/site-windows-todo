@@ -1,6 +1,7 @@
 import type { AiContentScope } from '../service/ai-gateway.ts'
 import type { Item, SearchHit, TimelineAction, TimelineEntry } from '../types.ts'
 import { itemHits } from '../service/search.ts'
+import { isDateKey } from '../domain/date.ts'
 
 /** 新增 TimelineAction 必须先决定外发类别；未知运行时值一律不发。 */
 export const ASK_TIMELINE_ACTION_CATEGORY = {
@@ -8,22 +9,48 @@ export const ASK_TIMELINE_ACTION_CATEGORY = {
   due: 'timeline', remind: 'timeline', delay: 'timeline',
 } as const satisfies Record<TimelineAction, keyof AiContentScope | 'never'>
 
-// note 同时承载结构变化、用户追加文字和字段修改；按完整原文识别修改类别，
-// 不能从搜索截断后的片段推断。混合修改必须允许所有涉及的类别。
-const CONTENT_CHANGES = [
-  ['title', /(?:^|、)(?:改标题|清除标题|标题改为)/],
-  ['steps', /(?:^|、)(?:改步骤|清除步骤|步骤改为)/],
-  ['note', /(?:^|、)(?:改备注|清除备注|备注改为)/],
-] as const
+// 任一正文权限关闭时只认结构文案及按自身类别授权的固定编辑标记。
+// 槽位是日期、枚举或有界整数，不接受自由文字；领域写入联动回归发现文案变化。
+const DATE = String.raw`\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])`
+const INSTANT = `${DATE}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z`
+const EVERY_DAYS = String.raw`(?:[1-9]\d{0,2}|[12]\d{3}|3[0-5]\d{2}|36[0-4]\d|3650)`
+const DUE = `(?:截止改为 ${DATE}|清除截止)`
+const REMIND = `(?:提醒改为 ${INSTANT}|清除提醒)`
+const FIXED_CONTENT_MARKERS = new Map<string, 'title' | 'steps' | 'note'>([
+  ['改标题', 'title'], ['清除标题', 'title'], ['改步骤', 'steps'], ['清除步骤', 'steps'], ['改备注', 'note'], ['清除备注', 'note'],
+])
+const PATCH = `(?:分类改为 (?:安全|质量|进度|协调)|严重度改为 (?:high|mid|low)|优先级改为 (?:high|normal)`
+  + `|${DUE}|${REMIND}|重复改为(?:每天|每周|每月|每年|每 ${EVERY_DAYS} 天)|业务日改为 ${DATE}`
+  + `|改标签|清除(?:严重度|优先级|重复|标签|业务日)|${[...FIXED_CONTENT_MARKERS.keys()].join('|')})`
+const STRUCTURAL_TEMPLATES = {
+  create: /^创建$/,
+  status: /^(?:闭环|撤销闭环|状态改为(?:OPEN|FOLLOW_UP)|切换归档：自动闭环（原状态：(?:未处理 OPEN|跟进中 FOLLOW_UP)）)$/,
+  note: new RegExp(`^(?:加入我的一天|移出我的一天|安排日改为 ${DATE}|改为不安排|归属改为(?:工程|日常)|删除|${PATCH}(?:、${PATCH})*)$`),
+  due: new RegExp(`^(?:完成一次，下次 ${DATE}|${DUE})$`),
+  remind: new RegExp(`^${REMIND}$`),
+  delay: new RegExp(`^\\{"fromDue":"${DATE}","toDue":(?:"${DATE}"|null),"reason":"(?:等材料|等别人回复|天气|图纸变更|插了急事)","note":"","trigger":"due"\\}$`),
+} as const satisfies Record<Exclude<TimelineAction, 'append_photo'>, RegExp>
+
+function hasPhotoOrPath(content: string): boolean {
+  return /照片|图片|photo/i.test(content)
+    || /\b(?:jpe?g|png|heic|webp|gif)\b/i.test(content)
+    || /\b[a-z]:/i.test(content) || content.includes('\\\\')
+    || /\\[^\\\r\n]*\.[a-z0-9]+\b/i.test(content)
+    || /\/[^/\r\n]*\.[a-z0-9]+\b/i.test(content)
+}
 export function allowedAskTimeline(entry: TimelineEntry, scope: AiContentScope): boolean {
   if (!scope.timeline || !Object.hasOwn(ASK_TIMELINE_ACTION_CATEGORY, entry.action)) return false
   const category = ASK_TIMELINE_ACTION_CATEGORY[entry.action]
-  if (category === 'never' || !scope[category]) return false
-  if (entry.action === 'note') {
-    if (/(?:^|、)(?:photos改为|改照片|照片改为|清除照片)/.test(entry.content)) return false
-    if (CONTENT_CHANGES.some(([key, pattern]) => pattern.test(entry.content) && !scope[key])) return false
-  }
-  return true
+  if (category === 'never' || !scope[category] || hasPhotoOrPath(entry.content)) return false
+  if (scope.title && scope.steps && scope.note) return true
+  const template = STRUCTURAL_TEMPLATES[entry.action as keyof typeof STRUCTURAL_TEMPLATES]
+  // JS 的 $ 也接受末尾换行；必须确认匹配覆盖完整原文，再校验实际日历日期。
+  return template.exec(entry.content)?.[0] === entry.content
+    && [...entry.content.matchAll(/\d{4}-\d{2}-\d{2}/g)].every(([date]) => isDateKey(date))
+    && entry.content.split('、').every(part => {
+      const field = FIXED_CONTENT_MARKERS.get(part)
+      return field === undefined || scope[field]
+    })
 }
 
 /** SearchHit 没有动作/id：用同一个命中函数找回原条目再过滤。

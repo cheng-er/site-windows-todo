@@ -10,10 +10,11 @@ function setup() {
   const web = Object.assign(new EventEmitter(), { id: 888, mainFrame: { url: 'file:///isolated/ask.html' } })
   const win = Object.assign(new EventEmitter(), { webContents: web }); trustWindow(win as any)
   let signal: AbortSignal | undefined, finish!: () => void
-  installIpc({ rpc: { dispatch: () => { signal = captureSignal(); return new Promise<void>(r => { finish = r }) } } as any,
+  const jobs: { signal: AbortSignal; finish: () => void }[] = []
+  installIpc({ rpc: { dispatch: () => { signal = captureSignal(); return new Promise<void>(r => { finish = r; jobs.push({ signal: signal!, finish: r }) }) } } as any,
     startup: {} as any, uiState: {} as any, devUrl: undefined, windows: () => [] })
   const event = { sender: web, senderFrame: web.mainFrame }
-  return { win, web, event, signal: () => signal, finish: () => finish(), run: (id?: string) => handlers.get('app:rpc')!(event, { method: 'ask.run', params: { text: '闭水', side: 'work' }, requestId: id }) }
+  return { win, web, event, jobs, signal: () => signal, finish: () => finish(), run: (id?: string, method = 'ask.run') => handlers.get('app:rpc')!(event, { method, params: { text: '闭水', side: 'work' }, requestId: id }) }
 }
 test('D2M01 ask.run经真实IPC取消通道中止同一信号，窗口关闭也中止', async () => {
   for (const mode of ['cancel', 'closed', 'navigate', 'gone']) {
@@ -31,3 +32,12 @@ test('D2M02 ask.run缺少请求ID拒绝，非可信取消不能中止', async ()
   listeners.get('capture:cancel-recognition')!({ sender: s.web, senderFrame: { url: 'file:///evil' } }, 'ask2')
   expect(s.signal()?.aborted).toBe(false); s.win.emit('closed'); s.finish(); await pending
 })
+for (const methods of [['capture.recognize', 'ask.run'], ['ask.run', 'capture.recognize']]) {
+  test(`A2I01-${methods[0]} 真实IPC传方法隔离，关窗整窗取消`, async () => {
+    const s = setup(), a = s.run('recognize', methods[0]); await Promise.resolve(); await Promise.resolve()
+    const b = s.run('ask', methods[1]); await Promise.resolve(); await Promise.resolve()
+    expect(s.jobs.map(job => job.signal.aborted)).toEqual([false, false])
+    s.win.emit('closed'); expect(s.jobs.map(job => job.signal.aborted)).toEqual([true, true])
+    s.jobs.forEach(job => job.finish()); await Promise.all([a, b])
+  })
+}
