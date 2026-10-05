@@ -180,4 +180,14 @@ contextBridge.exposeInMainWorld('api', {
       ipcRenderer.send(CAPTURE_HEIGHT_CHANNEL, px)
     }
   },
+
+  /** 小窗打开一条事项。只送 id；主进程再校验，并在截图框选中不唤起主窗。 */
+  openCaptureItem(id: string): void {
+    if (typeof id !== 'string' || id.length < 1 || id.length > 128) return
+    for (let i = 0; i < id.length; i++) {
+      const ch = id[i] ?? ''
+      if (ch.charCodeAt(0) <= 31 || ch.trim() === '') return
+    }
+    ipcRenderer.send('capture:open-item', id)
+  },
 })

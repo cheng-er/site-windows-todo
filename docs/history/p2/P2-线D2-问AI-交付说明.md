@@ -703,3 +703,172 @@ r1 开始的进程核查未发现遗留测试进程；收尾 `process-audit-fina
 - [ ] 独立复验待验；本节为实施方实测，不代替独立验收。
 
 最终补记：`docs.log` 退出 0，218 份 Markdown、825 本地链接、断链 0；`diff-check.log`／`diff-check-result.json` 退出 0。`scope-audit.json` 以起始 1526 文件哈希为准，只变化上述六文件，无删除／越界／新增文件空白问题；终验报告及禁改文件哈希未变，node_modules 联接保留。`process-audit-final.json` 本任务测试／构建残留进程为 0。`final-evidence.json` 汇总全部门槛、两份复验探针、30 连跑及 8 个变异，passed 为 true。
+
+## 18. 第二阶段 2b（接进随手记小窗）
+
+日期：2026-10-05。副本 `D:\CCSwitch\claude\site-windows-todo-p2ask2b`，分支 `codex/p2-ask2b`，起点 `2910e59`（`codex/p2` 合入线 E 之后）。未提交、未推送。证据根 `D:\CCSwitch\claude\agent-tmp\p2ask2b\`。命令进程的工作目录是该目录下的 `cwd`，PATH 先加上 `C:\Program Files\nodejs` 和 `C:\Program Files\nodejs\node_global`，再用 `npm --prefix` 指向副本。日志只看结尾。
+
+本节对照第 10 节接入。第 10 节到第 17 节的历史口径不改。终验报告和线 E 文档不改。
+
+### 18.1 文件
+
+| 文件 | 原因 |
+| --- | --- |
+| `app/src/capture/CaptureApp.tsx` | 写／问切换、共用一个输入框、挂 AskPanel、取消问答、截图按钮按模式隐藏 |
+| `app/src/capture/logic.ts` | Tab、Enter、截图是否给出、读取中能否切到问。这些判断不进可恢复状态 |
+| `app/src/capture/capture.css` | 问模式整条反色，高度封顶 720px，内部滚动 |
+| `app/src/capture/ask/AskPanel.tsx` | 可隐藏自己的输入框；小窗收起时仍挂着，以便显式取消；把句柄交回小窗 |
+| `app/src/capture/ask/ask.css` | 依据列表限高 360px、长标题换行、焦点环留在内边距里。接入小窗后这张表被窗口入口加载，11.5px 改为 12px、15px 改为 14px，以落进 v4 字号档 |
+| `app/src/capture/ask/useAsk.ts` | 问答失败文案在人话转换之前按方法改写；可选把问题文字同步给小窗 |
+| `app/src/capture/ask/useAskActions.ts` | 只有完成后状态为已完成才给撤销 |
+| `app/src/lib/ipc-transport.ts` | 识别和问答共用 `createIpcTransport(signal)`；取消文案按方法区分；导出 `openCaptureItem` |
+| `main/src/ipc.ts` | 缺请求编号时按方法说「问答」或「识别」；新通道 `capture:open-item` 只收 id |
+| `main/src/preload.ts` | `openCaptureItem` 先在桥上丢掉非法 id |
+| `main/src/main.ts` | 只在现有 `installIpc` 上增加 `focusCapturedItem`：主窗在则发送 `app:focus-item` |
+| `main/src/main-raise.ts` | 追加 `openItemGuarded`。原有守卫行为不改 |
+| `core/src/ask/timeline.ts` | 照片扫描先做 NFKC 并去掉零宽。结构模板和全开短路不改 |
+| `app/test/ask-2b.test.tsx`、`app/test/ask-2b-logic.test.ts`、`main/test/ask-2b-ipc.test.ts`、`core/test/ask-2b.test.ts` | 本轮回归 |
+
+没有改数据库结构、同步协议、`core/src/remote/`、线 B 的权限和撤回、`parse.ts`、提醒服务、调度和窗口源文件、`capture-service.ts`、`capture-ai-requests.ts`。没有改线 E 截图会话和 `interceptMainRaise` 的行为。
+
+### 18.2 写／问
+
+模式和问题文字只在小窗的 React 状态里。`s.text` 始终是写的原话，会按原来的路径保存。切到问时不复制原话，不调用识别取消，也不把问题送去 `capture.recognize`、`capture.saveState` 或 `items.createDrafts`。问只调用 `ask.run`。
+
+只有一个 textarea。问的时候标签是「问 AI」，占位是「问点什么…」。AskPanel 在有桥时一直挂着；`visible` 为假时钩子照常跑，然后不画出自己的输入框。这样取消不依赖卸载。没有桥时不挂面板，渲染期也不抛错。
+
+键盘。组词指 `isComposing`：输入法正在组词，或 keyCode 为 229。组件把这个结果传进下面两个函数，自己不再包一层。
+
+| 焦点 | 按键 | 行为 |
+| --- | --- | --- |
+| 输入框，未组词 | Tab（无 Shift／Alt／Ctrl／Meta） | 在写和问之间切换，并阻止默认换焦。焦点留在框内，光标在当前模式文字末尾 |
+| 输入框 | Shift+Tab | 不切换模式，向后走正常焦点顺序 |
+| 输入框，未组词 | Enter | 写：识别。问：提交 `ask.run` |
+| 输入框 | Shift+Enter | 两种模式都换行 |
+| 输入框，组词中 | Tab、Enter | 不切换、不提交、不阻止默认 |
+| 按钮或其他控件 | Tab | 走正常焦点顺序，不切换模式 |
+| 按钮 | Enter | 激活该控件，不识别、不提交 |
+| 任意，截图读取中 | Tab | 不切到问。问这个标签本身是禁用的 |
+| 任意，截图读取中 | Enter、Alt | 沿用线 E：阻止默认后返回，不识别、不提交 |
+| 任意 | Alt+1～3 | 只在写模式、还在输入阶段时选类型 |
+| 任意，组词中 | Esc | 留给输入法取消组词。面板不拦截这一下 |
+| 问，正在想 | Esc | 只取消问答，留在问，不收起小窗 |
+| 问，不在想 | Esc 或面板关闭 | 收起小窗，并取消问答 |
+| 写 | Esc | 读取中取消截图；草稿返回修改；否则收起，字留着 |
+
+切换离开问、收起、关闭面板、小窗失焦，都只取消在途问答，不取消在途识别。识别仍由原来的组词和改字路径取消。窗口销毁、导航、渲染进程消失仍由既有可信窗口逻辑取消该窗的全部方法；这一条没有改。`capture.hide` 本身仍然不取消识别。
+
+截图按钮在问模式、问答进行中、或截图能力不可用时隐藏，不是禁用。理由：截图读出的字会写进写的输入框并开始识别，禁用的按钮仍像是可以捕获。点击入口再挡一次非写模式和正在想。截图读取中不能切到问。读取阶段的焦点归还和 `setFocusSeq` 不改。
+
+窗口高度不改 `capture-service` 的工作区封顶，也不用视口高度把观察器锁死。`.qc.mode-ask` 最高 720px，超出部分在内部滚。整条用按钮色反色；选中的「问」用对比色块。回答卡片保持普通主题。`.ask-sources` 最高 360px，10 条依据和 60 行退路在里面滚。长标题换行，不用省略号。依据里的焦点环内缩 1px，避免被裁切。窄窗口仍允许行内换行。这些是样式和源码断言，不是桌面上量过的小窗高度。
+
+### 18.3 传输
+
+识别和问答都走 `createIpcTransport(signal)`。缺请求编号时，`ask.run` 说「问答请求编号不合格」，其他方法仍说「识别请求编号不合格」。传输层取消同样按方法说「问答已取消」或「识别已取消」。界面上的 `askFailureText` 在通用「不合格」人话之前，把这两种识别用语收成问答用语，所以问答失败不会再出现「识别请求编号不合格」。按窗口加方法登记在途请求的 2a 行为没有改。2bM1 覆盖识别和问答同时在途、取消一个不影响另一个。
+
+### 18.4 打开事项
+
+主窗已经听 `app:focus-item`。提醒用的定位没有截图守卫，测试锁着那条路径，所以没有复用它。新增窄通道 `capture:open-item`，参数只有 id。桥和主进程都要求字符串、长度 1～128，并拒绝空白和控制字符；对象载荷在主进程直接丢掉。合法 id 才调用 `openItemGuarded`：先走 `showMainWindow()`，框选中不唤起主窗、不发送定位，只把焦点还给框选窗。主进程回调把 id 发给主窗。小窗收起和关闭走上面的取消流程。
+
+### 18.5 完成和撤销
+
+主窗已有的完成撤销是再调一次 `items.toggleDone`，不带 AI 信封。小窗在有桥时注入这个 `undoDone`。只有结果状态为已完成才出现撤销；重复事项的「已完成一次」不再切一次，也不给撤销。没注入 `undoDone` 的面板仍然没有撤销按钮。加进今天仍是 `items.batch` 的 myDay 操作加 AI 信封，撤销走 `ai.undo`。线 B 的权限和撤回不改。
+
+### 18.6 排序
+
+D1 的建议池排序在 `capPool`，是私有函数，最多 60 条，并列用原来的序号。问答排序是 `askComparator`，最多 60 条，并列用 id，逾期和 7 天内都不含记录和已完成。两套并列规则已经分别测过。导出或合成一个函数会改掉其中一边，所以继续各用各的，保持逾期、7 天内、重要、最近更新这套规则。
+
+### 18.7 N-I1 残留
+
+能收紧的已经收紧，方向是少发。照片扫描先 NFKC，再去掉 U+200B、U+200C、U+200D、U+FEFF、U+2060，然后用原来的照片和路径规则。全开也拒绝全角 `photo`、夹零宽的 `photo`、夹零宽的「照片」加全角盘符，以及全角盘符路径。全角冒号的「见 C：」经 NFKC 会变成半角盘符形式，全开时也会被丢掉；这是可接受的少发，由 2bC1 锁住。
+
+交给设计方、本轮不改的：
+
+- 标题、步骤、备注三个开关都开时，认不出的自由正文仍然放行。这是现有测试要求的行为。任一正文开关关闭时，对不上结构模板的内容已经不发。
+- 没有扩展名的 `/vault/S`、`//nas/share/S` 不当照片。若把斜杠路径一律当照片，「3/4」这类普通分数会被误杀。
+- 不另加 heif、bmp 等扩展名。
+- abort 监听器自己抛错仍按 Node 的未捕获异常传播。取消一个还不存在的编号，不挡住以后的请求。这两条是复验 2 记下的运行时边界。
+
+### 18.8 红、绿和变异
+
+先写测试再实现。`red-renderer.txt`：18 失败、2 通过（同时在途、按钮上的 Tab 当时已经是绿的）。`red-core.txt`：全角和零宽照片当时仍会外发，普通分数和无扩展名路径当时已经通过。实现后 `green-renderer-1.txt` 为 20／20，`green-core-1.txt` 为 3／3。字号和 lint 修正后再跑 `green-renderer-2.txt`（含字号档）21／21，`green-core-2.txt` 3／3。既有小窗回归 `regression.txt`：6 个文件、129 项通过。
+
+四项变异都在对应业务断言上失败，退出码 1，然后按原字节恢复。日志在 `mut-1-no-cancel.txt`、`mut-2-ask-wording.txt`、`mut-3-bypass-guard.txt`、`mut-4-composing-tab.txt`，汇总 `mut-summary.txt`。
+
+| 临时破坏 | 变红的测试 |
+| --- | --- |
+| 离开问时不取消问答 | 2bU2 |
+| 删掉问答失败的专用改写，使识别用语漏出去 | 2bU8、2bU9 |
+| 框选中仍把事项定位发给主窗 | 2bM3 |
+| 组词时 Tab 仍切换模式 | 2bL1、2bU4 |
+
+后面的字号、id 校验写法和面板句柄传递没有碰到这四个判断点。
+
+### 18.9 门槛
+
+| 检查 | 结果 | 日志 |
+| --- | --- | --- |
+| typecheck | 退出 0；架构边界通过，四份 tsconfig 无错误 | `typecheck.log` |
+| test | 退出 0；core 2340／2340，renderer／main 1500／1500，99 个文件 | `test.log` |
+| lint | 退出 0；错误 0，警告 64，不超过 65。本轮没有去改原有警告 | `lint.log` |
+| 新测试连续 30 轮 | 30／30。每轮 renderer 20 项加 core 3 项 | `repeat.log`、`repeat-summary.json`、`repeat-01.log`～`repeat-30.log` |
+| docs:check | 退出 0；223 份 Markdown，849 条本地链接，断链 0 | `docs.log` |
+| git diff --check | 退出 0 | `diff-check.log` |
+
+### 18.10 待验
+
+本轮没有把窗口显示到桌面，没有截真实屏幕，没有模拟键鼠，没有启动 dev、`electron.exe` 或打包产物。`capturePage` 需要 Electron 宿主，和「不起 electron.exe」冲突，所以下面这些没有当成本轮已通过：
+
+- 真实小窗的系统焦点、焦点环是否被透明外沿裁切。
+- 真实输入法组词。组件测试只覆盖 `isComposing` 和 keyCode 229。
+- 透明圆角外沿有没有底色。
+- 桌面上的小窗高度。样式上限是 720px 和依据区 360px，主进程仍按工作区封顶；没有上屏测量 10 条依据和 60 行退路。
+- 两种尺寸（1440×900、1024×640）、两种主题（纸色、暖墨），以及问的六种状态：输入前、结论和依据、没找到、也查之后、普通搜索、失败。旧图里的「正在想」也没有按当前小窗重拍。
+- 独立验收。本节是实施方自测。
+
+## 19. 2b 返工 r1
+
+日期：2026-10-05。设计方初验：主窗收在托盘里时，小窗点一条事项会新建主窗。页面还在加载，`focusCapturedItem` 立刻 `webContents.send('app:focus-item')`，消息丢掉，打开后不定位。这条延迟路径执行时也没有再查截图守卫。第 18 节的其余结论保持原记录。本轮没有回退已落地的 2b 改动。证据仍在 `D:\CCSwitch\claude\agent-tmp\p2ask2b\`，新日志用 `r1` 后缀，不覆盖第 18.9 节引用的文件。
+
+### 19.1 改法
+
+`main-raise.ts` 抽出 `scheduleMainPlacement`，给「看没回应的提醒」和「小窗打开事项」共用。窗口还在 `isLoading()` 时挂 `did-finish-load`，回调里先 `interceptMainRaise()`，被拦住就返回；否则在窗口还在时调用传入的定位函数。已经加载完则马上走同一段。
+
+`handleOpenUnanswered` 的顺序没改：`showMainWindow()` 失败就返回，不读标记、也不清除；成功后先 `unansweredIds()` 再 `window()`，然后交给上面的函数；函数返回前仍然 `clearUnanswered()`。加载中清除的仍是点下去那一刻的标记。
+
+小窗仍先走 `openItemGuarded`，框选中不唤起、不进入回调。回调改为 `focusCapturedItemWhenReady(mainWindow(), id, focusItem)`。`focusItem` 是 `reminder-scheduler.ts` 里现成的函数，本轮没有改那个文件，也没有再写一份 `send`。回调不再次调用 `showMainWindow()`，避免页面还在加载时多唤起一次。真正定位时仍由 `focusItem` 做 `show`、`focus` 和 `send`。加载期间才开始框选的，完成时被守卫拦住，不会走到 `focusItem`。
+
+第 18.4 节说主进程回调当时就把 id 发给主窗。主窗还在加载时，这句话从这一节起不再成立：要等 `did-finish-load`，并且执行时再查一次守卫。
+
+### 19.2 测试
+
+新文件 `main/test/ask-2b-r1.test.ts`，五条。先写测试再改实现。`red-r1.txt`：5 失败，退出码 1。实现后 `green-r1-targeted.txt`：本文件加上未答延迟、托盘唤起和 2bM3，4 个文件 26 项通过。
+
+| 测试 | 锁住的行为 |
+| --- | --- |
+| 主窗正在加载 | 返回时只有 present 和 `once:did-finish-load`，定位在事件之后 |
+| 加载期间开始框选 | 完成后不定位、不再 present，只 refocus 一次 |
+| 主窗已加载完 | 立刻定位，不挂完成事件 |
+| 框选中直接调用 | 打开路径不唤起、不定位；已加载窗口直接调用定位时同样被守卫拦住 |
+| 小窗路径不直接 send | `main.ts` 回调含 `focusCapturedItemWhenReady` 和 `focusItem`，不含 `app:focus-item` 或 `.send(`。共用函数本身也不 send |
+
+变异：把 `main.ts` 这处改回 `webContents.send('app:focus-item', id)`。新测试文件变红，失败标题是 `2b-r1 小窗路径复用 focusItem，不直接 send`，另外四条仍绿。退出码 1。随后按原字节写回。SHA256 前后都是 `ec5900cd737eb9a1d128015475bf18c3e750b7abe43158a9f93a0a4878027100`，字节一致。日志 `mut-r1-direct-send.txt`。
+
+新测试连跑 30 次，30／30，每轮 5 项通过。日志 `repeat-r1.log`、`repeat-r1-summary.json`、`repeat-r1-01.log`～`repeat-r1-30.log`。
+
+### 19.3 门槛
+
+| 检查 | 结果 | 日志 |
+| --- | --- | --- |
+| typecheck | 退出 0；架构边界通过，四份 tsconfig 无错误 | `typecheck-r1.log` |
+| test | 退出 0；core 2340／2340，renderer／main 1505／1505，100 个文件 | `test-r1.log` |
+| lint | 退出 0；错误 0，警告 64，不超过 65 | `lint-r1.log` |
+| 新测试连续 30 轮 | 30／30，每轮 5 项 | `repeat-r1.log` |
+| docs:check | 退出 0；223 份 Markdown，849 条本地链接，断链 0 | `docs-r1.log` |
+| git diff --check | 退出 0 | `diff-check-r1.log` |
+
+docs 与 `git diff --check` 在本节写入后再跑了一次，上面两行对的是这次结果。
+
+### 19.4 待验
+
+本轮没有把窗口显示到桌面，没有截真实屏幕，没有模拟键鼠，没有启动 dev、`electron.exe` 或打包产物。主窗刚建出来后是否真的滚到那一条，没有在 Electron 里看过。第 18.10 节列出的实机项仍然待验。

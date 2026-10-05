@@ -366,3 +366,53 @@ export function mergeDraftRows(state: CaptureState, earlier: number, later: numb
   }) ?? []
   return { ...state, rows, ...(state.ai ? { ai: { ...state.ai, duplicates } } : {}) }
 }
+
+/** 随手记当前是记下来，还是问。不进可恢复状态，避免问题被存成原话。 */
+export type CaptureMode = 'write' | 'ask'
+
+/** 输入框上的普通 Tab 才在写/问之间切换。组词、修饰键、按钮和截图读取都不切换。 */
+export function tabSwitchesCaptureMode(input: {
+  key: string
+  shiftKey: boolean
+  altKey: boolean
+  ctrlKey: boolean
+  metaKey: boolean
+  composing: boolean
+  target: 'field' | 'button' | 'other'
+  reading: boolean
+}): boolean {
+  if (input.composing) return false
+  if (input.key !== 'Tab' || input.shiftKey || input.altKey || input.ctrlKey || input.metaKey) return false
+  if (input.target !== 'field') return false
+  if (input.reading) return false
+  return true
+}
+
+/** 输入框上的 Enter。组词忽略；Shift 换行；问提交，写识别。 */
+export function fieldEnterAction(input: {
+  key: string
+  shiftKey: boolean
+  altKey: boolean
+  ctrlKey: boolean
+  metaKey: boolean
+  composing: boolean
+  target: 'field' | 'button' | 'other'
+  reading: boolean
+  mode: CaptureMode
+}): 'ignore' | 'recognize' | 'ask' | 'newline' {
+  if (input.composing) return 'ignore'
+  if (input.key !== 'Enter') return 'ignore'
+  if (input.target !== 'field' || input.reading || input.altKey || input.ctrlKey || input.metaKey) return 'ignore'
+  if (input.shiftKey) return 'newline'
+  return input.mode === 'ask' ? 'ask' : 'recognize'
+}
+
+/** 问模式和问答进行中不提供截图：截图会把识别结果写进原话。 */
+export function shotControl(mode: CaptureMode, asking: boolean, available: boolean): 'hidden' | 'shown' {
+  if (!available || mode === 'ask' || asking) return 'hidden'
+  return 'shown'
+}
+
+export function canSwitchToAsk(reading: boolean): boolean {
+  return !reading
+}
