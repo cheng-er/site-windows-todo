@@ -872,3 +872,40 @@ docs 与 `git diff --check` 在本节写入后再跑了一次，上面两行对�
 ### 19.4 待验
 
 本轮没有把窗口显示到桌面，没有截真实屏幕，没有模拟键鼠，没有启动 dev、`electron.exe` 或打包产物。主窗刚建出来后是否真的滚到那一条，没有在 Electron 里看过。第 18.10 节列出的实机项仍然待验。
+
+## 20. 2b-m1 修正
+
+日期：2026-10-05。副本 `D:\CCSwitch\claude\site-windows-todo-p2`，分支 `codex/p2`，HEAD `c5bf0f2`。未提交、未推送。2b 终验的次要问题：问模式顶栏的外扩焦点圈用 `--ink`，外壳用 `--btn`，纸色和暖墨里这两个令牌同色，圈画在外壳上看不见。证据根 `D:\CCSwitch\claude\agent-tmp\p2-m1\`。命令进程的工作目录是该目录下的 `cwd`，PATH 先加上 `C:\Program Files\nodejs` 和 `C:\Program Files\nodejs\node_global`，再用 `npm --prefix` 指向副本。日志只看结尾。
+
+### 20.1 改法
+
+`app/src/capture/capture.css` 只加一条。`.qc.mode-ask .qc-h :focus-visible` 的圈改成 `2px solid var(--btnfg)`，外扩仍是 2px。`--btnfg` 是反色外壳上的前景色：纸色 `#fefdfb`，暖墨 `#1c1a17`，都和外壳的 `--btn` 不同。选择器只覆盖顶栏。写模式仍走原来的 `.qc :focus-visible`，颜色仍是 `var(--ink)`。回答卡片和依据区的焦点规则没有改。
+
+### 20.2 测试
+
+新文件 `app/test/ask-2b-m1.test.ts`。做法与 2b 终验的 REV-STYLE 相同：从 `tokens.css` 取纸色第 1 处、暖墨第 2 处的颜色，替换进真实的 `capture.css` 和 `ask.css`，把 `:focus-visible` 换成属性选择器，再用 `getComputedStyle` 比较。jsdom 不展开自定义属性，也不命中 `:focus-visible`。
+
+先写测试再改样式。`red-m1.log`：纸色焦点圈 `#28251f` 与外壳 `rgb(40, 37, 31)` 同色，暖墨 `#ece6db` 与 `rgb(236, 230, 219)` 同色，2 项失败，退出码 1。改完后 `green-m1.log` 为 2／2。
+
+断言锁住这些结果：两个主题下，问模式顶栏焦点圈展开后等于 `--btnfg`，并且不等于外壳背景；圈仍是 2px、外扩 2px。写模式焦点圈仍是 `2px solid` 加上展开后的 `--ink`，源规则仍是 `var(--ink)`。回答卡片的焦点外扩仍是 3px，颜色不是 `--btnfg`。依据区外扩仍是 1px。
+
+变异：删掉这条新规则。`mut-m1.log` 里两个主题再次因同色失败，退出码 1。随后按变异前的字节写回 `capture.css`。SHA256 前后都是 `D4682AD9F517EC77B995305B87D4CE240EB99DCB2FDEF72C53675376B2857AC2`。
+
+新测试连跑 30 次，30／30，每轮 2 项。日志 `repeat.log`、`repeat-summary.json`、`repeat-01.log`～`repeat-30.log`。
+
+### 20.3 门槛
+
+| 检查 | 结果 | 日志 |
+| --- | --- | --- |
+| typecheck | 退出 0；架构边界通过，四份 tsconfig 无错误 | `typecheck.log` |
+| test | 退出 0；core 2340／2340，renderer／main 1507／1507，101 个文件 | `test.log` |
+| lint | 退出 0；错误 0，警告 64，不超过 65 | `lint.log` |
+| 新测试连续 30 轮 | 30／30，每轮 2 项 | `repeat.log` |
+| docs:check | 退出 0；223 份 Markdown，849 条本地链接，断链 0 | `docs.log` |
+| git diff --check | 退出 0 | `diff-check.log` |
+
+docs 与 `git diff --check` 在本节写入后再跑了一次，上面两行对的是这次结果。
+
+### 20.4 待验
+
+本轮没有把窗口显示到桌面，没有截真实屏幕，没有模拟键鼠，没有启动 dev、`electron.exe` 或打包产物。问模式顶栏焦点圈的桌面像素仍待上屏验证。

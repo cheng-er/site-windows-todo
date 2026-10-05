@@ -189,6 +189,8 @@ body.capture-body { height: auto; background: transparent; min-width: 0;
 .qc.mode-ask .qc-h b,
 .qc.mode-ask .qc-in,
 .qc.mode-ask .qc-in::placeholder { color: var(--btnfg); }
+/* 外壳是 --btn，和默认焦点圈 --ink 同色，顶栏外扩的圈会消失。这里改用反色前景。写模式、回答卡片、依据区不走这条。 */
+.qc.mode-ask .qc-h :focus-visible { outline: 2px solid var(--btnfg); outline-offset: 2px; }
 .qc.mode-ask .sg button.on,
 .qc.mode-ask .sg button[aria-pressed="true"] { background: var(--btnfg); color: var(--btn); }
 .qc.mode-ask .ask-panel {
