@@ -19,10 +19,15 @@ export function useAskActions(client: AppClient, result: AskResult | null, updat
     finally { lock.current = false; if (alive.current) setBusy(false) }
   }
   const done = (item: Item): Promise<void> => perform(async () => {
+    const current = await client.request<Item>('items.get', { id: item.id })
+    if (!alive.current) return
+    if (current.status === 'DONE') {
+      updateItem(current); notify({ text: '这件事已经完成了' }); return
+    }
     const outcome = await client.mutate<{ item: Item }>('items.toggleDone', { id: item.id })
     if (alive.current) updateItem(outcome.item)
     notify({ text: outcome.item.status === 'DONE' ? '已完成' : '已完成一次', ...(undoDone ? { undo: () => perform(async () => {
-      await undoDone(item); if (alive.current) updateItem(await client.request<Item>('items.get', { id: item.id })); notify({ text: '已撤销完成' })
+      await undoDone(current); if (alive.current) updateItem(await client.request<Item>('items.get', { id: item.id })); notify({ text: '已撤销完成' })
     }) } : {}) })
   })
   const today = (item: Item, date: string): Promise<void> => perform(async () => {

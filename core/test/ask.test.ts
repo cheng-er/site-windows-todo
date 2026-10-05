@@ -86,8 +86,9 @@ test('D206 第二步仅发允许字段和命中片段，标题关闭、照片和
   assert(!('title' in it)); assert(!('text' in it)); assert(!('photos' in it)); assert(!('tags' in it))
   assert.equal(it.id, 'a'); assert.equal(it.type, 'WORK_TASK'); assert.equal(it.domain, 'work'); assert.equal(it.status, 'OPEN'); assert.equal(it.overdue, false)
   for (const word of ['私密标题', '照片秘密', '步骤秘密', '备注秘密', '时间线秘密', '标签秘密']) assert(!JSON.stringify(body).includes(word), word)
-  assert.match(JSON.stringify(it.steps), /闭水步骤/); assert.match(JSON.stringify(it.note), /闭水备注/); assert.match(JSON.stringify(it.timeline), /闭水时间线/)
-  assert.deepEqual(r.usage.categories, ['结构字段', '步骤片段', '备注片段', '时间线片段'])
+  assert.match(JSON.stringify(it.steps), /闭水步骤/); assert.match(JSON.stringify(it.note), /闭水备注/)
+  assert(!Object.hasOwn(it, 'timeline')); assert(!JSON.stringify(body).includes('闭水时间线'))
+  assert.deepEqual(r.usage.categories, ['结构字段', '步骤片段', '备注片段'])
 })
 test('D207 无关键词只发标题与最近三条时间线；有关键词仅标题命中时全关只剩结构', async t => {
   const s = setup(t); s.h.seed({ id: 'a' }); s.h.svc.patch('a', { note: '秘密备注', steps: [{ id: 's', text: '秘密步骤', done: false }] })
@@ -180,7 +181,7 @@ test('D218 任一个用途没配好都普通搜索；第二步读取当下conten
   const r = await s.run(); assert.deepEqual(r.usage.categories, ['结构字段'])
   assert(!JSON.stringify(s.calls[1]).includes('"title"'))
 })
-test('D219 标题关闭后创建时间线不能旁路泄露标题，仍保留真正命中的备注时间线', async t => {
+test('D219 标题关闭后创建时间线不能泄露标题，自由文字时间线也不外发', async t => {
   const s = setup(t, { title: false }); const title = '闭水秘密事项标题'
   const id = s.h.svc.create({ type: 'WORK_TASK', text: title }).item.id
   s.output({ ...query, keywords: [] }); await s.run()
@@ -188,5 +189,5 @@ test('D219 标题关闭后创建时间线不能旁路泄露标题，仍保留真
   s.timeline(id, '闭水记录已整理')
   s.output(query); await s.run()
   const body = s.calls.at(-1)!.req.messages[0]!.content
-  assert(!body.includes(title)); assert(body.includes('闭水记录已整理'))
+  assert(!body.includes(title)); assert(!body.includes('闭水记录已整理'))
 })

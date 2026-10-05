@@ -160,7 +160,7 @@ export function installIpc(opts: IpcOptions): void {
         throw new RpcError('BAD_PARAMS', '识别请求编号不合格')
       }
       const value: unknown = await (cancellable && typeof payload.requestId === 'string'
-        ? captureAiRequests.run(event.sender.id, payload.requestId, dispatch) : dispatch())
+        ? captureAiRequests.run(event.sender.id, payload.requestId, dispatch, payload.method as string) : dispatch())
       return { ok: true, value }
     } catch (e) {
       const err = e instanceof RpcError ? e : new RpcError('INTERNAL', '内部错误')

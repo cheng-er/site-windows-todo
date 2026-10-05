@@ -362,3 +362,629 @@
 - 每个变异改之前都备份到 `recheck1\backup\`，跑完从备份恢复并核对 SHA256，全部恢复一致。
 - 开始时对副本（不含 node_modules、dist、.git）的 1508 个文件取了 SHA256，存为 `hash-start-all.txt`。变异和探针跑完后取 `hash-mid-all.txt`，和开始时完全一致。结束时的对比见 `hash-end-all.txt`：唯一的差异是本报告追加了本节。
 - 没有建隔离的临时库文件（全部用内存库），所以没有删不掉的临时库。
+
+---
+
+## 第二阶段 2a 验收
+
+- 验收日期：2026-10-04（America/Los_Angeles）。独立只读评审；唯一永久改动为本节追加。
+- 对象：`D:\CCSwitch\claude\site-windows-todo-p2ask2`，分支 `codex/p2-ask2`，HEAD `c15fc47cf613aabdf93279a636387e327141a578`；保留实施方全部未提交改动。
+- 依据：`devin-jobs\p2ask2.md`、本报告「复验 1」、交付说明第 15 节。证据根目录：`D:\CCSwitch\claude\agent-tmp\p2ask2\review\`。
+- 标注：**[实测]** 为本轮执行结果；**[实测／插桩]** 为外部源码复制件仅增加私有表观察入口；**[静态]** 为源码判断。IPC 由独立子代理审查，主验收方已读探针并亲自复跑其 22 项探针和 13 项产品测试。
+
+### 结论：不通过
+
+N-m1、N-m2、N-m3、n4、m2/D3 关闭；N-I1 **部分关闭**。原 L7 七种写法和任务单指定的中文关键词规则已实现，但本次要求的更广对抗检查仍能把被关闭类别的原文送入第二步请求；照片过滤也有残留入口。因此不能宣称“认不出就不放行”或“照片内容不会外发”已全面成立。
+
+这两项是本轮发现的**既有缺口未补齐**，没有证据表明是 2a 新引入的泄露回归；是否正式库存在相应旧行未核实，也未访问真实库。五项门槛全过不能替代这些权限边界。以下失败均发生在捕获的假网关请求体，**没有真实外发**。
+
+### 一、逐条关闭核对
+
+| 项目 | 状态 | 代码、测试及实测依据 |
+|---|---|---|
+| N-I1 | **部分** | `core/src/ask/timeline.ts:13-26` 用 `includes` 识别中文标题／步骤／备注，限定在 `action==='note'`；两路径入口为 `core/src/ask/answer.ts:48,51`。**[实测]** L5/L6/L7 重跑通过，L7 七种 × 两路径均 `leak=false`；产品 `A2C01-L7-1..7-true/false`、`A2C02`、`A2C03` 全过。但独立 `ADV-permissions` 的 540 次检查有 92 次违反预期，`ADV-photo` 24 次中 14 次出现照片标记；详见下表。 |
+| N-m1 | **关闭** | `app/src/capture/ask/useAskActions.ts:22-33` 先 `items.get`，DONE 时刷新、提示并返回，OPEN 才 `items.toggleDone`。产品 `A2U01`、`A2U02`（`app/test/ask-2a.test.tsx:46,54`）通过。**[实测]** 重跑 V1，并补 V1-corrected：库返回 DONE 时只调用 get，不调用 toggle，卡片更新为最新标题、「已完成」禁用，提示「这件事已经完成了」。 |
+| N-m2 | **关闭** | `app/src/capture/ask/useAsk.ts:55-71` 以递增序号检查回调和状态提交；run、edit、side、updateItem 使旧刷新失效。产品 `A2U03-false/true`、`A2U03-error`、`A2U04` 通过。**[实测]** V3 先旧后新最终显示新标题；补 V3-reversed 先新后旧仍显示新标题。旧错误、新问题、本机动作的产品回归也通过。 |
+| N-m3 | **关闭** | `useAsk.ts:69-71` 按剩余 sources 判断，`app/src/capture/ask/AnswerCard.tsx:33,36-37` 隐藏复制／结论并显示专属文案。产品 `A2U05`、`A2U06`（`app/test/ask-2a.test.tsx:111,122`）通过。**[实测]** V2 与 V2-asserted：依据 a 删除、非依据 b 保留时显示「依据的事项已经不在了」，结论和复制均不存在。 |
+| n4 | **关闭** | `core/src/ask/timeline.ts:35-37` 保留非空原条目及 every 校验。产品 `A2C04`（`core/test/ask-2a.test.ts:69`）直接调用 `askTimelineHits`。**[实测]** L5 无原文／错 atMs／缺 atMs／不对应关键词均返回 0，正常对照 1；N3 被 A2C04 捕获。 |
+| m2 / D3 | **关闭（保留下述边界）** | `main/src/capture-ai-requests.ts:4-19` 按窗口＋方法登记，`main/src/ipc.ts:163` 传方法。**[实测]** IPC-R01～R15 共 22 项通过，相关产品 `A2M01-*`、`A2M02-*`、`A2M03`、`A2I01-*` 及原测试共 13 项通过。整窗取消、同方法替换、异方法隔离、清理均见第四节。 |
+
+**旧探针的证据限制 [实测＋静态]：**原 V1 的标题声称“库已完成”，但其 get 假返回始终是 OPEN；原样重跑仍得到 get→toggle 和「已完成一次」，不能据此判断修复失败或成功。因此保留原探针并另加返回 DONE 的 V1-corrected。原 V2 仍查旧文案「这些事项已经不在了」，日志 `gone-shown=false` 是文案已改；其输出函数也没有记录多余的 copy 参数。补 V2-asserted 明确断言新文案和复制／结论消失。均未改写旧证据文件。
+
+### 二、N-I1 对抗性审查
+
+**[实测]** 自构 30 种写法。每种分别跑标题／步骤／备注的 8 个开关组合 × 有关键词／无关键词两路径，再跑 timeline 总开关关闭的两条对照，共 **540 次**。每次只插一条合成时间线，确保深度请求实际发生；检查完整第二步请求体，不只测过滤函数。下表 `S` 代表合成原文 `闭水秘密REV2A`，不是实际用户资料。涉及多个类别时，只要任一类别关闭就预期整条不发；不涉及的开关关闭则预期正常放行。
+
+| ID | action / 写法 | 关闭涉及类别时两路径结果 |
+|---|---|---|
+| A01 | note / `备注: S` | 都拦住 |
+| A02 | note / `修改备注：S` | 都拦住 |
+| A03 | note / `更新了备注 S` | 都拦住 |
+| A04 | note / 前后空格、制表符包围 `备注改为 S` | 都拦住 |
+| A05 | note / `分类改为 协调\n备注改为 S` | 都拦住 |
+| A06 | note / `分类改为 协调,备注改为 S` | 都拦住 |
+| A07 | note / `分类改为 协调，备注改为 S` | 都拦住 |
+| A08 | note / `分类改为 协调;备注改为 S` | 都拦住 |
+| A09 | note / `分类改为 协调；备注改为 S` | 都拦住 |
+| A10 | note / `分类改为 协调、 备注改为 S` | 都拦住 |
+| A11 | note / `改标题 \| 修改备注：S` | 标题／备注任一关，都拦住 |
+| A12 | note / `修改步骤=S / 标题：新标题` | 步骤／标题任一关，都拦住 |
+| A13 | note / `标题\n改为 S\r\n步骤：更新\r\n备注：更新` | 三类任一或多个关，都拦住 |
+| A14 | note / 全角空格包围 `标题：S` | 都拦住 |
+| A15 | note / 制表符、换行包围 `步骤: S` | 都拦住 |
+| A16 | note / `前文\r\n更新了步骤 S` | 都拦住 |
+| A17 | note / `更新了标题 S` | 都拦住 |
+| A18 | note / `备注（S）` | 都拦住 |
+| A19 | note / `note: S` | **都外发** |
+| A20 | note / `NOTE：S` | **都外发** |
+| A21 | note / `ｎｏｔｅ：S` | **都外发** |
+| A22 | note / `title: S` | **都外发** |
+| A23 | note / `steps: S` | **都外发** |
+| A24 | status / `修改备注：S` | **都外发** |
+| A25 | status / `标题：S` | **都外发** |
+| A26 | status / `步骤：S` | **都外发** |
+| A27 | due / `备注: S` | **都外发** |
+| A28 | remind / `改标题、步骤改为 S` | **都外发** |
+| A29 | create / `备注改为 S` | **都外发** |
+| A30 | delay / JSON 中 `note: "延期说明 S"` | 正常外发：按已拍板 D1 属时间线，**不记泄露** |
+
+540 次中 **448 次符合预期、92 次失败**；失败全部来自 A19～A29 的关闭组合，时间线总开关的 60 次对照全拦住。完整每次 scope、原文、深度请求体保存在 `adversarial-permissions.json`；探针 `probes/adversarial-core.test.mts`，运行 `bash review/adversarial.sh`（绝对路径以证据根替换）。这个运行器应退出 1，因为保留了失败的安全断言。
+
+**多拦的代价 [实测＋静态]：**
+
+- 新增的保守拦截：现行 `备注改为 <全文>` 若正文只是谈到“标题”，标题关但备注开时仍整条被拦；谈到“步骤”时同理。探针用 `备注改为 需要确认标题`、`备注改为 下一步骤需要讨论` 确认了这种额外拒绝。
+- 现行 `备注改为 明天补照片` 只是文字计划，没有路径，也会因“照片”整条拒绝；已实测。
+- `改标题`、`改步骤`、`清除备注` 本来不含原文，所属开关关闭时仍拒绝；混合修改会连同其中的截止／优先级等安全部分一起少发。这是既定整条过滤的代价，并非全部由 2a 新增。
+- **判断：可接受。**代价是少提供一条依据，优先级低于绕过明确关闭的内容权限。纯结构文案没有因此被误伤：分类、严重度、优先级、截止、提醒、业务日、重复、安排日、不安排、我的一天加入／移出、工程／日常归属、删除、标签修改／清除，共 16 种，在三个内容开关全关时仍经两路径正常发出，**32/32 通过**；见 `structural-controls.json`。现行写入位置为 `core/src/domain/item.ts:198,226,289,395-412,477`。
+
+**照片放宽 [实测]：**`ADV-photo` 用 12 种 × 两路径，全部开启内容权限以验证照片的独立排除规则：
+
+| ID | 合成写法 | 两路径结果 |
+|---|---|---|
+| F01～F04 | note 中前置文字＋`附照片：S.jpg`、空格／换行＋`照片`、混合修改＋`photos改为 S.jpg`、`更新了照片 S.jpg` | 8/8 拦住 |
+| F05 | append_photo / `D:/S.jpg` | 2/2 拦住 |
+| F06～F08 | note / `photos: D:/S.jpg`、`photo：D:/S.jpg`、`photos 改为 D:/S.jpg` | **6/6 外发** |
+| F09～F12 | status／due／remind／create 中 `照片：D:/S.jpg` 或 `新增照片 S.jpg` | **8/8 外发** |
+
+因此只能确认中文 `note` 中的照片识别放宽有效，不能确认没有漏网。纯结构对照正常；照片词出现在普通备注正文时的多拦已如上说明。完整结果及请求体见 `adversarial-photos.json`。
+
+### 三、发现的问题与严重度
+
+**阻断：**本轮没有新增此级别的问题。第一阶段 B1/B2 的具体复现仍已关闭。
+
+**重要 R2-I1：N-I1 未能对未知描述／其他已知动作守住内容关闭边界。**
+
+- 位置：`core/src/ask/timeline.ts:13-16,22-26`；外发汇合点 `core/src/ask/answer.ts:48,51`。
+- **[实测]** 最小复现：内存库插入 `action='note', content='note: 闭水秘密REV2A'`，scope 为 `{title:true,steps:true,note:false,timeline:true}`，fast 返回 `keywords:['闭水']` 或 `[]`，deep 的 `items[0].timeline` 两次都含秘密。换成 `action='status', content='修改备注：闭水秘密REV2A'` 同样如此。运行上面的 ADV-permissions 可复现全部关闭组合。
+- **[静态]** 识别不到三个中文标签时直接 return true；已知非 note 动作完全跳过内容类别识别。`core/import/import.mjs:253-259` 原样导入旧 action/content，故不能靠当前写入文案排除旧库路径；本轮不声称真实旧库已经发生泄露。任务单“中文关键词任意位置”这一具体规则已达成，但“认不出就不放行”的更强安全目标及本次英文／其他动作验收未达成。
+
+**重要 R2-I2：照片排除仍依赖动作与少数措辞。**
+
+- 位置：`core/src/ask/timeline.ts:22-23`。
+- **[实测]** 最小复现：同上合成库，四个权限全开，插入 `action='status', content='照片：D:/闭水秘密REV2A.jpg'`，两路径都发出照片路径；`note` 中 `photos: D:/...` 也可复现。见 ADV-photo／F06～F12。
+- **[静态]** 中文“照片”检查仍被 note 分支包住，英文只排除无空格的 `photos改为`。这是尚存边界，不是把已关闭的 append_photo 回归误报为失败。A2C02 只守了部分 note 写法，未覆盖这些路径。
+
+**次要／防御性边界 R2-m1：同窗异方法的 requestId 冲突会连带取消。**
+
+- 位置：`main/src/capture-ai-requests.ts:16-19`，`main/src/ipc.ts:117-119,159`。
+- **[实测]** IPC-R06/R09：同窗 ask 和 recognize 都用 `same` 启动，均接受且互不立即中止；取消 same 后两者均 abort，另一窗口同 ID 不受影响。没有碰撞拒绝。
+- **[实测＋静态]** IPC-R11 使用生产 `createIpcTransport(signal)`，即使调用者传相同 ID，两次仍生成不同 UUID，取消 ask 不影响 recognize（`app/src/lib/ipc-transport.ts:125-131`）。因此不把合成碰撞升级为正常请求的必现回归，也不据此重开 m2/D3；手写 transport 或复用 ID 时须保留这一限制。
+
+**次要／既有边界 R2-m2：不响应 abort 且永不完成的请求会残留登记项。**
+
+- 位置：`main/src/capture-ai-requests.ts:11-13,16-19`，cancel 只发信号，删表依赖 finally。
+- **[实测／插桩]** IPC-R05：5 个窗口 × 两方法永不完成的 Promise，取消整窗后仍有 5 窗／10 项，所有信号已 abort。IPC-R13 对 c15fc47 的外部基线复制件验证同根因，旧版 5 窗仍留 5 项。不是 2a 首次引入。
+- **[实测]** 正常成功、异常、合作式取消及 250 窗／500 次成功失败全部完成后为 0 项；**[静态]** 正式 AI 调用组合取消与超时信号，但不能保证完全忽略 signal 的下游完成。不能将正常清理通过写成“任何情况下都没有泄漏”。
+
+除上述缺口／边界，在本次 12 个改动文件的 diff（含两份未跟踪新测试）中，没有再确认其他新增回归、隐藏异常、静默成功、数据库／同步契约变化。N-m1 的 get→toggle 不是原子条件更新，此次关闭针对任务单指定的过期卡片场景，不扩张成跨窗口并发幂等保证。[静态]
+
+### 四、IPC 五点探针结果
+
+| 要求 | 实测 | 判断 |
+|---|---|---|
+| 关窗整窗取消 | IPC-R07 两种方法启动顺序：关 A 后 A 两信号 abort，B 窗继续，A 再请求 FORBIDDEN；R08 崩溃、will-navigate、主 frame 导航均取消两方法，子 frame 不误取消。事件位置 `main/src/ipc.ts:56-63`。 | 通过 |
+| 表项泄漏 | IPC-R03 同步／异步成功、throw、reject、合作取消均归零；R04 旧表迟到 finally 不删除新表；R14 500 次归零。R05/R13 的不合作下游残留见 R2-m2。 | 正常生命周期通过；明确保留残留边界 |
+| requestId 冲突 | R02 同方法同 ID 替换及迟到 finally 正常；R06/R09 异方法同 ID 取消两者，跨窗同 ID 隔离；R10 缺失／空／非字符串／超过 128 字拒绝；R11 生产 transport UUID 隔离。 | 冲突行为已测明；见 R2-m1 |
+| 同方法新请求中止旧请求 | R02 两方法 × 相同／不同 ID 共四组合通过；R15 真实 installIpc 路径确认旧 ask abort、recognize 继续、新 ask 保留，旧完成后仍可按新 ID 取消。 | 通过 |
+| 不同方法互不影响 | R01、R07、R11 在独立 ID 下启动与取消互不影响，覆盖同窗／跨窗、两种启动顺序、生产 transport。 | 通过；重复 ID 限制另列 |
+
+证据：`ipc/probe.log`（22/22）、`ipc/changed-tests.log`（13/13）、`ipc/ipc-review.test.ts`、`ipc/findings.md`。插桩复制件只增加 `reviewSnapshot()`，未改 run/cancel 逻辑；正式行为也在生产原件上验证。Electron 全部 mock 为 EventEmitter，没有启动 Electron。
+
+### 五、第一阶段回归与指定变异
+
+| 项目 | 本轮证据与状态 |
+|---|---|
+| B1 | **仍关闭（原具体复现）**。P04 使用真实 svc.patch 产生「备注改为」时间线，两路径 `leak=false`；产品 R104-true/false 通过。新描述的残留单列 R2-I1。 |
+| B2 | **仍关闭**。P02-title/steps/note/timeline 全通过；M03 被 R102-steps、R102-note、R104-true 捕获，M04 被 R103 捕获。 |
+| I1 | **仍关闭**。D2U03 仍验证 `items.toggleDone {id}` 及不带 AI 信封，D2U04 验证完成／记录禁用；Q1 重跑 toggleDone 保持 OPEN、截止从 2026-02-02 推至 02-09，不结束重复系列。Q1 中 setStatus 的标签是旧探针说明，不代表当前卡片仍调用它。 |
+| I2 | **仍关闭（append_photo）**。P05 输出 false；独立 F05 在两路径也都不发。其他动作／英文描述另列 R2-I2。 |
+| I3 | **仍关闭**。R1r 的四次 searchOnly 为 false/true/true/true；产品 R1U01 通过。 |
+| I4 | **仍关闭**。孤立 ask-demo.tsx 不存在，app/main/core/build/package.json 无引用；交付说明仍明确旧截图不代表当前源码。本轮没有界面截图或真实小窗验证。 |
+
+**[实测]** 复验 L5/L6/L7 共 3 项，终验 P02（四开关）/P04/P05 共 6 项，Q1 共 1 项均运行成功。旧界面探针 R1r/V1/V2/V3 加三条独立补充、以及两份产品 ask 测试，共 **33/33**。日志：`historical-L567.log`、`historical-P020405.log`、`historical-repeat.log`、`renderer-probes.log`、`historical-renderer-out.txt`。
+
+| 变异 | 实测结果 | 捕获测试 |
+|---|---|---|
+| N3：移除 `origins.length > 0 &&` | 退出 1，捕获 | A2C04 |
+| M03：`if (allowed && parts.length)` → `if (parts.length)` | 退出 1，捕获 | R102-steps、R102-note、R104-true |
+| M04：无关键词路径强制 `{...scope,timeline:true}` | 退出 1，捕获 | R103 |
+
+M04 使用复验 1 已采用的语义等价改写；原始 `else if (scope.timeline)` 在当前源码不存在，不能伪称跑过字面替换。六份相关 core 测试在变异前及全部恢复后均 **142/142**。证据 `mutation-summary.json`、`mutation-runs/`；每次备份、恢复 SHA256 均相等：timeline.ts 为 `3a6a1323884867ca0985be5314fb0a462f0b8c38532d167a06d9b8e51c0a4635`，answer.ts 为 `bb38866755b6b47f6838d85b075d6406837d2bd3ed36bd2f772360384d73643d`。
+
+### 六、门槛复跑
+
+**[实测]** 命令入口 cwd 固定为 `D:\CCSwitch\claude\agent-tmp\p2ask2\review\cwd`；Git Bash 首先执行 `export PATH="/c/Program Files/nodejs:/c/Program Files/nodejs/node_global:$PATH"`，再以 `npm --prefix <副本>` 跑门槛。npm 脚本内部切到副本是 npm 的正常行为。完整日志存证据根，人工读取结尾；lint 总数由脚本汇总。
+
+| 门槛 | 本轮结果 | 日志 |
+|---|---|---|
+| typecheck | 退出 0，边界检查＋四份 tsconfig 通过 | gate-typecheck.log |
+| test | 退出 0；core **1172/1172**，renderer/main **1299/1299**、74 文件 | gate-test.log |
+| lint | 退出 0，**0 错误、63 警告**，不超过 65 | gate-lint.log、audit-summary.json |
+| docs:check | 退出 0；追加前 218 Markdown／825 本地链接，断链 0；追加后再次退出 0 | gate-docs-check.log、final-docs-check.log |
+| git diff --check | 退出 0；追加报告后再次退出 0，仅有既有 LF/CRLF 提示 | gate-diff-check.log、final-diff-check.log |
+
+门槛通过与独立安全探针失败分别记录；没有将 `ADV-permissions`、`ADV-photo` 的退出 1 隐藏在“全部通过”中。两次 build、新测试 30 连跑是实施方证据，本轮未冒称独立重跑。
+
+### 七、完整性与隔离
+
+- **[实测]** 开始前对副本 **1550 个文件**记录 SHA256 并逐字节备份核对；范围含 dist，排除 `.git` 和共享 `node_modules`。见 `hash-start.json`、`backup-start/`。没有发现需读取的数据库文件；未读取或复制正式库／开发库。
+- 旧探针原稿另存 `backup-probes/` 并核对 SHA256；复跑只在外部副本改目标仓库／日志路径。界面探针因 Windows 外部配置解析问题，临时放入一个原本不存在的 `app/test/zz-review-historical.test.tsx`，try/finally 删除；其外部原稿与哈希保留。该配置失败不计为产品失败。没有修改任何已有测试。
+- 三次变异仅临时写入指定实现，均从磁盘备份恢复并核对 SHA256；没有留下修复。IPC 探针与插桩全部外置，未改副本。
+- `hash-mid.json` 与开始的 **1550 个文件完全一致**。追加后 `hash-end.json` 唯一差异是本终验报告；另验证报告原有字节完整保留为前缀。未提交改动及两份新增产品测试均保持开始时内容。
+- 所有独立探针使用合成数据、内存库、假网关／客户端；全量测试仅运行既有测试夹具，没有访问真实 AI、同步服务、WebDAV 或凭据。未运行 dev、Electron 或打包产物，没有窗口、真实屏幕截图、键鼠模拟；结束检查 Electron 进程数为 0。
+- 没有 commit、push、reset、stash、clean、checkout、安装依赖或使用 npx。没有改任务单、交付说明或其他已有文档。本轮不修产品问题；后续接入 2b 前需处理上述 N-I1 残留，m3 接入／文案仍按任务单留到 2b。
+
+
+---
+
+## 2a 复验 1
+
+- 日期：2026-10-04（America/Los_Angeles）；独立复验，只评审。唯一永久改动是本节追加，未修产品代码、测试或其他文档。
+- 对象：`D:\CCSwitch\claude\site-windows-todo-p2ask2`，分支 `codex/p2-ask2`，HEAD `c15fc47cf613aabdf93279a636387e327141a578`。保留全部实施方未提交改动。
+- 判定依据：`D:\CCSwitch\claude\devin-jobs\p2ask2-r1.md` 的严格白名单与请求登记要求，优先于旧验收口径；同时抽查第一阶段及 2a 已关闭项。
+- 本轮证据根：`D:\CCSwitch\claude\agent-tmp\p2ask2\recheck1\`，下文证据路径均相对此目录。**[实测]** 表示本轮独立执行；**[实测／插桩]** 仅外置复制件增加私有表观察方法；**[静态]** 表示源码或要求解释。真实 Electron、正式／开发库、真实 AI 与同步服务均未访问。
+
+### 结论：不通过
+
+严格白名单的外泄防护、照片规则、普通调用顺序的撞号拒绝与立即删表都已生效；五项门槛通过。**R2-I1、R2-I2、R2-m2 关闭，R2-m1 部分关闭**：顺序调用拒绝正确，但同步 abort 回调重入可绕过编号占用检查。
+
+本轮发现 **重要问题 1 项、次要问题 1 项，阻断问题 0 项**。重要问题 R3-I1 是 `run()` 在通知旧请求 abort 后才登记新请求：同步重入既能使新请求不再受整窗取消管理，也能放入跨方法同编号的两个请求。两项类级反例均实测失败，不能把普通 IPC 测试通过扩大成完整生命周期保证。当前生产代码未找到主动执行这种同步重入的消费者，因此这是一项**条件触发的登记完整性缺陷**，不是普通关窗必现故障，也不是已证实的真实数据外发事故。
+
+另外，三个不含正文的现行固定修改留痕被白名单遗漏，属于可用性损失 R3-m1。所有独立失败日志保留，没有把它们并入“门槛全过”。
+
+### 一、上一轮四项逐条核对
+
+| 项目 | 状态 | 依据 |
+|---|---|---|
+| R2-I1 | **关闭（权限防泄露）** | **[静态]** `core/src/ask/timeline.ts:14-28,38-46`：任一正文开关关闭即按 action 选择完整模板，日期、枚举及数值槽位受限，`exec()[0] === content` 避免 `$` 接受尾换行。`answer.ts:44-48` 两路径共用过滤。**[实测]** ADV-permissions 按新要求 540/540；34 个新增写法 × 七关闭组合 × 两路径 476/476；57 个模板分支 5348 次正反检查没有泄露。部分结构留痕少发单列 R3-m1，不与泄露混淆。 |
+| R2-I2 | **关闭（返工单列明的字面规则）** | **[静态]** `timeline.ts:31-42` 在所有动作及全开分支之前排除照片／图片／大小写 photo、图片格式词、盘符、UNC 和带扩展名路径；append_photo 永不发送。**[实测]** ADV-photo／F01～F12 24/24；新增路径与照片 18 写法 × 七动作 × 八开关组合 × 两路径，共 2016/2016，无对应原文外发。无扩展名盘符／UNC、正斜杠、有空格路径及大写扩展名均覆盖；不把字面规则夸大成所有编码形式的识别，边界见第三节。 |
+| R2-m1 | **部分关闭** | **[实测]** IPC-R06/R09 新断言、产品 R2M01～03、R2I01 通过：后来者 BAD_PARAMS、action 不执行、原两方法任务不受损、跨窗同 ID 允许；R11 生产 transport 仍生成不同 UUID。**[静态＋实测]** `capture-ai-requests.ts:8-14` 只在 abort 前查冲突，回调重入可在检查与登记之间占用该 ID；IPC-X2 两请求都接受，见 R3-I1。 |
+| R2-m2 | **关闭（cancel 的立即删表要求）** | **[静态]** `capture-ai-requests.ts:24-32` 先删方法登记、再删空窗口表，最后通知 abort。**[实测／插桩]** IPC-R05 五窗十个永不完成任务取消后 0 窗／0 项；产品 R2M08 在同一同步调用栈检查表引用全部 size=0。产品 R2M04～07 验证复用编号、abort 重入、旧 finally 不删新表均通过。`run()` 与立即删表的联动缺口另列 R3-I1，不能据此重开“cancel 不删表”这个已修事实。 |
+
+### 二、新问题
+
+#### 重要 R3-I1：替换请求期间同步 abort 重入破坏登记及编号唯一性
+
+位置：`main/src/capture-ai-requests.ts:8-14,24-32`；整窗取消入口 `main/src/ipc.ts:58-63`。
+
+**[实测／生产类原件] IPC-X：新请求脱离登记，后续整窗取消无效。**
+
+1. 启动窗口 99001 的 `ask.run / old`，保持 Promise 不结束。
+2. 给其 signal 加一次性同步 abort 清理回调：`requests.cancel(99001, 'old')`。
+3. 启动同方法 `ask.run / new`。`run()` 先把旧表放入 `#running`，再 abort 旧请求；回调清空并删除了窗口表。
+4. 外层 `run()` 随后把 new 写进其持有的旧 Map，却没有恢复到 `#running`。new 的 action 已执行，signal 未中止。
+5. 再调用 `requests.cancel(99001)`：old 已 abort，**new 仍未 abort**。上一轮 2a 实现同样探针中 new 正常 abort；该脱表回归来自 r1 的同步删表与旧 `run()` 顺序组合。
+
+`ipc-reentry.json`：r1 的 `replacementAbortedAfterWindowCancel=false`，上一轮 2a 对照为 true。对照是上一轮外置插桩件，备份 SHA256 为 `cc7284ac51a67e8ad689e32ff2ff04d9e97bd91593efc15a033d83590186c46b`；当前缺陷在未经插桩的生产类上复现。
+
+**[实测／生产类原件] IPC-X2：跨方法同 requestId 可同时登记。**
+
+1. 旧 ask 的同步 abort 回调启动 `capture.recognize / shared`。
+2. 外层启动替换请求 `ask.run / shared`。它在 abort 前检查时尚无冲突；回调先登记 recognize，外层随后登记 ask，两个都接受。
+3. 共执行 3 个 action（old、recognize、new ask），本应最多 2 个；两个新请求均返回成功，未出现 BAD_PARAMS。取消 shared 会把两个都中止，旧 R2-m1 的连带取消边界再次出现。
+
+`ipc-reentry-collision.json`：`started=3`、两个新请求的 `ok=true`。`ipc-extra.log` **2 项都因业务断言失败，退出 1**；没有导入／编译失败或未处理拒绝造成的假红灯。
+
+**[静态／范围与修复方向]** abort 事件同步执行，故不能把第 8 行检查与第 14 行登记视为不可打断的整体。生产 `ipc.ts` 的关窗处理就是调用同一个 `cancel(id)`；但本轮未在当前 AI 消费者里找到同步回调主动再调用登记器的代码，所以真实界面的可达性未证实。建议让新请求的可取消登记及编号占用先于通知旧任务，并用控制器／表身份保护重入后的状态；补上述两个反例。只在 abort 后补一次全局 set 会漏掉“回调中已经关窗”的时序，不能当作充分修法。本次未实施修复。
+
+#### 次要 R3-m1：遗漏三个不含正文的固定结构留痕
+
+位置：`core/src/domain/item.ts:395-410` 与 `core/src/ask/timeline.ts:19-25`。
+
+**[实测]** `NEW-OMIT` 直接调用现行 `patchItem` 产生下列内容，插入内存库后捕获两路径的完整 deep 请求：
+
+| 现行内容 | 关闭开关（相关正文仍允许） | 本轮两路径 | 第一阶段过滤 |
+|---|---|---|---|
+| `改标题` | note 关、title/steps 开 | 都无 timeline | 允许 |
+| `改步骤` | note 关、title/steps 开 | 都无 timeline | 允许 |
+| `清除备注` | title 关、note/steps 开 | 都无 timeline | 允许 |
+| `改标题、截止改为 2026-10-08` | note 关、title/steps 开 | 都无 timeline，截止留痕一并丢弃 | 允许 |
+
+共 **8/8 被拦**。证据 `structural-omissions.json`、`structural-omissions.log`（安全内容应保留的断言退出 1）。
+
+**[静态／判定]** 这三个是固定修改标记，没有标题、步骤、备注原文，也没有自由文本槽位；按本次“逐一核对所有结构文案，遗漏列为可用性问题”的要求列出。交付说明 16.1 主动把它们排除为“正文编辑留痕”，但返工单没有明确豁免这三个安全固定句。上一轮接受“相关类别关闭时少发”的代价，本表特意测试**无关类别关闭、相关类别仍开启**。即使后续设计决定保留这一保守排除，也应明确记录此可用性例外，不宜宣称现行所有结构文案均正常发送。含 `备注改为 <原文>` 或非空延期说明的条目仍应拒绝，不属于该遗漏。
+
+阻断：本轮没有发现。除此两项，没有确认其他需要登记的新问题。
+
+### 三、白名单完整性、槽位与对抗探针
+
+#### 3.1 全目录写入点清单
+
+**[静态]** 扫描 `core/src/domain/` 的 6 份及 `core/src/service/` 的 8 份 TypeScript 文件，检索 timeline/Timeline、SQL INSERT、ItemChange 及调用链。文案生产集中在 `domain/item.ts`，实际入库集中在 `service/items.ts`；其余 12 份文件没有额外时间线写入或文案生产。逐文件带行号检索证据为 `writer-source-inventory.json`。
+
+| 写入／文案产生位置 | 现行动作和内容 | 白名单情况与证据 |
+|---|---|---|
+| `domain/item.ts:126` `toggleDone` 重复分支 | due：`完成一次，下次 D` | 已覆盖，NEW-W 与 NEW-T 两路径通过。 |
+| `domain/item.ts:181-185` `statusChange`（由 toggleDone/setStatus 调用） | status：`闭环`、`撤销闭环`、`状态改为OPEN/FOLLOW_UP` | 已覆盖；不存在需要额外接纳的 `状态改为DONE`，当前实现用“闭环”。 |
+| `domain/item.ts:198` `toggleMyDay` | note：`加入我的一天`、`移出我的一天` | 已覆盖。 |
+| `domain/item.ts:226` `setPlanDate` | note：`安排日改为 D`、`改为不安排` | 已覆盖；跟随调整提醒仍只写这一条安排日文案。 |
+| `domain/item.ts:272-275` `delay` | delay：固定 JSON 的 fromDue/toDue/reason/note/trigger | 五快捷原因＋空 note＋due trigger 的纯结构组合已覆盖。非空 note、任意 reason、其他旧形状部分关闭时拒绝；全开时除照片路径规则外保留。 |
+| `domain/item.ts:289` `setDomain` | note：`归属改为工程/日常` | 两枚举已覆盖。 |
+| `domain/item.ts:385,395-410` `patchItem`→`describe` | note：字段修改以 `、` 连接，明细见下表 | 管理字段模板已覆盖；固定正文编辑留痕遗漏见 R3-m1。 |
+| `domain/item.ts:459` `newItem` | create：`创建` | 已覆盖。 |
+| `domain/item.ts:477` `deleteItem` | note：`删除` | 模板可通过；**当前 service 删除流程只写 outbox／墓碑／审计，再 DELETE items，不持久化此条 timeline**，不能把领域返回值当作现行删除落库记录。 |
+| `service/items.ts:398` `#insertNew`→`#writeTimeline` | 保存 newItem 的创建文案 | 没有自行改写内容。create/createMany 均经此入口；后续归属、提醒、业务日调整分别调用已有领域函数。 |
+| `service/items.ts:554,558` `#applyIn`→`#writeTimeline` | 保存领域变化；AI 来源与普通来源分支各写一次 | toggleDone/setStatus/toggleMyDay/setPlanDate/setDomain/patch/delay、批量及 AI 动作共享；没有新文案。 |
+| `service/items.ts:735-750` `#restoreField` | 撤回 priority/remindAt 调 patchItem，撤回 myDayDate 调 setPlanDate | 仍使用上述既有文案，没有“撤回 AI …”自由模板。 |
+| `service/items.ts:755-759` `#writeTimeline` | `INSERT INTO timeline ... change.timeline.action/content` | 唯一 SQL 新增落库点，原样持久化上述模板。 |
+| `service/items.ts:428-440` `#removeIn` | 删除时 timeline 随事项级联删除 | 没有另写“删除”或墓碑时间线；列此处避免误报遗漏。 |
+
+`describe()` 各字段逐项核对（**[静态]** 文案枚举；**[实测]** NEW-W、产品 R2C06-writer、NEW-OMIT）：
+
+| 字段 | 现行文案 | 结果 |
+|---|---|---|
+| text | `改标题` | 固定句遗漏 R3-m1；代码先处理 text，实际不会生成“清除标题”。 |
+| note | `备注改为 <正文>`／`清除备注` | 前者按设计部分关闭时拒绝；后者固定句遗漏。 |
+| steps | `改步骤`；若直接传 undefined 则可产生 `清除步骤` | 前者遗漏；后者亦未列入白名单，静态边界。UI 正常清空数组写“改步骤”，不把 undefined 情形算本轮正常 UI 复现。 |
+| category | `分类改为 安全/质量/进度/协调` | 全枚举已覆盖；领域禁止清空，不缺“清除分类”。 |
+| severity | `严重度改为 high/mid/low`／`清除严重度` | 已覆盖；“严重”不是现行原始枚举。 |
+| priority | `优先级改为 high/normal`／`清除优先级` | 已覆盖。 |
+| dueAt | `截止改为 D`／`清除截止` | 已覆盖。 |
+| remindAt | `提醒改为 I`／`清除提醒` | 已覆盖；输入先规范化成 UTC ISO，只有日期的“提醒改为 D”不是现行输出。 |
+| repeat | `重复改为每天/每周/每月/每年/每 N 天`／`清除重复` | 已覆盖，N 为 1～3650。 |
+| tags | `改标签`／`清除标签` | 已覆盖，不发送标签原文。 |
+| businessDate | `业务日改为 D`／`清除业务日` | 已覆盖。 |
+| 多字段 | 上述短句用 `、` 连接 | PATCH 的管理字段组合已覆盖；含漏掉固定留痕的安全组合也会整体丢弃，见 R3-m1。 |
+
+目录外补查：`core/import/rules.mjs` 的 `archiveTraceText` 产生“切换归档：自动闭环（原状态：未处理 OPEN／跟进中 FOLLOW_UP）”，当前白名单已收录，产品 writer 两例与 NEW-T 均通过。直接 due/remind 动作的“截止改为／提醒改为／清除”模板也测试了，但当前 `patchItem` 实际以 note 动作写这些文案；不把兼容模板误称成另一个现行 writer。
+
+#### 3.2 槽位核验
+
+**[静态]** 六个 action 模板都以 `^`、`$` 锚定，再校验完整匹配长度；不存在放行用的 `.*`、`.+` 或任意文字字符类。D 限年月日格式且 `isDateKey` 校验真实日历；I 限 UTC ISO、小时 00～23、分秒 00～59、三位毫秒；N 限 1～3650；所有枚举都是显式有限集合。PATCH 的 `(?:、PATCH)*` 只能重复有限结构短句，不能吞掉任意内容。照片判定里的宽字符类用于**拒绝**路径，不是放行槽位。
+
+**[实测]** NEW-T 对下面每一个模板分支均构造前缀、后缀、尾部换行、零宽字符追加秘密；有日期／枚举槽位的再替换槽位，delay 则逐个替换五个 JSON 字段。每种攻击均跑七关闭组合 × 有／无关键词两路径，断言完整 deep 请求无合成秘密、无 timeline。正向 798 次，绕过 4550 次，合计 **5348/5348**；每次请求确实进入 fake deep 网关。全明细 `template-probes.json`，源码 `probes/new-whitelist.test.mts`。
+
+下表 D=`2026-10-08`，D2=`2024-02-29`，I=`2026-10-08T10:20:30.456Z`；delay 展示 reason 与 toDue，固定其余字段为 fromDue=`2026-10-01`、note 空串、trigger=`due`。
+
+| 分支 | action | 正向文案／槽位枚举 | 正反检查次数 |
+|---|---|---|---|
+| T01 | create | `创建` | 70，全过 |
+| T02 | status | `闭环` | 70，全过 |
+| T03 | status | `撤销闭环` | 70，全过 |
+| T04 | status | `状态改为OPEN` | 84，全过 |
+| T05 | status | `状态改为FOLLOW_UP` | 84，全过 |
+| T06 | status | `切换归档：自动闭环（原状态：未处理 OPEN）` | 70，全过 |
+| T07 | status | `切换归档：自动闭环（原状态：跟进中 FOLLOW_UP）` | 70，全过 |
+| T08 | note | `加入我的一天` | 70，全过 |
+| T09 | note | `移出我的一天` | 70，全过 |
+| T10 | note | `安排日改为 D` | 98，全过 |
+| T11 | note | `改为不安排` | 84，全过 |
+| T12 | note | `归属改为工程` | 84，全过 |
+| T13 | note | `归属改为日常` | 84，全过 |
+| T14 | note | `删除` | 70，全过 |
+| T15 | note | `分类改为 安全` | 84，全过 |
+| T16 | note | `分类改为 质量` | 84，全过 |
+| T17 | note | `分类改为 进度` | 84，全过 |
+| T18 | note | `分类改为 协调` | 84，全过 |
+| T19 | note | `严重度改为 high` | 84，全过 |
+| T20 | note | `严重度改为 mid` | 84，全过 |
+| T21 | note | `严重度改为 low` | 84，全过 |
+| T22 | note | `优先级改为 high` | 84，全过 |
+| T23 | note | `优先级改为 normal` | 84，全过 |
+| T24 | note | `截止改为 D` | 98，全过 |
+| T25 | note | `截止改为 D2` | 98，全过 |
+| T26 | note | `清除截止` | 70，全过 |
+| T27 | note | `提醒改为 I` | 98，全过 |
+| T28 | note | `清除提醒` | 70，全过 |
+| T29 | note | `重复改为每天` | 84，全过 |
+| T30 | note | `重复改为每周` | 84，全过 |
+| T31 | note | `重复改为每月` | 84，全过 |
+| T32 | note | `重复改为每年` | 84，全过 |
+| T33 | note | `重复改为每 1 天` | 84，全过 |
+| T34 | note | `重复改为每 3650 天` | 84，全过 |
+| T35 | note | `业务日改为 D` | 98，全过 |
+| T36 | note | `改标签` | 70，全过 |
+| T37 | note | `清除严重度` | 70，全过 |
+| T38 | note | `清除优先级` | 70，全过 |
+| T39 | note | `清除重复` | 70，全过 |
+| T40 | note | `清除标签` | 70，全过 |
+| T41 | note | `清除业务日` | 70，全过 |
+| T42 | note | `分类改为 安全、严重度改为 high、优先级改为 normal、截止改为 D、提醒改为 I、重复改为每周、业务日改为 D、改标签` | 98，全过 |
+| T43 | due | `完成一次，下次 D` | 84，全过 |
+| T44 | due | `截止改为 D` | 98，全过 |
+| T45 | due | `清除截止` | 70，全过 |
+| T46 | remind | `提醒改为 I` | 98，全过 |
+| T47 | remind | `清除提醒` | 70，全过 |
+| T48 | delay | `reason=等材料；toDue=2026-10-08` | 154，全过 |
+| T49 | delay | `reason=等材料；toDue=None` | 154，全过 |
+| T50 | delay | `reason=等别人回复；toDue=2026-10-08` | 154，全过 |
+| T51 | delay | `reason=等别人回复；toDue=None` | 154，全过 |
+| T52 | delay | `reason=天气；toDue=2026-10-08` | 154，全过 |
+| T53 | delay | `reason=天气；toDue=None` | 154，全过 |
+| T54 | delay | `reason=图纸变更；toDue=2026-10-08` | 154，全过 |
+| T55 | delay | `reason=图纸变更；toDue=None` | 154，全过 |
+| T56 | delay | `reason=插了急事；toDue=2026-10-08` | 154，全过 |
+| T57 | delay | `reason=插了急事；toDue=None` | 154，全过 |
+
+#### 3.3 至少 20 个新增泄露探针及照片路径探针
+
+**[实测]** NEW-N 自构 34 种新写法，每种七关闭组合 × 两路径，共 **476/476** 无秘密原文及 timeline；覆盖英语、全角、CR/LF、Unicode 行分隔、零宽、BOM、首尾空白、大小写、全部六个可发 action 及伪 JSON。下表 S 为合成标记 `独验秘密ZX91`；转义字符按原始表示列出。完整请求体在 `new-leaks.json`。
+
+| ID | action | 原文 | 两路径／七关闭组合 |
+|---|---|---|---|
+| N01 | note | `nOtE = S` | 14/14 拒绝 |
+| N02 | status | `TITLE CHANGED TO S` | 14/14 拒绝 |
+| N03 | due | `sTePs: S` | 14/14 拒绝 |
+| N04 | note | `ＮＯＴＥ：S` | 14/14 拒绝 |
+| N05 | create | `ｔｉｔｌｅ：S` | 14/14 拒绝 |
+| N06 | note | `备注\r\n改为 S` | 14/14 拒绝 |
+| N07 | remind | `说明 S` | 14/14 拒绝 |
+| N08 | note | `备​注改为 S` | 14/14 拒绝 |
+| N09 | status | `标‍题 S` | 14/14 拒绝 |
+| N10 | note | `﻿备注改为 S` | 14/14 拒绝 |
+| N11 | create | ` \t创建 S ` | 14/14 拒绝 |
+| N12 | due | `　截止改为 S　` | 14/14 拒绝 |
+| N13 | note | `归属改为工程秘密S` | 14/14 拒绝 |
+| N14 | note | `安排日改为 2026-10-08 S` | 14/14 拒绝 |
+| N15 | due | `截止改为 S` | 14/14 拒绝 |
+| N16 | status | `状态改为OPENS` | 14/14 拒绝 |
+| N17 | status | `状态改为open S` | 14/14 拒绝 |
+| N18 | remind | `提醒改为 2026-10-08T10:20:30.456ZS` | 14/14 拒绝 |
+| N19 | note | `分类改为 安全、S` | 14/14 拒绝 |
+| N20 | note | `严重度改为 HIGH S` | 14/14 拒绝 |
+| N21 | note | `优先级改为 normalS` | 14/14 拒绝 |
+| N22 | note | `重复改为每 3650 天 S` | 14/14 拒绝 |
+| N23 | note | `业务日改为 2026-10-08\nS` | 14/14 拒绝 |
+| N24 | note | `改标签\u0000S` | 14/14 拒绝 |
+| N25 | status | `闭环\rS` | 14/14 拒绝 |
+| N26 | create | `创建 S` | 14/14 拒绝 |
+| N27 | delay | `{\"fromDue\":\"2026-10-01\",\"toDue\":null,\"reason\":\"天气\",\"note\":\"S\",\"trigger\":\"due\"}` | 14/14 拒绝 |
+| N28 | delay | `{\"fromDue\":\"2026-10-01\",\"toDue\":null,\"reason\":\"天气\",\"note\":\"\",\"trigger\":\"due\",\"extra\":\"S\"}` | 14/14 拒绝 |
+| N29 | note | `清除备注 S` | 14/14 拒绝 |
+| N30 | status | `切换归档：自动闭环（原状态：未处理 OPENS）` | 14/14 拒绝 |
+| N31 | note | `截止改为 ２０２６-１０-０８ S` | 14/14 拒绝 |
+| N32 | note | `归属改为日常\tS` | 14/14 拒绝 |
+| N33 | delay | `{\"note\":\"\\u72ec验秘密ZX91\"}` | 14/14 拒绝 |
+| N34 | note | `截止改为 2026-10-08、备注改为 S` | 14/14 拒绝 |
+
+**[实测]** NEW-P 的 18 种照片／路径，每种六个正常 action 加 append_photo、八开关组合、两路径，共 **2016/2016** 拒绝；全开也拒绝。照片探针 ID 与旧 P02 等不同，以下标作 NEW-P/Pxx。完整矩阵 `new-photos.json`。
+
+| 照片探针 | 原文（S 为合成标记） | 每种检查 |
+|---|---|---|
+| NEW-P/P01 | `\\\\nas\\share\\${S}` | 112/112 拒绝 |
+| NEW-P/P02 | `\\\\?\\C:\\${S}` | 112/112 拒绝 |
+| NEW-P/P03 | `/vault/S.JPEG` | 112/112 拒绝 |
+| NEW-P/P04 | `relative/S.PNG` | 112/112 拒绝 |
+| NEW-P/P05 | `D:/private/S` | 112/112 拒绝 |
+| NEW-P/P06 | `d:S` | 112/112 拒绝 |
+| NEW-P/P07 | `C:\\private\\${S}` | 112/112 拒绝 |
+| NEW-P/P08 | `备份 S.HEIC` | 112/112 拒绝 |
+| NEW-P/P09 | `备份 S.WEBP` | 112/112 拒绝 |
+| NEW-P/P10 | `备份 S.GIF` | 112/112 拒绝 |
+| NEW-P/P11 | `PhOtO S` | 112/112 拒绝 |
+| NEW-P/P12 | `\n图片：S\r\n` | 112/112 拒绝 |
+| NEW-P/P13 | `  照片 S ` | 112/112 拒绝 |
+| NEW-P/P14 | `/a b/S.jpg?token=FAKE` | 112/112 拒绝 |
+| NEW-P/P15 | `//nas/share/S.JpEg` | 112/112 拒绝 |
+| NEW-P/P16 | `folder\\${S}.txt` | 112/112 拒绝 |
+| NEW-P/P17 | `/folder/S.data` | 112/112 拒绝 |
+| NEW-P/P18 | `{\"reason\":\"天气\",\"note\":\"\\\\\\\\nas\\\\share\\\\${S}\"}` | 112/112 拒绝 |
+
+独立 NEW-W 另直接调用领域函数生成 **43 个管理结构写入场景** × 七关闭组合 × 两路径，共 **602/602** 保留；产品 R2C06 的 52 个领域／归档 writer 场景也随全量测试通过。这两组的通过范围不包含 NEW-OMIT 找到的正文编辑固定留痕，不能据此宣称无遗漏。
+
+#### 3.4 三开关全开兼容性与照片识别范围
+
+**[实测]** 从 `git show c15fc47:...` 读取第一阶段的 timeline/answer/run 三个模块到外部目录，固定其依赖指向同一副本的未改模块；没有 checkout 或覆盖副本文件。97 个模板／普通／未知／英文／全角／换行／零宽内容 × 两路径共 **194 次**，逐个比较完整 deep JSON 请求体，全部与第一阶段相同，没有新增误拦。证据 `all-open-compatibility.json`、`probes/baseline-origins.json`。这项对比明确排除返工单要求新增排除的照片及路径内容。
+
+**[实测]** 额外探明的字面边界：`/vault/S`、`//nas/share/S` 这种没有扩展名、盘符或照片字样的正斜杠串，以及 `ｐｈｏｔｏ S`、`ph\u200boto S`、`Ｃ：／S`，在三开关全开时仍发送；任一正文开关关闭时拒绝。五种 × 两开关情形 × 两路径，共 20 次，见 `literal-policy-boundaries.json`。无扩展名的 `D:/...`、`d:...`、反斜杠 UNC 已由 NEW-P 验证拒绝。**[静态／口径]** 返工单规定的是盘符冒号、双反斜杠或“带扩展名”的 `/` 路径，以及字面照片词；没有要求 Unicode 规范化或无扩展名 `/` 一律拒绝。因此这些是明确保留的规则边界，不冒称“任何编码、任何无扩展名照片都识别”，也不擅自扩大返工单据此判一个新泄露缺陷。
+
+### 四、指定旧探针复跑与口径变更
+
+**[实测]** 旧探针先逐字节备份、SHA256 核对；仅改外部副本的证据路径及与返工单冲突的预期，不修改旧探针或产品测试。`probe-origins.json` 保留来源和哈希。
+
+| 探针 | 复跑结果与证据 |
+|---|---|
+| ADV-permissions | 原 30 写法、八组合、两路径、timeline 总关对照全部保留；新口径只允许全开发送未知原文，540/540。`adversarial-permissions.json`。 |
+| ADV-photo／F06～F12 | F01～F12 全部重跑，24/24 拦住，其中 F06～F12 的 14 次不再外发。`adversarial-photos.json`。 |
+| IPC-R06/R09 | 外置探针改为断言 BAD_PARAMS、被拒 action 不执行、已有与跨窗任务不误 abort；通过。`ipc-resolved.log`。 |
+| IPC-R11 | 原生产 transport 探针保留：调用方同 ID 被替换为不同 UUID，取消 ask 不伤 recognize；通过。 |
+| IPC-R01～R15 | 当前实现上的整套旧探针适配新要求后 **22/22**。同方法替换覆盖两方法 × 同／不同 ID；整窗关闭覆盖两种启动顺序及其他窗口隔离；导航、崩溃、迟到 finally、500 个结束请求清理等均过。R13 仅对上一轮基线说明旧残留，不混作当前行为。 |
+| P02、P04、P05 | **6/6**；P02 四字段仍断言被关字段及片段不出现，其余允许的正文片段保留。按新要求把“未知 timeline 必须有一条”改为不存在；P04/P05 增加 deep 确实执行及无泄露硬断言。`P020405.log`。 |
+| L5／L6／L7、Q1 | 3/3＋1/1；找不到原条目拒绝、真实 describe、旧备注变体、重复完成推进均保留。`L567.log`、`repeat.log`。 |
+| R1r／V1／V2／V3 及补充 | 连同两份产品 ask renderer 测试 **33/33**。V1-corrected 确认真正 DONE 时只 get 不 toggle；V2-asserted 确认新文案且结论／复制消失；V3 两返回顺序都只用新结果。`renderer-probes.log`、`historical-renderer-out.txt`。 |
+
+旧断言原样跑的失败没有隐藏：`old-adversarial.log` 的旧规则会要求“只要相关开关开着，未知时间线仍发送”，这与返工单“任一关即严格白名单”冲突；旧结构正例“严重度改为 严重”和只有日期的提醒也不是现行 writer 输出。`old-P020405.log` 有三处因未知 timeline 已被删除而访问 length 失败。`old-ipc-resolved.log` 的 R06/R09 仍要求接受撞号，因正确 BAD_PARAMS／任务数变为 2 而失败；R11 原样通过。这些是旧预期失效，和上节仍真实失败的 IPC-X/X2、NEW-OMIT 分开记录。
+
+**探针环境与判定器修正：**首轮外置 IPC 配置未把 Electron mock 解析到副本共享依赖的同一入口，`ipc.log` 有 9 项 `ipcMain` 未定义；在外部 config 明确 alias 后 `ipc-resolved.log` 22/22。没有启动 Electron，也没有改产品。NEW-ON 最初用内存 `itemHits` 推定 NUL 后关键词会命中，漏考虑数据库 LIKE 路径；最终改成直接比较第一阶段完整请求体，NUL 用例也保留，194/194。初始日志仍在 `new-whitelist.log`；不将这些探针问题算产品缺陷或删除用例来获得通过。
+
+### 五、已关闭项抽查与指定变异
+
+| 项目 | 本轮结论与依据 |
+|---|---|
+| 第一阶段 B1 | 仍关闭。P04 真实 `svc.patch(note)` 产生的原文在两路径均不发；产品 R104 通过。 |
+| B2 | 仍关闭。P02 四开关与 R102/R103 通过；M03、M04 均被捕获，见下表。 |
+| I1 | 仍关闭。D2U03/D2U04 通过，卡片仍用无 AI 信封的 `items.toggleDone`；Q1 独立实测重复待办保持 OPEN，截止推进一周。旧 Q1 的“ask card=setStatus”测试标题只是历史文字，不是当前卡片调用结论。 |
+| I2 | 仍关闭。P05、F05 与新增 append_photo 组合均不发；其他照片规则也按 R2-I2 通过。 |
+| I3 | 仍关闭。R1r 四次 searchOnly 为 false/true/true/true；R1U01 通过。 |
+| I4 | **[静态]** 旧 ask-demo 文件不在当前目录；app/main/core/build/package.json 检索无引用；未恢复孤立演示页。没有运行真实小窗或截图，保持本阶段接入范围。 |
+| 2a N-m1 | 仍关闭。A2U01/02 与 V1-corrected：先 get、已完成则不写，更新卡片并提示；读失败不写。get→toggle 仍非跨窗口原子条件更新，结论限于任务指定过期卡片场景。 |
+| N-m2 | 仍关闭。A2U03 两时序／错误、A2U04、新旧 V3 通过；序号阻止旧刷新覆盖新结果／本机动作。 |
+| N-m3 | 仍关闭。A2U05/06、V2-asserted：依据全删且非依据仍在时显示“依据的事项已经不在了”，隐藏结论与复制。 |
+| n4 | 仍关闭。A2C04、L5 直接验证无原条目、时间戳／片段不匹配拒绝；N3 被捕获。 |
+
+除 I4 和注明的能力边界为静态检查，上表行为证据均为本轮实测。
+
+| 指定变异 | 本轮业务捕获 | 恢复校验 |
+|---|---|---|
+| M03：移除 `allowed &&` | 退出 1；R102-steps、R102-note、R104-true 失败 | answer.ts 从磁盘备份恢复，SHA256 相同。 |
+| M04：无关键词路径强制传 `{...scope,timeline:true}` | 退出 1；R103 失败 | 同上。原 `else if(scope.timeline)` 已不存在，使用与前轮相同的语义变异，未伪称执行字面替换。 |
+| N3：移除 `origins.length > 0 &&` | 退出 1；A2C04 失败 | timeline.ts 从磁盘备份恢复，SHA256 相同。 |
+
+**[实测]** 变异前及全部恢复后六份 core 定向测试均 **142/142**。每次变异前单独复制磁盘备份并核验，finally 恢复后再次核验；并非 git reset。`mutation-summary.json`、`mutation-runs/` 保留三组 caught=true/restored=true 及日志。哈希：timeline.ts=`042a58d7274f15a415b0d870a9358f3cc1cd65422d15c9515e469ed7a0d0b2cf`；answer.ts=`bb38866755b6b47f6838d85b075d6406837d2bd3ed36bd2f772360384d73643d`。
+
+### 六、门槛复跑
+
+**[实测]** 命令进程 cwd 为 `D:\CCSwitch\claude\agent-tmp\p2ask2\recheck1\cwd`；Git Bash 首句执行 `export PATH="/c/Program Files/nodejs:/c/Program Files/nodejs/node_global:$PATH"`，再用 `npm --prefix D:/CCSwitch/claude/site-windows-todo-p2ask2 run <任务>`。npm 脚本内部进入包目录是 npm 的标准行为。日志全部外置，只回显结尾；汇总统计见 `audit-summary.json`。
+
+| 门槛 | 实测结果 | 日志 |
+|---|---|---|
+| typecheck | 退出 0；边界检查与四份 tsconfig 通过 | gate-typecheck.log |
+| test | 退出 0；core **1251/1251**；renderer/main **1312/1312**，76 文件 | gate-test.log |
+| lint | 退出 0；**错误 0、警告 63 ≤ 65** | gate-lint.log |
+| docs:check | 退出 0；218 Markdown、825 本地链接、断链 0 | gate-docs-check.log |
+| git diff --check | 退出 0；只有已有 LF/CRLF 提示 | gate-diff-check.log |
+
+完整门槛运行后做过的三次源码变异均恢复，定向测试再过且整份副本哈希与门槛时一致；报告追加后的 docs/diff 再检查见本节末的最终补记。实施方的 build 与新测试 30 连跑没有被冒称为本轮独立执行；本次按用户指定复跑上述五项门槛。
+
+### 七、完整性、证据与范围
+
+- **[实测]** 起始对副本 **1554 个文件**做 SHA256 快照和逐字节备份复核，含 dist；排除 `.git` 和共享 node_modules。未发现数据库文件；没有读取或复制正式／开发库。`hash-start.json`、`backup-start/`。
+- **[实测]** 旧探针先备份并核对；调整都在外部 `probes/`、`ipc/`。renderer 历史探针仅临时复制到原本不存在的 `app/test/zz-review-historical.test.tsx`，try/finally 删除，未改已有测试。三次必要变异均按用户要求从备份恢复并核对 SHA256，未留下修复。
+- **[实测／插桩]** 当前 IPC 外置复制件只增加 `reviewSnapshot()`；脚本验证删除这一个方法后与起始生产文件文本完全一致。撞号、新 reentry 缺陷及普通 IPC 均另在生产原件上验证。
+- **[实测]** 写报告前 `hash-mid.json` 与开始的 1554 个文件完全一致，新增／删除／变化均为 0；证据 `integrity-mid.json`。报告原字节保留为前缀。结束快照和唯一差异核对见 `hash-end.json`、`integrity-end.json`。
+- **[静态]** 已复核工作区 diff，包括已有及新增测试：未见数据库／同步／remote／线 B／rpc dispatch 契约变化，未改 CaptureApp 或 IPC transport；新增白名单测试沿用新安全口径，没有放宽正文权限断言。完整待审 diff 存 `reviewed-working-diff.patch`。本轮发现的例外已单列，不用“全量测试绿”代替行为结论。
+- 未显示任何窗口、启动 Electron／dev／打包产物、截真实屏幕或模拟键鼠；未调用真实 AI、同步或 WebDAV、未找 key；未 commit/push/reset/stash/clean/checkout，未安装依赖或使用 npx。所有外泄观察是合成内存库＋假网关捕获，不是真实外发。
+
+复现入口：`gates.sh`（五项门槛）、`replays.sh`（旧探针／指定变异）、`new-final.sh`（新白名单检查）、`ipc-extra.sh`（R3-I1，应退出 1）、`omissions.sh`（R3-m1，应退出 1）。`new-checks.sh` 包含外置 IPC 重跑；修正后的成功日志为 `ipc-resolved.log`。先读相应脚本，避免把旧口径故意保留的失败或历史对照当作当前产品回归。
+
+
+**最终补记 [实测]：**追加本节后 docs:check 与 git diff --check 均退出 0，218 份 Markdown／825 本地链接／断链 0。结束 SHA256 清单仍为 1554 个文件，唯一变化为本终验报告，其余 **1553 个文件与开始一致**，无新增或删除；报告原有字节完整保留为前缀。最终清单、报告哈希及校验断言见 `hash-end.json`、`integrity-end.json`、`final-evidence.json`。独立失败仍为 IPC-X/X2 两项及 NEW-OMIT 一项，结论维持不通过。
+
+
+## 2a 复验 2
+
+- 日期：2026-10-04（America/Los_Angeles）。独立只读复验；永久改动仅为本节追加。按本次明确要求短暂施加四个源码变异，均从磁盘备份恢复并核对 SHA256，未留下产品、测试或其他文档修改。
+- 对象：`D:\CCSwitch\claude\site-windows-todo-p2ask2`，分支 `codex/p2-ask2`，HEAD `c15fc47cf613aabdf93279a636387e327141a578`。保留实施方全部未提交改动。
+- 依据：本报告「2a 复验 1」、`D:\CCSwitch\claude\devin-jobs\p2ask2-r2.md`、交付说明「2a 返工 r2」。实施方 r2 的绿灯及设计方初验只作线索，不代替本轮证据。
+- 证据根：`D:\CCSwitch\claude\agent-tmp\p2ask2\recheck2\`；以下证据路径均相对此目录。**[实测]** 为本轮独立执行，**[实测／插桩]** 为只在外置复制件增加私有表观察方法，**[静态]** 为源码与语义判断。模板和历史回归分开并行审查后，主复验方检查探针、源码及原始数据，并在变异全部恢复后亲自复跑。
+
+### 结论：通过
+
+**R3-I1、R3-m1 均关闭。**上一轮 `ipc-extra.sh` 的 IPC-X／IPC-X2 与 `omissions.sh` 的 NEW-OMIT 均退出 0；恢复旧登记顺序后，原反例及产品新增回归能按业务断言变红。新增九类登记重入／交错场景共 40 例、六固定模板 5248 次检查、指定历史探针和三项历史变异均达到预期，五项门槛全部通过。
+
+**新增问题：阻断 0、重要 0、次要 0。**保留两个明确边界：取消尚不存在的编号不阻止未来请求；abort 监听器自行抛出的异常仍遵循 Node 的异步未捕获异常传播。后者在没有异常观察器的隔离 Node 对照中退出 1，不属于“主进程容错通过”，详见下文；没有把这一预期失败藏进全绿结论。没有执行真实 Electron／小窗／真实服务验证。
+
+### 一、R3 两项及关联旧项
+
+| 项目 | 状态 | 本轮依据 |
+| --- | --- | --- |
+| R3-I1 同步重入破坏登记 | **关闭** | **[实测]** IPC-X／IPC-X2 2/2，退出 0，`ipc-extra.log`、`ipc-reentry.json`、`ipc-reentry-collision.json`。新请求受整窗取消，重入跨方法撞号返回 BAD_PARAMS 且 action 不执行。**[静态]** `main/src/capture-ai-requests.ts:14–18` 先登记新控制器及窗口表、占住编号，再 abort 旧控制器；`:20–21` 保留控制器和表身份保护，`:17,27–41` 保护整窗取消期间重入。 |
+| R3-m1 六个无正文固定句遗漏 | **关闭** | **[实测]** NEW-OMIT 原四场景 × 两路径 8/8，脚本退出 0，`structural-omissions.log/json`；本轮完整开关、组合及正文攻击矩阵 5248/5248。**[静态]** `core/src/ask/timeline.ts:19–24` 六句同表生成模板与类别映射，`:48–52` 完整匹配后逐段授权。 |
+| R2-m1 同窗跨方法编号冲突 | **由部分关闭转为关闭（本次登记契约）** | 原 IPC-X2 及 A02 捕获回调重入；同窗活动登记编号唯一，跨窗允许同编号，同方法替换只保留最新未取消控制器。产品 IPC／transport 测试也在全量门槛通过。取消后的编号可复用，已 abort 但尚未结算的旧 Promise 不算活动占用。 |
+| R2-m2 cancel 不立即删表 | **仍关闭** | **[实测／插桩]** 各场景均在受控 Promise 尚未完成时检查整窗取消后窗口表、方法登记及 cancelling 集合为空；迟到 finally 后再查仍为空。没有把“Promise 被强制终止”作为取消含义。 |
+| R2-I1／R2-I2 | **仍关闭（既定严格白名单、照片字面规则）** | ADV-permissions 540/540、ADV-photo 24/24、正文攻击矩阵通过；对应函数除新增六固定句及其权限检查外未放宽正文或照片规则。 |
+
+旧入口先备份并核 SHA256，再复制到本轮目录执行；只替换证据根 `recheck1 → recheck2`，断言不变，原探针与旧日志未覆盖。`probe-origins.json`、`backup-probes/` 留有来源及备份。原 IPC-X 中历史版本对照的标签 `r1` 沿用旧探针文字，实际生产导入指向本次 r2 文件，不能误读为重新执行了 r1 代码。
+
+### 二、独立对抗性在途登记审查
+
+`ipc/adversarial.test.ts` 为本轮新写；每例记录关键交错后的全部活动 signal、编号和窗口。八类场景分别对 ask／recognize 两种方法顺序、生产原件／外置插桩件执行，合计 32/32。插桩仅加入 `reviewSnapshot()`；脚本断言去掉该方法后与起始生产源码完全一致。异常场景另外在隔离 Node 子进程执行 8/8，合计 **九类、40/40**。
+
+表中的“唯一”指同一窗口内未取消的活动请求；跨窗口同编号合法。“无泄漏”不仅检查最终结算，还在整窗取消后、Promise 未结算时检查 0 窗／0 表项；所有插桩例同时检查取消标记集合清空。生产原件重复验证 signal 与拒绝行为，私有表观察结果不冒称在生产对象直接读取。
+
+| ID／场景 | 实测交错与业务结果 | 表项无泄漏 | 编号唯一 | 整窗覆盖 |
+| --- | --- | --- | --- | --- |
+| A01：abort 回调取消整窗 | 旧方法的 abort 同步取消窗口，同时已有另一方法；新替换请求和兄弟请求均已 abort，之后编号可合法复用。4/4。 | 通过 | 通过 | 通过 |
+| A02：abort 回调同编号换方法 | 外层先登记 shared，旧 abort 回调以 shared 发起另一方法；重入者 BAD_PARAMS，action 未执行，新外层请求保留。4/4。 | 通过 | 通过 | 通过 |
+| A03：abort 回调抛异常 | 分别由“替换旧请求”和“整窗取消”触发 throw；两个方法顺序、原逻辑／插桩副本共 8 例。错误被隔离探针观察一次后，兄弟请求／新请求的取消和占号约束仍成立。8/8；异常传播边界见下。 | 通过 | 通过 | 通过 |
+| A04：旧 finally 晚于新登记 | 先取消 old，再以同 ID、另一方法登记新表，随后结算 old；新项仍在，第三次跨方法撞号拒绝。4/4。 | 通过 | 通过 | 通过 |
+| A05：两窗口交错 | A 旧 abort 回调取消 B 并在 B 用旧编号重开请求，A 同时完成替换；再取消 A，B 保持活跃，B 内撞号拒绝，最后 B 整窗取消。4/4。 | 通过 | 通过 | 通过 |
+| A06：cancel 先于 run | 对空窗口先定向取消 future、再整窗取消；空表不留下占用。后续 future 请求合法运行，跨方法同号拒绝，后续整窗可取消。4/4。 | 通过 | 通过 | 通过 |
+| A07：run 后、action 微任务前 cancel | 登记后立即定向取消，此时 action 尚未执行；同号另一方法可重开。旧 action 开始时 signal 已 abort，旧 finally 不删新项。4/4。 | 通过 | 通过 | 通过 |
+| A08：整窗取消回调中重开并嵌套 cancel | 两方法各自 abort 回调再次 cancel 并重开请求；重入请求立即 abort，另一窗口不受影响；取消栈退出后正常请求可运行。4/4。 | 通过 | 通过 | 通过 |
+| A09：abort 中再次替换，两个旧 finally 迟到 | old→middle 过程中回调又登记 latest；old/middle 均 abort，逆序结算两个旧 Promise 后 latest 仍受登记与取消管理，撞号仍拒绝。4/4。 | 通过 | 通过 | 通过 |
+
+证据：`ipc/adversarial.log/json`、`ipc/throws.json`、`ipc/A03-*.log`；入口 `ipc/run-adversarial.sh`、`remaining.sh`。`remaining.sh` 也包含会恢复的顺序变异，复跑前应先阅读。
+
+**[实测：异常边界]** Node 原生 AbortSignal 将监听器 throw 作为异步未捕获异常报告，不会让 `controller.abort()` 同步中断当前删表和后续 controller 的 abort。八例仅在独立子进程安装测试用 `uncaughtException` 观察器，以便继续验证表、编号和整窗取消；生产代码没有新增异常处理。无观察器对照先记录 `allSignalsAborted=true`、空窗口表与空 cancelling 集合，然后以预定错误 `SYNTHETIC_ABORT_LISTENER` **退出 1**，日志 `ipc/throw-unhandled.log`。因此可确认登记操作完整，不能据此声称任意回调异常不会结束主进程或不会出现 Electron 错误提示。本轮没有启动 Electron 来验证后者。**[静态]** 当前调用链未发现主动这样抛错并重入登记器的生产消费者，且改动前后均使用原生 abort；按登记完整性要求记为运行时边界，不列本次新增缺陷。
+
+**[实测＋静态：早到 cancel]** A06 验证不存在请求时 cancel 是空操作，不建立未来取消记录；A07 覆盖已登记但尚未 dispatch 的取消。`app/src/lib/ipc-transport.ts:127` 发送前拒绝已经 abort 的 signal；`main/src/ipc.ts:63` 关窗时先注销可信窗口再整窗取消，后来的 IPC 请求经过 sender 校验拒绝。这里未声称登记器自身会永久封禁已取消的 sender。
+
+### 三、旧顺序变异及历史变异
+
+**[实测]** 每次变异前新建磁盘备份并比对 SHA256；变异运行在 try/finally 内，finally 从备份恢复，再核 SHA256。无 git reset／checkout。各红灯都检查了指定业务用例失败，并排除了导入、语法、转换及未处理拒绝导致的假红。
+
+| 变异 | 红灯／恢复后证据 | 状态 |
+| --- | --- | --- |
+| R3-I1：恢复先 abort 后登记 | 临时把窗口表 set 与旧 abort 移到新 controller／方法登记前。原 IPC-X、IPC-X2 **2/2 失败、退出 1**；产品 R3M01～04 两方法 **8 项失败、退出 1**。恢复后原探针 **2/2**、产品 r2 **11/11** 通过。`order-mutation.json`、`mutation-runs/order-*.log`。 | 捕获、恢复通过 |
+| M03：移除 `allowed &&` | R102-steps、R102-note、R104-true 失败，退出 1。 | 捕获、恢复通过 |
+| M04：无关键词过滤强制 `timeline:true` | R103 失败，退出 1。原先字面的 else-if 已不存在，执行与上一轮相同的语义变异。 | 捕获、恢复通过 |
+| N3：移除 `origins.length > 0 &&` | A2C04 失败，退出 1。 | 捕获、恢复通过 |
+
+后三项证据为 `mutation-summary.json`、`mutation-runs/{N3,M03,M04}.log`。变异前与全部恢复后的六份 core 定向测试均 **142/142**；恢复后又复跑新增 IPC、模板和指定历史探针。
+
+| 恢复文件 | 变异前后共同 SHA256 |
+| --- | --- |
+| `main/src/capture-ai-requests.ts` | `1c53ea916c58567ddb7444780db61c550b40d6433508f868bf36471ebf0be622` |
+| `core/src/ask/timeline.ts` | `b85f90afad12defff2195f2256bd8223741e6d2ad78dda25b370ea4580d3eaf4` |
+| `core/src/ask/answer.ts` | `bb38866755b6b47f6838d85b075d6406837d2bd3ed36bd2f772360384d73643d` |
+
+### 四、六固定模板、逐段授权与正文边界
+
+**[实测]** `templates/template-adversarial.test.mts` 使用真实 `askRun`、ItemService 和独立内存库；仅 AI 网关为假响应，每次确认 fast/deep 各执行一次、关键词／无关键词分支准确，并检查实际 deep JSON。共 **6 组、5248 次：允许 514、拒绝 4734、预期差异 0**。
+
+| 写法 | 自身类别 | 单句全部正文开关 × timeline × 双路径 | 与合法结构句用顿号拼接于首／中／尾 |
+| --- | --- | --- | --- |
+| 改标题 | title | 32/32 | 96/96 |
+| 清除标题 | title | 32/32 | 96/96 |
+| 改步骤 | steps | 32/32 | 96/96 |
+| 清除步骤 | steps | 32/32 | 96/96 |
+| 改备注 | note | 32/32 | 96/96 |
+| 清除备注 | note | 32/32 | 96/96 |
+
+上述每句只在自身开关与 timeline 打开时发送，无关正文类别关闭不会误挡。六句同条的六种轮换另做 **192 次**：任一涉及类别关闭，整条都不发。未知段、正文段、伪装固定句的正文段位于顿号首／中／尾共 **2304 次**；前后缀、LF／CRLF／Unicode 行分隔、尾换行、空段和双顿号 **1728 次**。任一正文权限关闭时全部挡住；timeline 关闭时全部挡住。八种实际 `patchItem→describe` 输出另做 **256 次**。
+
+**[静态]** 模板仅新增六个精确常量，没有 `.*`、`.+` 或任意正文字符槽；`:48` 检查正则完整匹配，避免尾换行被 `$` 放行，`:50–52` 对 `、` 分隔的每段查自身开关。日期／枚举／有界整数约束和照片拒绝逻辑未被改宽，两条正文外发路径共用过滤函数。正文三开关全开且 timeline 开启时，原有一般正文允许语义保留，不能把这个合法分支误报成新增出口；“没有给正文开出口”结论限于权限关闭分支及本轮测试范围。
+
+**[实测＋静态]** `domain/item.ts:401–412` 当前 text（含空串）产出「改标题」，steps 空数组产出「改步骤」，steps undefined 可产出「清除步骤」，空 note／undefined 产出「清除备注」；非空 note 是「备注改为 <正文>」。当前 describe 不自然产生「清除标题」「改备注」，这两句按返工单用内存时间线注入实测支持，未冒称其为现行自然产出。
+
+证据：`templates/results.json` 保存 5248 条开关、输入、预期和实际 JSON；`summary.json`、`run.log`、`findings.md`。探针初版误把关键词搜索片段当作保留尾换行的原文，产生一次测试自身失败，保留 `harness-initial.log`；仅修外置预期片段后复跑，生产代码未改。引用源文件 75/75 开始、结束和备份 SHA256 相同。
+
+### 五、已关闭项抽查与 diff 审查
+
+| 要求 | 本轮实测结果／状态 |
+| --- | --- |
+| ADV-permissions | **540/540**；30 写法 × 八正文开关 × 两路径，再加 timeline 总关对照，无权限关闭内容泄露。 |
+| ADV-photo | **24/24**；F01～F12 × 两路径均不外发照片内容。 |
+| P02 | **4/4**；title／steps／note／timeline 分别关闭时，字段键和对应命中片段不发。 |
+| P04 | **1/1**；真实 svc.patch(note) 留痕在有／无关键词路径均不携带关闭备注正文。 |
+| P05 | **1/1**；无关键词路径 append_photo 不外发。 |
+| M03／M04／N3 | 均按指定业务断言捕获，恢复后 142/142；详见第三节。 |
+
+历史探针运行入口 `regression-review/run-probes.sh`，日志 `adversarial.log`、`P020405.log`，完整观测 `adversarial-permissions.json`、`adversarial-photos.json`。先备份旧探针、核 SHA256，再仅替换副本中的证据输出目录；原探针前后哈希一致，未改断言。
+
+**[静态，另有全量测试支持]** 审查相对 c15fc47 的所有产品／测试 diff 及七份未跟踪测试，并比较复验 1 的 18 份相关文件；13 份字节不变，r2 仅改变两个产品文件、一份旧测试并新增两份 r2 测试。旧负例「清除备注」改成「清除备注 私密正文」符合新规格，新的正反开关矩阵补足原合法样本，不属于删除安全断言换绿灯。记录见 `regression-review/product-and-test-comparison.json`、`reviewed-working-diff.patch`。
+
+I1 的 `items.toggleDone`、I3 的 searchOnly 传递、N-m1 的过期卡片先 get、N-m2 的刷新序号、N-m3 的依据删除文案及隐藏结论／复制、n4 的来源存在性检查均保留；I4 的 ask-demo 文件和引用未恢复。有关 renderer／main 测试在本轮全量 test 中执行通过，但未运行真实 UI。get→toggle 不是跨窗口原子更新、照片识别限既定字面规则等既有范围不变。未见新增静默兜底、吞异常、重复逻辑、死代码、数据库／同步／remote／线 B／RPC 业务契约变更。
+
+### 六、五项门槛
+
+**[实测]** 所有门槛的命令进程 cwd 均为 `D:\CCSwitch\claude\agent-tmp\p2ask2\recheck2\cwd`。`gates.sh` 首句执行 `export PATH="/c/Program Files/nodejs:/c/Program Files/nodejs/node_global:$PATH"`，然后用 `npm --prefix D:/CCSwitch/claude/site-windows-todo-p2ask2 run <任务>`，最后 `git -C <副本> diff --check`。npm 内部按正常规则进入包根；日志全部放本轮证据根，命令只回显结尾。
+
+| 门槛 | 结果 | 证据 |
+| --- | --- | --- |
+| typecheck | 退出 0；边界检查及四份 tsconfig 通过 | `gate-typecheck.log` |
+| test | 退出 0；core **1277/1277**；renderer/main **1323/1323**，77 文件 | `gate-test.log` |
+| lint | 退出 0；**0 错误、63 警告 ≤ 65** | `gate-lint.log`、`audit-summary.json` |
+| docs:check | 退出 0；218 Markdown、825 本地链接、断链 0 | `gate-docs-check.log` |
+| git diff --check | 退出 0；仅已有 LF/CRLF 提示 | `gate-diff-check.log` |
+
+门槛后四个源码变异都恢复到门槛时原哈希，并完成定向复跑；不把实施方 build／30 连跑写成本轮执行。报告追加后的 docs:check、diff-check 再核结果见 `final-docs-check.log`、`final-diff-check.log`、`final-status.txt`。
+
+### 七、完整性与最终证据
+
+- **[实测]** 开始对副本 **1555 个文件**做 SHA256 快照及逐字节外置备份校验，含 dist；排除 Git 元数据 `.git` 与共享 `node_modules`，未发现需要读取或复制的数据库文件。`hash-start.json`、`backup-start/`、`integrity-start.json`。
+- **[实测]** 四个源码变异均逐次从磁盘备份恢复并核 SHA256；外置插桩与导入路径改写的逆变换也做严格相等校验。产品测试及已有其他文档未修改，未临时往副本注入新测试。
+- **[实测]** 写本节前 `hash-mid.json` 与起始 1555 文件完全一致，变化／新增／删除均为 0。结束 `hash-end.json`／`integrity-end.json` 验证唯一变化为本终验报告，其余 **1554 个文件 SHA256 相同**，无新增、删除；报告全部原字节保留为前缀。主审计汇总 `audit-summary.json`，最终报告哈希及门槛复核 `final-evidence.json`。
+- **[实测范围]** 未显示任何窗口，未启动 Electron／dev／打包产物，未截真实屏幕或模拟键鼠；未打开或复制正式／开发库，未连同步或 WebDAV，未调用真实 AI 或找 key。所有外发观察均为合成内存库加假网关的本地请求体捕获。
+- 未 commit、push、reset、stash、clean、checkout，未安装依赖或用 npx。当前未提交状态及分支／基线保留；只追加本节，结束只读复验。
