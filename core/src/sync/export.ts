@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto'
 import type { Db } from '../db.ts'
 import type { CanonicalStatus, CanonicalType } from '../types.ts'
 import type { ItemRow } from '../service/mapper.ts'
+import { identifier, ownCapabilities, readAssertions, type Feature, type Session } from './v2-protocol.ts'
 import {
   CANONICAL_TO_LEGACY_STATUS, CANONICAL_TO_LEGACY_TYPE,
   ENVELOPE_SCHEMA_VERSION, PROTOCOL_VERSION, isoOf,
@@ -27,10 +28,12 @@ interface OutboxRow {
   item_id: string
   payload: string
   delivered: number
+  event_id: string | null
 }
 
 export interface DownlinkEvent_ {
-  event: DownlinkEvent
+  event: DownlinkEvent | 'domain' | 'my_day'
+  event_id?: string
   item_id: string
   payload: Record<string, unknown>
 }
@@ -42,6 +45,10 @@ export interface DownlinkEnvelope {
   delivery_id?: string
   generated_at: string
   events: DownlinkEvent_[]
+  sync_session_id?: string
+  features?: Feature[]
+  v2_offer?: { offer_id: string; features: Feature[] }
+  uplink_receipt?: Record<string, unknown>
 }
 
 export interface ExportResult {
@@ -125,7 +132,7 @@ function mergeEvents(rows: OutboxRow[]): { keep: OutboxRow[]; merged: number[] }
     const rank = (e: string): number =>
       e === 'create' ? 0
         : e === 'promote' ? 1
-          : (e === 'due' || e === 'remind') ? 2
+          : (e === 'due' || e === 'remind' || e === 'domain' || e === 'my_day') ? 2
             : e === 'delete' ? 4
               : 3      // close / status
     return rank(a.event) - rank(b.event) || a.at_ms - b.at_ms || a.id - b.id
@@ -149,6 +156,24 @@ function gateOf(event: string, caps: PeerCapabilities): string | null {
   return null
 }
 
+/** 可发积压与门控保留分开统计；pending 内的行已在途，不属于两者。只读，不结算任何行。 */
+export function countWaitingOutbox(deps: { db:Db; caps:PeerCapabilities; session?:Session; pendingRowIds:number[] }) {
+  const pending=new Set(deps.pendingRowIds)
+  const rows=deps.db.all<{id:number;event:string;held:number;invalidDate:number}>(`SELECT o.id,o.event,
+    EXISTS(SELECT 1 FROM sync_v2_hold WHERE row_id=o.id) AS held,
+    COALESCE(i.my_day_outbound_paused,0) AS invalidDate
+    FROM sync_outbox o LEFT JOIN items i ON i.id=o.item_id WHERE o.delivered=0`)
+  let backlogCount=0,gatedCount=0
+  for(const row of rows) {
+    if(pending.delete(row.id))continue
+    if(row.held || (row.event==='domain'&&!deps.session?.features.includes('domain_v1'))
+      || (row.event==='my_day'&&(!deps.session?.features.includes('my_day_date_v1')||row.invalidDate))
+      || gateOf(row.event,deps.caps))gatedCount++
+    else backlogCount++
+  }
+  return {backlogCount,gatedCount,backlogTrusted:pending.size===0}
+}
+
 export interface ExportDeps {
   db: Db
   nowMs: () => number
@@ -158,6 +183,10 @@ export interface ExportDeps {
   limit?: number
   /** 真实模式由 main 注入；未提供时仅用于 core/dry-run 的稳定 hash。 */
   deliveryId?: string
+  session?: Session
+  localCapabilities?: Record<string, boolean>
+  /** 只试跑不铸持久 ID；旧 outbox 行使用稳定的预览标识。 */
+  preview?: boolean
 }
 
 /**
@@ -167,39 +196,65 @@ export interface ExportDeps {
  * 组装阶段改库会让云盘写失败时无法安全重试。
  */
 export function buildDownlink(deps: ExportDeps): ExportResult {
+  if (deps.session && (!identifier(deps.session.offerId) || (deps.deliveryId !== undefined && !identifier(deps.deliveryId))))
+    throw new Error('v2 会话/delivery 标识必须是 1..128 个 ASCII 可打印字符')
   if (deps.deliveryId !== undefined && !isValidDeliveryId(deps.deliveryId)) {
     throw new Error('delivery_id 必须是 1..128 个字符')
   }
   const rows = deps.db.all<OutboxRow>(
-    'SELECT * FROM sync_outbox WHERE delivered = 0 ORDER BY at_ms, id LIMIT ?',
+    `SELECT * FROM sync_outbox WHERE delivered = 0
+      AND NOT EXISTS (SELECT 1 FROM sync_v2_hold WHERE row_id=sync_outbox.id)
+      ${deps.session ? '' : "AND event NOT IN ('domain','my_day')"}
+      ORDER BY at_ms, id LIMIT ?`,
     deps.limit ?? 500,
   )
 
-  const { keep, merged } = mergeEvents(rows)
+  // 1.1 保留新事件；暂停原批也不参与另一个 delivery 的合并/结算。
+  const eligible = rows.filter(r => (deps.session || (r.event !== 'domain' && r.event !== 'my_day'))
+    && !deps.db.get('SELECT row_id FROM sync_v2_hold WHERE row_id=?', r.id))
+  const { keep, merged } = mergeEvents(eligible)
   const events: DownlinkEvent_[] = []
   const rowIds: number[] = []
   const gated: ExportResult['gated'] = []
   const errors: string[] = []
 
   for (const r of keep) {
+    if (deps.session && ((r.event === 'domain' && !deps.session.features.includes('domain_v1'))
+      || (r.event === 'my_day' && !deps.session.features.includes('my_day_date_v1')))) continue
+    if (r.event === 'my_day' && deps.db.get<{ my_day_outbound_paused: number }>('SELECT my_day_outbound_paused FROM items WHERE id=?',r.item_id)?.my_day_outbound_paused) {
+      gated.push({ rowId:r.id,event:r.event,why:'旧安排日期无效，等待本机修正' }); continue
+    }
     const why = gateOf(r.event, deps.caps)
     if (why) { gated.push({ rowId: r.id, event: r.event, why }); continue }
 
-    const payload = buildPayload(deps.db, r, errors)
+    let payload = buildPayload(deps.db, r, errors)
     if (!payload) {
       /* 行已经不在了（被删了）而事件不是 delete —— 那条 create/due 没有意义。
        * 当成已合并处理，别让它堆在 outbox 里。 */
       merged.push(r.id)
       continue
     }
-    events.push({ event: r.event as DownlinkEvent, item_id: r.item_id, payload })
+    if (deps.session && (r.event === 'create' || r.event === 'promote')) {
+      const row = deps.db.get<ItemRow>('SELECT * FROM items WHERE id=?', r.item_id)!
+      payload = { ...payload, ...newFieldPayload(row, deps.session.features) }
+    }
+    let wire: DownlinkEvent_ = { event: r.event as DownlinkEvent_['event'], item_id: r.item_id, payload }
+    if (deps.session) {
+      if (!r.event_id && !deps.preview) throw new Error(`outbox ${r.id} 缺稳定 event_id`)
+      wire.event_id = r.event_id ?? `preview-row-${r.id}`
+      if (!identifier(wire.event_id)) throw new Error(`outbox ${r.id} 的 v2 event_id 非法`)
+      const frozen = deps.db.get<{ content: string }>('SELECT content FROM sync_v2_events WHERE event_id=?', wire.event_id)
+      if (frozen) wire = JSON.parse(frozen.content) as DownlinkEvent_
+    }
+    events.push(wire)
     rowIds.push(r.id)
   }
 
   const envelopeBase: Omit<DownlinkEnvelope, 'delivery_id'> = {
-      schema_version: ENVELOPE_SCHEMA_VERSION,
-      protocol_version: PROTOCOL_VERSION,
-      capabilities: {
+      schema_version: deps.session ? '2.0' : ENVELOPE_SCHEMA_VERSION,
+      protocol_version: deps.session ? '2.0' : PROTOCOL_VERSION,
+      ...(deps.session ? { sync_session_id: deps.session.offerId!, features: deps.session.features } : {}),
+      capabilities: deps.session ? deps.localCapabilities ?? ownCapabilities() : {
         canonical_three_types: true,
         canonical_three_statuses: true,
         field_presence: true,
@@ -268,6 +323,10 @@ function buildPayload(db: Db, r: OutboxRow, errors: string[]): Record<string, un
   if (!row) return null
 
   switch (r.event) {
+    case 'domain':
+      return row.domain_asserted ? newFieldPayload(row, ['domain_v1']) : null
+    case 'my_day':
+      return row.my_day_asserted && !row.my_day_outbound_paused ? newFieldPayload(row, ['my_day_date_v1']) : null
     case 'create':
     case 'promote':
       return fullItemPayload(row)
@@ -307,6 +366,16 @@ function buildPayload(db: Db, r: OutboxRow, errors: string[]): Record<string, un
     default:
       return null
   }
+}
+
+export function newFieldPayload(row: ItemRow, features: readonly Feature[]): Record<string, unknown> {
+  const result: Record<string, unknown> = {}
+  if (features.includes('domain_v1') && row.domain_asserted) Object.assign(result, {
+    domain: row.domain, domain_updated_at_ms: row.domain_updated_at_ms, domain_updated_by: row.domain_updated_by })
+  if (features.includes('my_day_date_v1') && row.my_day_asserted && !row.my_day_outbound_paused) Object.assign(result, {
+    my_day_date: row.my_day_date, my_day_updated_at_ms: row.my_day_updated_at_ms, my_day_updated_by: row.my_day_updated_by })
+  readAssertions(result,features)
+  return result
 }
 
 /** `create` / `promote` 带整条完整状态。字段顺序照金标。 */

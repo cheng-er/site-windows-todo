@@ -53,7 +53,7 @@ export interface TimelineEntry {
 }
 
 /** 上行事件类型（协议 1.1） */
-export type SyncEvent = 'create' | 'due' | 'close' | 'status' | 'promote' | 'remind' | 'delete'
+export type SyncEvent = 'create' | 'due' | 'close' | 'status' | 'promote' | 'remind' | 'delete' | 'domain' | 'my_day'
 
 export interface Item {
   id: string
@@ -107,6 +107,13 @@ export interface Item {
   myDayDate?: string
   /** 归属：工程 / 日常。本批只读，创建与修改都还不开放选择。 */
   domain: ItemDomain
+  domainUpdatedAtMs?: number
+  domainUpdatedBy?: 'pc' | 'sj'
+  domainAsserted?: number
+  myDayUpdatedAtMs?: number
+  myDayUpdatedBy?: 'pc' | 'sj'
+  myDayAsserted?: number
+  myDayOutboundPaused?: number
 
   timeline: TimelineEntry[]
 }

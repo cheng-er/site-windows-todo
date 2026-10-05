@@ -18,7 +18,7 @@ export const V1_SCHEMA = readFileSync(
   fileURLToPath(new URL('./fixtures/schema-v1-001-init.sql', import.meta.url)), 'utf8',
 )
 export const V2_SCHEMA = readFileSync(
-  fileURLToPath(new URL('../schema/001-init.sql', import.meta.url)), 'utf8',
+  fileURLToPath(new URL('../schema/002-frozen-v2.sql', import.meta.url)), 'utf8',
 )
 
 type Val = string | number | null

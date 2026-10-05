@@ -1,0 +1,6 @@
+{
+  "kind": "local_action",
+  "action": {
+    "op": "migrate_legacy_my_day"
+  }
+}

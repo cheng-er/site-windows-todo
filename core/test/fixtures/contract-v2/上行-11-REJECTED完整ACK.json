@@ -1,0 +1,40 @@
+{
+  "schema_version": "2.0",
+  "protocol_version": "2.0",
+  "capabilities": {
+    "canonical_three_types": true,
+    "canonical_three_statuses": true,
+    "field_presence": true,
+    "tombstones": true,
+    "downlink_ack_v1": true,
+    "item_pool_v2": true,
+    "delivery_receipt_v2": true,
+    "domain_v1": true,
+    "my_day_date_v1": true
+  },
+  "generated_at": "2026-10-01T00:01:00.000Z",
+  "sync_session_id": "p4-session-golden",
+  "features": [
+    "domain_v1",
+    "my_day_date_v1"
+  ],
+  "snapshot_id": "sjs-ack",
+  "items": [],
+  "recent_closed": [],
+  "tombstones": [],
+  "acked_delivery_id": "pcd-v2-rejected",
+  "delivery_receipt": {
+    "delivery_id": "pcd-v2-rejected",
+    "sync_session_id": "p4-session-golden",
+    "results": [
+      {
+        "event_index": 0,
+        "event_id": "pce-rejected",
+        "item_id": "sj-issue",
+        "event": "domain",
+        "outcome": "REJECTED",
+        "reason": "ISSUE_MUST_BE_WORK"
+      }
+    ]
+  }
+}

@@ -22,6 +22,8 @@ import {
 } from './pending.ts'
 import { parseCapabilities, parseUplink, EnvelopeError, type PeerCapabilities } from './protocol.ts'
 import type { WebdavClient } from './webdav.ts'
+import { runV2Sync } from './v2-engine.ts'
+import type { visibleV2 } from './v2-storage.ts'
 
 export const UPLINK_FILE = '上行.json'
 export const DOWNLINK_FILE = '下行.json'
@@ -30,6 +32,12 @@ export const DOWNLINK_FILE = '下行.json'
 export type SyncOutcome = 'SUCCESS' | 'PARTIAL' | 'FAILURE' | 'SKIPPED'
 
 export interface SyncReport {
+  forceLegacy11?: boolean
+  protocolState?: ReturnType<typeof visibleV2>['protocolState']
+  pausedCount?: number
+  paused?: ReturnType<typeof visibleV2>['paused']
+  rejections?: ReturnType<typeof visibleV2>['rejections']
+  conflicts?: ReturnType<typeof visibleV2>['conflicts']
   outcome: SyncOutcome
   dryRun: boolean
   /** 手机端能力位（从上行信封读的）。没读到就是 legacy。 */
@@ -65,6 +73,8 @@ export interface SyncReport {
   pendingPuts: number
   /** 被这个 pending 堵在 outbox 里、一条都发不出去的事件数。 */
   backlogCount: number
+  /** 当前协议/特性/暂停/旧日期门控保留的行，不计入可发积压。仅双栈入口提供。 */
+  gatedCount?: number
   /**
    * `backlogCount` 是否可信。统计查询抛了、或 pending 指向的行已经不在
    * （相减为负）时为 false——那时不许把「我不知道」显示成 0。
@@ -83,6 +93,9 @@ export interface SyncReport {
 }
 
 export interface SyncDeps {
+  /** 主进程在已完成 schema 3 后显式启用；1.1 回归入口保持其原行为。 */
+  protocolV2?: boolean
+  localCapabilities?: Record<string, boolean>
   db: Db
   dav: WebdavClient
   nowMs: () => number
@@ -103,6 +116,10 @@ export interface SyncDeps {
  * 所有失败收进 `report.errors`，由调用方决定怎么呈现。
  */
 export async function runSync(deps: SyncDeps): Promise<SyncReport> {
+  return deps.protocolV2 ? runV2Sync(deps) : runLegacySync(deps)
+}
+
+export async function runLegacySync(deps: SyncDeps): Promise<SyncReport> {
   const startedMs = deps.nowMs()
   const dryRun = !deps.dav.writable
   const report: SyncReport = {
@@ -459,12 +476,13 @@ export function summarize(r: SyncReport): string {
    * 原先「等一轮」和「卡三周」这两行字一模一样，谁也看不出后者出了事。
    * 三个数缺一不可：重投次数说明重试了多少轮，小时数说明拖了多久，
    * 积压条数说明代价有多大——只给其中一个都判断不了要不要动手。 */
-  const tail = r.pendingDeliveryId === null ? '' :
+  const tail = (r.pendingDeliveryId === null ? '' :
     ` ｜ 等待手机确认 ${r.pendingDeliveryId}`
     + `（重投 ${r.pendingPuts} 次 · 已卡 ${Math.floor(r.pendingAgeMs / 3_600_000)} 小时`
     + (r.backlogTrusted
       ? ` · 后面积压 ${r.backlogCount} 条）`
-      : ' · 积压条数暂时算不准）')
+      : ' · 积压条数暂时算不准）'))
+    + (r.gatedCount ? ` ｜ 另有 ${r.gatedCount} 条改动受门控，保留待恢复` : '')
   if (r.outcome === 'SKIPPED') return `${head}跳过：${r.errors[0] ?? '无事可做'}${tail}`
   if (r.outcome === 'FAILURE') return `${head}失败：${r.errors[0] ?? '未知'}${tail}`
 

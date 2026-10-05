@@ -1,0 +1,41 @@
+{
+  "outcome": "SUCCESS",
+  "records": [
+    {
+      "id": "sj-remind",
+      "canonical_type": "WORK_TASK",
+      "canonical_status": "OPEN",
+      "domain": "work",
+      "my_day_date": "2026-10-06",
+      "domain_updated_at_ms": 1790812799999,
+      "domain_updated_by": "sj",
+      "my_day_updated_at_ms": 1790812800000,
+      "my_day_updated_by": "pc",
+      "remind_at": "2026-10-01T03:30:00.000Z",
+      "remind_updated_at_ms": 1790812800000,
+      "remind_at_ms": 1790825400000
+    }
+  ],
+  "remind_recalculation_calls": 0,
+  "acked_delivery_id": "pcd-plan-remind-once",
+  "delivery_receipt": {
+    "delivery_id": "pcd-plan-remind-once",
+    "sync_session_id": "p4-session-golden",
+    "results": [
+      {
+        "event_index": 0,
+        "event_id": "pce-plan-once",
+        "item_id": "sj-remind",
+        "event": "my_day",
+        "outcome": "APPLIED"
+      },
+      {
+        "event_index": 1,
+        "event_id": "pce-remind-once",
+        "item_id": "sj-remind",
+        "event": "remind",
+        "outcome": "APPLIED"
+      }
+    ]
+  }
+}

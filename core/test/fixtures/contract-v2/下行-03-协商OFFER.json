@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0",
+  "protocol_version": "1.1",
+  "capabilities": {
+    "canonical_three_types": true,
+    "canonical_three_statuses": true,
+    "field_presence": true,
+    "tombstones": true,
+    "downlink_ack_v1": true,
+    "item_pool_v2": true,
+    "delivery_receipt_v2": true,
+    "domain_v1": true,
+    "my_day_date_v1": true
+  },
+  "generated_at": "2026-10-01T00:01:00.000Z",
+  "events": [],
+  "v2_offer": {
+    "offer_id": "p4-session-golden",
+    "features": [
+      "domain_v1",
+      "my_day_date_v1"
+    ]
+  }
+}

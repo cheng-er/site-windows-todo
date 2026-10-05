@@ -1,0 +1,11 @@
+{
+  "outcome": "FAILURE",
+  "reason": "BAD_SYNC_SESSION",
+  "business_writes": 0,
+  "acked_delivery_id": null,
+  "records_unchanged": true,
+  "pending_unchanged": true,
+  "session_unchanged": true,
+  "v2_state": "INACTIVE",
+  "activation": false
+}

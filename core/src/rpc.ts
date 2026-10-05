@@ -19,6 +19,7 @@ import {
   type Validator,
 } from './validate.ts'
 import { RpcError, type RpcErrorCode } from './errors.ts'
+import type { SyncAcknowledge } from './sync/v2-storage.ts'
 import { buildExport, type ExportFormat } from './service/export-file.ts'
 import { todayKey } from './domain/date.ts'
 import { normalizeReminderInstant } from './domain/date.ts'
@@ -122,6 +123,8 @@ export interface SyncFacade {
   runNow(dryRun: boolean): Promise<unknown>
   /** R0-b 的人工逃生通道。**只由设置页那个按钮调**，没有任何自动调用点。 */
   abandonPendingDelivery(): unknown
+  /** 把本机的拒收 / 冲突标成已处理，并推一次同步状态。不删证据，也不发给手机。 */
+  acknowledge(input: SyncAcknowledge): unknown
 }
 
 interface ExportParams {
@@ -135,6 +138,26 @@ interface ExportParams {
 /** 今天的 `YYYY-MM-DD`，只用来起导出文件名。**同样按业务日（+08:00）**——
  *  导出文件名上的日期与库里的 `business_date` 不该差一天。 */
 const todayLocal = (): string => todayKey(Date.now())
+
+/** `{ kind, identity }` 或 `{ all: true }`。多一个键、少一个键、类型不对，都拒。 */
+function parseAcknowledge(raw: unknown): SyncAcknowledge {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new ValidationError('', '要求对象')
+  }
+  const rec = raw as Record<string, unknown>
+  const keys = Object.keys(rec)
+  if (keys.length === 1 && keys[0] === 'all') {
+    if (rec.all !== true) throw new ValidationError('all', '只能是 true')
+    return { all: true }
+  }
+  if (keys.length === 2 && Object.hasOwn(rec, 'kind') && Object.hasOwn(rec, 'identity')) {
+    return {
+      kind: oneOf(['rejection', 'conflict'] as const)(rec.kind, 'kind'),
+      identity: str({ min: 1, max: 4000 })(rec.identity, 'identity'),
+    }
+  }
+  throw new ValidationError('', '只能是 { kind, identity } 或 { all: true }')
+}
 
 export interface MethodDef {
   permission: Permission
@@ -630,10 +653,30 @@ export const METHODS: Record<string, MethodDef> = {
       intervalMinutes: optional(int({ min: 0, max: 1440 })),
       /** 写闸。关掉它是切换日的显式动作，理由见 `main/src/sync-settings.ts`。 */
       dryRunOnly: optional(bool()),
+      forceLegacy11: optional(bool()),
     }),
     run: (svc, p: Record<string, unknown>) => {
       if (!svc.sync) throw new RpcError('INTERNAL', '同步未接入')
       return svc.sync.configure(p)
+    },
+  },
+
+  /**
+   * 把「这条没采用 / 两端同时改过」标成已处理。
+   *
+   * **local-only**，和 `sync.configure` 一样：远程不该替坐在这台电脑前的人把提示清掉。
+   * 只改本机 `handled`，不删行，也不进发给手机的协议。
+   *
+   * `kind` 是 `read`：它不动事项库。标 `write` 会把同一个 revision 再广播一次，
+   * 订阅方会当成漏号。设置页和托盘靠同步状态推送刷新。
+   */
+  'sync.acknowledge': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: parseAcknowledge,
+    run: (svc, p: SyncAcknowledge) => {
+      if (!svc.sync) throw new RpcError('INTERNAL', '同步未接入')
+      return svc.sync.acknowledge(p)
     },
   },
 

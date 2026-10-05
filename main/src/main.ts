@@ -36,7 +36,7 @@ import { RemoteServer } from '@core/remote/server.ts'
 import { canEnable, loadRemote, saveRemote, setRemotePassword } from '@core/remote/settings.ts'
 import { installPhotoProtocol, registerPhotoScheme } from './photo-protocol.ts'
 import { writeGateLock, META_CUTOVER_IMPORT_AT_MS, META_SOAK_IMPORT_AT_MS } from '@core/sync/write-gate.ts'
-import { hasPasswordCipher, isConfigured, loadSettings, loadStoredSettings, saveSettings, toView, type SyncSettings } from './sync-settings.ts'
+import { assertProtocolSwitchAllowed, hasPasswordCipher, isConfigured, loadSettings, loadStoredSettings, saveSettings, toView, type SyncSettings } from './sync-settings.ts'
 import { APP_USER_MODEL_ID, configureUserData } from './user-data.ts'
 
 const DEV_URL = process.env['VITE_DEV_SERVER_URL']
@@ -486,8 +486,10 @@ function openDatabase(): BootResult {
         settings: () => toView(loadSettings(db), writeGateLock(db), hasPasswordCipher(db)),
         configure: (patch) => {
           const cur = loadSettings(db)
+          assertProtocolSwitchAllowed(cur,patch,sync.status.running)
           const next: SyncSettings = {
             ...cur,
+            ...(typeof patch['forceLegacy11'] === 'boolean' ? { forceLegacy11: patch['forceLegacy11'] } : {}),
             ...(typeof patch['enabled'] === 'boolean' ? { enabled: patch['enabled'] } : {}),
             ...(typeof patch['baseUrl'] === 'string' ? { baseUrl: patch['baseUrl'] } : {}),
             ...(typeof patch['dir'] === 'string' ? { dir: patch['dir'] } : {}),
@@ -511,6 +513,7 @@ function openDatabase(): BootResult {
           return { ...sync.status, ran: !!r }
         },
         abandonPendingDelivery: () => sync.abandonPendingDelivery(),
+        acknowledge: (input) => sync.acknowledge(input),
       },
       /* 提醒卡片（批次 6）。服务在 whenReady 里才起，这里挂的是懒引用——
        * 库开失败/服务未起时给兜底值，不让门面缺席变成 RPC 报错。 */

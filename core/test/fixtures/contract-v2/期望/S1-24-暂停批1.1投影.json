@@ -1,0 +1,86 @@
+{
+  "original_paused_delivery": {
+    "schema_version": "2.0",
+    "protocol_version": "2.0",
+    "capabilities": {
+      "canonical_three_types": true,
+      "canonical_three_statuses": true,
+      "field_presence": true,
+      "tombstones": true,
+      "downlink_ack_v1": true,
+      "item_pool_v2": true,
+      "delivery_receipt_v2": true,
+      "domain_v1": true,
+      "my_day_date_v1": true
+    },
+    "generated_at": "2026-10-01T00:01:00.000Z",
+    "sync_session_id": "p4-session-golden",
+    "features": [
+      "domain_v1",
+      "my_day_date_v1"
+    ],
+    "delivery_id": "pcd-paused-mixed",
+    "events": [
+      {
+        "event_id": "pce-paused-remind",
+        "event": "remind",
+        "item_id": "sj-remind",
+        "payload": {
+          "remind_at": "2026-10-01T03:30:00.000Z",
+          "remind_at_ms": 1790825400000,
+          "remind_updated_at": "2026-10-01T00:00:00.000Z",
+          "remind_updated_at_ms": 1790812800000
+        }
+      },
+      {
+        "event_id": "pce-paused-plan",
+        "event": "my_day",
+        "item_id": "sj-v2",
+        "payload": {
+          "my_day_date": "2026-10-06",
+          "my_day_updated_at_ms": 1790812800000,
+          "my_day_updated_by": "pc"
+        }
+      }
+    ]
+  },
+  "projected_downlink": {
+    "schema_version": "1.0",
+    "protocol_version": "1.1",
+    "capabilities": {
+      "canonical_three_types": true,
+      "canonical_three_statuses": true,
+      "field_presence": true,
+      "tombstones": true,
+      "downlink_ack_v1": true,
+      "item_pool_v2": false,
+      "delivery_receipt_v2": true,
+      "domain_v1": true,
+      "my_day_date_v1": true
+    },
+    "generated_at": "2026-10-01T00:01:00.000Z",
+    "delivery_id": "pcd-legacy-projection",
+    "events": [
+      {
+        "event": "remind",
+        "item_id": "sj-remind",
+        "payload": {
+          "remind_at": "2026-10-01T03:30:00.000Z",
+          "remind_at_ms": 1790825400000,
+          "remind_updated_at": "2026-10-01T00:00:00.000Z",
+          "remind_updated_at_ms": 1790812800000
+        }
+      }
+    ]
+  },
+  "source_event_mapping": [
+    {
+      "projected_event_index": 0,
+      "source_event_id": "pce-paused-remind"
+    }
+  ],
+  "paused_new_field_event_ids": [
+    "pce-paused-plan"
+  ],
+  "source_v2_outbox_settled": false
+}

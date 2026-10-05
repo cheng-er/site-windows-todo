@@ -1,5 +1,5 @@
 import { showDangerSettings } from '../lib/dev-flags'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import logoUrl from '../assets/eclipse-ring-32.svg'
 
 /* 设置页。
@@ -20,17 +20,19 @@ import logoUrl from '../assets/eclipse-ring-32.svg'
  */
 
 function Row({
-  label, hint, children, danger,
+  label, hint, children, danger, labelRef,
 }: {
   label: string
   hint?: string
   children?: React.ReactNode
   danger?: boolean
+  /** 传了就能被程序移入焦点（tabIndex=-1），平时不进 Tab 序。 */
+  labelRef?: React.Ref<HTMLDivElement>
 }) {
   return (
     <div className={`set-row${danger ? ' danger' : ''}`}>
       <div className="set-text">
-        <div className="set-label">{label}</div>
+        <div className="set-label" ref={labelRef} tabIndex={labelRef ? -1 : undefined}>{label}</div>
         {hint && <div className="set-hint">{hint}</div>}
       </div>
       <div className="set-control">{children}</div>
@@ -71,6 +73,7 @@ function Toggle({ on, onChange, label, disabled = false }: {
 }
 
 export interface SyncSettingsView {
+  forceLegacy11?: boolean
   enabled: boolean
   baseUrl: string
   dir: string
@@ -89,7 +92,7 @@ import type { Template } from '../types'
 import type { ThemePref } from '../lib/theme'
 import type { RemoteStatusView } from '../lib/remote-ui'
 import type { ReminderSettingsView } from '../lib/queries'
-import { formatBacklog } from '../lib/sync-ui'
+import { formatBacklog, syncRejectionReason, syncEvidence, type SyncAcknowledgeInput } from '../lib/sync-ui'
 import type { AppClient } from '@core/client.ts'
 import { captureShortcutProblem } from '@core/types.ts'
 import { comboFromKey } from '../capture/logic'
@@ -98,11 +101,31 @@ import { comboFromKey } from '../capture/logic'
 declare const __APP_VERSION__: string
 const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '开发中'
 
+type AckKind = 'rejection' | 'conflict'
+
+function ackKey(kind: AckKind, identity: string): string {
+  return `${kind}\n${identity}`
+}
+
+function syncEntryLabel(row: { title?: string; item_id: string }): string {
+  const title = row.title?.trim()
+  return title ? title : row.item_id
+}
+
+function moveFocus(el: HTMLElement | null | undefined): void {
+  el?.focus({ focusVisible: true } as FocusOptions)
+}
+
 export interface SyncStatusView {
+  protocol?: { protocolState: string; pausedCount: number; forceLegacy11?: boolean;
+    paused?: { deliveryId:string; reason:string; events:number }[];
+    rejections: { identity?: string; item_id: string; title?: string; field: string | null; reason: string; evidence: string }[];
+    conflicts: { identity?: string; item_id: string; title?: string; field: string; evidence: string }[] }
   running: boolean
   lastSummary: string
   lastOutcome: string
   lastAtMs: number
+  gatedCount?: number
   dryRunOnly?: boolean
   /** 待确认批次卡住了（R0-b）。`null` / 缺失 = 没卡。 */
   stuck?: { sinceMs: number; puts: number; backlog: number; backlogTrusted?: boolean } | null
@@ -119,7 +142,7 @@ export interface BackupStatusView {
 }
 
 export function SettingsView({
-  theme, onTheme, sync, syncStatus, onSyncConfigure, onSyncNow, onExport,
+  theme, onTheme, sync, syncStatus, onSyncConfigure, onSyncNow, onAcknowledge, onExport,
   templates, onTemplateApply, onTemplateDelete, remote, onRemoteConfigure,
   backup, onBackup, onOpenBackupDirectory, onAbandonPendingDelivery,
   reminder, onReminderConfigure,
@@ -131,6 +154,7 @@ export function SettingsView({
   syncStatus: SyncStatusView | null
   onSyncConfigure: (patch: Record<string, unknown>) => void
   onSyncNow: (dryRun: boolean) => void
+  onAcknowledge?: (input: SyncAcknowledgeInput) => Promise<void>
   onAbandonPendingDelivery?: () => void
   onExport: (format: 'csv' | 'markdown' | 'json') => void
   templates: Template[]
@@ -162,6 +186,22 @@ export function SettingsView({
   /* 「稍后」预设的编辑区：平时只显示一排小标，点「改」展开。
    * 编辑结果整组提交——预设之间的顺序就是数字键位，不能单条乱换。 */
   const [editSnooze, setEditSnooze] = useState(false)
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set())
+  const [ackEpoch, setAckEpoch] = useState(0)
+  const focusKey = useRef<string | null>(null)
+  const ackBusy = useRef(false)
+  const syncNowRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    if (ackEpoch === 0) return
+    const key = focusKey.current
+    focusKey.current = null
+    if (!key || key === 'sync-now') {
+      moveFocus(syncNowRef.current)
+      return
+    }
+    moveFocus(document.querySelector<HTMLButtonElement>(`[data-ack-key="${CSS.escape(key)}"]`) ?? syncNowRef.current)
+  }, [ackEpoch])
 
   const commitSnooze = (i: number, patch: { minutes?: number; hour?: number; minute?: number }): void => {
     if (!reminder) return
@@ -171,6 +211,36 @@ export function SettingsView({
     const m = /^(\d{1,2}):(\d{2})$/.exec(v)
     if (m) commitSnooze(i, { hour: Number(m[1]), minute: Number(m[2]) })
   }
+
+  const acknowledge = (input: SyncAcknowledgeInput, nextKey: string | null, dismiss: () => void): void => {
+    if (!onAcknowledge || ackBusy.current) return
+    ackBusy.current = true
+    void onAcknowledge(input).then(() => {
+      focusKey.current = nextKey ?? 'sync-now'
+      dismiss()
+      setAckEpoch(n => n + 1)
+    }, () => {
+      /* 失败留在原行。toast 由 useSyncUi 弹出。 */
+    }).finally(() => { ackBusy.current = false })
+  }
+
+  const protocolRows = syncStatus?.protocol
+  const shown = !protocolRows ? [] : [
+    ...protocolRows.rejections.filter(r => !r.identity || !dismissed.has(ackKey('rejection', r.identity))).map(r => ({
+      kind: 'rejection' as const,
+      identity: r.identity,
+      label: syncEntryLabel(r),
+      danger: true,
+      hint: [`${syncEntryLabel(r)}：${syncRejectionReason(r.reason)}`, syncEvidence(r.evidence, r.field)].filter(Boolean).join('；'),
+    })),
+    ...protocolRows.conflicts.filter(r => !r.identity || !dismissed.has(ackKey('conflict', r.identity))).map(r => ({
+      kind: 'conflict' as const,
+      identity: r.identity,
+      label: syncEntryLabel(r),
+      danger: false,
+      hint: [`${syncEntryLabel(r)}，原值已保留`, syncEvidence(r.evidence, r.field)].filter(Boolean).join('；'),
+    })),
+  ]
 
   /** 云盘那一行的结论。折叠起来时只显示这句。 */
   const cloudSummary = !syncOn
@@ -254,7 +324,54 @@ export function SettingsView({
               label="暂不向手机发送改动" />
           </Row>
 
-          <Row label="现在同步一次"
+          <Row label="强制使用旧协议 1.1" hint="归属和安排日保留在本机；新版待确认改动会暂停，关闭后重新协商">
+            <Toggle on={sync?.forceLegacy11 ?? false} disabled={!sync || syncStatus?.running === true}
+              onChange={v => onSyncConfigure({ forceLegacy11: v })} label="强制使用旧协议 1.1" />
+          </Row>
+          {syncStatus?.protocol && <>
+            <Row label="同步协议" hint={syncStatus.protocol.pausedCount ? `已暂停 ${syncStatus.protocol.pausedCount} 批，等待恢复新版协议` : undefined}>
+              <span className="set-value">{syncStatus.protocol.pausedCount ? '已暂停'
+                : (syncStatus.protocol.forceLegacy11 ?? sync?.forceLegacy11) ? '旧协议 1.1' : syncStatus.protocol.protocolState === 'ACTIVE' ? '新版协议 2.0'
+                : syncStatus.protocol.protocolState === 'INACTIVE' ? '等待对端升级'
+                : '正在协商'}</span>
+            </Row>
+            {!!syncStatus.gatedCount && <Row label="门控保留的改动" hint="最近一轮因协议、能力、暂停或旧日期而保留；恢复条件满足后再发送，不计入后方可发积压">
+              <span className="set-value">{syncStatus.gatedCount} 条待恢复</span>
+            </Row>}
+            {syncStatus.protocol.paused?.map(p => <Row key={p.deliveryId} label="暂停的改动"
+              hint={p.reason === 'FORCED_LEGACY_1_1' ? '已强制旧协议，关闭开关后重新协商'
+                : p.reason === 'LOCAL_CAPABILITY_CHANGED' ? '本机同步能力变动，等待重新协商'
+                  : p.reason === 'USER_ABANDONED_DELIVERY' ? '已人工暂停，等待重新协商'
+                    : '对端同步能力变动，等待重新协商'}><span className="set-value">{p.events} 条未完成</span></Row>)}
+            {shown.length >= 2 && (
+              <Row label="未处理的提示">
+                <button className="btn" onClick={() => {
+                  const keys = shown.flatMap(row => row.identity ? [ackKey(row.kind, row.identity)] : [])
+                  acknowledge({ all: true }, null, () => setDismissed(prev => {
+                    const next = new Set(prev)
+                    for (const key of keys) next.add(key)
+                    return next
+                  }))
+                }}>全部知道了</button>
+              </Row>
+            )}
+            {shown.map((row, index) => {
+              const key = row.identity ? ackKey(row.kind, row.identity) : `${row.kind}-${index}`
+              const next = shown.slice(index + 1).find(item => item.identity)
+              const nextKey = next?.identity ? ackKey(next.kind, next.identity) : null
+              return (
+                <Row key={key} label={row.kind === 'rejection' ? '这条没采用' : '两端同时改过'} danger={row.danger} hint={row.hint}>
+                  <button className="btn" aria-label={`知道了：${row.label}`} data-ack-key={row.identity ? key : undefined}
+                    onClick={() => {
+                      if (!row.identity) return
+                      acknowledge({ kind: row.kind, identity: row.identity }, nextKey, () => setDismissed(prev => new Set(prev).add(key)))
+                    }}>知道了</button>
+                </Row>
+              )
+            })}
+          </>}
+
+          <Row label="现在同步一次" labelRef={syncNowRef}
             hint={dryRunOnly
               ? '上面那个开关开着，所以两个按钮都只检查、不发送 —— 「立即同步」已禁用，免得你以为发出去了'
               : '「检查同步」只读不写，用来确认账号和云盘配置可用'}>

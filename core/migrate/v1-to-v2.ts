@@ -30,7 +30,7 @@
  *    （TEXT / BLOB 按完整字节比，REAL 按双精度原值比，不经过任何文本转换）。
  *    以前用 `quote()` 转成文本再比，遇到文本里的 U+0000 会截断（终验 D2），已弃用。
  *    另有：新列全是 'work'、其他表行数、meta 除版本号外不变（同样无损）、integrity_check、
- *    foreign_key_check、items 的 table_info 与用 `001-init.sql` 新建的 v2 库一致
+ *    foreign_key_check、items 的 table_info 与用 `002-frozen-v2.sql` 新建的 v2 库一致
  *    （**不比 sqlite_master 原文**，加列后原文本来就不同）、备份文件在对拍前后字节不变。
  *    对拍不通过：**不自动覆盖任何文件**，报错并写清怎么从备份恢复。
  *
@@ -70,12 +70,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, s
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { EXPECTED_SCHEMA_VERSION } from '../src/open-app-db.ts'
+// 迁移永久冻结在本地 schema 2，不能随应用版本前进。
+const EXPECTED_SCHEMA_VERSION = 2
 
 export const FROM_VERSION = '1'
 export const TO_VERSION = '2'
 
-/** 加列语句。列定义必须与 `core/schema/001-init.sql` 里 items.domain 那一行逐字一致
+/** 加列语句。列定义必须与 `core/schema/002-frozen-v2.sql` 里 items.domain 那一行逐字一致
  *  （`core/test/migrate-v1-to-v2.test.ts` 守着）。
  *  **迁移冻结在 v2**：以后 001-init.sql 再升版本，这句也不跟着改。 */
 export const ADD_DOMAIN_COLUMN_SQL =
@@ -98,7 +99,7 @@ export const EXIT = { OK: 0, REFUSED: 1, USAGE: 2, ROLLED_BACK: 3, VERIFY_FAILED
 /** SQLite 放在库旁边的三个伴随文件。存在任何一个，就不用 SQLite 打开原库。 */
 export const SIDECAR_SUFFIXES = ['-wal', '-shm', '-journal'] as const
 
-const INIT_SQL_PATH = fileURLToPath(new URL('../schema/001-init.sql', import.meta.url))
+const INIT_SQL_PATH = fileURLToPath(new URL('../schema/002-frozen-v2.sql', import.meta.url))
 
 export type Outcome = 'migrated' | 'dry-run-ok' | 'already-v2' | 'refused' | 'rolled-back' | 'verify-failed'
 

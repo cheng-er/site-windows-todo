@@ -1,0 +1,54 @@
+{
+  "schema_version": "2.0",
+  "protocol_version": "2.0",
+  "capabilities": {
+    "canonical_three_types": true,
+    "canonical_three_statuses": true,
+    "field_presence": true,
+    "tombstones": true,
+    "downlink_ack_v1": true,
+    "item_pool_v2": true,
+    "delivery_receipt_v2": true,
+    "domain_v1": true,
+    "my_day_date_v1": true
+  },
+  "generated_at": "2026-10-01T00:01:00.000Z",
+  "sync_session_id": "p4-session-golden",
+  "features": [
+    "domain_v1",
+    "my_day_date_v1"
+  ],
+  "delivery_id": "pcd-zero-clears",
+  "events": [
+    {
+      "event_id": "pce-zero-0",
+      "event": "domain",
+      "item_id": "sj-zero-0",
+      "payload": {
+        "domain": null,
+        "domain_updated_at_ms": 0,
+        "domain_updated_by": "pc"
+      }
+    },
+    {
+      "event_id": "pce-zero-1",
+      "event": "domain",
+      "item_id": "sj-zero-1",
+      "payload": {
+        "domain": "work",
+        "domain_updated_at_ms": 0,
+        "domain_updated_by": "pc"
+      }
+    },
+    {
+      "event_id": "pce-zero-2",
+      "event": "my_day",
+      "item_id": "sj-zero-2",
+      "payload": {
+        "my_day_date": null,
+        "my_day_updated_at_ms": 0,
+        "my_day_updated_by": "pc"
+      }
+    }
+  ]
+}

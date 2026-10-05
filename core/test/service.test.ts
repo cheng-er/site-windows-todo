@@ -169,7 +169,7 @@ describe('协议：三个版本戳各管各的', () => {
     const h = makeHarness()
     const id = h.seed()
     h.rpc.dispatch('items.toggleMyDay', { id })
-    assert.equal(countRows(h.db, 'sync_outbox'), 0, '「我的一天」是本地字段，手机端不该看到')
+    assert.equal(countRows(h.db, 'sync_outbox'), 1, '「我的一天」独立事件保留待 v2 同步')
     assert.equal(
       h.db.get<{ v: string | null }>('SELECT my_day_date AS v FROM items WHERE id = ?', id)!.v,
       h.clock.today(),

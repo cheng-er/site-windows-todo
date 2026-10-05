@@ -1,0 +1,9 @@
+{
+  "outcome": "FAILURE",
+  "reason": "SNAPSHOT_ID_COLLISION",
+  "business_writes": 0,
+  "acked_delivery_id": null,
+  "records_unchanged": true,
+  "pending_unchanged": true,
+  "session_unchanged": true
+}

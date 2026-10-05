@@ -1,4 +1,4 @@
-/* 一次性导入：旧库 schema 2.4 → 新库 schema v1
+/* 一次性导入：旧库 schema 2.4 → 新库 schema v3
  *
  *   node core/import/import.mjs <旧库路径> <新库路径> [--soak] [--archive]
  *

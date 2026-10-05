@@ -1,0 +1,9 @@
+{
+  "outcome": "FAILURE",
+  "reason": "BAD_PROTOCOL_VERSION",
+  "business_writes": 0,
+  "acked_delivery_id": null,
+  "records_unchanged": true,
+  "pending_unchanged": true,
+  "session_unchanged": true
+}

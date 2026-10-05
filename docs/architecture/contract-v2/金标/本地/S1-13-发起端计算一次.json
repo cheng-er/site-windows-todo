@@ -1,0 +1,9 @@
+{
+  "kind": "local_action",
+  "action": {
+    "op": "set_plan_date",
+    "item_id": "sj-plan-origin",
+    "value": "2026-10-06",
+    "now_ms": 1790812800000
+  }
+}

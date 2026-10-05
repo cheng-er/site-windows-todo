@@ -1,11 +1,12 @@
 import type { Db } from '../db.ts'
 import type { DownlinkEnvelope } from './export.ts'
 import { isValidDeliveryId } from './protocol.ts'
+import { identifier, object } from './v2-protocol.ts'
 
 export const SYNC_PENDING_DOWNLINK_V1 = 'sync_pending_downlink_v1'
 
 export interface PendingDownlink {
-  version: 1
+  version: 1 | 2
   deliveryId: string
   rowIds: number[]
   envelope: DownlinkEnvelope & { delivery_id: string }
@@ -35,7 +36,7 @@ export function readPendingDownlink(db: Db): PendingDownlink | null {
   const createdAtMs = value.createdAtMs
   const successfulPuts = value.successfulPuts
   const lastPutAtMs = value.lastPutAtMs
-  if (version !== 1 || typeof deliveryId !== 'string' || !isValidDeliveryId(deliveryId)) {
+  if ((version !== 1 && version !== 2) || typeof deliveryId !== 'string' || !isValidDeliveryId(deliveryId)) {
     throw new Error('sync_pending_downlink_v1 的版本或 deliveryId 无效')
   }
   if (!Array.isArray(rowIds) || rowIds.length === 0 ||
@@ -49,13 +50,18 @@ export function readPendingDownlink(db: Db): PendingDownlink | null {
   if (downlink.delivery_id !== deliveryId || !Array.isArray(downlink.events)) {
     throw new Error('sync_pending_downlink_v1 的 envelope 与 deliveryId 不一致')
   }
+  if (version === 2 && (downlink.schema_version !== '2.0' || downlink.protocol_version !== '2.0'
+    || !identifier(deliveryId) || !identifier(downlink.sync_session_id)
+    || !Array.isArray(downlink.features) || downlink.events.length !== rowIds.length
+    || !downlink.events.every(e => object(e) && identifier(e.event_id))))
+    throw new Error('持久 v2 pending 的 schema、会话或事件身份损坏')
   if (typeof createdAtMs !== 'number' || !Number.isFinite(createdAtMs) ||
       typeof successfulPuts !== 'number' || !Number.isSafeInteger(successfulPuts) || successfulPuts < 0 ||
       typeof lastPutAtMs !== 'number' || !Number.isFinite(lastPutAtMs)) {
     throw new Error('sync_pending_downlink_v1 的计数或时间无效')
   }
   return {
-    version: 1,
+    version,
     deliveryId,
     rowIds: [...new Set(rowIds as number[])],
     envelope: downlink as unknown as PendingDownlink['envelope'],

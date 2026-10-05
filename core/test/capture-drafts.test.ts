@@ -79,7 +79,7 @@ describe('items.createDrafts：一次建多条', () => {
     assert.equal(c.domain, 'work')
   })
 
-  it('提醒走发件箱（remind 事件），归属不进发件箱——和主窗口新建再改的口径一致', () => {
+  it('提醒走发件箱（remind 事件），归属独立入发件箱——和主窗口新建再改的口径一致', () => {
     const h = env()
     const out = itemsOf(h.rpc.dispatch('items.createDrafts', {
       drafts: [{
@@ -90,7 +90,7 @@ describe('items.createDrafts：一次建多条', () => {
     const id = out[0]!.id
     const events = h.db.all<{ event: string }>(
       'SELECT event FROM sync_outbox WHERE item_id = ? ORDER BY id', id).map(r => r.event)
-    assert.deepEqual(events, ['create', 'remind'])
+    assert.deepEqual(events, ['create', 'domain', 'remind'])
   })
 
   it('记录的日期写进业务日；和今天一样就不多记一笔', () => {

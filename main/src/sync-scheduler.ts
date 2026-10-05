@@ -14,10 +14,14 @@ import { decideAbandon, readPendingDownlink, abandonPendingInTx } from '@core/sy
 import { createWebdavClient, davFor, type WebdavClient } from '@core/sync/webdav.ts'
 import { isConfigured, loadSettings } from './sync-settings.ts'
 import { archiveDryRun } from '@core/sync/dryrun-archive.ts'
+import { acknowledgeV2, visibleV2, revokeSession, type SyncAcknowledge } from '@core/sync/v2-storage.ts'
 
 export const SYNC_STATUS_CHANNEL = 'app:sync-status'
 
 export interface SyncStatus {
+  protocol?: ReturnType<typeof visibleV2>
+  /** 最近一轮因协议/能力/暂停而保留的改动，独立于可发积压。 */
+  gatedCount?: number
   running: boolean
   /** 上一轮的结果摘要（人话一行） */
   lastSummary: string
@@ -78,7 +82,7 @@ export class SyncScheduler {
 
   constructor(deps: SchedulerDeps) { this.#deps = deps }
 
-  get status(): SyncStatus { return { ...this.#status } }
+  get status(): SyncStatus { return { ...this.#status, protocol: visibleV2(this.#deps.db) } }
 
   /** 启动。配置没齐就只是待命，不报错也不重试。 */
   start(): void {
@@ -117,11 +121,20 @@ export class SyncScheduler {
     this.#schedule(Math.max(base, backoffFor(this.#status.consecutiveFailures)))
   }
 
+  /** 用户在设置里点了「知道了」。标完立刻把新的未处理条数推给窗口和托盘。 */
+  acknowledge(input: SyncAcknowledge): { acknowledged: number } {
+    const result = acknowledgeV2(this.#deps.db, input)
+    this.#emit()
+    return result
+  }
+
   /** 配置变了之后调，立刻按新配置重排。 */
   reschedule(): void {
     const s = loadSettings(this.#deps.db)
-    if (!isConfigured(s) || s.intervalMinutes <= 0) { this.stop(); return }
-    this.#schedule(1_000)
+    if (!isConfigured(s) || s.intervalMinutes <= 0) this.stop()
+    else this.#schedule(1_000)
+    // 配置切换也刷新托盘/窗口；关闭同步或只手动时不能等一次不存在的定时同步。
+    this.#emit()
   }
 
   async #run(opts: { dryRun: boolean; manual: boolean }): Promise<SyncReport | null> {
@@ -156,6 +169,7 @@ export class SyncScheduler {
         nowMs: () => Date.now(),
         today: this.#deps.today,
         makeDeliveryId: this.#deps.deliveryId,
+        protocolV2: true,
       })
 
       /* 试跑存档：把「本该写什么」连同「云上现在是什么」一起落盘。
@@ -183,6 +197,8 @@ export class SyncScheduler {
         report.outcome === 'FAILURE' ? this.#status.consecutiveFailures + 1 : 0
       /* **只更新显示，不碰退避**——见 `SyncStatus.stuck` 的注释。 */
       this.#status.stuck = stuckFrom(report)
+      this.#status.gatedCount = report.gatedCount
+      this.#status.protocol = visibleV2(this.#deps.db)
 
       /* 摄取会改库，界面要重拉。**即使这一轮什么都没变也发**——
        * 判断「变没变」要比对，比对的成本比多拉一次高。 */
@@ -244,7 +260,8 @@ export class SyncScheduler {
     /* 清 pending 与记进已了结环必须同一事务。单语句在 SQLite 里是原子的，
      * 但 F2 加了第二次写之后就真的需要事务；也和 engine 结算路径写法一致，
      * 免得读代码时误判成有竞态。 */
-    abandonPendingInTx(this.#deps.db, pending.deliveryId)
+    if (pending.version === 2) revokeSession(this.#deps.db, 'USER_ABANDONED_DELIVERY')
+    else abandonPendingInTx(this.#deps.db, pending.deliveryId)
 
     /* 审计日志。放弃一个批次是**人做的、有后果的**动作，
      * 出了问题要能回答「谁在什么时候放弃了哪一批、当时卡了多久」。 */

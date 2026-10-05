@@ -1,0 +1,21 @@
+{
+  "outcome": "PARTIAL",
+  "records": [
+    {
+      "id": "sj-v2",
+      "canonical_type": "WORK_TASK",
+      "canonical_status": "DONE",
+      "domain": "daily",
+      "my_day_date": "2026-10-08",
+      "domain_updated_at_ms": 1790812800001,
+      "domain_updated_by": "sj",
+      "my_day_updated_at_ms": 1790812800002,
+      "my_day_updated_by": "sj",
+      "status_updated_at_ms": 1790812800002,
+      "closed_at_ms": 1790812800002,
+      "closed_by": "sj"
+    }
+  ],
+  "status_authority": "recent_closed",
+  "resolved_conflicts_visible": true
+}

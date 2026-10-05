@@ -135,9 +135,15 @@ describe('v4 polish 11：模板归属与安排', () => {
     assert.equal(result.created.length, 1)
     assert.deepEqual(result.failed, ['失败条：测试归属写失败'])
     assert.deepEqual(h.svc.list().map(it => [it.text, it.domain]), [['成功条', 'daily']])
-    assert.equal(countRows(h.db, 'sync_outbox'), 1)
+    /* 新建先出 create（当时还是工程）；改日常再出 domain。失败条整笔回滚，两张表都只有成功条。 */
+    assert.deepEqual(h.db.all<{ event: string }>('SELECT event FROM sync_outbox ORDER BY id').map(r => r.event), ['create', 'domain'])
+    assert.deepEqual(h.db.all<{ item_id: string }>('SELECT DISTINCT item_id FROM sync_outbox').map(r => r.item_id), result.created)
     assert.equal(countRows(h.db, 'timeline'), 2)
-    assert.equal(countRows(h.db, 'edit_log'), 3) // create + domain + updatedAtMs
+    /* create 一行；setDomain 记下归属、版本、作者、主张。归属不抬共享 updatedAtMs。 */
+    assert.deepEqual(h.db.all<{ field: string | null }>('SELECT field FROM edit_log ORDER BY id').map(r => r.field),
+      [null, 'domain', 'domainUpdatedAtMs', 'domainUpdatedBy', 'domainAsserted'])
+    const kept = h.svc.get(result.created[0]!)!
+    assert.equal(kept.updatedAtMs, kept.createdAtMs)
     assert.deepEqual(h.db.all<{ item_id: string }>('SELECT DISTINCT item_id FROM edit_log').map(r => r.item_id), result.created)
   })
   test('日常建待办和记录归日常，问题仍归工程；均不设哪天做', () => {

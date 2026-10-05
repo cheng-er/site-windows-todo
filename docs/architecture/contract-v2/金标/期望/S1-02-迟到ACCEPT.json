@@ -1,0 +1,11 @@
+{
+  "outcome": "PARTIAL",
+  "reason": "STALE_V2_ACCEPT",
+  "v2_state": "OFFER_SAVED",
+  "offer_id": "p4-session-next",
+  "activation": false,
+  "next_downlink_schema": "1.0",
+  "new_offer_required": true,
+  "reuse_revoked_id": false,
+  "business_writes": 0
+}

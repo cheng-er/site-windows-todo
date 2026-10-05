@@ -23,6 +23,7 @@ import {
 
 /** 由 service 注入。domain 自己不产生任何一个。 */
 export interface Env {
+  writer?: 'pc' | 'sj'
   /** 当前毫秒时间戳 */
   nowMs: number
   /** 当前业务日 YYYY-MM-DD */
@@ -77,7 +78,9 @@ export class DomainError extends Error {
  * 那是 LWW 的固有性质，只有换成向量钟才能解决，不在本次范围。
  */
 export function stamp(nowMs: number, prev: number | undefined): number {
-  return prev !== undefined && prev >= nowMs ? prev + 1 : nowMs
+  const next = Math.max(nowMs, (prev ?? 0) + 1)
+  if (!Number.isSafeInteger(next) || next <= 0) throw new DomainError('INVALID_FIELD_VERSION', '版本戳超出安全整数范围')
+  return next
 }
 
 export const repeatLabel = (r: RepeatRule): string =>
@@ -212,8 +215,20 @@ export function setPlanDate(item: Item, date: string | null, env: Env): ItemChan
   const next = date ?? undefined
   if (item.myDayDate === next && (next !== undefined || !item.remindAt)) throw new DomainError('NO_CHANGE', '安排日没变')
   if (next !== undefined && !isDateKey(next)) throw new DomainError('BAD_FIELD', '安排日必须是真实日期')
-  const patch: Partial<Item> = { myDayDate: next, updatedAtMs: stamp(env.nowMs, item.updatedAtMs) }
+  const patch: Partial<Item> = {}
   const outbox: ItemChange['outbox'] = []
+  /* 安排日用自己的版本戳。只改它时不抬共享 updatedAtMs，避免正文和照片的 LWW 被带跑。
+   * 日期没变（孤立提醒的明确清空）不重发 my_day。 */
+  if (item.myDayDate !== next) {
+    const version = stamp(env.nowMs, item.myDayUpdatedAtMs)
+    patch.myDayDate = next
+    patch.myDayUpdatedAtMs = version
+    patch.myDayUpdatedBy = env.writer ?? 'pc'
+    patch.myDayAsserted = 1
+    patch.myDayOutboundPaused = 0
+    outbox.push({ event: 'my_day', payload: {
+      my_day_date: next ?? null, my_day_updated_at_ms: version, my_day_updated_by: env.writer ?? 'pc' } })
+  }
   const remindAt = reminderForPlan(item.remindAt, item.myDayDate, next)
   if (remindAt !== item.remindAt) {
     const remindStamp = stamp(env.nowMs, item.remindUpdatedAtMs)
@@ -276,18 +291,18 @@ export function delay(item: Item, args: DelayArgs, env: Env): ItemChange {
 }
 
 /**
- * 归属：工程 / 日常。纯本地字段——column 在库里、timeline 记一笔，
- * 但**不进发件箱**：手机没有这个概念，同步不带它走。
+ * 归属：工程 / 日常。独立版本入箱；仅共同启用 domain_v1 的 v2 会话下发。
  * 问题一律归工程（库里的列级 CHECK 兜同一条，这里先给出业务错误）。
  */
 export function setDomain(item: Item, domain: ItemDomain, env: Env): ItemChange {
   if (item.domain === domain) throw new DomainError('NO_CHANGE', '归属没变')
   if (domain === 'daily' && item.type === 'SITE_ISSUE')
     throw new DomainError('BAD_FIELD', '问题一律归工程')
+  const version = stamp(env.nowMs, item.domainUpdatedAtMs)
   return {
-    patch: { domain, updatedAtMs: stamp(env.nowMs, item.updatedAtMs) },
+    patch: { domain, domainUpdatedAtMs: version, domainUpdatedBy: 'pc', domainAsserted: 1 },
     timeline: { action: 'note', content: `归属改为${domain === 'work' ? '工程' : '日常'}` },
-    outbox: [],
+    outbox: [{ event: 'domain', payload: { domain, domain_updated_at_ms: version, domain_updated_by: 'pc' } }],
   }
 }
 
@@ -307,7 +322,7 @@ export function setDomain(item: Item, domain: ItemDomain, env: Env): ItemChange 
  * 所以电脑端改正文，下行发的也是 `create`。协议里根本没有「编辑」事件，
  * 不读契约的话很容易自己发明一个，或者干脆漏掉正文的下行。
  *
- * 其余字段（优先级 / 标签 / 严重度 / 步骤 / 备注 / 我的一天 / 重复规则）
+ * 其余字段（优先级 / 标签 / 严重度 / 步骤 / 备注 / 重复规则）
  * 是电脑本地的，见 `00-总体规划` §四，一律不下行。
  */
 const SYNCED_AS_CREATE = new Set(['text', 'category', 'photos', 'businessDate'])
@@ -420,6 +435,7 @@ export function newItem(
 ): { item: Item; change: ItemChange } {
   const text = input.text.trim()
   if (!text) throw new DomainError('BAD_FIELD', '正文不能为空')
+  if (input.myDayDate !== undefined && !isDateKey(input.myDayDate)) throw new DomainError('BAD_FIELD','安排日必须是真实日期')
 
   /* 问题的分类必填（契约 03：「SITE_ISSUE 必填，其余两类恒空」）。
    * 界面新建时给不出分类，这里落一个默认值，详情面板里能改——
@@ -445,10 +461,13 @@ export function newItem(
     tags: [],
     priority: 'normal',
     myDayDate: input.myDayDate,
-    /* 归属（本地字段，不同步）。本批创建时不开放选择，三类一律「工程」。
+    /* 本批创建时不开放归属选择，三类一律「工程」；独立版本在 v2 下同步。
      * 问题无论将来开不开放选择都只能是工程——库里的列级 CHECK 兜同一条，
      * 以后给 input 加归属时，SITE_ISSUE 仍须强制成 'work'。 */
     domain: 'work',
+    domainUpdatedAtMs: stamp(env.nowMs, 0), domainUpdatedBy: 'pc', domainAsserted: 1,
+    myDayUpdatedAtMs: stamp(env.nowMs, 0), myDayUpdatedBy: 'pc', myDayAsserted: 1,
+    myDayOutboundPaused: 0,
     timeline: [],
   }
 

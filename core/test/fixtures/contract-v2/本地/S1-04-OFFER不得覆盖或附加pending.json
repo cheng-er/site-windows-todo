@@ -1,0 +1,13 @@
+{
+  "kind": "local_action",
+  "action": {
+    "op": "publish_offer",
+    "offer": {
+      "offer_id": "p4-session-golden",
+      "features": [
+        "domain_v1",
+        "my_day_date_v1"
+      ]
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "kind": "local_action",
+  "action": {
+    "op": "set_my_day_date",
+    "item_id": "sj-clock",
+    "value": "2026-10-06",
+    "now_ms": 1790812799900,
+    "writer": "sj"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "stored_legacy_value": "2026-02-30",
+  "migration_diagnostics": [
+    {
+      "item_id": "sj-invalid-legacy",
+      "field": "my_day_date",
+      "original_value": "2026-02-30",
+      "reason": "INVALID_LEGACY_MY_DAY_DATE"
+    }
+  ],
+  "my_day_outbound_paused": true,
+  "new_positive_version_created": false,
+  "replacement_with_today": false,
+  "correction_visible": true
+}

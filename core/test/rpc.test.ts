@@ -237,6 +237,8 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
       /* `abandonPendingDelivery` 的后果是「手机可能重复收到一批事件」。
        * 那种代价要按的人正看着这台机器，不给远程。 */
       'sync.abandonPendingDelivery',
+      /* 本机把拒收/冲突标成已处理。远程不该替这台电脑把提示清掉。 */
+      'sync.acknowledge',
       'sync.configure', 'sync.runNow', 'sync.settings',
     ]
     const actual = Object.entries(METHODS)

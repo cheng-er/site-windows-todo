@@ -92,7 +92,7 @@ describe('d111 S1 核心取消提醒与数据边界', () => {
     try {
       const id = h.seed({ myDayDate: DAY })
       h.svc.setPlanDate(id, null)
-      assert.equal(h.db.all('SELECT * FROM sync_outbox').length, 0)
+      assert.deepEqual(h.db.all<{ event: string }>('SELECT event FROM sync_outbox ORDER BY id').map(r => r.event), ['my_day'])
       h.svc.patch(id, { remindAt: REMINDER })
       h.svc.setPlanDate(id, '2026-10-05')
       assert.equal(h.svc.get(id).remindAt, REMINDER)

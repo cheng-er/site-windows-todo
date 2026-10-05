@@ -371,8 +371,10 @@ export class ItemService {
          id, canonical_type, canonical_status, text, business_date, created_by,
          created_at_ms, updated_at_ms, status_updated_at_ms,
          due_at, due_updated_at_ms, photos, category, severity, priority,
-         tags, next_steps, my_day_date, domain
-       ) VALUES (?,?,?,?,?,?, ?,?,?, ?,?,?,?,?,?, ?,?,?,?)`,
+         tags, next_steps, my_day_date, domain,
+         domain_updated_at_ms, domain_updated_by, domain_asserted,
+         my_day_updated_at_ms, my_day_updated_by, my_day_asserted
+       ) VALUES (?,?,?,?,?,?, ?,?,?, ?,?,?,?,?,?, ?,?,?,?, ?,?,?,?,?,?)`,
       it.id, it.type, it.status, it.text, it.businessDate, it.createdBy,
       it.createdAtMs, it.updatedAtMs, it.statusUpdatedAtMs,
       it.dueAt ?? null, it.dueUpdatedAtMs ?? null,
@@ -380,6 +382,8 @@ export class ItemService {
       it.priority === 'high' ? 'high' : null,
       JSON.stringify(it.tags), JSON.stringify(it.steps ?? []), it.myDayDate ?? null,
       it.domain,
+      it.domainUpdatedAtMs ?? 0, it.domainUpdatedBy ?? 'pc', it.domainAsserted ?? 0,
+      it.myDayUpdatedAtMs ?? 0, it.myDayUpdatedBy ?? 'pc', it.myDayAsserted ?? 0,
     )
   }
 
@@ -415,6 +419,14 @@ export class ItemService {
     this.#writePatch(id, before, change, env, batch)
     this.#writeTimeline(id, change, env, batch)
     this.#writeOutbox(id, change, env)
+    // 用户重新编辑相应字段后才消除待处理提示；证据本身永久保留。
+    const fields = change.outbox.flatMap(ev => ev.event === 'my_day' ? ['my_day_date', 'my_day']
+      : ev.event === 'domain' ? ['domain'] : ev.event === 'due' ? ['due_at', 'due']
+        : ev.event === 'remind' ? ['remind_at', 'remind'] : [])
+    for (const field of fields) {
+      this.#db.run('UPDATE sync_v2_rejections SET handled=1 WHERE item_id=? AND field=?', id, field)
+      this.#db.run('UPDATE sync_v2_conflicts SET handled=1 WHERE item_id=? AND field=?', id, field)
+    }
   }
 
   #writePatch(id: string, before: Item, change: ItemChange, env: Env, sharedBatch?: string): void {
@@ -452,11 +464,11 @@ export class ItemService {
   }
 
   #writeOutbox(id: string, change: ItemChange, env: Env): void {
-    // 空数组 = 纯本地字段（如「我的一天」），不上行
+    // 空数组 = 纯本地字段；新同步字段也入箱，由协议版本在导出时门控。
     for (const ev of change.outbox) {
       this.#db.run(
-        'INSERT INTO sync_outbox (at_ms, event, item_id, payload, delivered) VALUES (?, ?, ?, ?, 0)',
-        env.nowMs, ev.event, id, JSON.stringify(ev.payload),
+        'INSERT INTO sync_outbox (at_ms, event, item_id, payload, delivered, event_id) VALUES (?, ?, ?, ?, 0, ?)',
+        env.nowMs, ev.event, id, JSON.stringify(ev.payload), `pce-${this.#ids.batch()}`,
       )
     }
   }
