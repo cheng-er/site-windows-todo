@@ -31,6 +31,11 @@ import { useSyncUi } from './lib/sync-ui'
 import { useRemoteUi } from './lib/remote-ui'
 import { checkSession, isRemotePage } from './lib/http-transport'
 import { restoreCheckupPrefs } from './lib/quad'
+import {
+  adoptMydayOrder, aiWrite, mydayGlossState, mydayGlossVisible, mydayOrderIds,
+  restoreAssistPrefs, useAiAvail, useAssistVersion, type ToastFn,
+} from './lib/assist'
+import type { AssistPick } from '@core/domain/assist-prefs.ts'
 import { loadUiPrefs, saveUiPrefs, type UiPrefsSnapshot } from './lib/ui-prefs'
 import { RemoteLogin } from './components/RemoteLogin'
 
@@ -39,7 +44,7 @@ import { AllIndex, MydayIndex } from './components/IndexPane'
 import { TbContext } from './components/TbContext'
 import { TbSlot } from './components/TbSlot'
 import { Icon } from './components/icons'
-import { detailLayout, NARROW_QUERY, resolveNav, showsDetail, type AllView, type Page, type MydayView } from './lib/nav'
+import { detailLayout, detailWidth, NARROW_QUERY, resolveNav, showsDetail, type AllView, type Page, type MydayView } from './lib/nav'
 import { MydayHeader } from './components/MydayHeader'
 import { applyTheme, resolveTheme, systemPrefersDark, useSystemDark, type ThemePref } from './lib/theme'
 import { CalendarView } from './components/CalendarView'
@@ -49,6 +54,7 @@ import { StatsView } from './components/StatsView'
 import { SettingsDialog, type SettingsSection } from './components/SettingsDialog'
 import { useSettingsShortcut } from './lib/use-settings-shortcut'
 import { ListPane } from './components/ListPane'
+import { MydayGloss } from './components/MydayGloss'
 import { VIEW_TITLE, composeType } from './lib/list-view'
 import { DetailPane, type DraftStore } from './components/DetailPane'
 import { dismissAllLayers, escDepth } from './lib/esc-stack'
@@ -177,6 +183,7 @@ function StartupGate() {
       /* 先铺主题再进业务树——少一帧浅色闪烁 */
       applyTheme(resolveTheme(uiSnap.prefs.theme ?? 'system', systemPrefersDark()))
       restoreCheckupPrefs(uiSnap.prefs.checkup)
+      restoreAssistPrefs(uiSnap.prefs.assist)
       setUi(uiSnap)
       setStatus(env.value as StartupStatus)
     })
@@ -268,7 +275,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const [dateEditorId, setDateEditorId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
-  const [toasts, setToasts] = useState<{ id: number; text: string }[]>([])
+  /* AI 写（P2 线 D1）的 toast 多两样：副文案「按 AI 建议」和「撤销」按钮——
+   * 撤销按钮要多给几秒，3200ms 不够找到按钮。 */
+  const [toasts, setToasts] = useState<{ id: number; text: string; sub?: string; undo?: () => void }[]>([])
 
   const [filter, setFilter] = useState<Filter>({})
   const [savedId, setSavedId] = useState<string | null>(null)
@@ -472,10 +481,10 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   // 界面就要闪一帧旧分组。
   setToday(todayOverride)
 
-  const toast = useCallback((text: string) => {
+  const toast = useCallback<ToastFn>((text, opts) => {
     const id = Date.now() + Math.round(performance.now())
-    setToasts(t => [...t, { id, text }])
-    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 3200)
+    setToasts(t => [...t, { id, text, sub: opts?.sub, undo: opts?.undo }])
+    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), opts?.undo ? 6500 : 3200)
   }, [])
 
   /* 提醒设置写入：mutate 直接把最新设置视图喂回缓存，省一次拉取；
@@ -1006,6 +1015,40 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     if (count !== null && ids.length < checkedList.length) toast(`已处理 ${count} 条，记录不参与`)
   }
 
+  /* ── 页边 AI 旁注（P2 线 D1）────────────────────────────
+   * 只在「我的一天 · 清单 · 今天」出现；右栏放不下时折进页头（fold）。
+   * client 只给本机壳：远程页/假后端里 gloss 一律当「没配好」。 */
+  const glossClient = backend.kind === 'ipc' ? backend.client : null
+  /* 先探可用性：没回包前 AI 一个像素都不画（I-2）；变更广播触发重取。 */
+  const aiAvail = useAiAvail(glossClient)
+  const mydayIds = useMemo(() => mydayTodo.map(it => it.id), [mydayTodo])
+  useAssistVersion()
+  const aiOrder = new Map(mydayOrderIds(myDay, domain).map((id, i) => [id, i + 1] as const))
+  /* 号码和「取消 1 2 3 标记」只在确认 deep 可用时交给列表（R1-I1）：
+   * 可用性没回来或是 false，一个号码都不画；缓存留着，重开 AI 即恢复。 */
+  const aiOrderShown = aiAvail?.deep === true ? aiOrder : undefined
+
+  const glossOn = page === 'myday' && !isQuad && myDay === todayOverride
+  /* .has-rail 只在旁注真的会渲染时挂（I-2）：可用性没确认/知道了/待办<3 都不挂。
+   * sheet 720 + 28 间距 + 232 旁注 + 一点余量；详情停靠时 .work 要让出详情宽 */
+  const glossVisible = glossOn && aiAvail?.deep === true
+    && mydayGlossVisible(mydayGlossState(myDay, domain, mydayIds))
+  const railFits = glossVisible
+    && workWidth - (detailOpen && layout === 'inline' ? detailWidth(narrow) : 0) >= 1008
+
+  const handleAiAddToday = useCallback((pick: AssistPick, attr: { provider: string; model: string }) => {
+    const it = items.find(i => i.id === pick.id)
+    if (!it || !glossClient) return
+    void aiWrite(glossClient, attr, 'items.batch', { ids: [pick.id], op: 'myDay' }, '加进今天', it.text, toast)
+  }, [items, glossClient, toast])
+
+  const glossProps = {
+    client: glossClient, day: myDay, domain, todoIds: mydayIds, items: domItems,
+    onAddToday: handleAiAddToday,
+    toast,
+  }
+  const aiNote = glossOn && !railFits ? <MydayGloss variant="fold" {...glossProps} /> : null
+
   const mydayHeader = <MydayHeader view={mydayView} day={myDay} isToday={myDay === todayOverride} count={quadItems.length}
     onView={v => { if (v !== mydayView) { setMydayView(v); clearInteraction() } }} onBackToday={() => setMyDaySel(null)} />
 
@@ -1038,13 +1081,14 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         <div className="maincol">
           {/* 标题栏带：页头由当前页用 TbSlot 传送进来（§5.2） */}
           <header className="tb" ref={setTbHost} />
-          <div className="mainwrap">
+          <div className={`mainwrap${railFits ? ' has-rail' : ''}`}>
             <div className="sheet">
       {page === 'myday' && mydayHeader}
       {page === 'calendar' && <CalendarView items={domItems}
         selectedId={selectedId} onSelect={setSelectedId} />}
       {isQuad && <QuadView
         items={quadItems} domain={domain} onDates={commitDates}
+        client={glossClient}
         selectedId={selectedId} pendingIds={pendingIds}
         onSelect={handleSelect} onNavigate={handleNavigate} onToggle={handleToggle}
         onMenu={openItemMenu}
@@ -1091,6 +1135,11 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           onCarry: id => requestPlanDate([id], todayOverride),
           doneList: mydayDone,
           logs: mydayLogs,
+          aiNote,
+          /* 「知道了」之后号码还在（M-4）：lede 后面挂个取消入口；
+           * 同样只在 deep 确认可用时出现（R1-I1）。 */
+          aiOrderCount: aiOrderShown?.size ?? 0,
+          onClearAiOrder: () => adoptMydayOrder(myDay, domain, null, toast),
         } : undefined}
         query={deferredQuery}
         filter={activeFilter}
@@ -1103,6 +1152,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         checkedIds={checkedIds}
         flashId={flashId}
         unansweredIds={unansweredIds}
+        aiOrder={page === 'myday' ? aiOrderShown : undefined}
         onSelect={handleSelect}
         onNavigate={handleNavigate}
         onToggle={handleToggle}
@@ -1136,6 +1186,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         quickAddNonce={quickAddNonce}
       />}
             </div>
+            {/* AI 旁注的右栏形态：sheet 旁边的窄栏；放不下时走 myday.aiNote 的折叠条 */}
+            {railFits && <MydayGloss variant="rail" {...glossProps} />}
           </div>
         </div>
       {/* 详情按 .work 宽度决定停靠（细线分隔）或贴右抽屉（§5.4）。 */}
@@ -1179,6 +1231,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onOpenBackupDirectory={openBackupDirectory}
         reminder={reminderSettingsQ.data ?? null} onReminderConfigure={onReminderConfigure}
         captureClient={backend.kind === 'ipc' ? backend.client : null}
+        aiClient={backend.kind === 'ipc' ? backend.client : null}
       />}
 
       {viewerItem && (
@@ -1243,8 +1296,17 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       )}
 
       <div className="toast-stack" role="status" aria-live="polite">
-        {/* 失败的提示条左边红色，其余中性（修复单 8-2） */}
-          {toasts.map(t => <div key={t.id} className={`toast${isFailureText(t.text) ? ' err' : ''}`}>{t.text}</div>)}
+        {/* 失败的提示条左边红色，其余中性（修复单 8-2）。AI 写的多一行副文案和撤销。 */}
+          {toasts.map(t => (
+            <div key={t.id} className={`toast${isFailureText(t.text) ? ' err' : ''}`}>
+              <span className="tt">{t.text}</span>
+              {t.sub && <span className="ts">{t.sub}</span>}
+              {t.undo && (
+                <button type="button" className="tu"
+                  onClick={() => { setToasts(x => x.filter(y => y.id !== t.id)); t.undo!() }}>撤销</button>
+              )}
+            </div>
+          ))}
       </div>
 
       {import.meta.env.DEV && (

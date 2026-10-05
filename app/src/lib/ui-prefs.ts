@@ -13,10 +13,14 @@
  */
 
 import { parseCheckupPrefs, type CheckupPrefs } from '@core/domain/checkup-prefs.ts'
+import { parseAssistPrefs, type AssistPrefs } from '@core/domain/assist-prefs.ts'
 import { hasBridge } from './ipc-transport'
+import { today } from './date'
 
 export interface UiPrefs {
   checkup?: CheckupPrefs
+  /** 页边 AI 助手的当日缓存（P2 线 D1）：结果、采纳顺序、忽略。 */
+  assist?: AssistPrefs
   theme?: 'light' | 'dark' | 'system'
   page?: 'myday' | 'quad' | 'calendar' | 'all' | 'stats' | 'find' | 'settings' | 'list'
   /** 我的一天的本机视图，四象限仍看全部未完成。 */
@@ -75,6 +79,8 @@ function sanitizePrefs(raw: unknown): UiPrefs {
   }
   const checkup = parseCheckupPrefs(src['checkup'])
   if (checkup) out.checkup = checkup
+  const assist = parseAssistPrefs(src['assist'], today())
+  if (assist) out.assist = assist
   if (typeof src['indexCollapsed'] === 'boolean') out.indexCollapsed = src['indexCollapsed']
   return out
 }

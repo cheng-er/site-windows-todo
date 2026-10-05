@@ -43,6 +43,24 @@ type Envelope =
   | { ok: false; code: string; message: string }
 
 contextBridge.exposeInMainWorld('api', {
+  ...(process.env['GCJL_SHOT_DEBUG']==='1'?{
+    reportCaptureShotFocus:(evidence:{selectionStart:number;selectionEnd:number;valueLength:number;activeElementIsInput:boolean}):void=>{
+      ipcRenderer.send('capture-shot:input-focus',evidence)
+    },
+  }:{}),
+  startCaptureShot:(requestId:string):Promise<unknown>=>ipcRenderer.invoke('capture-shot:start',requestId),
+  cancelCaptureShot:(requestId:string):void=>{if(typeof requestId==='string'&&requestId.length>0&&requestId.length<=128)ipcRenderer.send('capture-shot:cancel',requestId)},
+  onCaptureShotReading:(cb:()=>void):(()=>void)=>{
+    const handler=():void=>cb();ipcRenderer.on('capture-shot:reading',handler)
+    return ()=>{ipcRenderer.off('capture-shot:reading',handler)}
+  },
+  onCaptureShotFocus:(cb:()=>void):(()=>void)=>{
+    const handler=():void=>cb();ipcRenderer.on('capture-shot:focus',handler)
+    return ()=>{ipcRenderer.off('capture-shot:focus',handler)}
+  },
+  cancelCaptureRecognition(requestId: string): void {
+    if (typeof requestId === 'string' && requestId.length <= 128) ipcRenderer.send('capture:cancel-recognition', requestId)
+  },
   /**
    * 调一个方法。method 名不校验——**校验在 main**，
    * 这边校验没有意义（页面本来就能改这里的代码）。
@@ -161,5 +179,15 @@ contextBridge.exposeInMainWorld('api', {
     if (typeof px === 'number' && Number.isFinite(px)) {
       ipcRenderer.send(CAPTURE_HEIGHT_CHANNEL, px)
     }
+  },
+
+  /** 小窗打开一条事项。只送 id；主进程再校验，并在截图框选中不唤起主窗。 */
+  openCaptureItem(id: string): void {
+    if (typeof id !== 'string' || id.length < 1 || id.length > 128) return
+    for (let i = 0; i < id.length; i++) {
+      const ch = id[i] ?? ''
+      if (ch.charCodeAt(0) <= 31 || ch.trim() === '') return
+    }
+    ipcRenderer.send('capture:open-item', id)
   },
 })

@@ -12,6 +12,7 @@ const native = vi.hoisted(() => {
     visible = false
     focused = false
     webContents = {
+      id: 1, mainFrame: { url: '' },
       send: vi.fn(), isLoading: () => false,
       setWindowOpenHandler: vi.fn(), on: vi.fn(),
     }
@@ -40,7 +41,8 @@ const native = vi.hoisted(() => {
 vi.mock('electron', () => ({
   BrowserWindow: native.Window,
   globalShortcut: { register: () => true, unregister: vi.fn() },
-  ipcMain: { on: vi.fn(), off: vi.fn() },
+  ipcMain: { on: vi.fn(), off: vi.fn(), handle: vi.fn() },
+  app: { once: vi.fn() },
   screen: {
     getCursorScreenPoint: () => ({ x: 0, y: 0 }),
     getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }),

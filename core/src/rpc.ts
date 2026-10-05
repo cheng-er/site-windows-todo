@@ -11,7 +11,7 @@
  *   4. 异常转成**稳定错误码**——stack、数据库路径、SQL 文本一律不出 main
  */
 
-import type { ItemService } from './service/items.ts'
+import type { ItemService, AiOrigin } from './service/items.ts'
 import type { FilterService } from './service/filters.ts'
 import { DomainError } from './domain/item.ts'
 import {
@@ -20,6 +20,10 @@ import {
 } from './validate.ts'
 import { RpcError, type RpcErrorCode } from './errors.ts'
 import { buildExport, type ExportFormat } from './service/export-file.ts'
+import { AI_METHODS, type AiFacade } from './rpc-ai-settings.ts'
+import { CAPTURE_AI_METHODS } from './rpc-capture-ai.ts'
+import { ASSIST_METHODS } from './rpc-assist.ts'
+import { ASK_METHODS } from './rpc-ask.ts'
 import { todayKey } from './domain/date.ts'
 import { normalizeReminderInstant } from './domain/date.ts'
 import { TemplateService, type TemplateRow } from './service/templates.ts'
@@ -68,6 +72,11 @@ export interface Services {
    * 设置与没保存的草稿存在 meta 里，只在本机。
    */
   capture?: CaptureFacade | null
+  /**
+   * AI 门面（P2 线 A）。**由 main 注入**——key 由 safeStorage 管、AiConfig 在 main 组装，
+   * core 碰不到。设置三条 local-only 方法走它；C、D 线的功能方法也共用 `svc.ai`。
+   */
+  ai?: AiFacade | null
 }
 
 /** 随手记小窗与设置的门面。**全是 local-only**：快捷键和小窗都只属于这台电脑。 */
@@ -139,8 +148,12 @@ const todayLocal = (): string => todayKey(Date.now())
 export interface MethodDef {
   permission: Permission
   kind: 'read' | 'write'
+  /** 未标记的方法一律不给 AI。与远程权限独立，不扩大 remote-allowed。 */
+  ai?: 'read' | 'write'
+  /** 在 parse 之前检查原始键，连夹带 undefined 的越权字段也拒绝。 */
+  aiParams?: (raw: Record<string, unknown>) => boolean
   parse: (raw: unknown) => unknown
-  run: (svc: Services, params: never) => unknown
+  run: (svc: Services, params: never, ai?: AiOrigin) => unknown
 }
 
 /**
@@ -235,9 +248,12 @@ const CLEARABLE_PATCH_FIELDS = new Set(['dueAt', 'remindAt', 'repeat'])
  * 到那时再补，就要回头审每一个方法，而这种回头审最容易漏。
  */
 export const METHODS: Record<string, MethodDef> = {
+  ...ASK_METHODS,
+  ...CAPTURE_AI_METHODS,
   'items.list': {
     permission: 'remote-allowed',
     kind: 'read',
+    ai: 'read',
     parse: object({
       type: optional(oneOf(CANONICAL_TYPES)),
       status: optional(oneOf(CANONICAL_STATUSES)),
@@ -249,6 +265,7 @@ export const METHODS: Record<string, MethodDef> = {
   'items.get': {
     permission: 'remote-allowed',
     kind: 'read',
+    ai: 'read',
     parse: idParam,
     run: (svc, p: { id: string }) => svc.items.get(p.id),
   },
@@ -256,6 +273,7 @@ export const METHODS: Record<string, MethodDef> = {
   'items.counts': {
     permission: 'remote-allowed',
     kind: 'read',
+    ai: 'read',
     parse: object({}),
     run: (svc) => svc.items.counts(),
   },
@@ -300,8 +318,11 @@ export const METHODS: Record<string, MethodDef> = {
   'items.patch': {
     permission: 'remote-allowed',
     kind: 'write',
+    ai: 'write',
+    aiParams: raw => (raw.priority === 'high' || raw.priority === 'normal')
+      && Object.keys(raw).every(k => k === 'id' || k === 'priority'),
     parse: patchFields,
-    run: (svc, p: { id: string } & Record<string, never>) => {
+    run: (svc, p: { id: string } & Record<string, never>, ai) => {
       const { id, ...rest } = p
       const domainPatch: Record<string, unknown> = {}
       for (const key of Object.keys(rest)) {
@@ -310,7 +331,7 @@ export const METHODS: Record<string, MethodDef> = {
         // RPC null means an explicit clear; domain presence logic uses own-key + undefined.
         domainPatch[key] = CLEARABLE_PATCH_FIELDS.has(key) && value === null ? undefined : value
       }
-      return svc.items.patch(id, domainPatch as Parameters<ItemService['patch']>[1])
+      return svc.items.patch(id, domainPatch as Parameters<ItemService['patch']>[1], ai)
     },
   },
 
@@ -324,14 +345,17 @@ export const METHODS: Record<string, MethodDef> = {
   'items.batch': {
     permission: 'remote-allowed',
     kind: 'write',
+    ai: 'write',
+    aiParams: raw => (raw.op === 'myDay' || raw.op === 'priority')
+      && Object.keys(raw).every(k => k === 'ids' || k === 'op' || (raw.op === 'priority' && k === 'priority')),
     parse: object({
       ids: arrayOf(str({ min: 1, max: 128 }), { max: 500 }),
       op: oneOf(['status', 'priority', 'myDay', 'delete'] as const),
       status: optional(oneOf(CANONICAL_STATUSES)),
       priority: optional(oneOf(['high', 'normal'] as const)),
     }),
-    run: (svc, p: { ids: string[]; op: BatchOp; status?: CanonicalStatus; priority?: Priority }) =>
-      svc.items.batch(p.ids, p.op, { status: p.status, priority: p.priority }),
+    run: (svc, p: { ids: string[]; op: BatchOp; status?: CanonicalStatus; priority?: Priority }, ai) =>
+      svc.items.batch(p.ids, p.op, { status: p.status, priority: p.priority }, ai),
   },
 
   /* 安排日 / 归属都是**电脑本地**概念（P1 批次 4）：手机没有，同步不带。
@@ -339,8 +363,10 @@ export const METHODS: Record<string, MethodDef> = {
   'items.setPlanDate': {
     permission: 'local-only',
     kind: 'write',
+    ai: 'write',
+    aiParams: raw => raw.date !== null,
     parse: object({ id: str({ min: 1, max: 128 }), date: nullable(dateKey) }),
-    run: (svc, p: { id: string; date: string | null }) => svc.items.setPlanDate(p.id, p.date),
+    run: (svc, p: { id: string; date: string | null }, ai) => svc.items.setPlanDate(p.id, p.date, ai),
   },
 
   'items.setDomain': {
@@ -373,6 +399,7 @@ export const METHODS: Record<string, MethodDef> = {
   'items.createDrafts': {
     permission: 'local-only',
     kind: 'write',
+    ai: 'write',
     parse: object({
       /** 这一批草稿的 ID（小窗识别时生成）。同一批第二次来什么都不写（r2 F1） */
       batchId: optional(str({ min: 1, max: 64 })),
@@ -387,12 +414,13 @@ export const METHODS: Record<string, MethodDef> = {
         businessDate: optional(dateKey),
       }), { max: 50 }),
     }),
-    run: (svc, p: { drafts: CaptureDraftInput[]; batchId?: string }) => svc.items.createDrafts(p.drafts, p.batchId),
+    run: (svc, p: { drafts: CaptureDraftInput[]; batchId?: string }, ai) => svc.items.createDrafts(p.drafts, p.batchId, ai),
   },
 
   'items.delays': {
     permission: 'local-only',
     kind: 'read',
+    ai: 'read',
     parse: object({}),
     run: (svc) => svc.items.delays(),
   },
@@ -402,6 +430,7 @@ export const METHODS: Record<string, MethodDef> = {
   'items.search': {
     permission: 'local-only',
     kind: 'read',
+    ai: 'read',
     parse: object({
       q: str({ max: 200 }),
       domain: oneOf(['work', 'daily', 'all'] as const),
@@ -812,7 +841,38 @@ export const METHODS: Record<string, MethodDef> = {
     parse: object({}),
     run: (svc) => svc.capture?.hide() ?? null,
   },
+
+  /* ── AI 设置与通道（P2 线 A）────────────────────────────────────
+   * 三条全是 local-only（key 是本机凭据）。方法体在 rpc-ai-settings.ts，
+   * 这里只展开，方便 B 线合并不撞车。 */
+  ...AI_METHODS,
+
+  /* ── 页边 AI 助手（P2 线 D1）────────────────────────────────
+   * 两条都是 local-only + read、不带 AI 标记：
+   * 它们是「界面替 AI 要建议」，不是「AI 能调用的方法」。
+   * 方法体在 rpc-assist.ts，这里只展开（同 AI_METHODS 的放法）。 */
+  ...ASSIST_METHODS,
+
+  'ai.undo': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({ opId: str({ min: 1, max: 128 }) }),
+    run: (svc, p: { opId: string }) => svc.items.undoAi(p.opId),
+  },
+
+  'ai.ops': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({ limit: optional(int({ min: 0, max: 100 })) }),
+    run: (svc, p: { limit?: number }) => svc.items.aiOps(p.limit),
+  },
 }
+
+const aiEnvelope = object({
+  opId: str({ min: 1, max: 128 }),
+  provider: str({ min: 1, max: 128 }),
+  model: str({ min: 1, max: 256 }),
+})
 
 /* ── requestId 防重 ────────────────────────────────────────────
  * 单写者解决的是「同时持有写句柄」，**不解决重复请求**（`01-架构` §3.5）。
@@ -821,7 +881,7 @@ export const METHODS: Record<string, MethodDef> = {
  * 有界，不是无限缓存——这是防重，不是结果缓存。 */
 const DEDUP_MAX = 256
 
-interface DedupEntry { result: unknown }
+interface DedupEntry { result: unknown; aiOpId?: string }
 
 export class Rpc {
   readonly #svc: Services
@@ -838,6 +898,8 @@ export class Rpc {
    * @param caller 'local' = 本机窗口；'remote' = 阶段 4 的浏览器
    */
   dispatch(method: unknown, rawParams: unknown, caller: Caller = 'local', requestId?: unknown): unknown {
+    const hasAiEnvelope = rawParams !== null && typeof rawParams === 'object' && Object.hasOwn(rawParams, '__ai')
+    if (caller === 'remote' && hasAiEnvelope) throw new RpcError('FORBIDDEN', '远程不能使用 AI 来源信封')
     if (typeof method !== 'string' || !Object.hasOwn(METHODS, method)) {
       // 不回显收到的 method 内容，避免把注入内容原样反射回去
       throw new RpcError('UNKNOWN_METHOD', '未知方法')
@@ -848,6 +910,20 @@ export class Rpc {
       throw new RpcError('FORBIDDEN', '该方法不对远程开放')
     }
 
+    let ai: AiOrigin | undefined
+    if (hasAiEnvelope) {
+      if (!def.ai) throw new RpcError('FORBIDDEN', '该调用不对 AI 开放')
+      if (Array.isArray(rawParams)) throw new RpcError('BAD_PARAMS', 'AI 参数要求对象')
+      const { __ai, ...rest } = rawParams as Record<string, unknown>
+      try {
+        ai = aiEnvelope(__ai)
+      } catch (e) {
+        throw new RpcError('BAD_PARAMS', e instanceof ValidationError ? e.message : 'AI 来源不合法')
+      }
+      if (def.aiParams && !def.aiParams(rest)) throw new RpcError('FORBIDDEN', 'AI 参数超出允许范围')
+      rawParams = rest
+    }
+
     let params: unknown
     try {
       params = def.parse(rawParams ?? {})
@@ -856,8 +932,8 @@ export class Rpc {
     }
 
     // 只对写方法防重。读方法重复执行无副作用，缓存反而会读到旧值。
-    const key = def.kind === 'write' && typeof requestId === 'string' && requestId
-      ? `${method}:${requestId}` : null
+    const key = def.kind === 'write' && method !== 'ai.undo' && typeof requestId === 'string' && requestId
+      ? ai ? JSON.stringify(['ai', ai.opId, ai.provider, ai.model, method, requestId]) : `${method}:${requestId}` : null
     if (key) {
       const hit = this.#seen.get(key)
       if (hit) return hit.result
@@ -865,7 +941,7 @@ export class Rpc {
 
     let result: unknown
     try {
-      result = def.run(this.#svc, params as never)
+      result = def.run(this.#svc, params as never, ai)
     } catch (e) {
       throw toRpcError(e)
     }
@@ -884,8 +960,15 @@ export class Rpc {
       result = result.then(v => v, (e: unknown) => { throw toRpcError(e) })
     }
 
+    // 撤回后不让旧的 AI 重试命中「保存成功」缓存；服务层会拒绝复用已撤回 opId。
+    if (method === 'ai.undo' && (result as { undone: number }).undone > 0) {
+      for (const [seenKey, entry] of this.#seen) {
+        if (entry.aiOpId === (params as { opId: string }).opId) this.#seen.delete(seenKey)
+      }
+    }
+
     if (key) {
-      this.#seen.set(key, { result })
+      this.#seen.set(key, { result, aiOpId: ai?.opId })
       // 超界就丢最老的（Map 保持插入序）
       while (this.#seen.size > DEDUP_MAX) {
         const oldest = this.#seen.keys().next().value
@@ -897,7 +980,9 @@ export class Rpc {
     /* 广播在 commit **之后**（`01-架构` §3.3）。
      * service 的 #apply 已经 commit 完才返回，所以这里发是安全的。
      * 它只是「缓存已失效」的提示，不是事实源——订阅方拿到就全量重拉。 */
-    if (def.kind === 'write') this.#onChange?.(this.#svc.items.revision)
+    if (def.kind === 'write' && (method !== 'ai.undo' || (result as { undone: number }).undone > 0)) {
+      this.#onChange?.(this.#svc.items.revision)
+    }
 
     return result
   }
@@ -910,7 +995,7 @@ const isThenable = (v: unknown): v is PromiseLike<unknown> =>
 function toRpcError(e: unknown): RpcError {
   if (e instanceof RpcError) return e
   if (e instanceof DomainError) {
-    const known: RpcErrorCode[] = ['NOT_FOUND', 'NOT_CLOSABLE', 'NO_CHANGE', 'BAD_FIELD', 'INTERNAL']
+    const known: RpcErrorCode[] = ['NOT_FOUND', 'NOT_CLOSABLE', 'NO_CHANGE', 'BAD_FIELD', 'FORBIDDEN', 'INTERNAL']
     const code = known.includes(e.code as RpcErrorCode) ? (e.code as RpcErrorCode) : 'INTERNAL'
     return new RpcError(code, e.message)
   }

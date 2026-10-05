@@ -43,6 +43,12 @@ export interface CaptureWinHandlers {
 
 export interface Rect { x: number; y: number; width: number; height: number }
 
+/** 截图会话查询。实现必须读 CaptureShotService 已有会话，不能另存一份布尔量。 */
+export interface CaptureShotSessionView {
+  isSelecting(): boolean
+  refocusSelectors(): void
+}
+
 export interface CaptureDeps {
   db: Db
   createWin: (h: CaptureWinHandlers) => CaptureWindowLike
@@ -53,6 +59,8 @@ export interface CaptureDeps {
   unregister: (accel: string) => void
   /** 本软件别的功能已经占着它（快速添加的 Ctrl+Alt+N） */
   ownedElsewhere?: (accel: string) => boolean
+  /** 框选进行中的会话视图；托盘/菜单不走 toggle，见交付说明 r7 */
+  shotSession?: CaptureShotSessionView
 }
 
 /** 小窗内容宽度（任务单 §3.2「宽约 640」），不含出血 */
@@ -234,8 +242,12 @@ export class CaptureService {
 
   /* ── 小窗开合 ─────────────────────────────────────────────── */
 
-  /** 按快捷键：没显示就弹出，显示着就收起。 */
+  /** 按快捷键：没显示就弹出，显示着就收起。截图框选进行中什么都不做，只把焦点还给框选窗。 */
   toggle(): void {
+    if (this.#d.shotSession?.isSelecting()) {
+      this.#d.shotSession.refocusSelectors()
+      return
+    }
     const w = this.#win
     if (w && !w.isDestroyed() && w.isVisible()) this.hide()
     else this.show()

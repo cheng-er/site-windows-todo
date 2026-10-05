@@ -47,6 +47,7 @@ export interface Draft {
 
 interface DateParts { year: number; month: number; day: number }
 interface DateRead {
+  index: number
   seg: string
   date: string
   deadline: boolean
@@ -65,9 +66,17 @@ const CN: Record<string, number> = {
   零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10,
 }
 const WDN: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 }
-const RE_DATE = /(大后天|后天|明天|今天|今晚|下周[一二三四五六日天]?|(?:周|星期)[一二三四五六日天]|(?<!\d)(\d+)月(\d+)[日号]|(?<![\d月])(\d+)[日号](?![楼院栋线房])|月底)(之前|以前|前)?/
-const RE_TIME = /(?<!\d)(早上|上午|中午|下午|晚上|傍晚)?\s*(\d+|[一二两三四五六七八九十]{1,3})\s*(?:点|:|：)\s*(半|\d+分?)?(?!\d)/
-const RE_PERIOD = /(早上|上午|中午|下午|晚上|傍晚)/
+// 拒绝形状和正常日期在同一轮扫描中消费，不逐候选重扫范围或长后缀。
+const RE_DATE = /(?<range>(?:下周|周|星期)[一二三四五六日天](?:\s*(?:到|至|[-—~～])\s*(?:下周|周|星期)?[一二三四五六日天])+)|(?<frequency>(?:下周|周|星期)[一二两三四五六七八九十日天\d]+\s*次(?!数))|(?<daily>(?:周|星期)日\s*常(?!规|去))|(?<past>上\s*(?:周|星期)[一二三四五六日天])|(?<relativeRejected>[之负/-]\s*(?:\d+|[一二两三四五六七八九十]{1,3})天后)|(?<word>大后天|后天|明天|今天|今晚|下周[一二三四五六日天]?|(?:周|星期)[一二三四五六日天]|(?<!\d)(?<month>\d+)月(?<monthDay>\d+)[日号]|(?<![\d月])(?<day>\d+)[日号](?![楼院栋线房])|月底|(?<![\d零一二两三四五六七八九十百千万亿.．点+\-/／eE负－−﹣＋])(?<days>\d+|[一二两三四五六七八九十]{1,3})天后)(?<deadline>之前|以前|前(?![往台门期面])|截止)?/g
+// 中文分钟仅在分后为句末、标点、空白或钟时消费；分公司等仍留给标题。
+const RE_TIME = /(?<!\d)(?:(早上|上午|中午|下午|晚上|傍晚)\s*)?(\d+|[一二两三四五六七八九十]{1,3}|零(?=\s*点\s*(?:半|\d+分|[零一二两三四五六七八九十]{1,3}分(?=$|[\s\p{P}\p{Z}]|钟)|[^\d零一二两三四五六七八九十几]|$)))\s*(?:点|:)\s*(半|\d+分?|(?<chineseMinute>[零一二两三四五六七八九十]{1,3})分(?=$|[\s\p{P}\p{Z}]|钟))?(?!\d)/gu
+const RE_PERIOD = /(早上|上午|中午|下午|晚上|傍晚)/g
+const RE_VAGUE = /过两天|过几天|这两天|改天|抽空/g
+const RE_RELATIVE_NUMBER = /^(?:\d+|[一二两三四五六七八九]|十[一二两三四五六七八九]?|[一二两三四五六七八九]十[一二两三四五六七八九]?)$/
+const RE_CLOCK_SEPARATOR = /[\s\p{P}\p{S}\p{Z}]/u
+const RE_CLOCK_END = /^(?:$|[\s\p{P}\p{Z}])/u
+// 这些时段仅为中文零点提供紧邻依据，不增加非零钟点或默认时段语法。
+const RE_ZERO_PERIOD = /凌晨|夜里|午夜|半夜|深夜|清晨|早晨|夜晚/g
 const PERIOD_DEFAULT: Record<string, number> = { 早上: 8, 上午: 9, 中午: 12, 下午: 14, 晚上: 20, 傍晚: 18 }
 const RE_ISSUE = /缺|漏|渗|裂|隐患|不合格|破损|没戴|未戴|松动|违规|积水|空鼓|露筋/
 const CAT_RE: readonly [CaptureCategory, RegExp][] = [
@@ -146,15 +155,42 @@ function cnNum(value: string): number {
   return (CN[tens!] ?? NaN) * 10 + (CN[units!] ?? NaN)
 }
 
-function readDate(text: string, today: string): DateRead | null {
-  const vague = /过两天|过几天|这两天|改天|抽空/.exec(text)
-  if (vague) return {
-    seg: vague[0], date: addDays(today, 2), deadline: false,
-    unsure: true, reason: `“${vague[0]}”没说哪天，先按后天`,
+interface DateScan { read: DateRead | null; clockStarts: Set<number> }
+
+function nextClockStart(text: string, start: number): number {
+  while (start < text.length) {
+    const character = String.fromCodePoint(text.codePointAt(start)!)
+    if (!RE_CLOCK_SEPARATOR.test(character)) break
+    start += character.length
   }
-  const match = RE_DATE.exec(text)
-  if (!match) return null
-  const word = match[1]!
+  return start
+}
+
+function readDate(text: string, today: string): DateScan {
+  const scan: DateScan = { read: null, clockStarts: new Set() }
+  // 保持基线的模糊日期优先级，同时记录每个日期词后紧邻的钟点位置。
+  for (const vague of text.matchAll(RE_VAGUE)) {
+    if (!scan.read) scan.read = {
+      index: vague.index, seg: vague[0], date: addDays(today, 2), deadline: false,
+      unsure: true, reason: `“${vague[0]}”没说哪天，先按后天`,
+    }
+    scan.clockStarts.add(nextClockStart(text, vague.index + vague[0].length))
+  }
+  for (const match of text.matchAll(RE_DATE)) {
+    const groups = match.groups!
+    if (groups.range || groups.frequency || groups.daily || groups.past || groups.relativeRejected) continue
+    if (groups.days && /第\s*$/.test(text.slice(Math.max(0, match.index - 16), match.index))) continue
+    const date = resolveDate(match, today)
+    if (!date) continue
+    if (!scan.read) scan.read = date
+    scan.clockStarts.add(nextClockStart(text, match.index + match[0].length))
+  }
+  return scan
+}
+
+function resolveDate(match: RegExpExecArray, today: string): DateRead | null {
+  const groups = match.groups!
+  const word = groups.word!
   let resolved: Pick<DateRead, 'date' | 'unsure' | 'reason'>
   if (word === '今天' || word === '今晚') resolved = { date: today }
   else if (word === '明天') resolved = { date: addDays(today, 1) }
@@ -165,20 +201,26 @@ function readDate(text: string, today: string): DateRead | null {
   }
   else if (word.startsWith('下周')) resolved = weekdayDate(WDN[word[2]!]!, true, today)
   else if (/^(周|星期)/.test(word)) resolved = weekdayDate(WDN[word[word.length - 1]!]!, false, today)
-  else if (match[2]) {
-    if (match[2].length > 2 || match[3]!.length > 2) return null
+  else if (groups.days) {
+    if (!RE_RELATIVE_NUMBER.test(groups.days)) return null
+    const days = cnNum(groups.days)
+    if (days < 1 || days > 999) return null
+    resolved = { date: addDays(today, days) }
+  }
+  else if (groups.month) {
+    if (groups.month.length > 2 || groups.monthDay!.length > 2) return null
     const { year, month: todayMonth, day: todayDay } = parseDateKey(today)
-    const month = Number(match[2]), day = Number(match[3])
+    const month = Number(groups.month), day = Number(groups.monthDay)
     const nextYear = month < todayMonth || (month === todayMonth && day < todayDay)
     const targetYear = year + Number(nextYear)
     if (!validDay(targetYear, month, day)) return null
     resolved = nextYear
       ? { date: dateKey({ year: targetYear, month, day }), unsure: true, reason: '今年这天已经过了，先按明年' }
       : { date: dateKey({ year: targetYear, month, day }) }
-  } else if (match[4]) {
-    if (match[4].length > 2) return null
+  } else if (groups.day) {
+    if (groups.day.length > 2) return null
     const { year, month } = parseDateKey(today)
-    const day = Number(match[4])
+    const day = Number(groups.day)
     if (!validDay(year, month, day)) return null
     const candidate = dateKey({ year, month, day })
     if (candidate < today) {
@@ -195,59 +237,122 @@ function readDate(text: string, today: string): DateRead | null {
     resolved = { date: dateKey({ year, month, day: daysInMonth(year, month) }) }
   }
   return {
-    seg: match[0], date: resolved.date, deadline: Boolean(match[5]), evening: word === '今晚',
+    index: match.index, seg: match[0], date: resolved.date, deadline: Boolean(groups.deadline), evening: word === '今晚',
     unsure: resolved.unsure, reason: resolved.reason,
   }
 }
 
-function readTime(text: string, evening: boolean): TimeRead | null {
-  const match = RE_TIME.exec(text)
-  if (match) {
-    if (/^\d{3,}$/.test(match[2]!) || /^\d{3,}/.test(match[3] ?? '')) return null
-    let hour = cnNum(match[2]!)
-    const minute = match[3] === '半' ? 30 : match[3] ? parseInt(match[3], 10) : 0
-    if (!Number.isInteger(hour) || hour > 23 || minute > 59) return null
+interface TimeScan { read: TimeRead | null; attempted: boolean }
+
+function readTime(text: string, date: DateRead | null, clockStarts: Set<number>): TimeScan {
+  const dateEnd = date ? date.index + date.seg.length : -1
+  // 等长遮住已取出的日期，避免“下周三：”和“周三三点”被拼进钟点数字。
+  const clockText = date ? text.slice(0, date.index) + ' '.repeat(date.seg.length) + text.slice(dateEnd) : text
+  const periods: { index: number; name: string }[] = []
+  for (const match of text.matchAll(RE_PERIOD)) {
+    periods.push({ index: match.index, name: match[1]! })
+    clockStarts.add(nextClockStart(text, match.index + match[0].length))
+  }
+  const zeroClockStarts = new Set<number>()
+  for (const match of text.matchAll(RE_ZERO_PERIOD)) {
+    zeroClockStarts.add(nextClockStart(text, match.index + match[0].length))
+  }
+  const invalidPeriods = new Set<number>()
+  let attempted = false
+  for (const match of clockText.matchAll(RE_TIME)) {
+    const clockStart = match.index + match[0].search(/\S/)
+    const before = text.slice(Math.max(0, clockStart - 16), clockStart)
+    const after = text.slice(match.index + match[0].length, match.index + match[0].length + 32)
     const period = match[1]
+    const clockContext = /:/.test(match[0]) || Boolean(period) || clockStarts.has(clockStart)
+      || /^(?:之前|以前|前|以后|左右|整(?!改))/.test(after)
+    if (match[2] === '零') {
+      const clockEnd = match.index + match[0].trimEnd().length
+      const adjacent = Boolean(period) || clockStarts.has(clockStart) || zeroClockStarts.has(clockStart)
+      if (!adjacent && !RE_CLOCK_END.test(text.slice(clockEnd, clockEnd + 2))) continue
+    }
+    if (!clockContext) {
+      if (/第\s*$/.test(before)) continue
+      if (cnNum(match[2]!) === 1 && !match[3] && (/^(?:儿|点)/.test(after)
+        || /有\s*$/.test(before) || (match[2] === '一' && !before.trim() && !after))) continue
+      if (cnNum(match[2]!) === 0 && ((match[3] && /^\d+$/.test(match[3]))
+        || /^[零一二两三四五六七八九十几]/.test(after))) continue
+      if (/^(?:建议|意见|问题|原因|要求|注意(?:事项|$))/.test(after)) continue
+      const point = match[0].indexOf('点')
+      const decimal = point >= 0 && /^[\d零一二两三四五六七八九十几]/.test(text[match.index + point + 1] ?? '')
+      if (decimal && /^(?:[零一二两三四五六七八九十几\d]+\s*)?(?:米|毫米|厘米|公里|吨|公斤|万元|百分点)/.test(after)) continue
+    }
+    attempted = true
+    let hour = cnNum(match[2]!)
+    const chineseMinute = match.groups?.chineseMinute
+    const minute = chineseMinute
+      ? chineseMinute === '零' || RE_RELATIVE_NUMBER.test(chineseMinute) ? cnNum(chineseMinute) : NaN
+      : match[3] === '半' ? 30 : match[3] ? parseInt(match[3], 10) : 0
+    if (/^\d{3,}$/.test(match[2]!) || /^\d{3,}/.test(match[3] ?? '')
+      || !Number.isInteger(hour) || !Number.isInteger(minute) || hour > 23 || minute > 59) {
+      // 只标记无效钟点自身附着的时段，独立时段仍能在后面默认识别。
+      if (period) invalidPeriods.add(match.index + match[0].indexOf(period))
+      continue
+    }
     let unsure: true | undefined, reason: string | undefined
-    if (period && /下午|晚上|傍晚/.test(period) && hour < 12) hour += 12
+    if (match[2] === '零') hour = 0
+    else if (period && /下午|晚上|傍晚/.test(period) && hour < 12) hour += 12
     else if (period === '中午' && hour < 5) hour += 12
-    else if (!period && evening && hour >= 1 && hour <= 11) hour += 12
+    else if (!period && date?.evening && hour >= 1 && hour <= 11) hour += 12
     else if (!period && hour >= 1 && hour <= 6) {
       hour += 12
       unsure = true
       reason = `没说上午还是下午，先按 ${hour}:${pad(minute)}`
     }
-    return { seg: match[0], time: `${pad(hour)}:${pad(minute)}`, unsure, reason }
+    return { read: { seg: match[0].trimStart(), time: `${pad(hour)}:${pad(minute)}`, unsure, reason }, attempted }
   }
-  const period = RE_PERIOD.exec(text)?.[1]
-  if (period) {
+  for (const candidate of periods) {
+    if (invalidPeriods.has(candidate.index)) continue
+    const period = candidate.name
     const hour = PERIOD_DEFAULT[period]!
-    return {
+    return { read: {
       seg: period, time: `${pad(hour)}:00`, unsure: true,
       reason: `“${period}”没说几点，先按 ${hour}:00`,
-    }
+    }, attempted }
   }
-  return null
+  return { read: null, attempted }
 }
 
-function splitMulti(text: string): string[] | null {
-  const value = text.trim()
-  let parts: string[] | null = null
+interface TextPart { text: string; start: number }
+
+function splitParts(text: string, separator: RegExp): TextPart[] {
+  const parts: TextPart[] = []
+  let start = 0
+  for (const match of text.matchAll(separator)) {
+    parts.push({ text: text.slice(start, match.index), start })
+    start = match.index + match[0].length
+  }
+  parts.push({ text: text.slice(start), start })
+  return parts
+}
+
+function trimmedPart(part: TextPart, text: string): TextPart {
+  return { text, start: part.start + part.text.indexOf(text) }
+}
+
+function splitMulti(value: string): TextPart[] | null {
+  let parts: TextPart[] | null = null
   if (/[①②③④⑤⑥⑦⑧⑨]/.test(value)) {
-    parts = value.split(/[①②③④⑤⑥⑦⑧⑨]/)
+    parts = splitParts(value, /[①②③④⑤⑥⑦⑧⑨]/g)
     parts.shift()
   } else {
-    const lines = value.split(/\n+/).map(line => line.trim()).filter(Boolean)
+    const lines = splitParts(value, /\n+/g).map(part => trimmedPart(part, part.text.trim())).filter(part => part.text)
     if (lines.length >= 2) {
       parts = lines
-      if (/[:：]$/.test(parts[0]!) && parts[0]!.length <= 12) parts.shift()
+      if (/[:：]$/.test(parts[0]!.text) && parts[0]!.text.length <= 12) parts.shift()
     } else if ((value.match(/(?:^|[\s，,；;。])\d[.、．)]/g) ?? []).length >= 2) {
-      parts = value.split(/(?:^|[\s，,；;。])\d[.、．)]/)
+      parts = splitParts(value, /(?:^|[\s，,；;。])\d[.、．)]/g)
       parts.shift()
     }
   }
   if (!parts) return null
-  const cleaned = parts.map(part => part.replace(/^[\s，,；;。、]+|[\s，,；;。、]+$/g, '')).filter(Boolean)
+  const cleaned = parts.map(part => trimmedPart(part, part.text.replace(/^[\s，,；;。、]+|[\s，,；;。、]+$/g, '')))
+    .filter(part => part.text)
   return cleaned.length >= 2 ? cleaned : null
 }
 
@@ -259,15 +364,15 @@ function trimPunctuation(value: string): string {
   return value.replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, '')
 }
 
-function parseOne(raw: string, ctx: ParseContext): Draft {
-  const original = raw.trim()
-  let rest = original
-  const date = readDate(rest, ctx.today)
+function parseOne(raw: string, ctx: ParseContext, original: string): Draft {
+  let rest = raw
+  const dates = readDate(rest, ctx.today)
+  const date = dates.read
   if (date) rest = rest.replace(date.seg, ' ')
-  const attemptedTime = RE_TIME.test(rest)
-  let time = readTime(rest, Boolean(date?.evening))
+  const scan = readTime(raw, date, dates.clockStarts)
+  let time = scan.read
   if (time?.seg) rest = rest.replace(time.seg, ' ')
-  if (!time && date?.evening && !attemptedTime) time = {
+  if (!time && date?.evening && !scan.attempted) time = {
     time: '20:00', unsure: true, reason: '“今晚”没说几点，先按 20:00',
   }
   const wantRemind = /提醒我?/.test(rest)
@@ -365,10 +470,19 @@ function parseOne(raw: string, ctx: ParseContext): Draft {
 }
 
 export function parseCapture(text: string, ctx: ParseContext): Draft[] {
-  const trimmed = text.trim()
+  // 拆条前仅统一全角数字和冒号；等长转换让各条原话按位置保留。
+  const normalized = text.replace(/[０-９：]/g, character => character === '：'
+    ? ':' : String(character.charCodeAt(0) - 0xff10))
+  const trimmed = normalized.trim()
+  const original = text.trim()
   if (!trimmed) return []
   parseDateKey(ctx.today)
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(ctx.now)) throw new RangeError('now 必须是 HH:MM 时间')
-  const parts = splitMulti(trimmed) ?? [trimmed]
-  return parts.map(part => parseOne(part, ctx))
+  const parts = splitMulti(trimmed) ?? [{ text: trimmed, start: 0 }]
+  return parts.map(part => parseOne(part.text, ctx, original.slice(part.start, part.start + part.text.length)))
+}
+
+/** 随手记提醒跟安排日：缺安排日时沿用提醒那天，供规则界面和 AI 校验共用。 */
+export function captureReminderPlan(planDate: string | null, reminderDate: string): { planDate: string; reason?: string } {
+  return planDate ? { planDate } : { planDate: reminderDate, reason: '没说哪天，按提醒那天' }
 }
