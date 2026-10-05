@@ -1,4 +1,5 @@
 import type { Db } from '../db.ts'
+import { RpcError } from '../errors.ts'
 import type { DownlinkEnvelope } from './export.ts'
 import { clearPendingDownlink, readPendingDownlink, writePendingDownlink, type PendingDownlink } from './pending.ts'
 import { canonical, FORCE_LEGACY_KEY, forceLegacy, inactive, object, ownCapabilities, readSession, REASONS, same, saveSession,
@@ -26,18 +27,64 @@ export function configureForceLegacy(db: Db, force: boolean): void {
   })
 }
 
-/** 对外仅返回待处理证据；后续成功不抹掉拒绝/冲突。 */
+const DELETED_ITEM_TITLE = '（已删除的事项）'
+
+/** 事项还在就用标题；标题是空的或根本没有这条，退回 id；删过则标明已删除。 */
+function entryTitle(db: Db, itemId: string, cache: Map<string, string>): string {
+  const cached = cache.get(itemId)
+  if (cached !== undefined) return cached
+  const item = db.get<{ text: string }>('SELECT text FROM items WHERE id=?', itemId)
+  let title = itemId
+  if (item) {
+    const text = item.text.trim()
+    if (text) title = text
+  } else if (db.get('SELECT item_id FROM mobile_tombstones WHERE item_id=?', itemId)) {
+    title = DELETED_ITEM_TITLE
+  }
+  cache.set(itemId, title)
+  return title
+}
+
+/** 对外仅返回待处理证据；后续成功不抹掉拒绝/冲突。handled 只留在本机。 */
 export function visibleV2(db: Db) {
   const paused = db.all<{ delivery_id:string; pending:string; reason:string }>('SELECT delivery_id,pending,reason FROM sync_v2_paused WHERE resumed_delivery_id IS NULL')
     .map(row => ({ deliveryId:row.delivery_id,reason:row.reason,events:(JSON.parse(row.pending) as PendingDownlink).envelope.events.length }))
+  const titles = new Map<string, string>()
   return {
     forceLegacy11: forceLegacy(db),
     protocolState: readSession(db).state,
     pausedCount: paused.length,
     paused,
-    rejections: db.all<{ item_id: string; field: string | null; reason: string; evidence: string }>('SELECT item_id,field,reason,evidence FROM sync_v2_rejections WHERE handled=0'),
-    conflicts: db.all<{ item_id: string; field: string; evidence: string }>('SELECT item_id,field,evidence FROM sync_v2_conflicts WHERE handled=0'),
+    rejections: db.all<{ identity: string; item_id: string; field: string | null; reason: string; evidence: string }>(
+      'SELECT identity,item_id,field,reason,evidence FROM sync_v2_rejections WHERE handled=0',
+    ).map(row => ({ ...row, title: entryTitle(db, row.item_id, titles) })),
+    conflicts: db.all<{ identity: string; item_id: string; field: string; evidence: string }>(
+      'SELECT identity,item_id,field,evidence FROM sync_v2_conflicts WHERE handled=0',
+    ).map(row => ({ ...row, title: entryTitle(db, row.item_id, titles) })),
   }
+}
+
+/** 把没采用 / 冲突标成已处理。不删行，证据留着审计；这个标记不进同步。 */
+export type SyncAcknowledge =
+  | { all: true }
+  | { kind: 'rejection' | 'conflict'; identity: string }
+
+export function acknowledgeV2(db: Db, input: SyncAcknowledge): { acknowledged: number } {
+  if ('all' in input) {
+    return db.tx(() => {
+      const rejections = db.run('UPDATE sync_v2_rejections SET handled=1 WHERE handled=0')
+      const conflicts = db.run('UPDATE sync_v2_conflicts SET handled=1 WHERE handled=0')
+      return { acknowledged: Number(rejections.changes) + Number(conflicts.changes) }
+    })
+  }
+  const sql = input.kind === 'rejection'
+    ? 'UPDATE sync_v2_rejections SET handled=1 WHERE identity=?'
+    : 'UPDATE sync_v2_conflicts SET handled=1 WHERE identity=?'
+  const result = db.run(sql, input.identity)
+  if (Number(result.changes) === 0) {
+    throw new RpcError('NOT_FOUND', input.kind === 'rejection' ? '没有这条没采用的记录' : '没有这条冲突记录')
+  }
+  return { acknowledged: 1 }
 }
 export function settleReceipt(db: Db, raw: Record<string, unknown>, pending: PendingDownlink | null): { settled: boolean; rejected: boolean; reason?: string } {
   const ack = raw.acked_delivery_id

@@ -525,6 +525,7 @@ function openDatabase(): BootResult {
           return { ...sync.status, ran: !!r }
         },
         abandonPendingDelivery: () => sync.abandonPendingDelivery(),
+        acknowledge: (input) => sync.acknowledge(input),
       },
       /* 提醒卡片（批次 6）。服务在 whenReady 里才起，这里挂的是懒引用——
        * 库开失败/服务未起时给兜底值，不让门面缺席变成 RPC 报错。 */

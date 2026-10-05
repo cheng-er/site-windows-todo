@@ -14,7 +14,7 @@ import { decideAbandon, readPendingDownlink, abandonPendingInTx } from '@core/sy
 import { createWebdavClient, davFor, type WebdavClient } from '@core/sync/webdav.ts'
 import { isConfigured, loadSettings } from './sync-settings.ts'
 import { archiveDryRun } from '@core/sync/dryrun-archive.ts'
-import { visibleV2, revokeSession } from '@core/sync/v2-storage.ts'
+import { acknowledgeV2, visibleV2, revokeSession, type SyncAcknowledge } from '@core/sync/v2-storage.ts'
 
 export const SYNC_STATUS_CHANNEL = 'app:sync-status'
 
@@ -119,6 +119,13 @@ export class SyncScheduler {
     }
     const base = s.intervalMinutes * 60_000
     this.#schedule(Math.max(base, backoffFor(this.#status.consecutiveFailures)))
+  }
+
+  /** 用户在设置里点了「知道了」。标完立刻把新的未处理条数推给窗口和托盘。 */
+  acknowledge(input: SyncAcknowledge): { acknowledged: number } {
+    const result = acknowledgeV2(this.#deps.db, input)
+    this.#emit()
+    return result
   }
 
   /** 配置变了之后调，立刻按新配置重排。 */

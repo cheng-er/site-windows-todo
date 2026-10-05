@@ -267,7 +267,7 @@ describe('RPC：没登录不给，登录了按权限给', () => {
 
   test('**local-only 的方法一律 FORBIDDEN**（云盘凭据、远程开关、写盘）', async () => {
     const s = await login()
-    for (const m of ['sync.settings', 'sync.configure', 'sync.runNow', 'remote.configure', 'remote.status', 'export.save', 'photos.export']) {
+    for (const m of ['sync.settings', 'sync.configure', 'sync.acknowledge', 'sync.runNow', 'remote.configure', 'remote.status', 'export.save', 'photos.export']) {
       const r = await call({
         path: '/api/rpc', method: 'POST', cookie: s.cookie, csrf: s.csrf,
         body: JSON.stringify({ method: m, params: {} }),

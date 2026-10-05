@@ -46,12 +46,17 @@ function onSyncStatus(cb: (s: SyncStatusView) => void): () => void {
   return api.onSyncStatus(cb)
 }
 
+export type SyncAcknowledgeInput =
+  | { kind: 'rejection' | 'conflict'; identity: string }
+  | { all: true }
+
 export interface SyncUi {
   settings: SyncSettingsView | null
   status: SyncStatusView | null
   configure: (patch: Record<string, unknown>) => void
   runNow: (dryRun: boolean) => void
   abandonPendingDelivery: () => void
+  acknowledge: (input: SyncAcknowledgeInput) => Promise<void>
 }
 
 export function useSyncUi(client: AppClient, toast: (m: string) => void): SyncUi {
@@ -89,6 +94,19 @@ export function useSyncUi(client: AppClient, toast: (m: string) => void): SyncUi
       .catch((e: unknown) => toast(e instanceof ClientError ? e.message : '同步失败'))
   }, [client, toast])
 
+  /* 把「这条没采用 / 两端同时改过」标成已处理。失败必须抛出去，设置页才留得住那一行。 */
+  const acknowledge = useCallback(async (input: SyncAcknowledgeInput) => {
+    try {
+      await client.mutate('sync.acknowledge', input)
+    } catch (e: unknown) {
+      toast(e instanceof ClientError ? e.message : '没能标成已处理')
+      throw e
+    }
+    try {
+      setStatus(await client.request<SyncStatusView>('sync.status', {}))
+    } catch { /* 主进程还会推一次状态 */ }
+  }, [client, toast])
+
   /* 放弃待确认批次。**只有设置页那个按钮会调到这里**，
    * 且按钮自己已经弹过二次确认——这一层不再重复确认，只负责发请求与回报结果。 */
   const abandonPendingDelivery = useCallback(() => {
@@ -109,5 +127,5 @@ export function useSyncUi(client: AppClient, toast: (m: string) => void): SyncUi
       .catch((e: unknown) => toast(e instanceof ClientError ? e.message : '放弃待确认批次失败'))
   }, [client, toast])
 
-  return { settings, status, configure, runNow, abandonPendingDelivery }
+  return { settings, status, configure, runNow, abandonPendingDelivery, acknowledge }
 }

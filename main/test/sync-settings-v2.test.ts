@@ -25,6 +25,20 @@ test.each([{forceLegacy11:false},{enabled:false},{forceLegacy11:'true'}])('L2 �
 test('L2 同步结束后允许协议切换',()=>{
   expect(()=>assertProtocolSwitchAllowed(DEFAULT_SETTINGS,{forceLegacy11:true},false)).not.toThrow()
 })
+test('确认拒收后立刻广播同步状态，未处理条数归零且证据行仍在',()=>{
+  const h=makeHarness(),onStatus=vi.fn()
+  h.db.run('INSERT INTO sync_v2_rejections(identity,item_id,field,reason,evidence) VALUES (?,?,?,?,?)','r1','item','domain','ISSUE_MUST_BE_WORK','{"kept":true}')
+  const scheduler=new SyncScheduler({db:h.db,windows:()=>[],onChanged:vi.fn(),archiveDir:tmpdir(),today:()=> '2026-10-01',deliveryId:()=> 'unused'})
+  scheduler.onStatus=onStatus
+  try {
+    scheduler.acknowledge({kind:'rejection',identity:'r1'})
+    expect(onStatus).toHaveBeenCalled()
+    const st=onStatus.mock.calls.at(-1)?.[0] as {protocol:{rejections:unknown[]}}
+    expect(st.protocol.rejections).toEqual([])
+    expect(h.db.get<{handled:number}>('SELECT handled FROM sync_v2_rejections WHERE identity=?', 'r1')?.handled).toBe(1)
+    expect(h.db.get<{n:number}>('SELECT COUNT(*) AS n FROM sync_v2_rejections')?.n).toBe(1)
+  } finally {scheduler.stop();h.db.close()}
+})
 test('L3 同步关闭时切换协议也立即广播真实强制状态，不等待下一次同步',()=>{
   const h=makeHarness(),onStatus=vi.fn()
   const scheduler=new SyncScheduler({db:h.db,windows:()=>[],onChanged:vi.fn(),archiveDir:tmpdir(),today:()=> '2026-10-01',deliveryId:()=> 'unused'})

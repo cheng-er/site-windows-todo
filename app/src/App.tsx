@@ -1132,6 +1132,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         theme={theme} onTheme={setTheme}
         sync={syncUi.settings} syncStatus={syncUi.status}
         onSyncConfigure={syncUi.configure} onSyncNow={syncUi.runNow}
+        onAcknowledge={syncUi.acknowledge}
         onAbandonPendingDelivery={syncUi.abandonPendingDelivery}
         onExport={act.exportFile}
         backup={backupQuery.data ?? null} onBackup={runBackup}
