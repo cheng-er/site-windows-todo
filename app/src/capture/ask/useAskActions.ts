@@ -26,7 +26,7 @@ export function useAskActions(client: AppClient, result: AskResult | null, updat
     }
     const outcome = await client.mutate<{ item: Item }>('items.toggleDone', { id: item.id })
     if (alive.current) updateItem(outcome.item)
-    notify({ text: outcome.item.status === 'DONE' ? '已完成' : '已完成一次', ...(undoDone ? { undo: () => perform(async () => {
+    notify({ text: outcome.item.status === 'DONE' ? '已完成' : '已完成一次', ...(undoDone && outcome.item.status === 'DONE' ? { undo: () => perform(async () => {
       await undoDone(current); if (alive.current) updateItem(await client.request<Item>('items.get', { id: item.id })); notify({ text: '已撤销完成' })
     }) } : {}) })
   })

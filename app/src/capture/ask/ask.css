@@ -14,28 +14,29 @@
 .ask-panel .ask-close { padding: 0 6px; background: transparent; color: inherit; border-color: transparent; font-size: 20px; }
 .ask-input { display: block; resize: none; flex-shrink: 0; width: 100%; min-height: 70px; max-height: 180px; margin: 14px 0 4px; padding: 5px 2px; border: 0; background: transparent; color: inherit; font-family: inherit; font-size: 17px; line-height: 1.65; }
 .ask-input::placeholder { color: inherit; opacity: .55; }
-.ask-key-hint { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11.5px; opacity: .8; }
+.ask-key-hint { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; opacity: .8; }
 .ask-key-hint kbd { padding: 0 3px; border: 1px solid currentColor; border-radius: 3px; font: inherit; }
 .ask-answer { display: flex; flex-direction: column; min-height: 0; margin-top: 16px; border-radius: 12px; overflow: hidden; background: var(--sheet); color: var(--ink); }
 .ask-panel-head, .ask-key-hint, .ask-answer-head, .ask-conclusion, .ask-empty-detail, .ask-next, .ask-answer-foot, .ask-failure, .ask-toast { flex-shrink: 0; }
 .ask-answer-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--rule); font-size: 12px; color: var(--ink2); overflow-wrap: anywhere; }
 .ask-answer-head strong { color: var(--ink); padding: 2px 6px; background: var(--chip); border-radius: 8px; font-weight: 600; }
 .ask-head-actions { display: flex; gap: 6px; margin-left: auto; }
-.ask-conclusion { margin: 0; padding: 14px 14px 8px; font-size: 15px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask-conclusion { margin: 0; padding: 14px 14px 8px; font-size: 14px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask-empty-detail { margin: 0; padding: 0 14px 12px; color: var(--ink2); font-size: 13px; }
-.ask-sources { min-height: 0; overflow-y: auto; padding: 0 14px 12px; }
-.ask-sources-label { margin: 6px 0 8px; font-size: 11.5px; color: var(--ink2); }
+.ask-sources { min-height: 0; max-height: 360px; overflow-y: auto; padding: 6px 14px 12px; }
+.ask-panel .ask-sources :focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.ask-sources-label { margin: 6px 0 8px; font-size: 12px; color: var(--ink2); }
 .ask-sources ul { margin: 0; padding: 0; list-style: none; }
-.ask-sources li { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding: 9px; border: 1px solid var(--rule); border-radius: 8px; }
+.ask-sources li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; margin-bottom: 6px; padding: 9px; border: 1px solid var(--rule); border-radius: 8px; }
 .ask-sources li:hover { background: var(--hover); }
 .ask-type { display: flex; color: var(--ink2); flex: none; }
 .ask-source-text { flex: 1; min-width: 0; }
 .ask-panel .ask-title { display: block; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; max-width: 100%; white-space: normal; overflow-wrap: anywhere; font-size: 13px; }
 .ask-panel .ask-title:hover { text-decoration: underline; }
-.ask-source-text small { display: block; margin-top: 3px; color: var(--ink2); font-size: 11.5px; overflow-wrap: anywhere; }
+.ask-source-text small { display: block; margin-top: 3px; color: var(--ink2); font-size: 12px; overflow-wrap: anywhere; }
 .ask-row-actions { display: flex; gap: 5px; flex: none; }
 .ask-next { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 14px 14px; }
-.ask-answer-foot { padding: 8px 14px; border-top: 1px solid var(--rule); background: var(--chip); color: var(--ink2); font-size: 11.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.ask-answer-foot { padding: 8px 14px; border-top: 1px solid var(--rule); background: var(--chip); color: var(--ink2); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .ask-failure { margin: 0; padding: 12px 14px 4px; color: var(--ink2); font-size: 12px; }
 .ask-thinking { display: flex; align-items: center; gap: 9px; padding: 20px 2px 4px; }
 .ask-thinking button { margin-left: auto; }

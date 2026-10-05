@@ -31,12 +31,25 @@ const STRUCTURAL_TEMPLATES = {
   delay: new RegExp(`^\\{"fromDue":"${DATE}","toDue":(?:"${DATE}"|null),"reason":"(?:等材料|等别人回复|天气|图纸变更|插了急事)","note":"","trigger":"due"\\}$`),
 } as const satisfies Record<Exclude<TimelineAction, 'append_photo'>, RegExp>
 
+/** 零宽、字连接符和 BOM。先拆掉再认照片，避免夹在字母中间漏过去。 */
+const PHOTO_INVISIBLE = new Set<number>([0x200b, 0x200c, 0x200d, 0xfeff, 0x2060])
+
+/** 只收紧照片扫描：全角和零宽先折成普通字形。不改结构模板，也不把普通分数当路径。 */
+function photoScanText(content: string): string {
+  let out = ''
+  for (const ch of content.normalize('NFKC')) {
+    const code = ch.codePointAt(0)
+    if (code !== undefined && !PHOTO_INVISIBLE.has(code)) out += ch
+  }
+  return out
+}
 function hasPhotoOrPath(content: string): boolean {
-  return /照片|图片|photo/i.test(content)
-    || /\b(?:jpe?g|png|heic|webp|gif)\b/i.test(content)
-    || /\b[a-z]:/i.test(content) || content.includes('\\\\')
-    || /\\[^\\\r\n]*\.[a-z0-9]+\b/i.test(content)
-    || /\/[^/\r\n]*\.[a-z0-9]+\b/i.test(content)
+  const text = photoScanText(content)
+  return /照片|图片|photo/i.test(text)
+    || /\b(?:jpe?g|png|heic|webp|gif)\b/i.test(text)
+    || /\b[a-z]:/i.test(text) || text.includes('\\\\')
+    || /\\[^\\\r\n]*\.[a-z0-9]+\b/i.test(text)
+    || /\/[^/\r\n]*\.[a-z0-9]+\b/i.test(text)
 }
 export function allowedAskTimeline(entry: TimelineEntry, scope: AiContentScope): boolean {
   if (!scope.timeline || !Object.hasOwn(ASK_TIMELINE_ACTION_CATEGORY, entry.action)) return false

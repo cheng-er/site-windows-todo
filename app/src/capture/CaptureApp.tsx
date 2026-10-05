@@ -9,6 +9,8 @@
  *   · Esc 分层（r1，按 01-随手记 已定规则第 5 条）：点开的选择器先收（共享 Esc 栈）；
  *     草稿阶段 Esc = 返回修改，回到输入框，草稿改过的内容留着；输入阶段 Esc 才收起，字留着；
  *   · 草稿阶段 Enter 保存（焦点在按钮上时让按钮自己处理）。
+ *   · 2b：同一个输入框在「写／问」之间切换。普通 Tab 切换模式；组词时 Tab 和 Enter
+ *     不切换、不提交；焦点在按钮上时 Tab 走正常焦点顺序。问模式不提供截图。
  *
  * 状态三处都在：React 里（窗口只是 hide，不销毁）、meta 里（防抖存，失焦立刻存；重启后恢复）。
  * 保存成功才清空。
@@ -18,9 +20,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createClient, ClientError } from '@core/client.ts'
 import { typesForSide } from '@core/domain/item-types.ts'
 import type { AiSettingsView } from '@core/service/ai-gateway.ts'
+import type { Item } from '@core/types.ts'
 import { captureAiAvailable, useCaptureAi } from './ai'
+import { AskPanel } from './ask/AskPanel'
+import type { AskHandle } from './ask/useAsk'
 import { captureShotAvailable, useCaptureShot } from './shot'
-import { createIpcTransport, hasBridge, onCaptureShow, reportCaptureHeight } from '../lib/ipc-transport'
+import { createIpcTransport, hasBridge, onCaptureShow, openCaptureItem, reportCaptureHeight } from '../lib/ipc-transport'
 import logoUrl from '../assets/eclipse-ring-32.svg'
 import { applyTheme, resolveTheme, useSystemDark, type ThemePref } from '../lib/theme'
 import { loadUiPrefs } from '../lib/ui-prefs'
@@ -30,12 +35,13 @@ import { planLabel } from '../lib/item'
 import { whenLabel } from '../lib/date'
 import { DatePicker, DatePanel, remindLabel } from '../components/pickers'
 import { reminderClock } from '../lib/date-model'
-import { dayLabel, md } from '../lib/date'
+import { dayLabel, md, today } from '../lib/date'
 import { Icon } from '../components/icons'
 import { ISSUE_CATEGORIES, TYPE_LABEL, type CanonicalType, type ItemDomain } from '../types'
 import {
-  EMPTY_STATE, TYPE_ORDER, draftKey, editRow, newBatchId, initialSide, recognize, restoreState, retype, serializeState,
-  toDraftInput, stateForSide, mergeDraftRows, uniqueReasons, type CaptureState, type DefaultSide, type DraftRow, type RowEdit, type RowField, type Side,
+  EMPTY_STATE, TYPE_ORDER, canSwitchToAsk, draftKey, editRow, fieldEnterAction, newBatchId, initialSide, recognize, restoreState, retype, serializeState,
+  shotControl, stateForSide, tabSwitchesCaptureMode, toDraftInput, mergeDraftRows, uniqueReasons,
+  type CaptureMode, type CaptureState, type DefaultSide, type DraftRow, type RowEdit, type RowField, type Side,
 } from './logic'
 
 /** 窗口四周的透明出血——与 main capture-service 的 CAPTURE_BLEED、capture.css 的 body margin 同步改 */
@@ -51,7 +57,13 @@ const SIDE_TEXT: Record<ItemDomain, string> = { work: '工程', daily: '日常' 
 
 export default function CaptureApp() {
   const client = useMemo(() => (hasBridge() ? createClient(createIpcTransport()) : null), [])
+  const clientFor = useCallback((signal?: AbortSignal) => createClient(createIpcTransport(signal)), [])
   const [s, setS] = useState<CaptureState>(EMPTY_STATE)
+  const [mode, setMode] = useState<CaptureMode>('write')
+  const [askText, setAskText] = useState('')
+  const [asking, setAsking] = useState(false)
+  const askRef = useRef<AskHandle | null>(null)
+  const modeRef = useRef<CaptureMode>('write')
   const [ready, setReady] = useState(false)
   /** 当前点开修改的那一格：哪一条、哪个字段 */
   const [editing, setEditing] = useState<{ row: number; field: RowField } | null>(null)
@@ -155,7 +167,7 @@ export default function CaptureApp() {
   }, [s, ready, persistNow])
 
   useEffect(() => {
-    const onBlur = (): void => { if (ready) persistNow(stateRef.current) }
+    const onBlur = (): void => { askRef.current?.cancel(); if (ready) persistNow(stateRef.current) }
     window.addEventListener('blur', onBlur)
     return () => {
       window.removeEventListener('blur', onBlur)
@@ -202,9 +214,20 @@ export default function CaptureApp() {
   /* ── 动作 ─────────────────────────────────────────────── */
 
   const hide = useCallback((): void => {
+    askRef.current?.cancel()
     persistNow(stateRef.current)
     void client?.request('capture.hide').catch(() => { /* main 收不了也无害：失焦还会收 */ })
   }, [client, persistNow])
+  const undoDone = useCallback(async (item: Item): Promise<void> => {
+    await client?.mutate('items.toggleDone', { id: item.id })
+  }, [client])
+  const switchMode = (next: CaptureMode): void => {
+    if (next === modeRef.current) return
+    if (next === 'ask' && !canSwitchToAsk(shotRef.current.reading)) return
+    if (modeRef.current === 'ask') askRef.current?.cancel()
+    setMode(next)
+    setFocusSeq(n => n + 1)
+  }
 
   const setType = (type: CanonicalType): void => setS(cur => {
     if (!typesForSide(cur.side).includes(type)) return cur
@@ -339,30 +362,55 @@ export default function CaptureApp() {
   </>
 
   /* ── 键盘：窗口层统一接（Esc 栈在它之前拦下弹层的 Esc） ── */
-  const actRef = useRef({ doRecognize, save, hide, setType, backToInput, done })
-  useLayoutEffect(() => { actRef.current = { doRecognize, save, hide, setType, backToInput, done } })
+  const actRef = useRef({ doRecognize, save, hide, setType, backToInput, done, switchMode })
+  useLayoutEffect(() => { modeRef.current = mode })
+  useLayoutEffect(() => { actRef.current = { doRecognize, save, hide, setType, backToInput, done, switchMode } })
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const cur = stateRef.current
       const a = actRef.current
+      const target = e.target === inputRef.current ? 'field' as const
+        : e.target instanceof HTMLElement && e.target.closest('button') ? 'button' as const : 'other' as const
+      const keyInput = {
+        key: e.key, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey,
+        composing: isComposing(e), target, reading: shotRef.current.reading,
+      }
+      if (tabSwitchesCaptureMode(keyInput)) {
+        e.preventDefault()
+        a.switchMode(modeRef.current === 'write' ? 'ask' : 'write')
+        return
+      }
       /* 输入法组词中的 Esc 是「取消组词」，不是收起。
-       * 草稿阶段 Esc = 返回修改；输入阶段（和「已记下」那一下）才收起 */
+       * 草稿阶段 Esc = 返回修改；输入阶段（和「已记下」那一下）才收起。
+       * 问模式：正在想只取消问答；否则收起。问答面板会先拦下同一下。 */
       if (e.key === 'Escape') {
         if (isComposing(e)) return
         e.preventDefault()
         if (shotRef.current.busy) { shotRef.current.cancel(); return }
+        if (modeRef.current === 'ask') {
+          if (askRef.current?.thinking) askRef.current.cancel()
+          else a.hide()
+          return
+        }
         if (cur.phase === 'draft' && a.done === null) a.backToInput()
         else a.hide()
         return
       }
       if (shotRef.current.reading) { if(e.key==='Enter'||e.altKey)e.preventDefault(); return }
+      if (modeRef.current === 'ask') {
+        if (fieldEnterAction({ ...keyInput, mode: 'ask' }) === 'ask') {
+          e.preventDefault()
+          void askRef.current?.run()
+        }
+        return
+      }
       if (cur.phase === 'input') {
         if (e.altKey && /^Digit[123]$/.test(e.code)) {
           e.preventDefault()
           a.setType(TYPE_ORDER[Number(e.code.slice(5)) - 1]!)
           return
         }
-        if (e.key === 'Enter' && !e.shiftKey && !isComposing(e) && e.target === inputRef.current) {
+        if (fieldEnterAction({ ...keyInput, mode: 'write' }) === 'recognize') {
           e.preventDefault()
           a.doRecognize()
         }
@@ -383,10 +431,17 @@ export default function CaptureApp() {
   const multi = s.rows.length > 1
 
   return (
-    <div className="qc" ref={rootRef} role="dialog" aria-label="随手记">
+    <div className={mode === 'ask' ? 'qc mode-ask' : 'qc'} ref={rootRef} role="dialog" aria-label="随手记">
       <div className="qc-h">
         <img src={logoUrl} alt="" />
-        <b>随手记</b><span>· 记到</span>
+        <b>随手记</b>
+        <span className="sg" role="tablist" aria-label="写或问">
+          <button type="button" role="tab" aria-selected={mode === 'write'} className={mode === 'write' ? 'on' : ''}
+            onClick={() => switchMode('write')}>写</button>
+          <button type="button" role="tab" aria-selected={mode === 'ask'} className={mode === 'ask' ? 'on' : ''}
+            disabled={shot.reading} onClick={() => switchMode('ask')}>问</button>
+        </span>
+        <span>· 记到</span>
         <span className="sg" role="group" aria-label="记到">
           {(['work', 'daily'] as ItemDomain[]).map(d => (
             <button key={d} type="button" aria-pressed={s.side === d} className={s.side === d ? 'on' : ''}
@@ -394,22 +449,30 @@ export default function CaptureApp() {
           ))}
         </span>
         {s.side === 'all' && <span className="qc-auto">按内容判断</span>}
-        <span className="r"><kbd>Esc</kbd>{shot.reading ? '取消' : inDraft && done === null ? '返回修改' : '收起，字留着'}</span>
+        <span className="r"><kbd>Esc</kbd>{shot.reading ? '取消' : mode === 'ask' ? (asking ? '取消' : '收起') : inDraft && done === null ? '返回修改' : '收起，字留着'}</span>
       </div>
 
-      <textarea ref={inputRef} className="qc-in" aria-label="记一件事" placeholder="记一件事…"
-        rows={Math.min(6, Math.max(1, s.text.split('\n').length))}
-        value={s.text} readOnly={shot.reading || (inDraft && !ocrEditable)}
-        onCompositionStart={() => { ai.cancel(); setComposing(true) }} onCompositionEnd={() => setComposing(false)}
-        onChange={e => { if(shot.reading)return; const v = e.target.value; ai.cancel(); shot.clearNotice(); setDiscarded(false); setS(cur => cur.text === v ? cur : ({ ...cur, ...(ocrEditable?{phase:'input' as const}:{}), text: v, ai: undefined, edited: false, rows: [], rowsFor: '', batchId: '' })) }} />
+      <textarea ref={inputRef} className="qc-in" aria-label={mode === 'ask' ? '问 AI' : '记一件事'}
+        placeholder={mode === 'ask' ? '问点什么…' : '记一件事…'}
+        rows={Math.min(6, Math.max(1, (mode === 'ask' ? askText : s.text).split('\n').length))}
+        value={mode === 'ask' ? askText : s.text} readOnly={mode === 'write' && (shot.reading || (inDraft && !ocrEditable))}
+        onCompositionStart={() => { if (modeRef.current !== 'write') return; ai.cancel(); setComposing(true) }}
+        onCompositionEnd={() => setComposing(false)}
+        onChange={e => {
+          if (modeRef.current === 'ask') { askRef.current?.edit(e.target.value); return }
+          if (shot.reading) return
+          const v = e.target.value
+          ai.cancel(); shot.clearNotice(); setDiscarded(false)
+          setS(cur => cur.text === v ? cur : ({ ...cur, ...(ocrEditable ? { phase: 'input' as const } : {}), text: v, ai: undefined, edited: false, rows: [], rowsFor: '', batchId: '' }))
+        }} />
       {discarded && <div className="qc-discarded" role="status">没记</div>}
       {shot.notice && <div className="qc-shot-notice" role="status">{shot.notice}</div>}
 
-      {!inDraft && done === null && (
+      {mode === 'write' && !inDraft && done === null && (
         <>
           <div className="qc-bar">
-            {shotAvailable && <button type="button" className="qc-shot" aria-label="截图" title="框选屏幕一块区域，让 AI 读出文字"
-              disabled={shot.busy || composing} onClick={() => { ai.cancel(); void shot.start() }}><Icon name="shot" size="s" /></button>}
+            {shotControl(mode, asking, shotAvailable) === 'shown' && <button type="button" className="qc-shot" aria-label="截图" title="框选屏幕一块区域，让 AI 读出文字"
+              disabled={shot.busy || composing} onClick={() => { if (modeRef.current !== 'write' || askRef.current?.thinking) return; ai.cancel(); void shot.start() }}><Icon name="shot" size="s" /></button>}
             <span className="sg" role="group" aria-label="类型">
               {typesForSide(s.side).map(t => (
                 <button key={t} type="button" aria-pressed={s.type === t} className={s.type === t ? 'on' : ''}
@@ -426,13 +489,13 @@ export default function CaptureApp() {
             {shot.reading ? <span><kbd>Esc</kbd>取消</span> : <>
             <span><kbd>Enter</kbd>识别</span>
             <span>{typesForSide(s.side).map((type, index) => <span key={type}>{index > 0 && ' / '}<kbd>Alt+{TYPE_ORDER.indexOf(type) + 1}</kbd></span>)} 切换类型</span>
-            {shotAvailable && <span className="qc-shot-hint"><Icon name="shot" size="xs" />截图只读文字，不存附件</span>}
+            {shotControl(mode, asking, shotAvailable) === 'shown' && <span className="qc-shot-hint"><Icon name="shot" size="xs" />截图只读文字，不存附件</span>}
             </>}
           </div>
         </>
       )}
 
-      {inDraft && done === null && (
+      {mode === 'write' && inDraft && done === null && (
         <div className="draft">
           <div className="draft-h">
             <Icon name={s.ai ? 'sparkF' : 'pencil'} className={s.ai ? 'spark-filled' : undefined} size="xs" />
@@ -485,7 +548,7 @@ export default function CaptureApp() {
         </div>
       )}
 
-      {done !== null && (
+      {mode === 'write' && done !== null && (
         <div className="qc-done" role="status">
           <Icon name="check" size="s" /><span>{undoMessage ?? `已记下 ${done} 条`}</span>
           {undoOp && <button type="button" className="qc-undo" disabled={undoBusy} onClick={() => void undo()}
@@ -493,6 +556,10 @@ export default function CaptureApp() {
             onFocus={() => { undoFocus.current = true; if (donePhase.current === 'saved') pauseDone() }} onBlur={() => { undoFocus.current = false; resumeUndo() }}>撤回</button>}
         </div>
       )}
+      {client && <AskPanel clientFor={clientFor} side={s.side} visible={mode === 'ask'} hideInput
+        onHandle={handle => { askRef.current = handle }}
+        onText={setAskText} onThinking={setAsking} onOpenItem={openCaptureItem} onClose={hide}
+        undoDone={undoDone} today={today()} onFocusField={() => setFocusSeq(n => n + 1)} />}
     </div>
   )
 }

@@ -174,3 +174,31 @@ body.capture-body { height: auto; background: transparent; min-width: 0;
 .qc .qc-duplicate button:hover, .qc .qc-undo:hover { background: var(--aibg); }
 .qc .qc-duplicate button:active, .qc .qc-undo:active { background: var(--chip); }
 .qc .qc-duplicate button:disabled, .qc .qc-undo:disabled { opacity: .45; }
+
+/* 问：整条反色。高度封顶，依据在卡片内滚动，不把小窗撑过上限。 */
+.qc.mode-ask {
+  display: flex;
+  flex-direction: column;
+  max-height: 720px;
+  overflow: hidden;
+  background: var(--btn);
+  color: var(--btnfg);
+  border-color: var(--btn);
+}
+.qc.mode-ask .qc-h,
+.qc.mode-ask .qc-h b,
+.qc.mode-ask .qc-in,
+.qc.mode-ask .qc-in::placeholder { color: var(--btnfg); }
+.qc.mode-ask .sg button.on,
+.qc.mode-ask .sg button[aria-pressed="true"] { background: var(--btnfg); color: var(--btn); }
+.qc.mode-ask .ask-panel {
+  padding: 0;
+  margin-top: 8px;
+  background: transparent;
+  color: inherit;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  max-height: none;
+  border-radius: 0;
+}

@@ -43,6 +43,8 @@ interface Bridge {
   onCaptureShow?(cb: () => void): () => void
   /** 随手记小窗：回报内容高度 */
   reportCaptureHeight?(px: number): void
+  /** 随手记小窗：打开主窗里的一条事项 */
+  openCaptureItem?(id: string): void
 }
 
 declare global {
@@ -123,6 +125,11 @@ export function reportCaptureHeight(px: number): void {
   window.api?.reportCaptureHeight?.(px)
 }
 
+/** 小窗点一条事项。主进程校验 id，并走截图守卫。 */
+export function openCaptureItem(id: string): void {
+  window.api?.openCaptureItem?.(id)
+}
+
 export function createIpcTransport(signal?: AbortSignal): Transport {
   const api = window.api
   if (!api) throw new Error('没有 contextBridge —— 这不是在 Electron 里跑')
@@ -130,12 +137,13 @@ export function createIpcTransport(signal?: AbortSignal): Transport {
   return {
     async send(method, params, requestId) {
       const cancellable = signal && (method === 'capture.recognize' || method === 'ask.run')
-      if (cancellable && signal.aborted) throw new DOMException('识别已取消', 'AbortError')
+      const noun = method === 'ask.run' ? '问答' : '识别'
+      if (cancellable && signal.aborted) throw new DOMException(`${noun}已取消`, 'AbortError')
       const id = cancellable ? crypto.randomUUID() : requestId
       let stop = (): void => {}
       const aborted = new Promise<never>((_resolve, reject) => {
         if (!cancellable) return
-        const cancel = (): void => { api.cancelCaptureRecognition?.(id!); reject(new DOMException('识别已取消', 'AbortError')) }
+        const cancel = (): void => { api.cancelCaptureRecognition?.(id!); reject(new DOMException(`${noun}已取消`, 'AbortError')) }
         signal.addEventListener('abort', cancel, { once: true })
         stop = () => signal.removeEventListener('abort', cancel)
       })

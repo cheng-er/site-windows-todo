@@ -26,7 +26,7 @@ import { focusItem, startReminders } from './reminder-scheduler.ts'
 import type { ReminderService } from './reminder-service.ts'
 import { startCapture } from './capture-window.ts'
 import type { CaptureService } from './capture-service.ts'
-import { bindMainRaise, handleActivate, handleOpenUnanswered, handleQuickAdd, interceptMainRaise, showMainWindow } from './main-raise.ts'
+import { bindMainRaise, focusCapturedItemWhenReady, handleActivate, handleOpenUnanswered, handleQuickAdd, interceptMainRaise, showMainWindow } from './main-raise.ts'
 import { loadReminderSettings, saveReminderSettings, unansweredIds, clearUnanswered, snoozeLabel } from '@core/reminders.ts'
 import { SyncScheduler } from './sync-scheduler.ts'
 import { createWebdavClient, davFor } from '@core/sync/webdav.ts'
@@ -167,6 +167,9 @@ function main(): void {
         },
         devUrl: DEV_URL,
         windows: () => BrowserWindow.getAllWindows(),
+        focusCapturedItem: (id: string) => {
+          focusCapturedItemWhenReady(mainWindow(), id, focusItem)
+        },
       })
 
     if (boot) {

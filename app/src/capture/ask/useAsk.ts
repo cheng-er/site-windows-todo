@@ -8,10 +8,19 @@ import { humanizeProbeError } from '../../lib/ai-fail'
 export type AskClientFactory = (signal?: AbortSignal) => AppClient
 export type AskViewResult = AskResult & { itemsGone?: boolean }
 export const askFailureText = (raw?: string): string => {
+  const s = (raw ?? '').trim()
+  if (s.includes('识别请求编号不合格') || s.includes('问答请求编号不合格')) return '问答请求编号不合格'
+  if (s === '识别已取消' || s === '问答已取消') return '问答已取消'
   const { text } = humanizeProbeError(raw)
   return text === '测试失败' ? '出错了' : text
 }
-export function useAsk(clientFor: AskClientFactory, side: AskSide) {
+export interface AskHandle {
+  edit: (value: string) => void
+  run: () => void
+  cancel: () => void
+  readonly thinking: boolean
+}
+export function useAsk(clientFor: AskClientFactory, side: AskSide, onText?: (value: string) => void) {
   const client = useMemo(() => clientFor(), [clientFor])
   const [text, setText] = useState(''), [result, setResult] = useState<AskViewResult | null>(null)
   const [thinking, setThinking] = useState(false), [error, setError] = useState('')
@@ -73,5 +82,5 @@ export function useAsk(clientFor: AskClientFactory, side: AskSide) {
     })
   }), [client])
   return { client, text, result, thinking, error, cancel, run, updateItem,
-    edit: (value: string) => { refreshSequence.current++; cancel(); setText(value); setResult(null); setError('') } }
+    edit: (value: string) => { refreshSequence.current++; cancel(); setText(value); setResult(null); setError(''); onText?.(value) } }
 }

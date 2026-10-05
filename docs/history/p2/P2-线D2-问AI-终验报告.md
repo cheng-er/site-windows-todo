@@ -988,3 +988,103 @@ I1 的 `items.toggleDone`、I3 的 searchOnly 传递、N-m1 的过期卡片先 g
 - **[实测]** 写本节前 `hash-mid.json` 与起始 1555 文件完全一致，变化／新增／删除均为 0。结束 `hash-end.json`／`integrity-end.json` 验证唯一变化为本终验报告，其余 **1554 个文件 SHA256 相同**，无新增、删除；报告全部原字节保留为前缀。主审计汇总 `audit-summary.json`，最终报告哈希及门槛复核 `final-evidence.json`。
 - **[实测范围]** 未显示任何窗口，未启动 Electron／dev／打包产物，未截真实屏幕或模拟键鼠；未打开或复制正式／开发库，未连同步或 WebDAV，未调用真实 AI 或找 key。所有外发观察均为合成内存库加假网关的本地请求体捕获。
 - 未 commit、push、reset、stash、clean、checkout，未安装依赖或用 npx。当前未提交状态及分支／基线保留；只追加本节，结束只读复验。
+
+---
+
+## 2b 终验
+
+- 日期：2026-10-05；独立 Codex 验收，只评审。副本 `D:\CCSwitch\claude\site-windows-todo-p2ask2b`，分支 `codex/p2-ask2b`，HEAD `2910e595833b1f1a68afe6f029e33e20629f8256`，交付增量未提交。
+- 依据：`devin-jobs/p2ask2b.md`、`p2ask2b-r1.md`；D2 交付说明第 18、19 节；本报告 2a、m3、N-I1 历史口径；线 E 交付说明 r7～r10；`05-找回与问答.html`、`v3-全套.html`。
+- 本轮证据根：`D:\CCSwitch\claude\agent-tmp\p2ask2b\review\`，下文日志均相对该目录。命令外层 cwd 为其 `cwd`；PATH 先加入 `C:\Program Files\nodejs`、`C:\Program Files\nodejs\node_global`，npm 检查均用 `npm --prefix` 指向交付副本或明确标注的临时副本。日志只读取结尾。
+- **[实测]** 表示本轮运行；**[静态]** 表示源码／样式核对；**[实施方证据]** 不冒称本轮独立运行。仅在本文件末尾追加报告；产品代码、产品测试及其他已有文档未修改。
+
+### 结论：通过
+
+五项门槛全部通过；四项指定变异及三项追加变异全部被抓住，每项还原后 SHA256 一致。写／问隔离、取消与识别互不影响、两端 id 校验和可信发送方、加载完成后定位及执行时再查截图守卫、未答标记清除时机均符合当前口径。未发现阻断或重要问题；留一项次要焦点样式问题。**真实输入法：待上屏验证。桌面上屏：待上屏验证。** 这两项按本次要求不计为不通过。
+
+### 一、问题清单
+
+**阻断：无。重要：无。**
+
+**次要 2b-m1：问模式顶栏的外扩焦点圈与外壳同色。** [组件诊断＋样式静态]
+
+- 位置：`app/src/capture/capture.css:40` 的焦点圈使用 `--ink`，问模式外壳在 `:185` 使用 `--btn`；顶栏按钮位于 `app/src/capture/CaptureApp.tsx:438`、`:445`。两主题中 `--ink` 和 `--btn` 相等，见 `app/src/styles/tokens.css:38`、`:50`、`:241`、`:251`。
+- 纸色为 `#28251f`，暖墨为 `#ece6db`；组件诊断把真实 CSS 的颜色令牌展开后，分别得到同色的 outline 和外壳背景。分段轨道仍有自己的底色，但外扩到外壳上的焦点圈部分缺少对比。依据区自己的 `currentColor` 焦点规则未受影响。
+- 证据：`ui-components/focus-light.json`、`focus-dark.json`；`ui-probe.log` 的两条 `REV-STYLE`。这里验证了颜色规则，未声称已观察到桌面上的最终像素。
+- 建议：后续对问模式顶栏补一个对比色焦点圈覆盖和对应组件／样式断言。本轮不修改。
+
+### 二、逐项核对
+
+| 核对项 | 本轮证据与判断 |
+| --- | --- |
+| 原话与问题隔离 | **[实测]** 产品 2bU1、外置 REV-ISO。切问时问题为空，写的原话保留；`ask.run` 参数仅含输入的问题。问题标记不进入 `capture.recognize`、`capture.saveState` 或 `items.createDrafts`。外置探针让识别在途完成、更新原草稿并实际点击保存，再检查载荷。**[静态]** `CaptureApp.tsx:61`、`:63`、`:133`、`:455`、`:462` 分别保存写状态、问题状态和写状态的序列化入口，模式／问题不在可恢复状态里。 |
+| 取消与识别隔离 | **[实测]** 2bU2/U3、2bM1、REV-ISO：切换离开问、Esc 取消、关闭和失焦取消问答；识别的请求编号未被取消，迟到问答结果不回显，识别结果正常进入写草稿。**[静态]** `CaptureApp.tsx:170`、`:216`、`:227`；`useAsk.ts:30`、`:40`；`capture-ai-requests.ts:5` 保持窗口＋方法登记。窗口真正销毁／导航仍按原通道取消该窗全部请求，未改变此既有边界。 |
+| 键盘和 Esc | **[实测]** 2bL1～L5、2bU4～U6、外置 REV-KEY：`isComposing`、keyCode 229 的 Tab/Enter 不切换、不提交；按钮 Tab、Shift+Tab 不切换；截图读取中标签禁用且 Tab 不切问。Esc 组词时交回输入法；写草稿先返回修改，再收起；问在途先取消，下一次才收起。**[静态]** `CaptureApp.tsx:369`、`logic.ts:373`、`:391`、`AskPanel.tsx:44`；按钮默认焦点遍历未被拦截。真实输入法仍待上屏验证。 |
+| m3 传输和提示 | **[实测]** 2bM1/M2、2bU8/U9 及既有 IPC 联合回归。**[静态]** `CaptureApp.tsx:60` 和未改的 `capture/ai.ts:40` 都装配 `createIpcTransport(signal)`；`useAsk.ts:39` 只提交 `ask.run`；`ipc-transport.ts:139`、`main/src/ipc.ts:176` 按方法处理请求和文案。 |
+| 权限与撤回 | **[静态＋全量测试]** `core/src/rpc-ask.ts:8` 保持 `local-only`／`read`，没有 AI 写信封。`useAskActions.ts:27` 完成走 `items.toggleDone`，`:37` 加进今天仍走 batch＋AI 信封，`:43` 撤回走 `ai.undo`；线 B 的权限和撤回源码未改。2bU11 实测普通完成可撤销、重复事项完成一次不给撤销，未增加普通完成的 AI 标记。 |
+| 请求能断开 | **[实测]** `disconnect-regression.log` 的 D215 fast、deep 均通过：独立内存库、回环地址假 HTTP 服务、实际 RPC／接口层；取消后服务端连接 close，无第二次失败退路写入。共 6/6，未访问真实 AI 服务。 |
+| 照片、路径和分数 | **[实测]** `timeline-probe.mts`：30 写法 × 16 权限组合 × 有／无关键词两路径，共 **960/960** 实际 deep 事项载荷检查；另外 **128/128** 固定编辑标记、未知动作和 append_photo 检查。覆盖 NFKC 全角／兼容字形、五个已列零宽字符分别夹入 photo／照片／jpg、盘符／双反斜杠／带扩展名路径；`3/4`、`３／４`、`¾`、`3⁄4` 在正文全开时保留。`timeline-results.json` 记录逐项结果，未把问题本身误当时间线泄露。 |
+| 两端 id 和可信来源 | **[实测]** 外置 REV-P1/P2 执行真实 preload 与真实 IPC handler：非字符串、对象／数组、空白、C0 控制字符、129 长度被两端拒绝；1／128 长度合法字符串只送一条 id。未知窗口、子 frame、空 senderFrame、外链及注销后窗口均不唤起。**[静态]** `main/src/preload.ts:185`、`main/src/ipc.ts:120`、`:135` 复用既有可信主 frame／窗口校验。 |
+| 截图守卫和加载定位 | **[实测]** 2bM3、r1 五项及外置 REV-WIRE 五场景。外置探针用 TypeScript AST 提取 `main.ts:170` 的实际 `focusCapturedItem` 回调，在真实 IPC→提取回调→真实 `reminder-scheduler.focusItem` 的链路中执行；只把窗口和 Electron 事件换成桩。加载中仅注册 `did-finish-load`，之后才 show/focus/send；点时框选不唤起；加载期间才框选则执行时只 refocus、不定位；已加载立即定位；加载后窗口销毁也不定位。未导入或启动产品 main 入口。 |
+| 看没回应的提醒 | **[实测]** 线 E 的 `capture-shot-raise-delay.test.ts`、`capture-shot-raise.test.ts` 保持通过。**[静态]** `main-raise.ts:88`～`:93` 与基线原逻辑顺序相同：显示失败不读／不清标记；加载中注册完成回调后立刻清点击时标记，期间新增标记保留；已加载先定位再清；点完才截图仅跳过定位，不恢复旧标记、不结束后补弹。共享抽取没有改变 r10 的清除时机。 |
+| 线 E 不回归 | **[实测]** 定向 **9 文件、137/137**，覆盖截图入口、读取禁用、focusSeq 焦点归还、r7～r10 快捷键／refocus／主窗唤起和延迟守卫／首次显示；全量 1505 项也全部执行。**[静态]** 截图会话及提醒服务、调度、窗口源文件均无增量，截图按钮仅按本任务在问模式隐藏；读取中不能切问，问答中截图入口也再挡一次。 |
+
+N-I1 的结论限于既定照片字面规则及本次覆盖的归一化形式，保留 2a 复验 2 和 2b 交付说明第 18.7 节已经说明的边界：正文三开关全部开启时允许普通自由正文；任一关闭时未知正文不发；无扩展名的斜杠路径和未列扩展名不承诺识别为照片。本轮未将这些已声明边界误报为新缺陷，也未宣称任意混淆字符均可识别。`id-boundaries.json` 同样保留 id 当前 C0／空白规则的实测边界，不扩大为所有 Unicode 控制字符校验。
+
+### 三、界面证据与范围
+
+**[实测]** 外置 `mutation-replica/app/test/review-capture.test.tsx` 在还原后的同字节组件源码上执行，**32/32**。1440×900、1024×640 的测试视口设置 × 纸色／暖墨 × 输入前、结论与依据、没找到、也查之后、普通搜索、失败、正在想，共 28 个组件状态；另有隔离、Esc 分层及两主题焦点颜色诊断四项。DOM 和 JSON 存在 `ui-components/`。
+
+- 对照设计稿，问模式整条 `.qc.mode-ask` 使用反色背景／文字；回答卡片使用普通主题。共用一个输入框，写／问选中态独立。
+- 组件核对 `dialog`「随手记」、`tablist`「写或问」、两个 `tab` 的 `aria-selected`、textbox「问 AI」、region「回答卡片」、status 和 alert；图标装饰不抢可访问名称。
+- 10 条依据、60 条普通搜索事项和长标题实际进入组件 DOM；源码样式断言确认 360px 内滚动、720px 外壳上限、长标题换行、依据区焦点环内边距。主进程工作区高度封顶保留。
+- 这些是组件结构、语义和样式规则证据；jsdom 的视口设置不提供实际像素布局测量。**桌面上屏：待上屏验证**，包括短工作区的实际裁切／滚动、系统焦点、透明外沿、最终焦点圈和两尺寸两主题的像素表现。**真实输入法：待上屏验证**。本轮没有显示窗口或使用 capturePage／真实屏幕截图。
+
+### 四、变异与测试实效
+
+**[实测]** 为遵守只修改报告，变异全部在 `review/mutation-replica` 执行。复制的 412 个 app/core/main 文件先逐个比对原件 SHA256；复用已安装依赖，不安装。每项精确替换一处，备份原字节，try/finally 还原，再核 SHA256；生产副本从未被变异。基线和全部还原后均 **33/33**（产品新增 25 项＋外置主进程探针 8 项）。
+
+| ID | 临时破坏 | 抓住的业务断言／结果 |
+| --- | --- | --- |
+| M01 | 切问时把写的原话复制入问题 | 2bU1 的空问题／独立输入断言失败，exit 1 |
+| M02 | 移除组词时 Tab 不切换的判断 | 2bL1、2bU4 失败，exit 1 |
+| M03 | IPC 打开事项直接调用定位回调，绕过主窗守卫 | 2bM3 及 REV-WIRE 失败，exit 1 |
+| M04 | `main.ts` 的小窗回调改回加载中直接 send | 产品 r1 接线源码断言失败；外置真实回调的等待加载、执行时守卫和已加载完整 show/focus/send 断言同时失败，exit 1 |
+| M05 | 移除共享延迟定位函数的执行时截图检查 | r1 的框选拒绝场景及 REV-WIRE 加载期间开始框选失败，exit 1 |
+| M06 | 离开问模式不取消问答 | 2bU2 失败，exit 1 |
+| M07 | 照片扫描不使用 NFKC／零宽归一化结果 | 2bC1、2bC3 失败，exit 1 |
+
+所有红灯均为断言失败，未把导入／转换／语法错误算作变异成功。M04 的产品测试确实有源码形状依赖（`main/test/ask-2b-r1.test.ts:126`），其余 r1 时序例执行实际守卫函数；本轮外置回调探针补上了真实装配行为的独立证据。没有修改产品测试换绿灯。
+
+| 恢复文件（临时副本） | 每次变异前后共同 SHA256 |
+| --- | --- |
+| `app/src/capture/CaptureApp.tsx` | `05ff275925238a148856fb78263897ed96ba2cfbda944873ee5ec904d72562a8` |
+| `app/src/capture/logic.ts` | `980e7a5aeaadecf9865a808e215e3cdf8ae994ff26687461bcd8df5302b1a205` |
+| `main/src/ipc.ts` | `6b8e796c49a925204b12ef6b8b9bafdc190f04843e77c821c821226634ad367e` |
+| `main/src/main.ts` | `ec5900cd737eb9a1d128015475bf18c3e750b7abe43158a9f93a0a4878027100` |
+| `main/src/main-raise.ts` | `57fbf82376f60d425b296f7587ce058de413574a33af6e74ab547c8ed293f98a` |
+| `core/src/ask/timeline.ts` | `7cc6e4fb76cb170de1044a374362b5ef7b8fb3db55144b42d00d023029dea52c` |
+
+入口 `run-mutations.mjs`，逐项 `M01-*.log`～`M07-*.log`，汇总 `mutation-summary.json`；备份 `mutation-backups/`，恢复绿灯 `mutation-restored.log`、`mutation-final.json`。验收脚手架初版的 tsconfig 缺件、CRLF 匹配和预期修正日志保留为 `harness-*.log`，没有列为产品失败或变异红灯。
+
+**[实施方证据]** 原 `repeat-summary.json` 和 `repeat-r1-summary.json` 均为 30 轮、30 条结果、allOk=true，抽查第 30 轮结尾。该连续 30 轮没有冒称本轮重跑；本轮独立全量和定向检查、七项变异、外置探针结果如上。
+
+### 五、门槛
+
+| 检查 | 本轮独立结果 | 日志 |
+| --- | --- | --- |
+| typecheck | exit 0；架构边界及四份 tsconfig 通过 | `gate-typecheck.log` |
+| test | exit 0；core **2340/2340**；renderer/main **1505/1505、100 文件** | `gate-test.log` |
+| lint | exit 0；**0 错误、64 警告 ≤ 65** | `gate-lint.log` |
+| docs:check | exit 0；223 Markdown、849 本地链接、断链 0 | `gate-docs.log` |
+| git diff --check | exit 0 | `gate-diff-check.log` |
+
+报告追加后再跑 docs:check 和 diff --check，结果记录于 `final-docs.log`、`final-diff-check.log`、`final-evidence.json`；代码和测试的门槛所对应字节保持不变。npm 的既有 electron_mirror 配置提醒不属于 oxlint 的 64 条警告。
+
+### 六、完整性与范围
+
+- **[实测]** 开始对受版本控制及未忽略未跟踪的 **1586 个文件**做 SHA256 快照，留有 `initial-diff.patch`、`initial-status.txt`、`initial-sha256.json`。追加报告前 1586 个文件全部相同，见 `integrity-before-report.json`；临时副本的原 412 个源码／测试文件也全部恢复。
+- 终态核对 `integrity-final.json`、`final-status.txt`、`final-evidence.json`：唯一交付文件变化是本报告的追加，原报告字节保留为前缀，其余 1585 个文件不变；没有新增／删除交付文件，分支及 HEAD 不变。
+- 已审查全部产品 diff、五份未跟踪测试及交付说明增量。未见新增静默成功、吞错绕过、权限／撤回／数据库结构／同步协议变更或旧守卫被替换；排序保留现有分别测试过的并列规则，没有强行合并私有排序函数。
+- 本轮未启动 dev、Electron 或打包产物，未显示任何窗口，未截真实屏幕或模拟系统键鼠；组件事件仅在 jsdom 测试中执行。未打开／复制正式库或开发库，未连同步服务／WebDAV，未调用真实 AI 或寻找 key；数据证据仅使用合成内存库和本地假服务。
+- 未 commit、push、reset、stash、clean、checkout，未安装依赖或使用 npx。唯一许可的交付改动为本节报告；保留一项次要问题和两类待上屏验证交给后续处理。
