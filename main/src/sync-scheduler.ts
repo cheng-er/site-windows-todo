@@ -20,6 +20,9 @@ export const SYNC_STATUS_CHANNEL = 'app:sync-status'
 
 export interface SyncStatus {
   protocol?: ReturnType<typeof visibleV2>
+  /** 同步已开启且配置齐全。协商状态只在它为真时才对界面有意义——
+   *  没开/没配时协议会话根本不协商，托盘和设置页拿它决定显不显协商状态。 */
+  syncConfigured: boolean
   /** 最近一轮因协议/能力/暂停而保留的改动，独立于可发积压。 */
   gatedCount?: number
   running: boolean
@@ -77,12 +80,18 @@ export class SyncScheduler {
   #status: SyncStatus = {
     running: false, lastSummary: '', lastOutcome: 'NEVER',
     lastAtMs: 0, consecutiveFailures: 0, nextAtMs: 0, dryRunOnly: true,
-    stuck: null,
+    stuck: null, syncConfigured: false,
   }
 
   constructor(deps: SchedulerDeps) { this.#deps = deps }
 
-  get status(): SyncStatus { return { ...this.#status, protocol: visibleV2(this.#deps.db) } }
+  get status(): SyncStatus {
+    return {
+      ...this.#status,
+      protocol: visibleV2(this.#deps.db),
+      syncConfigured: isConfigured(loadSettings(this.#deps.db)),
+    }
+  }
 
   /** 启动。配置没齐就只是待命，不报错也不重试。 */
   start(): void {

@@ -86,6 +86,9 @@ function moveFocus(el: HTMLElement | null | undefined): void {
 }
 
 export interface SyncStatusView {
+  /** 同步已开启且配置齐全（主进程 isConfigured）。协商状态只在它为真时显示——
+   *  没开/没配时会话根本不协商，显示「等待对端升级」就是误导。托盘用同一字段。 */
+  syncConfigured?: boolean
   protocol?: { protocolState: string; pausedCount: number; forceLegacy11?: boolean;
     paused?: { deliveryId:string; reason:string; events:number }[];
     rejections: { identity?: string; item_id: string; title?: string; field: string | null; reason: string; evidence: string }[];
@@ -300,12 +303,16 @@ export function SettingsView({
               onChange={v => onSyncConfigure({ forceLegacy11: v })} label="强制使用旧协议 1.1" />
           </Row>
           {syncStatus?.protocol && <>
+            {/* 协商状态只在同步开着且配置齐全时才有意义；没开/没配时整行不显示
+             * （不写「未协商」——曾协商过的会话再关掉，「未协商」反而是假话）。
+             * 暂停批次、没采用/冲突记录是真实持久状态，不受这个开关影响。 */}
+            {!!syncStatus.syncConfigured && (
             <Row label="同步协议" hint={syncStatus.protocol.pausedCount ? `已暂停 ${syncStatus.protocol.pausedCount} 批，等待恢复新版协议` : undefined}>
               <span className="set-value">{syncStatus.protocol.pausedCount ? '已暂停'
                 : (syncStatus.protocol.forceLegacy11 ?? sync?.forceLegacy11) ? '旧协议 1.1' : syncStatus.protocol.protocolState === 'ACTIVE' ? '新版协议 2.0'
                 : syncStatus.protocol.protocolState === 'INACTIVE' ? '等待对端升级'
                 : '正在协商'}</span>
-            </Row>
+            </Row>)}
             {!!syncStatus.gatedCount && <Row label="门控保留的改动" hint="最近一轮因协议、能力、暂停或旧日期而保留；恢复条件满足后再发送，不计入后方可发积压">
               <span className="set-value">{syncStatus.gatedCount} 条待恢复</span>
             </Row>}

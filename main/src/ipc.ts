@@ -24,6 +24,8 @@ export interface StartupStatusView {
   summary: string
   dbPath: string
   reportPath: string
+  /** schema 版本拒开时才有：界面按它渲染迁移说明和命令。其他失败没有。 */
+  migration?: { found: number; expected: number; commands: string[] }
 }
 
 export interface StartupIpc {
@@ -31,6 +33,9 @@ export interface StartupIpc {
   openDataDirectory: () => Promise<unknown> | unknown
   openStartupReport: () => Promise<unknown> | unknown
   quit: () => void
+  /** 「复制命令」：页面不传文字，main 写自己手上的迁移命令。
+   *  零参数是刻意的——剪贴板内容没有校验的必要，校验面越窄越好。 */
+  copyMigrationCommand?: () => Promise<unknown> | unknown
 }
 
 /** ui-state.json 的读写口。与 startup.* 同级：壳层直答，不进业务 registry。
@@ -157,6 +162,9 @@ export function installIpc(opts: IpcOptions): void {
       if (payload.method === 'app.quit') {
         opts.startup.quit()
         return { ok: true, value: null }
+      }
+      if (payload.method === 'app.copyMigrationCommand') {
+        return { ok: true, value: await opts.startup.copyMigrationCommand?.() ?? { copied: false } }
       }
       if (payload.method === 'app.getUiState') {
         return { ok: true, value: opts.uiState.load() }

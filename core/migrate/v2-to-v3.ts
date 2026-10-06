@@ -67,8 +67,13 @@ export async function migrateV2File(path: string, backupPath: string): Promise<M
   const source = resolve(path), target = resolve(backupPath)
   if (source === target || !existsSync(source) || existsSync(target)) throw new Error('需要现存源库和全新备份路径')
   for (const suffix of ['-wal','-shm','-journal']) if (existsSync(source + suffix)) throw new Error('库仍被占用或有未合并日志，请先完整退出应用')
-  // 拒绝不兼容文件前只读检查，不能为一个错误路径先改 journal_mode。
-  const probe = openDb(source, { readonly: true, busyTimeoutMs: 0 })
+  /* immutable 探针：不读 WAL、不建 -shm/-wal、不上锁。
+   * 普通只读连接会建伴随文件并持 SHARED 锁——锁会挡住别的进程 close 时的
+   * checkpoint，人家已提交的帧留在 -wal 里；事后再删伴随文件就是把那些帧删掉，
+   * 是实打实的丢数据（终验 r1-M1）。**迁移命令不删除任何文件。**
+   * 代价：immutable 看到的是打开时刻的主库镜像——探针期间的并发提交它看不见，
+   * 那部分由拿锁之后的复查兜底（版本 + 完整性在下面读写连接上再查一遍）。 */
+  const probe = openDb(source, { immutable: true })
   try {
     if (probe.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")?.v !== '2') throw new Error('迁移只接受 schema 2')
     if (probe.get<{ integrity_check: string }>('PRAGMA integrity_check')?.integrity_check !== 'ok') throw new Error('源库完整性检查失败')
@@ -79,17 +84,19 @@ export async function migrateV2File(path: string, backupPath: string): Promise<M
     db.exec('PRAGMA locking_mode=EXCLUSIVE')
     db.tx(() => {
       if (db.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")?.v !== '2') throw new Error('迁移只接受 schema 2')
+      /* immutable 探针漏看的并发帧此刻已全部并入主库，版本复查旁边把完整性也复查掉。 */
+      if (db.get<{ integrity_check: string }>('PRAGMA integrity_check')?.integrity_check !== 'ok') throw new Error('源库完整性检查失败')
     })
     mkdirSync(dirname(target), { recursive: true })
     await db.backupTo(target)
-    const backup = openDb(target, { readonly: true })
-    try {
-      if (backup.get<{ integrity_check: string }>('PRAGMA integrity_check')?.integrity_check !== 'ok') throw new Error('备份完整性检查失败')
-      if (backup.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")?.v !== '2') throw new Error('备份版本不匹配')
-    } finally { backup.close() }
-    // 在线备份已结束并只读核验；immutable 避免源连接的 EXCLUSIVE 模式向只读 WAL 备份申请写锁。
+    /* 备份核验与对拍共用同一个 ATTACH。
+     * mode=ro&immutable=1：immutable 让 SQLite 不建 -shm/-wal、不上锁——
+     * 原先用独立只读连接（openDb readonly）做核验，就是它把
+     * `<备份>-shm`/`<备份>-wal` 留在备份旁边的。 */
     db.run('ATTACH DATABASE ? AS migration_backup',`${pathToFileURL(target).href}?mode=ro&immutable=1`)
     try {
+      if (db.get<{ integrity_check: string }>('PRAGMA migration_backup.integrity_check')?.integrity_check !== 'ok') throw new Error('备份完整性检查失败')
+      if (db.get<{ v: string }>("SELECT v FROM migration_backup.meta WHERE k='schema_version'")?.v !== '2') throw new Error('备份版本不匹配')
       // DDL、版本与对拍同一提交边界；失败保留 schema 2 原库和只读备份。
       const tables=db.tx(()=>{migrateV2Db(db);return compareBackup(db)})
       return {backupPath:target,schemaVersion:'3',tables}

@@ -29,9 +29,13 @@ ul { list-style: none; }
 
 /* 打磨 G11：两张启动页也挂着 .app，而 v3.css 后加载的 .app { display: flex } 会盖掉这里的 grid，
  * 卡片和「正在检查本地数据…」都贴到了左上。加上 .app 把优先级抬一档。 */
+/* r1-S2：卡片比窗口还高时，place-items:center 会把上下两端各裁一半且滚不到顶。
+ * overflow:auto + 卡片 margin:auto：装得下时照常居中，装不下时回到顶端可滚。 */
 .app.startup-loading, .app.startup-failure {
   display: grid; place-items: center; padding: 24px; background: var(--canvas);
+  overflow: auto;
 }
+.app.startup-failure .startup-card { margin: auto; }
 .startup-loading { color: var(--ink2); font-size: 13px; }
 .startup-card {
   width: min(100%, 520px); padding: 28px 28px 22px; border-radius: var(--r-lg);
@@ -43,6 +47,18 @@ ul { list-style: none; }
 .startup-card p { font-size: 13px; color: var(--ink2); line-height: 1.6; }
 .startup-card p.startup-path { margin-top: 8px; font: 12px/1.5 var(--mono); color: var(--ink2); word-break: break-all; }
 .startup-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+/* 拒开旧库：迁移步骤 + 命令块。命令路径可能很长——pre-wrap + break-all 保证
+ * 窄窗口内换行，不横向溢出；可选中（默认即 user-select:text，显式写出防回归）。 */
+.startup-steps { margin: 12px 0 0; padding-left: 22px; font-size: 13px; color: var(--ink2); line-height: 1.7; }
+.startup-steps li + li { margin-top: 4px; }
+/* wrap：窗口太窄时复制按钮掉到命令块下面，不会把代码块挤到看不见 */
+.startup-cmdrow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 6px; }
+.startup-cmd {
+  flex: 1; min-width: 0; display: block; padding: 8px 10px;
+  border-radius: var(--r-sm); border: 1px solid var(--fline); background: var(--field);
+  font: 12px/1.6 var(--mono); color: var(--ink2);
+  white-space: pre-wrap; word-break: break-all; user-select: text;
+}
 
 .startup-message { margin-top: var(--sp-3); color: var(--text-2); font-size: var(--fs-xs); }
 /* 远程登录页的样式在 v3.css 末尾「打磨」一节 */

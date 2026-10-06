@@ -193,11 +193,16 @@ export class AppTray {
             click: () => this.#deps.syncNow(),
           },
       { label: s?.lastSummary ? trim(s.lastSummary) : '尚未同步', enabled: false },
-      ...(s?.protocol ? [{ label: s.protocol.pausedCount ? `已暂停 ${s.protocol.pausedCount} 批`
-        : s.protocol.forceLegacy11 ? '旧协议 1.1'
-        : s.protocol.protocolState === 'ACTIVE' ? '同步协议 2.0'
-        : s.protocol.protocolState === 'INACTIVE' ? '等待对端升级' : '正在协商', enabled: false },
-        ...(s.protocol.rejections.length ? [{ label: `${s.protocol.rejections.length} 条没采用，请在设置查看原因`, enabled: false }] : [])] : []),
+      ...(s?.protocol ? [
+        /* 协商状态只在同步真的开着且配置齐全时才有意义——
+         * 没开/没配时会话根本不会协商，「等待对端升级」就成了谎话。
+         * 与设置页同一个开关字段（SyncStatus.syncConfigured），两处口径一致。 */
+        ...(s.syncConfigured ? [{ label: s.protocol.pausedCount ? `已暂停 ${s.protocol.pausedCount} 批`
+          : s.protocol.forceLegacy11 ? '旧协议 1.1'
+          : s.protocol.protocolState === 'ACTIVE' ? '同步协议 2.0'
+          : s.protocol.protocolState === 'INACTIVE' ? '等待对端升级' : '正在协商', enabled: false }] : []),
+        ...(s.protocol.rejections.length ? [{ label: `${s.protocol.rejections.length} 条没采用，请在设置查看原因`, enabled: false }] : []),
+      ] : []),
       ...(s?.gatedCount ? [{label:`${s.gatedCount} 条改动受门控，保留待恢复`,enabled:false}] : []),
       /* **写闸开着的时候必须在托盘上说出来。**
        * 并行期整整 N 天里，同步看起来在正常跑、摘要也是「成功」，

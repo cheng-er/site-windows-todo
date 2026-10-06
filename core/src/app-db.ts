@@ -10,10 +10,11 @@ import bundledInitSql from '../schema/001-init.sql'
 import {
   openAppDb as openAppDbWithSql,
   EXPECTED_SCHEMA_VERSION,
+  SchemaVersionError,
   type OpenAppDbResult,
 } from './open-app-db.ts'
 
-export { EXPECTED_SCHEMA_VERSION, type OpenAppDbResult }
+export { EXPECTED_SCHEMA_VERSION, SchemaVersionError, type OpenAppDbResult }
 
 /**
  * 打开应用库。第二参数只给测试注入建表语句——`node --test` 加载不了 `.sql`。

@@ -11,6 +11,7 @@
  */
 
 import { DatabaseSync, backup } from 'node:sqlite'
+import { pathToFileURL } from 'node:url'
 
 export type SqlValue = string | number | bigint | null | Uint8Array
 export type SqlParam = SqlValue | Record<string, SqlValue>
@@ -36,12 +37,25 @@ export interface Db {
 export interface OpenOptions {
   /** 只读打开。对拍、导出场景用。 */
   readonly?: boolean
-  /** 锁等待毫秒数。默认 5000。 */
+  /** **不可变只读**（URI `?mode=ro&immutable=1`），隐含 readonly。
+   *  SQLite 不读 WAL、不建 -shm/-wal、不申请任何锁——
+   *  普通只读打开 WAL 库也会建伴随文件并持 SHARED 锁，
+   *  而那两件事在迁移探针里都是雷（建文件要清、清文件丢数据、持锁挡别人 checkpoint）。
+   *  用于迁移探针；并发变化必须在后续持锁连接中复查。备份核验另走 ATTACH URI。
+   *  不支持 UNC 路径（含 localhost），本地长路径前缀 \\?\ 保留。 */
+  immutable?: boolean
+  /** 锁等待毫秒数。默认 5000。immutable 连接根本不上锁，这项没意义。 */
   busyTimeoutMs?: number
 }
 
 export function openDb(path: string, opts: OpenOptions = {}): Db {
-  const raw = new DatabaseSync(path, { open: true, readOnly: opts.readonly ?? false })
+  // localhost 会被 file URL 规范化为本地路径，必须在 URI 转换前拒绝 UNC。
+  const normalized = path.replaceAll('\\', '/')
+  if (opts.immutable && normalized.startsWith('//') && !/^\/\/\?\/[a-z]:\//i.test(normalized))
+    throw new Error(`immutable 不支持 UNC 路径：${path}；请使用本地磁盘路径`)
+  const readOnly = (opts.readonly ?? false) || (opts.immutable ?? false)
+  const target = opts.immutable ? `${pathToFileURL(path).href}?mode=ro&immutable=1` : path
+  const raw = new DatabaseSync(target, { open: true, readOnly })
 
   /* ── 每次开连接都要重设的 PRAGMA ──────────────────────────────
    * foreign_keys 是**连接级**的，不写进文件。schema 里那句
@@ -49,7 +63,7 @@ export function openDb(path: string, opts: OpenOptions = {}): Db {
    * 忘了这一条，外键约束会在生产里悄无声息地不起作用。
    * journal_mode 相反，是写进文件的；这里重设一次只是保险。 */
   raw.exec(`PRAGMA busy_timeout = ${Math.max(0, opts.busyTimeoutMs ?? 5000)}`)
-  if (!opts.readonly) {
+  if (!readOnly) {
     raw.exec('PRAGMA journal_mode = WAL')
     raw.exec('PRAGMA synchronous = NORMAL')
   }

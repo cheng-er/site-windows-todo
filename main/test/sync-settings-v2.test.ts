@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest'
-import { assertProtocolSwitchAllowed, DEFAULT_SETTINGS } from '../src/sync-settings.ts'
+import { assertProtocolSwitchAllowed, DEFAULT_SETTINGS, saveSettings } from '../src/sync-settings.ts'
 import { RpcError } from '@core/errors.ts'
 import { METHODS } from '@core/rpc.ts'
 import { makeHarness } from '../../core/test/helpers.ts'
@@ -8,7 +8,13 @@ import { SyncScheduler } from '../src/sync-scheduler.ts'
 import { configureForceLegacy } from '@core/sync/v2-storage.ts'
 import { tmpdir } from 'node:os'
 
-vi.mock('electron',()=>({safeStorage:{}}))
+/* safeStorage 假实现：可逆「加解密」，让 saveSettings 真的把密码写进 meta——
+ * syncConfigured 需要读回完整配置才算 true。 */
+vi.mock('electron',()=>({safeStorage:{
+  isEncryptionAvailable:()=>true,
+  encryptString:(s:string)=>Buffer.from(`enc:${s}`,'utf8'),
+  decryptString:(b:Uint8Array)=>Buffer.from(b).toString('utf8').slice(4),
+}}))
 
 test('L2 在途协议切换返回稳定 RPC 错误和可读原因，不吞成内部错误',()=>{
   const h=makeHarness()
@@ -37,6 +43,17 @@ test('确认拒收后立刻广播同步状态，未处理条数归零且证据�
     expect(st.protocol.rejections).toEqual([])
     expect(h.db.get<{handled:number}>('SELECT handled FROM sync_v2_rejections WHERE identity=?', 'r1')?.handled).toBe(1)
     expect(h.db.get<{n:number}>('SELECT COUNT(*) AS n FROM sync_v2_rejections')?.n).toBe(1)
+  } finally {scheduler.stop();h.db.close()}
+})
+/* r1-S1：syncConfigured 由 scheduler 在 getter 里现场推导——
+ * 变异「恒为 true」会让没配置的库也显示协商状态，必须在这里变红。 */
+test('syncConfigured：没配置为 false，配置齐全为 true',()=>{
+  const h=makeHarness()
+  const scheduler=new SyncScheduler({db:h.db,windows:()=>[],onChanged:vi.fn(),archiveDir:tmpdir(),today:()=> '2026-10-01',deliveryId:()=> 'unused'})
+  try {
+    expect(scheduler.status.syncConfigured).toBe(false)
+    saveSettings(h.db,{...DEFAULT_SETTINGS,enabled:true,baseUrl:'https://nas.example',user:'u',password:'p'})
+    expect(scheduler.status.syncConfigured).toBe(true)
   } finally {scheduler.stop();h.db.close()}
 })
 test('L3 同步关闭时切换协议也立即广播真实强制状态，不等待下一次同步',()=>{
