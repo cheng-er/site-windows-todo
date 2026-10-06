@@ -6,14 +6,25 @@
  *   · 分格与格内排序和「我的一天」是**同一个函数**（lib/item 的
  *     quadrant / myDaySort），两边不可能漂成两套口径。
  *
- * 体检只有规则（逾期没排进今天、重要不紧急快到期还没排日子、
- * 重要且紧急超 5 件），没有 AI——这是任务单的明确排除项。
+ * 体检分两块（P2 线 D1，返工 r1）：**规则查出来的**（琥珀点，本文件算）
+ * 与 **AI 建议**（紫点，`assist.quadCheckup` + `lib/assist.ts` 缓存）。
+ * 两个分节标题只在 `assist.available` 确认 AI 配好之后出现（D-2）；
+ * 没配好/还没问回来时，体检盒和基线逐字一致。
+ * AI 建议点了才写——信封、toast、撤销全走 `aiWrite`，
+ * 对不上现状的建议在渲染前就丢掉（`liveSug`）。
+ * 事项集合变了**不自动重发**（D-4），出「重新排」等用户点。
  * 「不用」/「今天不再显示」记内存，按天过期，不落盘。 */
 
-import { memo, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
+import type { AppClient } from '@core/client.ts'
+import type { AssistSug } from '@core/domain/assist-prefs.ts'
 import type { Item, Priority } from '../types'
 import { dueText, today } from '../lib/date'
-import { DOMAIN_LABEL, doneWord, isInMyDay, myDaySort, quadrant, type DomainSel } from '../lib/item'
+import { DOMAIN_LABEL, doneWord, isInMyDay, md, myDaySort, quadrant, type DomainSel } from '../lib/item'
+import { humanizeProbeError } from '../lib/ai-fail'
+import {
+  aiWrite, assistPending, liveSug, quadAssistState, requestQuadCheckup, useAiAvail, useAssistVersion, type ToastFn,
+} from '../lib/assist'
 import {
   checkupDismissed, checkupHiddenToday, dismissCheckup, hideCheckupToday,
   quadCheckup, QUAD_WARN_LIMIT, type CheckupItem,
@@ -48,10 +59,12 @@ const menuAt = (e: React.MouseEvent | React.KeyboardEvent): MenuAt => {
 }
 
 const QuadRow = memo(function QuadRow({
-  item: it, day: t, viewDay, domain, selected, pending, marked,
+  item: it, day: t, viewDay, domain, selected, pending, marked, aiMarked,
   onSelect, onNavigate, onToggle, onMenu, onPriority, onPlan, onDrag,
 }: {
-  item: Item; day: string; viewDay: string; domain: DomainSel; selected: boolean; pending: boolean; marked: boolean
+  item: Item; day: string; viewDay: string; domain: DomainSel; selected: boolean; pending: boolean
+  /** 规则体检点到：行首琥珀点。AI 建议点到：标题前紫点。 */
+  marked: boolean; aiMarked: boolean
   onSelect: (id: string) => void; onNavigate: (id: string) => void; onToggle: (id: string) => void
   onMenu: (id: string, at: MenuAt) => void; onPriority: (id: string, priority: Priority) => void
   onPlan: (id: string, date: string | null) => void; onDrag: (id: string | null) => void
@@ -95,6 +108,7 @@ const QuadRow = memo(function QuadRow({
         {it.type === 'SITE_ISSUE' && (
           <span className="ty p" title="问题" role="img" aria-label="问题"><Icon name="warn" size="s" /></span>
         )}
+        {aiMarked && <i className="mk2 ai" aria-hidden="true" title="AI 建议提到了这条" />}
         <div className="row-title" title={it.text}>{it.text}</div>
         <RowMeta className="row-meta qmeta" rowContent={JSON.stringify([
           it.text, it.type, it.status, it.domain, it.dueAt, it.remindAt, it.myDayDate, marked,
@@ -126,7 +140,7 @@ const QuadRow = memo(function QuadRow({
 })
 
 export function QuadView({
-  items, domain, selectedId, pendingIds, viewDay = today(),
+  items, domain, selectedId, pendingIds, viewDay = today(), client,
   onSelect, onNavigate, onToggle, onMenu, onPriority, onPlan, onDates, toast,
 }: {
   /** 当前归属下、没做完的待办与问题（App 已经过滤好） */
@@ -135,6 +149,8 @@ export function QuadView({
   viewDay?: string
   selectedId: string | null
   pendingIds: Set<string>
+  /** null = 没有本机壳（远程页/假后端）：AI 体检不出现、也不发请求 */
+  client: AppClient | null
   onSelect: (id: string) => void
   /** 键盘路径的幂等选中 */
   onNavigate: (id: string) => void
@@ -145,14 +161,15 @@ export function QuadView({
   /** 哪天做入口直接改计划；截止仍由单独的延期动作处理。 */
   onPlan: (id: string, date: string | null) => void
   onDates?: (item: Item, draft: DateDraft, original: DateEditContext) => Promise<boolean>
-  toast: (text: string) => void
+  toast: ToastFn
 }) {
   const t = today()
   const [dragId, setDragId] = useState<string | null>(null)
   const [chkOpen, setChkOpen] = useState(false)
   const [planPick, setPlanPick] = useState<{ id: string; at: DOMRect } | null>(null)
-  /* 「不用」/「今天不再显示」记的是模块内存——本地 bump 一下让它重渲 */
-  const [, setChkVer] = useState(0)
+  /* 「不用」/「今天不再显示」记的是模块内存——本地 bump 一下让它重渲。
+   * chkVer 也进 aiSugs 的 memo 依赖：缓存对象引用稳定，忽略键的变化只有 bump 能带进重算 */
+  const [chkVer, setChkVer] = useState(0)
 
   const cells = useMemo(() => ([1, 2, 3, 4] as QN[]).map(q => [
     q, myDaySort(items.filter(it => quadrant(it, t) === q), t),
@@ -166,6 +183,52 @@ export function QuadView({
   /* 琥珀点只在体检展开时挂到行上——收起来的时候格子里不该有来历不明的记号 */
   const marked = new Set(chkOpen ? findings.map(f => f.itemId).filter((x): x is string => !!x) : [])
   const planPickItem = planPick ? items.find(i => i.id === planPick.id) ?? null : null
+
+  /* ── AI 体检（P2 线 D1，返工 r1）
+   * 先问 `assist.available`：没回包/没配好 → `aiOn` false，AI 区一个像素都不画（D-2）。
+   * 点开体检盒才发；同一天同一归属只发一次，集合变了出「重新排」（D-4）。
+   * 渲染前的现状校验在 `liveSug`——缓存落盘之后事项可能已变。 */
+  const avail = useAiAvail(client)
+  useAssistVersion()
+  const aiOn = avail?.fast === true
+  const quadIds = useMemo(() => items.map(it => it.id).sort(), [items])
+  const quadIdsKey = quadIds.join(' ')
+  const aiState = aiOn && client ? quadAssistState(t, domain, quadIds) : { kind: 'off' } as const
+  const aiPending = assistPending('quad', t, domain)
+  useEffect(() => {
+    if (!chkOpen || !client || !aiOn) return
+    if (quadAssistState(t, domain, quadIds).kind !== 'none') return
+    void requestQuadCheckup(client, t, domain, quadIds)
+    /* quadIdsKey 涵盖 quadIds 内容；数组本体引用不稳定不进依赖 */
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chkOpen, client, aiOn, t, domain, quadIdsKey, aiState.kind])
+
+  const aiCache = aiState.kind === 'ready' ? aiState.cache : null
+  const aiSugs = useMemo(() => {
+    if (!aiCache) return []
+    const byId = new Map(items.map(it => [it.id, it] as const))
+    return aiCache.suggestions.filter(s =>
+      !checkupDismissed(`ai:${s.kind}:${s.id}`, t) && liveSug(s, byId.get(s.id), t))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- chkVer 是有意的失效信号：忽略键存模块内存，不进 deps
+  }, [aiCache, items, t, chkVer])
+  /* 紫点同理：只在 AI 确认可用 + 盒子开着时挂（D-2） */
+  const aiMarked = new Set(chkOpen && aiOn ? aiSugs.map(s => s.id) : [])
+  const aiAttr = aiState.kind === 'ready' ? aiState.cache : null
+
+  const runAi = (sug: AssistSug) => {
+    if (!client || !aiAttr) return
+    const it = items.find(i => i.id === sug.id)
+    if (!it) return
+    const title = it.text
+    const attr = { provider: aiAttr.provider, model: aiAttr.model }
+    if (sug.kind === 'up')
+      void aiWrite(client, attr, 'items.patch', { id: sug.id, priority: 'high' }, '标为重要', title, toast)
+    else if (sug.kind === 'down')
+      void aiWrite(client, attr, 'items.patch', { id: sug.id, priority: 'normal' }, '改成不重要', title, toast)
+    else if (sug.date)
+      void aiWrite(client, attr, 'items.setPlanDate', { id: sug.id, date: sug.date },
+        `安排到 ${md(sug.date)}`, title, toast)
+  }
 
   const drop = (q: QN) => (e: React.DragEvent) => {
     e.preventDefault()
@@ -199,7 +262,8 @@ export function QuadView({
         )}
         <div className="qc-list">
           {list.length ? list.map(it => <QuadRow key={it.id} item={it} day={t} viewDay={viewDay} domain={domain}
-            selected={selectedId === it.id} pending={pendingIds.has(it.id)} marked={marked.has(it.id)}
+            selected={selectedId === it.id} pending={pendingIds.has(it.id)}
+            marked={marked.has(it.id)} aiMarked={aiMarked.has(it.id)}
             onSelect={onSelect} onNavigate={onNavigate} onToggle={onToggle} onMenu={onMenu}
             onPriority={onPriority} onPlan={onPlan} onDrag={setDragId} />) : <div className="qc-empty">没有</div>}
         </div>
@@ -227,16 +291,48 @@ export function QuadView({
     </div>
   )
 
+  /* AI 建议行：紫点、「{标题}」{理由}、一个动作按钮 + 「不用」。
+   * 写动作全走 runAi（信封 + toast + 撤销），不走 onPlan/onPriority——
+   * 那两个是人工路径，没带 __ai 信封，撤回系统认不出来。 */
+  const aiRow = (s: AssistSug) => {
+    const it = items.find(i => i.id === s.id)
+    const label = s.kind === 'up' ? '标为重要'
+      : s.kind === 'down' ? '改成不重要'
+      : `安排到 ${s.date ? md(s.date) : ''}`
+    return (
+      <div className="chk-row" key={`ai:${s.kind}:${s.id}`}>
+        <span className="dot ai" aria-hidden="true" />
+        <span className="t">「{it?.text ?? s.id}」{s.reason}</span>
+        <button type="button" className="b sm" onClick={() => runAi(s)}>{label}</button>
+        <button type="button" className="b sm ghost"
+          onClick={() => { dismissCheckup(`ai:${s.kind}:${s.id}`, t, toast); setChkVer(v => v + 1) }}>不用</button>
+      </div>
+    )
+  }
+
+  /* 「重新排」（D-4）/失败重试：force 绕过「已尝试」锁，用户点了才算。 */
+  const rerun = () => {
+    if (!client) return
+    void requestQuadCheckup(client, t, domain, quadIds, true)
+  }
+
+  /* 收起行的计数：AI 只在确认可用后参与（D-2）；规则 0 条时 AI 可用 → 「让 AI 看看」（D-3） */
+  const collapsedText = findings.length > 0
+    ? `体检：有 ${findings.length} 处可以调整${aiOn && aiSugs.length ? `；AI 有 ${aiSugs.length} 条建议` : ''}`
+    : aiOn && aiSugs.length > 0 ? `体检：AI 有 ${aiSugs.length} 条建议`
+    : aiOn ? '体检：没发现要调整的 · 让 AI 看看'
+    : null
+
   return (
     <article className="quad-view" tabIndex={-1}>
       {/* 标题由「我的一天」共用；说明句留在内容区一行（opt M3）。 */}
       <p className="lede">紧急看截止日（今明两天或已逾期），重要看优先级。格子之间只能上下拖——改的是重要不重要，不动日期。</p>
 
-      {!hidden && (findings.length === 0 ? (
+      {!hidden && (collapsedText === null ? (
         <p className="chk-line chk-zero">体检：没发现要调整的</p>
       ) : !chkOpen ? (
         <button type="button" className="chk-line" onClick={() => setChkOpen(true)}>
-          <span>体检：有 {findings.length} 处可以调整</span><span className="sp">看体检 ▾</span>
+          <span>{collapsedText}</span><span className="sp">看体检 ▾</span>
         </button>
       ) : (
         <div className="chk-box">
@@ -247,7 +343,40 @@ export function QuadView({
               <button type="button" className="fb" onClick={() => setChkOpen(false)}>收起 ▴</button>
             </span>
           </div>
-          {findings.map(chkRow)}
+          {aiOn ? (
+            <>
+              <div className="chk-sec">
+                <h4 className="chk-h">规则查出来的 · {findings.length}</h4>
+                {findings.length === 0
+                  ? <p className="chk-off">规则没发现要调整的</p>
+                  : findings.map(chkRow)}
+              </div>
+              <div className="chk-sec ai">
+                <h4 className="chk-h"><Icon name="spark" size="xs" />AI 建议{aiSugs.length > 0 ? ` · ${aiSugs.length}` : ''}</h4>
+                {aiState.kind === 'failed' ? (
+                  <p className="chk-off">AI 没用上：{humanizeProbeError(aiState.error).text}
+                    {'　'}<button type="button" className="lk" onClick={rerun}>重新排</button></p>
+                ) : aiState.kind === 'ready' ? (
+                  <>
+                    {/* 集合变了不自动重发（D-4）：挂一条「重新排」，点了才再发 */}
+                    {aiState.stale && (
+                      <p className="chk-off">这一组事项变了。
+                        <button type="button" className="lk" onClick={rerun}>重新排</button></p>
+                    )}
+                    {aiSugs.length === 0
+                      ? <p className="chk-off">AI 没发现要调整的</p>
+                      : aiSugs.map(aiRow)}
+                    <p className="chk-by">{aiState.cache.provider} · {aiState.cache.model}</p>
+                  </>
+                ) : aiPending ? (
+                  <p className="chk-off">AI 正在看这一页…</p>
+                ) : null}
+              </div>
+            </>
+          ) : (
+            /* AI 没配好/还没回包：体检盒和基线逐字一致——规则行直接列，没有分节标题（D-2） */
+            findings.map(chkRow)
+          )}
         </div>
       ))}
 

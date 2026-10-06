@@ -27,6 +27,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parseCheckupPrefs, type CheckupPrefs } from '@core/domain/checkup-prefs.ts'
+import { parseAssistPrefs, type AssistPrefs } from '@core/domain/assist-prefs.ts'
 import { RpcError } from '@core/errors.ts'
 
 export const UI_STATE_VERSION = 1
@@ -57,6 +58,8 @@ export interface UiPrefs {
   indexCollapsed?: boolean
   /** 当天体检的忽略和隐藏状态；只在本机持久化。 */
   checkup?: CheckupPrefs
+  /** 页边 AI 助手的当日缓存（结果、采纳顺序、忽略）；只在本机持久化，按天失效。 */
+  assist?: AssistPrefs
   /** 当前看着哪一边：工程 / 日常 / 全部。没存过 = 工程。 */
   domain?: UiDomain
 }
@@ -128,6 +131,11 @@ export function parsePrefsPatch(raw: unknown): UiPrefs {
     if (!checkup) throw new RpcError('BAD_PARAMS', 'checkup 必须含有效业务日、忽略列表和隐藏状态')
     out.checkup = checkup
   }
+  if ('assist' in src) {
+    const assist = parseAssistPrefs(src['assist'])
+    if (!assist) throw new RpcError('BAD_PARAMS', 'assist 偏好形状不对')
+    out.assist = assist
+  }
   if ('domain' in src) {
     if (typeof src['domain'] !== 'string' || !DOMAINS.has(src['domain'])) {
       throw new RpcError('BAD_PARAMS', 'domain 只认 work / daily / all')
@@ -174,6 +182,8 @@ export function sanitizeState(raw: unknown): UiState {
     if (typeof prefs['indexCollapsed'] === 'boolean') st.prefs.indexCollapsed = prefs['indexCollapsed']
     const checkup = parseCheckupPrefs(prefs['checkup'])
     if (checkup) st.prefs.checkup = checkup
+    const assist = parseAssistPrefs(prefs['assist'])
+    if (assist) st.prefs.assist = assist
     if (typeof prefs['domain'] === 'string' && DOMAINS.has(prefs['domain'])) st.prefs.domain = prefs['domain'] as UiDomain
   }
   return st

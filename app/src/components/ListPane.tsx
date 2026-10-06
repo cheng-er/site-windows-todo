@@ -43,6 +43,12 @@ export interface MydayProps {
   doneList: Item[]
   /** 这一天的记录（按创建时间排） */
   logs: Item[]
+  /** AI 旁注的折叠形态（P2 线 D1）：窗口放不下右栏时由 App 传进来，
+   *  渲染在页头导语下面；右栏放得下 / 没配 AI 时为 null。 */
+  aiNote?: React.ReactNode
+  /** 「取消 1 2 3 标记」入口（返工 r1 / M-4）：有号码时才传；点了清掉采纳顺序。 */
+  aiOrderCount?: number
+  onClearAiOrder?: () => void
 }
 
 /** 流水账 / 记录页共用：按业务日倒序，同一天一组。 */
@@ -144,7 +150,7 @@ export function ListPane({
   onSelect, onNavigate, onToggle, onCreate, onFilter, onSaveFilter,
   onToggleSelecting, onSetSelecting, onCheck, onCheckAll, onOpenPhoto, onMenu,
   onBatchStatus, onBatchPriority, onBatchMyDay, onBatchDelete, onBatchSaveTemplate,
-  quickAddNonce, myday, hideIssue = false, unansweredIds,
+  quickAddNonce, myday, hideIssue = false, unansweredIds, aiOrder,
 }: {
   /** 不传就按 query / view 推：有搜索词是找回结果，我的一天是我的一天，其余是全部事项 */
   variant?: ListVariant
@@ -169,6 +175,8 @@ export function ListPane({
   flashId?: string | null
   /** 「提醒没回应」标记集（批次 6）。App 拉一次透下来，行上挂琥珀小标。 */
   unansweredIds?: Set<string>
+  /** AI 旁注采纳的顺序号（P2 线 D1）：id → 1/2/3，行上画紫色小号码 */
+  aiOrder?: ReadonlyMap<string, number>
   onSelect: (id: string) => void
   /** 键盘路径的幂等选中：方向键/Enter/Space 不会把已选行反手关掉 */
   onNavigate: (id: string) => void
@@ -402,6 +410,7 @@ export function ListPane({
       focusable={focusableId === it.id}
       flashed={flashId === it.id}
       unanswered={unansweredIds?.has(it.id) ?? false}
+      aiOrder={aiOrder?.get(it.id)}
       onSelect={handleRowSelect}
       onNavigate={onNavigate}
       onToggle={onToggle}
@@ -540,7 +549,12 @@ export function ListPane({
       {/* 内容区只剩日期问候（宋体 26）和导语——眉题挪进标题栏带，.eye 不再渲染 */}
       <header className="page-head">
         <h1 className="greet">{dayTitle(myday.day)}</h1>
-        {myday.lede && <p className="lede">{myday.lede}</p>}
+        {myday.lede && <p className="lede">{myday.lede}
+          {!!myday.aiOrderCount && myday.onClearAiOrder && (
+            <button type="button" className="lk sm" onClick={myday.onClearAiOrder}>取消 1 2 3 标记</button>
+          )}
+        </p>}
+        {myday.aiNote}
       </header>
       {/* 非到期旧安排与今天新记共用细线框；到期条目直接在要做。 */}
       {myday.carried.length > 0 && (

@@ -95,7 +95,7 @@ function makeV2Db(path: string): void {
 }
 
 const SIDE_CAR_REFUSAL = /伴随文件/
-const ADVICE = /请启动工程记录，再从托盘正常退出一次/
+const ADVICE = /本版闪记会拒开旧库。迁到 v2 之后继续运行 npm run db:migrate:v3/
 const VERIFIED = /已核对：原库文件没有改动/
 
 describe('D1 · 残留的已提交 WAL：打开前就拒绝，文件一个字节都不动', () => {
@@ -157,7 +157,7 @@ describe('D1 · 残留的已提交 WAL：打开前就拒绝，文件一个字节
     })
   }
 
-  test('按提示「启动工程记录再正常退出一次」之后（程序打开库再关闭），WAL 被并回，可以迁移且那笔修改还在', async () => {
+  test('打开再关闭把 WAL 并回之后可以迁移，成功提示继续跑 v3', async () => {
     const dir = scratch()
     try {
       const path = join(dir, 'data.db')
@@ -173,6 +173,8 @@ describe('D1 · 残留的已提交 WAL：打开前就拒绝，文件一个字节
       assert.match(dry.out, VERIFIED)
       const real = runCli([path])
       assert.equal(real.status, EXIT.OK, real.out)
+      assert.match(real.out, /npm run db:migrate:v3/)
+      assert.doesNotMatch(real.out, /启动工程记录/)
       const db = openDb(path, { readonly: true })
       try {
         assert.equal(db.get<{ n: string }>('SELECT note AS n FROM items WHERE id = ?', V1_IDS.note)?.n, 'WAL 里已提交的修改')

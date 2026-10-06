@@ -701,7 +701,8 @@ function sidecarRefusal(ctx: Ctx, dbPath: string, snap: SourceSnapshot): void {
   ctx.log('为了不改动原库，这种状态下不打开它（哪怕只是打开再关闭，SQLite 也可能把这些文件并回原库）。')
   ctx.log('  · 可能是工程记录还开着：请完全退出（包括托盘图标）后再运行本命令。')
   ctx.log('  · 如果确认已经退出、仍然看到这个提示，说明上次没有正常退出：' +
-    '请启动工程记录，再从托盘正常退出一次，让它自己把数据合并好，然后重新运行本命令。')
+    '请用仍能打开这份旧库的版本启动一次，再从托盘正常退出，让它自己把数据合并好，然后重新运行本命令。' +
+    '本版闪记会拒开旧库。迁到 v2 之后继续运行 npm run db:migrate:v3。')
   ctx.log('拒绝迁移。')
 }
 
@@ -807,7 +808,7 @@ async function run(dbPath: string, dryRun: boolean, ctx: Ctx, before: SourceSnap
       const r = await migrateLocked(dbPath, id.conn, id.counts, ctx, ref, null)
       if (r.outcome === 'migrated') {
         ctx.log('✓ 迁移完成。')
-        ctx.log('下一步：启动工程记录，确认能正常打开、条目都在。')
+        ctx.log('下一步：继续运行 npm run db:migrate:v3，把库升到本版后再打开闪记。当前程序拒开 schema 2。')
         ctx.log('开发库（%APPDATA%\\工程记录-dev\\data.db）是另一个文件，需要单独迁移。')
       }
       return { ...base, ...r }

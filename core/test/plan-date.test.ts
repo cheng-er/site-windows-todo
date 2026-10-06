@@ -6,7 +6,8 @@
  *     提醒在别的日子的不动；清空哪天做时提醒一起取消
  *   · 安排日、提醒跟随、时间线落笔在同一个事务里——一处失败全不留
  *   · 归属 work/daily 可以切；问题一律归工程（库约束同）
- *   · 这两个方法都是 local-only：远端不许碰，同步不带它们走
+ *   · 这两个 RPC 仍是 local-only：远端不许直接调用。
+ *     安排日和归属在同步 v2 里各有独立版本和出箱事件。
  */
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'

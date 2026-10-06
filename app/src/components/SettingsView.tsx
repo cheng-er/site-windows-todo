@@ -1,5 +1,6 @@
 import { showDangerSettings } from '../lib/dev-flags'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Row, Toggle } from './settings-ui'
 import logoUrl from '../assets/eclipse-ring-32.svg'
 
 /* 设置页。
@@ -19,27 +20,6 @@ import logoUrl from '../assets/eclipse-ring-32.svg'
  *     它们对使用者没有任何操作价值，只是当初做完想给自己看一眼
  */
 
-function Row({
-  label, hint, children, danger, labelRef,
-}: {
-  label: string
-  hint?: string
-  children?: React.ReactNode
-  danger?: boolean
-  /** 传了就能被程序移入焦点（tabIndex=-1），平时不进 Tab 序。 */
-  labelRef?: React.Ref<HTMLDivElement>
-}) {
-  return (
-    <div className={`set-row${danger ? ' danger' : ''}`}>
-      <div className="set-text">
-        <div className="set-label" ref={labelRef} tabIndex={labelRef ? -1 : undefined}>{label}</div>
-        {hint && <div className="set-hint">{hint}</div>}
-      </div>
-      <div className="set-control">{children}</div>
-    </div>
-  )
-}
-
 /**
  * 可折叠的一段。
  *
@@ -57,18 +37,6 @@ function Fold({ summary, children, open = false }: {
       <summary className="set-fold-summary">{summary}</summary>
       {children}
     </details>
-  )
-}
-
-function Toggle({ on, onChange, label, disabled = false }: {
-  on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean
-}) {
-  return (
-    <button className={`toggle${on ? ' on' : ''}`} role="switch" aria-checked={on}
-      aria-label={label} disabled={disabled} aria-disabled={disabled}
-      onClick={() => { if (!disabled) onChange(!on) }}>
-      <span className="knob" />
-    </button>
   )
 }
 
@@ -96,6 +64,7 @@ import { formatBacklog, syncRejectionReason, syncEvidence, type SyncAcknowledgeI
 import type { AppClient } from '@core/client.ts'
 import { captureShortcutProblem } from '@core/types.ts'
 import { comboFromKey } from '../capture/logic'
+import { AiSection } from './AiSettings'
 
 /** 构建期由 vite 注入（见 vite.config.ts 的 define）。 */
 declare const __APP_VERSION__: string
@@ -146,7 +115,7 @@ export function SettingsView({
   templates, onTemplateApply, onTemplateDelete, remote, onRemoteConfigure,
   backup, onBackup, onOpenBackupDirectory, onAbandonPendingDelivery,
   reminder, onReminderConfigure,
-  captureClient,
+  captureClient, aiClient,
 }: {
   theme: ThemePref
   onTheme: (t: ThemePref) => void
@@ -170,6 +139,8 @@ export function SettingsView({
   onReminderConfigure?: (patch: Record<string, unknown>) => void
   /** 随手记设置（批次 7）走的本机通道。null/不传 = 远程页，整节只读说明。 */
   captureClient?: AppClient | null
+  /** AI 设置（P2 线 A）走的本机通道。null/不传 = 远程页，整节只读说明。 */
+  aiClient?: AppClient | null
 }) {
   const syncOn = sync?.enabled ?? false
   /* 默认按「闸是关着的」渲染：设置还没拉回来的那一帧，
@@ -692,6 +663,7 @@ export function SettingsView({
         </section>}
 
         <CaptureSection client={captureClient ?? null} />
+        <AiSection client={aiClient ?? null} />
     </>
   )
   return groups

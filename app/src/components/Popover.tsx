@@ -9,7 +9,7 @@ import { useModalFocus } from '../lib/modal-focus'
  *   · 贴着锚点下方，撞到视口下边就翻到上方
  *   · 打开时把焦点收进来，关闭后还给锚点（键盘可达） */
 export function Popover({
-  anchor, onClose, children, width = 264, onOutside, className = '',
+  anchor, onClose, children, width = 264, onOutside, className = '', alignEnd = false,
 }: {
   anchor: DOMRect
   onClose: () => void
@@ -18,6 +18,8 @@ export function Popover({
   /** false：外点交由内容处理（日期面板在 pointerdown 保存，失败保持打开）。 */
   onOutside?: (() => void) | false
   className?: string
+  /** 弹层右缘对齐锚点右缘（行右侧的紧凑选择器用，免得伸出对话框） */
+  alignEnd?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const opener = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null)
@@ -43,10 +45,10 @@ export function Popover({
     else if (roomBelow >= 240 || roomBelow >= roomAbove) next = { top: below, maxHeight: Math.max(120, roomBelow) }
     else if (h <= roomAbove) next = { top: anchor.top - gap - h }
     else next = { top: edge, maxHeight: roomAbove }
-    const left = Math.min(Math.max(8, className === 'dp-pop' ? anchor.right - width : anchor.left), window.innerWidth - width - 8)
+    const left = Math.min(Math.max(8, className === 'dp-pop' || alignEnd ? anchor.right - width : anchor.left), window.innerWidth - width - 8)
     setPos({ ...next, left })
     if (!el.contains(document.activeElement)) el.focus()
-  }, [anchor, width, className])
+  }, [anchor, width, className, alignEnd])
 
   // 首次量高时弹层仍隐藏；等定位显示后，月历才能真正接到焦点。
   useLayoutEffect(() => {

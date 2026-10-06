@@ -9,6 +9,7 @@
  */
 
 import type { Db } from '../db.ts'
+import { isDeepStrictEqual } from 'node:util'
 import type {
   Item, TimelineEntry, CanonicalStatus, BatchOp, ItemDomain, Priority,
   SearchParams, SearchResult, CaptureDraftInput,
@@ -21,7 +22,7 @@ import {
   patchItem, newItem, deleteItem, delay, type DelayArgs, type ItemPatch,
 } from '../domain/item.ts'
 import { rowToItem, FIELD_TO_COLUMN, toSqlValue, toLogValue, type ItemRow } from './mapper.ts'
-import { isDateKey } from '../domain/date.ts'
+import { isDateKey, normalizeReminderInstant } from '../domain/date.ts'
 
 /** 时钟与 id 生成器由外部注入。
  *  **domain 和 service 自己都不产生时间戳和 id**——那是单写者的铸造权，
@@ -51,6 +52,147 @@ export interface WriteResult {
   item: Item
   /** 单调递增，广播时带上；订阅方发现跳号就全量重拉 */
   revision: number
+}
+
+/** 用户确认的 AI 操作来源；只由 RPC 剥离信封后显式传入，不用全局可变上下文。 */
+export interface AiOrigin {
+  opId: string
+  provider: string
+  model: string
+}
+
+interface AuditContext {
+  source: 'ui' | 'ai'
+  batchId: string
+  result?: string
+}
+
+interface AiEdit {
+  id: number
+  item_id: string
+  field: string | null
+  op: string
+  old_value: string | null
+  new_value: string | null
+  result: string | null
+}
+
+type AiUnavailableReason = 'invalid_audit' | 'unsupported_field' | 'missing_create_snapshot'
+type CreationValues = Record<string, string | number | null>
+
+interface AiAuditData {
+  provider: string
+  model: string
+  initial?: CreationValues
+  timelineId?: number
+}
+
+/** 只隔离有明确原因的审计问题；数据库或其他运行故障仍然抛出。 */
+class AiAuditError extends DomainError {
+  readonly reason: AiUnavailableReason
+  constructor(reason: AiUnavailableReason) {
+    super('INTERNAL', `AI 撤回记录不可用：${reason}`)
+    this.reason = reason
+  }
+}
+
+export interface AiUndoResult {
+  /** 恢复的业务字段行数 + 删除的事项数；新建事项的初始化字段不重复计算。 */
+  undone: number
+  skipped: { itemId: string; field: string | null; reason: 'item_missing' | 'changed_after_create' | 'value_changed' }[]
+  alreadyUndone?: true
+}
+
+export interface AiOperation {
+  opId: string
+  atMs: number
+  provider: string | null
+  model: string | null
+  changedItems: number
+  status: 'available' | 'partial' | 'blocked' | 'undone'
+  canUndo: boolean
+  reason?: AiUnavailableReason
+}
+
+const aiUndoKey = (opId: string): string => `ai.undo:${opId}`
+// 版本戳由正常领域写入重新铸造，不能退回旧戳，否则同步的 LWW 会失效。
+// 归属和安排日的独立版本同样不能退回。作者、主张和暂停标记跟着内容重铸，不是可撤内容。
+const GENERATED_STAMPS = new Set([
+  'updatedAtMs', 'statusUpdatedAtMs', 'dueUpdatedAtMs', 'remindUpdatedAtMs',
+  'domainUpdatedAtMs', 'myDayUpdatedAtMs',
+])
+const GENERATED_COMPANIONS = new Set([
+  'domainUpdatedBy', 'myDayUpdatedBy', 'domainAsserted', 'myDayAsserted', 'myDayOutboundPaused',
+])
+const isGenerated = (field: string): boolean => GENERATED_STAMPS.has(field) || GENERATED_COMPANIONS.has(field)
+const UNDO_FIELDS = new Set(['priority', 'myDayDate', 'remindAt'])
+const CREATION_SETUP_FIELDS = new Set(['domain', 'businessDate'])
+// 用户可见的内容、闭环、管理字段和升格关联。版本戳及同步投递/镜像不作为内容差异。
+const CREATION_VALUE_COLUMNS = [
+  'canonical_type', 'canonical_status', 'text', 'business_date', 'created_by', 'created_at_ms',
+  'due_at', 'remind_at', 'photos', 'category', 'result', 'closed_at_ms', 'closed_by',
+  'promoted_to', 'promoted_from', 'origin_ref', 'archived',
+  'severity', 'priority', 'tags', 'next_steps', 'note', 'my_day_date', 'repeat_rule', 'domain',
+] as const
+const JSON_VALUE_COLUMNS = new Set(['photos', 'tags', 'next_steps', 'repeat_rule'])
+
+function readAiAudit(raw: string | null): AiAuditData {
+  let value: unknown
+  try { value = JSON.parse(raw ?? '') } catch { throw new AiAuditError('invalid_audit') }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new AiAuditError('invalid_audit')
+  const data = value as AiAuditData
+  if (typeof data.provider !== 'string' || !data.provider || typeof data.model !== 'string' || !data.model) {
+    throw new AiAuditError('invalid_audit')
+  }
+  if (data.timelineId !== undefined && (!Number.isSafeInteger(data.timelineId) || data.timelineId < 1)) {
+    throw new AiAuditError('invalid_audit')
+  }
+  if (data.initial !== undefined) {
+    if (!data.initial || typeof data.initial !== 'object' || Array.isArray(data.initial)) throw new AiAuditError('invalid_audit')
+    for (const column of CREATION_VALUE_COLUMNS) {
+      const cell = data.initial[column]
+      if (!Object.hasOwn(data.initial, column) || (cell !== null && typeof cell !== 'string' && typeof cell !== 'number')) {
+        throw new AiAuditError('invalid_audit')
+      }
+      if (JSON_VALUE_COLUMNS.has(column) && cell !== null) {
+        try { JSON.parse(cell as string) } catch { throw new AiAuditError('invalid_audit') }
+      }
+    }
+  }
+  return data
+}
+
+function aiLogValue(row: AiEdit, value: string | null): string | number | undefined {
+  if (value === null && (row.field === 'priority' || row.field === 'domain' || row.field === 'businessDate')) {
+    throw new AiAuditError('invalid_audit')
+  }
+  if (value === null) return undefined
+  if (row.field && GENERATED_COMPANIONS.has(row.field)) {
+    if (row.field === 'domainUpdatedBy' || row.field === 'myDayUpdatedBy') {
+      if (value !== 'pc' && value !== 'sj') throw new AiAuditError('invalid_audit')
+      return value
+    }
+    if (value !== '0' && value !== '1') throw new AiAuditError('invalid_audit')
+    return Number(value)
+  }
+  if (GENERATED_STAMPS.has(row.field!)) {
+    const number = Number(value)
+    if (!Number.isSafeInteger(number) || number < 0) throw new AiAuditError('invalid_audit')
+    return number
+  }
+  if (row.field === 'priority' && value !== 'high' && value !== 'normal') throw new AiAuditError('invalid_audit')
+  if ((row.field === 'myDayDate' || row.field === 'businessDate') && !isDateKey(value)) throw new AiAuditError('invalid_audit')
+  if (row.field === 'domain' && value !== 'work' && value !== 'daily') throw new AiAuditError('invalid_audit')
+  if (row.field === 'remindAt') {
+    try { normalizeReminderInstant(value) } catch { throw new AiAuditError('invalid_audit') }
+  }
+  return value
+}
+
+function sameCreationValue(column: string, current: unknown, expected: unknown): boolean {
+  if (!JSON_VALUE_COLUMNS.has(column) || current === null || expected === null) return current === expected
+  if (typeof current !== 'string' || typeof expected !== 'string') return false
+  try { return isDeepStrictEqual(JSON.parse(current), JSON.parse(expected)) } catch { return false }
 }
 
 export class ItemService {
@@ -138,8 +280,9 @@ export class ItemService {
   }
 
   /** 安排日：设成任何一天，或 null = 不安排。提醒跟随的规则在 domain。 */
-  setPlanDate(id: string, date: string | null): WriteResult {
-    return this.#apply(id, (item, env) => setPlanDate(item, date, env))
+  setPlanDate(id: string, date: string | null, ai?: AiOrigin): WriteResult {
+    const audit = this.#aiAudit(ai)
+    return this.#apply(id, (item, env) => this.#planChange(item, date, env, audit), audit)
   }
 
   /** 归属：工程 / 日常。纯本地字段，问题强制工程。 */
@@ -147,8 +290,8 @@ export class ItemService {
     return this.#apply(id, (item, env) => setDomain(item, domain, env))
   }
 
-  patch(id: string, p: ItemPatch): WriteResult {
-    return this.#apply(id, (item, env) => patchItem(item, p, env))
+  patch(id: string, p: ItemPatch, ai?: AiOrigin): WriteResult {
+    return this.#apply(id, (item, env) => patchItem(item, p, env), this.#aiAudit(ai))
   }
 
   /** 延期（阶段 B）。四条事务落笔见 domain.delay 的注释。 */
@@ -207,8 +350,9 @@ export class ItemService {
    *   · 带批次 ID 的，提交过的记进 meta.capture_batches；同一批再来什么都不写，
    *     回 `alreadySaved: true`（顺手把残留的暂存清掉），界面当成功处理。
    */
-  createDrafts(drafts: CaptureDraftInput[], batchId?: string):
+  createDrafts(drafts: CaptureDraftInput[], batchId?: string, ai?: AiOrigin):
     { items: Item[]; revision: number; alreadySaved?: true } {
+    const audit = this.#aiAudit(ai)
     if (drafts.length === 0) throw new DomainError('BAD_FIELD', '一条都没勾选')
     const env: Env = { nowMs: this.#clock.nowMs(), today: this.#clock.today() }
 
@@ -232,11 +376,11 @@ export class ItemService {
           ...(d.dueAt ? { dueAt: d.dueAt } : {}),
           ...(d.planDate ? { myDayDate: d.planDate } : {}),
         }, env)
-        this.#insertNew(item, change, env)
-        if (d.domain !== item.domain) this.#applyIn(item.id, (it, e) => setDomain(it, d.domain, e), env)
-        if (d.remindAt) this.#applyIn(item.id, (it, e) => patchItem(it, { remindAt: d.remindAt }, e), env)
+        this.#insertNew(item, change, env, audit)
+        if (d.domain !== item.domain) this.#applyIn(item.id, (it, e) => setDomain(it, d.domain, e), env, audit)
+        if (d.remindAt) this.#applyIn(item.id, (it, e) => patchItem(it, { remindAt: d.remindAt }, e), env, audit)
         if (d.businessDate && d.businessDate !== item.businessDate) {
-          this.#applyIn(item.id, (it, e) => patchItem(it, { businessDate: d.businessDate }, e), env)
+          this.#applyIn(item.id, (it, e) => patchItem(it, { businessDate: d.businessDate }, e), env, audit)
         }
         return this.get(item.id)
       })
@@ -265,15 +409,16 @@ export class ItemService {
   }
 
   /** 新行落库：items / timeline / outbox / edit_log 四表。调用方负责包事务。 */
-  #insertNew(item: Item, change: ItemChange, env: Env): void {
+  #insertNew(item: Item, change: ItemChange, env: Env, audit?: AuditContext): void {
     this.#insertRow(item)
-    this.#writeTimeline(item.id, change, env)
+    const timelineId = this.#writeTimeline(item.id, change, env)
     this.#writeOutbox(item.id, change, env)
-    this.#db.run(
-      `INSERT INTO edit_log (at_ms, source, item_id, field, op, old_value, new_value, batch_id)
-       VALUES (?, 'ui', ?, NULL, 'create', NULL, ?, ?)`,
-      env.nowMs, item.id, item.text, this.#ids.batch(),
-    )
+    if (audit?.source === 'ai') {
+      const row = this.#db.get<CreationValues>('SELECT * FROM items WHERE id = ?', item.id)!
+      const initial = Object.fromEntries(CREATION_VALUE_COLUMNS.map(column => [column, row[column]]))
+      audit = { ...audit, result: JSON.stringify({ ...readAiAudit(audit.result!), initial, timelineId }) }
+    }
+    this.#logEdit(item.id, null, 'create', null, item.text, env, audit?.batchId ?? this.#ids.batch(), audit)
   }
 
   /**
@@ -289,27 +434,25 @@ export class ItemService {
   remove(id: string): { id: string; revision: number } {
     const env: Env = { nowMs: this.#clock.nowMs(), today: this.#clock.today() }
 
-    this.#db.tx(() => {
-      const item = this.get(id)
-      const change = deleteItem(item, env)
-
-      this.#writeOutbox(id, change, env)      // 必须在删行之前
-      this.#db.run(
-        `INSERT INTO mobile_tombstones (item_id, local_item_id, deleted_at_ms, origin, last_known_type)
-         VALUES (?, ?, ?, 'pc', ?)
-         ON CONFLICT(item_id) DO UPDATE SET deleted_at_ms = excluded.deleted_at_ms`,
-        id, id, env.nowMs, item.type,
-      )
-      this.#db.run(
-        `INSERT INTO edit_log (at_ms, source, item_id, field, op, old_value, new_value, batch_id)
-         VALUES (?, 'ui', ?, NULL, 'delete', ?, NULL, ?)`,
-        env.nowMs, id, item.text, this.#ids.batch(),
-      )
-      this.#db.run('DELETE FROM items WHERE id = ?', id)
-    })
+    this.#db.tx(() => this.#removeIn(id, env))
 
     this.#revision++
     return { id, revision: this.#revision }
+  }
+
+  /** 手动删除与 AI 撤回共用；revision 只在调用方的外层事务提交后递增。 */
+  #removeIn(id: string, env: Env, audit?: AuditContext): void {
+    const item = this.get(id)
+    const change = deleteItem(item, env)
+    this.#writeOutbox(id, change, env)      // 必须在删行之前
+    this.#db.run(
+      `INSERT INTO mobile_tombstones (item_id, local_item_id, deleted_at_ms, origin, last_known_type)
+       VALUES (?, ?, ?, 'pc', ?)
+       ON CONFLICT(item_id) DO UPDATE SET deleted_at_ms = excluded.deleted_at_ms`,
+      id, id, env.nowMs, item.type,
+    )
+    this.#logEdit(id, null, 'delete', item.text, null, env, audit?.batchId ?? this.#ids.batch(), audit)
+    this.#db.run('DELETE FROM items WHERE id = ?', id)
   }
 
   /**
@@ -328,8 +471,9 @@ export class ItemService {
    * 界面上那个按钮叫「加到今天」，若用 toggle，
    * **已经在「我的一天」里的那几条会被移出去**——正好和用户的意图相反。
    */
-  batch(ids: string[], op: BatchOp, arg?: { status?: CanonicalStatus; priority?: Priority }):
+  batch(ids: string[], op: BatchOp, arg?: { status?: CanonicalStatus; priority?: Priority }, ai?: AiOrigin):
     { done: string[]; failed: { id: string; code: string }[]; revision: number } {
+    const audit = this.#aiAudit(ai)
     const done: string[] = []
     const failed: { id: string; code: string }[] = []
 
@@ -340,9 +484,9 @@ export class ItemService {
             if (!arg?.status) throw new DomainError('BAD_FIELD', '缺目标状态')
             this.setStatus(id, arg.status); break
           case 'priority':
-            this.patch(id, { priority: arg?.priority ?? 'normal' }); break
+            this.#apply(id, (item, env) => patchItem(item, { priority: arg?.priority ?? 'normal' }, env), audit); break
           case 'myDay':
-            this.#setMyDay(id); break
+            this.#setMyDay(id, audit); break
           case 'delete':
             this.remove(id); break
         }
@@ -357,8 +501,16 @@ export class ItemService {
   /** 加进「我的一天」= 安排日设为今天（P1 批次 4）。走 setPlanDate，
    *  提醒平移、时间线、发件箱规则都和单条改日一致——幂等的 set，
    *  已经排在今天的照旧 NO_CHANGE。 */
-  #setMyDay(id: string): WriteResult {
-    return this.#apply(id, (item, env) => setPlanDate(item, env.today, env))
+  #setMyDay(id: string, audit?: AuditContext): WriteResult {
+    return this.#apply(id, (item, env) => this.#planChange(item, env.today, env, audit), audit)
+  }
+
+  /** AI 的安排日下限用同次领域计算的业务日；人工调用和撤回保持原规则。 */
+  #planChange(item: Item, date: string | null, env: Env, audit?: AuditContext): ItemChange {
+    if (audit?.source === 'ai' && date !== null && date < env.today) {
+      throw new DomainError('FORBIDDEN', 'AI 不能把安排日设到今天之前')
+    }
+    return setPlanDate(item, date, env)
   }
 
   /* `domain` **显式写入** `newItem` 给的值，不靠列默认值：
@@ -394,11 +546,11 @@ export class ItemService {
    * 每个方法各写各的事务，迟早会有一个漏掉 edit_log 或 outbox，
    * 而那种漏在本地测不出来——要等同步接上之后才发作。
    */
-  #apply(id: string, compute: (item: Item, env: Env) => ItemChange): WriteResult {
+  #apply(id: string, compute: (item: Item, env: Env) => ItemChange, audit?: AuditContext): WriteResult {
     const env: Env = { nowMs: this.#clock.nowMs(), today: this.#clock.today() }
 
     const item = this.#db.tx(() => {
-      this.#applyIn(id, compute, env)
+      this.#applyIn(id, compute, env, audit)
       return this.get(id)                  // 返回**权威**版本，不是计算出来的猜测
     })
 
@@ -408,16 +560,22 @@ export class ItemService {
 
   /** #apply 的事务内部分：读旧行 → 算变更 → 三表落笔。调用方负责包事务、涨 revision。
    *  随手记的批量保存也走这一段，领域规则只有这一份。 */
-  #applyIn(id: string, compute: (item: Item, env: Env) => ItemChange, env: Env): void {
+  #applyIn(id: string, compute: (item: Item, env: Env) => ItemChange, env: Env, audit?: AuditContext): void {
     const before = this.get(id)          // 事务内读，避免读到一半被改
     const change = compute(before, env)
 
     /* linkBatch：延期记录要和这次字段改动共用同一个批次号。
      * timeline 没有 batch 列，把批次号写进它的 event_id，
      * 审计时和 edit_log.batch_id 对得上（任务单 §3.5）。 */
-    const batch = change.timeline.linkBatch ? this.#ids.batch() : undefined
-    this.#writePatch(id, before, change, env, batch)
-    this.#writeTimeline(id, change, env, batch)
+    const batch = change.timeline.linkBatch ? audit?.batchId ?? this.#ids.batch() : undefined
+    // AI 的审计需携带本次时间线行的归属，先取行号；全部仍在同一事务内。
+    // 人工写入沿用原来的字段 → 时间线顺序和 ID 生成顺序。
+    if (audit?.source === 'ai') {
+      const timelineId = this.#writeTimeline(id, change, env, batch)
+      audit = { ...audit, result: JSON.stringify({ ...readAiAudit(audit.result!), timelineId }) }
+    }
+    this.#writePatch(id, before, change, env, batch, audit)
+    if (audit?.source !== 'ai') this.#writeTimeline(id, change, env, batch)
     this.#writeOutbox(id, change, env)
     // 用户重新编辑相应字段后才消除待处理提示；证据本身永久保留。
     const fields = change.outbox.flatMap(ev => ev.event === 'my_day' ? ['my_day_date', 'my_day']
@@ -429,13 +587,13 @@ export class ItemService {
     }
   }
 
-  #writePatch(id: string, before: Item, change: ItemChange, env: Env, sharedBatch?: string): void {
+  #writePatch(id: string, before: Item, change: ItemChange, env: Env, sharedBatch?: string, audit?: AuditContext): void {
     const entries = Object.entries(change.patch)
     if (entries.length === 0) return
 
     const sets: string[] = []
     const args: (string | number | null)[] = []
-    const batch = sharedBatch ?? this.#ids.batch()
+    const batch = audit?.batchId ?? sharedBatch ?? this.#ids.batch()
 
     for (const [field, value] of entries) {
       const col = FIELD_TO_COLUMN[field]
@@ -444,23 +602,190 @@ export class ItemService {
       args.push(toSqlValue(field, value))
 
       // 审计：每一次字段级改动都记一行（`00` §2.5）
-      this.#db.run(
-        `INSERT INTO edit_log (at_ms, source, item_id, field, op, old_value, new_value, batch_id)
-         VALUES (?, 'ui', ?, ?, 'set', ?, ?, ?)`,
-        env.nowMs, id, field,
-        toLogValue((before as unknown as Record<string, unknown>)[field]),
-        toLogValue(value), batch,
-      )
+      this.#logEdit(id, field, 'set', (before as unknown as Record<string, unknown>)[field], value, env, batch, audit)
     }
     args.push(id)
     this.#db.run(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`, ...args)
   }
 
-  #writeTimeline(id: string, change: ItemChange, env: Env, sharedBatch?: string): void {
+  #logEdit(id: string, field: string | null, op: string, oldValue: unknown, newValue: unknown,
+           env: Env, batch: string, audit?: AuditContext): void {
     this.#db.run(
+      `INSERT INTO edit_log (at_ms, source, item_id, field, op, old_value, new_value, batch_id, result)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      env.nowMs, audit?.source ?? 'ui', id, field, op, toLogValue(oldValue), toLogValue(newValue),
+      batch, audit?.result ?? null,
+    )
+  }
+
+  #aiAudit(ai?: AiOrigin): AuditContext | undefined {
+    if (!ai) return undefined
+    if (this.#db.get('SELECT 1 FROM meta WHERE k = ?', aiUndoKey(ai.opId))) {
+      throw new DomainError('BAD_FIELD', '这个 AI 操作已撤回，请使用新的 opId')
+    }
+    if (this.#db.get('SELECT 1 FROM edit_log WHERE batch_id = ? AND source <> ?', ai.opId, 'ai')) {
+      throw new DomainError('BAD_FIELD', 'opId 已被其他来源的批次使用')
+    }
+    const result = JSON.stringify({ provider: ai.provider, model: ai.model })
+    const previous = this.#db.get<{ result: string }>("SELECT result FROM edit_log WHERE source = 'ai' AND batch_id = ? LIMIT 1", ai.opId)
+    if (previous) {
+      const data = readAiAudit(previous.result)
+      if (data.provider !== ai.provider || data.model !== ai.model) throw new DomainError('BAD_FIELD', '同一 opId 的厂商与模型不能变')
+    }
+    return { source: 'ai', batchId: ai.opId, result }
+  }
+
+  /** 最近 AI 操作。只读；预览与真正撤回共用同一冲突判定。 */
+  aiOps(limit = 20): AiOperation[] {
+    const operations = this.#db.all<{ opId: string; atMs: number; changedItems: number }>(
+      `SELECT batch_id AS opId, MAX(at_ms) AS atMs, COUNT(DISTINCT item_id) AS changedItems
+       FROM edit_log WHERE source = 'ai' GROUP BY batch_id ORDER BY MAX(at_ms) DESC, MAX(id) DESC LIMIT ?`, limit,
+    )
+    return operations.map(op => {
+      const raw = this.#db.get<{ result: string }>("SELECT result FROM edit_log WHERE source = 'ai' AND batch_id = ? LIMIT 1", op.opId)!.result
+      let provider: string | null = null
+      let model: string | null = null
+      try {
+        const data = readAiAudit(raw)
+        provider = data.provider
+        model = data.model
+        const done = !!this.#db.get('SELECT 1 FROM meta WHERE k = ?', aiUndoKey(op.opId))
+        if (done) return { ...op, provider, model, status: 'undone', canUndo: false }
+        const plan = this.#undoPlan(op.opId)
+        const status = !plan.actions.length ? 'blocked' : plan.skipped.length ? 'partial' : 'available'
+        return { ...op, provider, model, status, canUndo: status !== 'blocked' }
+      } catch (e) {
+        if (!(e instanceof AiAuditError)) throw e
+        return { ...op, provider, model, status: 'blocked', canUndo: false, reason: e.reason }
+      }
+    })
+  }
+
+  /** 全部写入和完成标记在同一事务；任何失败都不改变 revision，也不留下半批撤回。 */
+  undoAi(opId: string): AiUndoResult {
+    const env: Env = { nowMs: this.#clock.nowMs(), today: this.#clock.today() }
+    const result = this.#db.tx((): AiUndoResult => {
+      if (this.#db.get('SELECT 1 FROM meta WHERE k = ?', aiUndoKey(opId))) {
+        return { undone: 0, skipped: [], alreadyUndone: true }
+      }
+      const plan = this.#undoPlan(opId)
+      if (!plan.actions.length) return { undone: 0, skipped: plan.skipped }
+      let batchId: string
+      do { batchId = this.#ids.batch() } while (batchId === opId || this.#db.get('SELECT 1 FROM edit_log WHERE batch_id = ?', batchId))
+      const audit: AuditContext = { source: 'ui', batchId }
+      for (const row of plan.actions) {
+        if (row.op === 'create') this.#removeIn(row.item_id, env, audit)
+        else this.#applyIn(row.item_id, (item, e) => this.#restoreField(item, row, e), env, audit)
+      }
+      const outcome = { undone: plan.actions.length, skipped: plan.skipped }
+      this.#db.run('INSERT INTO meta (k, v) VALUES (?, ?)', aiUndoKey(opId), JSON.stringify({ atMs: env.nowMs, batchId, ...outcome }))
+      return outcome
+    })
+    if (result.undone > 0) this.#revision++
+    return result
+  }
+
+  #undoPlan(opId: string): { actions: AiEdit[]; skipped: AiUndoResult['skipped'] } {
+    const rows = this.#db.all<AiEdit>("SELECT * FROM edit_log WHERE source = 'ai' AND batch_id = ? ORDER BY id DESC", opId)
+    if (!rows.length) throw new DomainError('NOT_FOUND', 'AI 操作不存在')
+    const creations = new Set(rows.filter(r => r.op === 'create').map(r => r.item_id))
+    for (const row of rows) {
+      readAiAudit(row.result)
+      if (row.op === 'create' && row.field === null) continue
+      if (row.op !== 'set' || !row.field || !Object.hasOwn(FIELD_TO_COLUMN, row.field)
+          || (!isGenerated(row.field) && !UNDO_FIELDS.has(row.field)
+              && !(creations.has(row.item_id) && CREATION_SETUP_FIELDS.has(row.field)))) {
+        throw new AiAuditError('unsupported_field')
+      }
+      aiLogValue(row, row.old_value)
+      aiLogValue(row, row.new_value)
+    }
+    const actions: AiEdit[] = []
+    const skipped: AiUndoResult['skipped'] = []
+    const state = new Map<string, Record<string, unknown> | null>()
+    for (const row of rows) {
+      // 新建的初始化改动与之后的本批编辑一起由删除撤回，不能在判定外部编辑前先改它。
+      if (creations.has(row.item_id) && row.op !== 'create') continue
+      if (row.field && isGenerated(row.field)) continue
+      if (!state.has(row.item_id)) {
+        const item = this.#db.get<ItemRow>('SELECT * FROM items WHERE id = ?', row.item_id)
+        state.set(row.item_id, item ? { ...rowToItem(item) } : null)
+      }
+      const item = state.get(row.item_id)
+      if (!item) {
+        skipped.push({ itemId: row.item_id, field: row.field, reason: 'item_missing' })
+      } else if (row.op === 'create') {
+        const changed = this.#db.get(
+          "SELECT 1 FROM edit_log WHERE item_id = ? AND id > ? AND (source <> 'ai' OR batch_id IS NULL OR batch_id <> ?) LIMIT 1",
+          row.item_id, row.id, opId,
+        )
+        if (changed || !this.#creationUnchanged(row, rows)) skipped.push({ itemId: row.item_id, field: null, reason: 'changed_after_create' })
+        else { actions.push(row); state.set(row.item_id, null) }
+      } else if (row.op === 'set' && row.field) {
+        if (toLogValue(item[row.field]) !== row.new_value) {
+          skipped.push({ itemId: row.item_id, field: row.field, reason: 'value_changed' })
+        } else {
+          actions.push(row)
+          item[row.field] = row.old_value ?? undefined
+        }
+      } else {
+        throw new AiAuditError('unsupported_field')
+      }
+    }
+    return { actions, skipped }
+  }
+
+  /** 初值 + 本 op 的正序字段审计，不能用当前行反推初值：同步写入没有 edit_log。 */
+  #creationUnchanged(create: AiEdit, rows: AiEdit[]): boolean {
+    const data = readAiAudit(create.result)
+    if (!data.initial) throw new AiAuditError('missing_create_snapshot')
+    const expected = { ...data.initial }
+    const ownTimelines = new Set<number>()
+    for (const row of rows.toReversed()) {
+      if (row.item_id !== create.item_id) continue
+      const timelineId = readAiAudit(row.result).timelineId
+      if (!timelineId) throw new AiAuditError('invalid_audit')
+      ownTimelines.add(timelineId)
+      if (row.op === 'set') {
+        const column = FIELD_TO_COLUMN[row.field!]!
+        // 业务旧值接不上，说明两次 AI 写入之间有未记入本 op 的改动。
+        // 不能再用后一次 new_value 把这段改动遮住；版本戳不参与内容判定。
+        if (!isGenerated(row.field!)
+            && !sameCreationValue(column, expected[column] ?? null, toSqlValue(row.field!, aiLogValue(row, row.old_value)))) return false
+        expected[column] = toSqlValue(row.field!, aiLogValue(row, row.new_value))
+      }
+    }
+    const current = this.#db.get<CreationValues>('SELECT * FROM items WHERE id = ?', create.item_id)!
+    if (CREATION_VALUE_COLUMNS.some(column => !sameCreationValue(column, current[column], expected[column]))) return false
+    const timelines = this.#db.all<{ id: number }>('SELECT id FROM timeline WHERE item_id = ?', create.item_id)
+    return timelines.length === ownTimelines.size && timelines.every(row => ownTimelines.has(row.id))
+  }
+
+  #restoreField(item: Item, row: AiEdit, env: Env): ItemChange {
+    switch (row.field) {
+      case 'priority':
+        return patchItem(item, { priority: row.old_value as Priority }, env)
+      case 'remindAt':
+        return patchItem(item, { remindAt: row.old_value }, env)
+      case 'myDayDate': {
+        const change = setPlanDate(item, row.old_value, env)
+        // 提醒有独立审计行和独立冲突检查，撤回安排日不能顺带覆盖用户后来改过的提醒。
+        delete change.patch.remindAt
+        delete change.patch.remindUpdatedAtMs
+        change.outbox = change.outbox.filter(ev => ev.event !== 'remind')
+        return change
+      }
+      default:
+        throw new DomainError('INTERNAL', 'AI 字段记录不支持撤回')
+    }
+  }
+
+  #writeTimeline(id: string, change: ItemChange, env: Env, sharedBatch?: string): number {
+    const written = this.#db.run(
       'INSERT INTO timeline (item_id, at_ms, action, content, event_id) VALUES (?, ?, ?, ?, ?)',
       id, env.nowMs, change.timeline.action, change.timeline.content, sharedBatch ?? this.#ids.timeline(),
     )
+    return Number(written.lastInsertRowid)
   }
 
   #writeOutbox(id: string, change: ItemChange, env: Env): void {

@@ -12,12 +12,20 @@
 
 import { ClientError, type Transport } from '@core/client.ts'
 import type { RpcErrorCode } from '@core/errors.ts'
+import type { CaptureShotResult } from '@core/capture/shot.ts'
 
 type Envelope =
   | { ok: true; value: unknown }
   | { ok: false; code: string; message: string }
 
 interface Bridge {
+  startCaptureShot?(requestId:string):Promise<CaptureShotResult>
+  cancelCaptureShot?(requestId:string):void
+  onCaptureShotReading?(cb:()=>void):()=>void
+  onCaptureShotFocus?(cb:()=>void):()=>void
+  /** 仅调试模式暴露；不传原话。 */
+  reportCaptureShotFocus?(evidence:{selectionStart:number;selectionEnd:number;valueLength:number;activeElementIsInput:boolean}):void
+  cancelCaptureRecognition?(requestId: string): void
   request(method: string, params: unknown, requestId?: string): Promise<Envelope>
   subscribe(cb: (revision: number) => void): () => void
   onFocusItem?(cb: (itemId: string) => void): () => void
@@ -35,6 +43,8 @@ interface Bridge {
   onCaptureShow?(cb: () => void): () => void
   /** 随手记小窗：回报内容高度 */
   reportCaptureHeight?(px: number): void
+  /** 随手记小窗：打开主窗里的一条事项 */
+  openCaptureItem?(id: string): void
 }
 
 declare global {
@@ -115,13 +125,30 @@ export function reportCaptureHeight(px: number): void {
   window.api?.reportCaptureHeight?.(px)
 }
 
-export function createIpcTransport(): Transport {
+/** 小窗点一条事项。主进程校验 id，并走截图守卫。 */
+export function openCaptureItem(id: string): void {
+  window.api?.openCaptureItem?.(id)
+}
+
+export function createIpcTransport(signal?: AbortSignal): Transport {
   const api = window.api
   if (!api) throw new Error('没有 contextBridge —— 这不是在 Electron 里跑')
 
   return {
     async send(method, params, requestId) {
-      const env = await api.request(method, params, requestId)
+      const cancellable = signal && (method === 'capture.recognize' || method === 'ask.run')
+      const noun = method === 'ask.run' ? '问答' : '识别'
+      if (cancellable && signal.aborted) throw new DOMException(`${noun}已取消`, 'AbortError')
+      const id = cancellable ? crypto.randomUUID() : requestId
+      let stop = (): void => {}
+      const aborted = new Promise<never>((_resolve, reject) => {
+        if (!cancellable) return
+        const cancel = (): void => { api.cancelCaptureRecognition?.(id!); reject(new DOMException(`${noun}已取消`, 'AbortError')) }
+        signal.addEventListener('abort', cancel, { once: true })
+        stop = () => signal.removeEventListener('abort', cancel)
+      })
+      let env: Envelope
+      try { env = await Promise.race([api.request(method, params, id), aborted]) } finally { stop() }
       if (env.ok) return env.value
       throw new ClientError(env.code as RpcErrorCode, env.message)
     },

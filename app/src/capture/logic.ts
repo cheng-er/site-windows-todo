@@ -7,7 +7,8 @@
  * 只把它的草稿翻成界面上的一行，再翻成 items.createDrafts 的参数。
  */
 
-import { parseCapture, type Draft } from '@core/capture/parse.ts'
+import { parseCapture, captureReminderPlan } from '@core/capture/parse.ts'
+import type { CaptureDuplicate, AiCaptureDraft } from '@core/capture/ai.ts'
 import { typeForSide, typesForSide } from '@core/domain/item-types.ts'
 import {
   businessDateTimeParts, businessReminderInstant, parseReminderInstant, todayKey,
@@ -43,7 +44,7 @@ export interface DraftRow {
   remindAt: string | null
   /** 记录的日期（只有记录用得上） */
   date: string
-  why: Partial<Record<Exclude<RowField, 'type'>, string>>
+  why: Partial<Record<RowField, string>>
   checked: boolean
 }
 
@@ -62,6 +63,9 @@ export interface CaptureState {
   /** 这批草稿的批次 ID（识别出新草稿时生成；返回修改原样拿回时不换）。保存时带上，
    *  main 记下提交过的批次——同一批再来什么都不写（r2 F1）。没草稿时是空串 */
   batchId: string
+  ai?: { provider: string; model: string; duplicates: CaptureDuplicate[] }
+  /** 跟着这批草稿存盘；只有原话改变才清零。 */
+  edited?: boolean
 }
 
 export const EMPTY_STATE: CaptureState = {
@@ -90,8 +94,9 @@ function clockOf(nowMs: number): { today: string; now: string } {
   return { today: todayKey(nowMs), now: `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}` }
 }
 
-function fromDraft(d: Draft, today: string): DraftRow {
+export function fromDraft(d: AiCaptureDraft, today: string): DraftRow {
   const why: DraftRow['why'] = {}
+  if (d.typeUnsure) why.type = d.typeReason
   if (d.categoryUnsure) why.category = d.categoryReason
   if (d.domainUnsure) why.domain = d.domainReason
   if (d.planDateUnsure) why.plan = d.planDateReason
@@ -134,9 +139,9 @@ export function normalizeRowDates(row: DraftRow): DraftRow {
   const ms = row.remindAt ? parseReminderInstant(row.remindAt) : null
   if (ms === null || row.type === 'WORK_NOTE') return row
   const p = businessDateTimeParts(ms)
-  const planDate = row.planDate || p.date
+  const { planDate, reason } = captureReminderPlan(row.planDate, p.date)
   return { ...row, planDate, remindAt: businessReminderInstant(planDate, p.hour, p.minute),
-    why: row.planDate ? row.why : { ...row.why, plan: '没说哪天，按提醒那天' } }
+    why: reason ? { ...row.why, plan: reason } : row.why }
 }
 function followRemind(row: DraftRow, base: string | null): DraftRow {
   if (!base) return { ...row, remindAt: null }
@@ -185,6 +190,7 @@ export function editRow(row: DraftRow, e: RowEdit): DraftRow {
 export function retype(row: DraftRow, type: CanonicalType, nowMs: number, side: Side = 'all'): DraftRow {
   if (!typesForSide(side).includes(type)) return row
   const why = { ...row.why }
+  delete why.type
   if (type === 'SITE_ISSUE') {
     let category = row.category
     if (!category) {
@@ -301,6 +307,8 @@ export function restoreState(raw: string | null | undefined): CaptureState | nul
     rowsFor: isStr(o['rowsFor']) ? o['rowsFor'] : '',
     /* 旧存盘没有批次：有草稿就补一个新的，保存照样能拦重复 */
     batchId: isStr(o['batchId']) && o['batchId'] ? o['batchId'] : rows.length ? newBatchId() : '',
+    ...(validAi(o['ai'], rows.length) ? { ai: o['ai'] } : {}),
+    ...(o['edited'] === true ? { edited: true } : {}),
   }, side)
 }
 
@@ -320,4 +328,91 @@ export function stateForSide(state: CaptureState, side: Side): CaptureState {
   })
   return { ...state, side, type, rows,
     rowsFor: state.rowsFor === draftKey(state) ? draftKey({ ...state, side, type }) : state.rowsFor }
+}
+
+function validAi(v: unknown, count: number): v is NonNullable<CaptureState['ai']> {
+  if (!v || typeof v !== 'object') return false
+  const a = v as NonNullable<CaptureState['ai']>
+  return isStr(a.provider) && !!a.provider && isStr(a.model) && !!a.model && Array.isArray(a.duplicates)
+    && a.duplicates.every(d => d && Number.isInteger(d.draftIndex) && d.draftIndex >= 0 && d.draftIndex < count
+      && (d.kind === 'batch' ? Number.isInteger(d.earlierIndex) && d.earlierIndex >= 0 && d.earlierIndex < d.draftIndex
+        : d.kind === 'existing' && isStr(d.itemId) && isStr(d.title)))
+}
+
+/** 多个字段可重复携带同一原因；按句拆开后保持顺序去重。 */
+export function uniqueReasons(values: (string | undefined)[]): string {
+  return [...new Set(values.flatMap(v => v?.split('；').map(s => s.trim()).filter(Boolean) ?? []))].join('；')
+}
+
+/** 草稿合并：前条已有值优先，只补空格；删除后同步重排查重索引。 */
+export function mergeDraftRows(state: CaptureState, earlier: number, later: number): CaptureState {
+  const first = state.rows[earlier], second = state.rows[later]
+  if (!first || !second || earlier >= later) return state
+  const merged = { ...first, why: { ...first.why }, original: `${first.original}\n${second.original}` }
+  if (!merged.title.trim() && second.title.trim()) merged.title = second.title
+  for (const [field, reason] of [['category', 'category'], ['planDate', 'plan'], ['dueAt', 'due'], ['remindAt', 'remind'], ['date', 'date']] as const) {
+    if (!merged[field] && second[field]) {
+      Object.assign(merged, { [field]: second[field] })
+      delete merged.why[reason]
+      if (second.why[reason]) merged.why[reason] = second.why[reason]
+    }
+  }
+  const rows = state.rows.filter((_, i) => i !== later).map((r, i) => i === earlier ? normalizeRowDates(merged) : r)
+  const index = (i: number): number => i === later ? earlier : i > later ? i - 1 : i
+  const duplicates = state.ai?.duplicates.flatMap<CaptureDuplicate>(d => {
+    if (d.kind === 'existing') return [{ ...d, draftIndex: index(d.draftIndex) }]
+    const draftIndex = index(d.draftIndex), earlierIndex = index(d.earlierIndex)
+    return draftIndex === earlierIndex ? [] : [{ ...d, draftIndex: Math.max(draftIndex, earlierIndex), earlierIndex: Math.min(draftIndex, earlierIndex) }]
+  }) ?? []
+  return { ...state, rows, ...(state.ai ? { ai: { ...state.ai, duplicates } } : {}) }
+}
+
+/** 随手记当前是记下来，还是问。不进可恢复状态，避免问题被存成原话。 */
+export type CaptureMode = 'write' | 'ask'
+
+/** 输入框上的普通 Tab 才在写/问之间切换。组词、修饰键、按钮和截图读取都不切换。 */
+export function tabSwitchesCaptureMode(input: {
+  key: string
+  shiftKey: boolean
+  altKey: boolean
+  ctrlKey: boolean
+  metaKey: boolean
+  composing: boolean
+  target: 'field' | 'button' | 'other'
+  reading: boolean
+}): boolean {
+  if (input.composing) return false
+  if (input.key !== 'Tab' || input.shiftKey || input.altKey || input.ctrlKey || input.metaKey) return false
+  if (input.target !== 'field') return false
+  if (input.reading) return false
+  return true
+}
+
+/** 输入框上的 Enter。组词忽略；Shift 换行；问提交，写识别。 */
+export function fieldEnterAction(input: {
+  key: string
+  shiftKey: boolean
+  altKey: boolean
+  ctrlKey: boolean
+  metaKey: boolean
+  composing: boolean
+  target: 'field' | 'button' | 'other'
+  reading: boolean
+  mode: CaptureMode
+}): 'ignore' | 'recognize' | 'ask' | 'newline' {
+  if (input.composing) return 'ignore'
+  if (input.key !== 'Enter') return 'ignore'
+  if (input.target !== 'field' || input.reading || input.altKey || input.ctrlKey || input.metaKey) return 'ignore'
+  if (input.shiftKey) return 'newline'
+  return input.mode === 'ask' ? 'ask' : 'recognize'
+}
+
+/** 问模式和问答进行中不提供截图：截图会把识别结果写进原话。 */
+export function shotControl(mode: CaptureMode, asking: boolean, available: boolean): 'hidden' | 'shown' {
+  if (!available || mode === 'ask' || asking) return 'hidden'
+  return 'shown'
+}
+
+export function canSwitchToAsk(reading: boolean): boolean {
+  return !reading
 }

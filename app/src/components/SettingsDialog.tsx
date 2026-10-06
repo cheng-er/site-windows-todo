@@ -5,18 +5,19 @@ import { Icon, type IconName } from './icons'
 import { pushEscape } from '../lib/esc-stack'
 import { useModalFocus } from '../lib/modal-focus'
 
-export type SettingsSection = 'general' | 'capture' | 'remind' | 'sync' | 'remote' | 'backup' | 'templates' | 'status' | 'danger'
+export type SettingsSection = 'general' | 'capture' | 'remind' | 'ai' | 'sync' | 'remote' | 'backup' | 'templates' | 'status' | 'danger'
 
-const SETTINGS_SECTIONS: { key: SettingsSection; label: string; icon: IconName }[] = [
+const SETTINGS_SECTIONS: { key: SettingsSection; label: string; icon: IconName; cls?: string }[] = [
   { key: 'general', label: '常规', icon: 'gear' },
   { key: 'capture', label: '随手记', icon: 'pencil' },
   { key: 'remind', label: '提醒与系统', icon: 'bell' },
+  { key: 'ai', label: 'AI', icon: 'spark', cls: 'ai' },
   { key: 'sync', label: '与手机同步', icon: 'phone' },
   { key: 'remote', label: '用手机浏览器打开', icon: 'wifi' },
   { key: 'backup', label: '备份与导出', icon: 'cloud' },
   { key: 'templates', label: '常用清单', icon: 'all' },
   { key: 'status', label: '运行状态', icon: 'folder' },
-  { key: 'danger', label: '危险操作', icon: 'warn' },
+  { key: 'danger', label: '危险操作', icon: 'warn', cls: 'danger' },
 ]
 
 type SettingsDialogProps = ComponentProps<typeof SettingsView> & {
@@ -53,11 +54,13 @@ export function SettingsDialog({ section, onSectionChange, onClose, ...settings 
         onClick={event => event.stopPropagation()}>
         <nav className="set-nav" aria-label="设置分组" onKeyDown={moveNavFocus}>
           <h2>设置</h2>
-          {sections.map((group, index) => (
+          {sections.map(group => (
             <Fragment key={group.key}>
-              {index === 7 && <div className="sep" />}
+              {/* 分隔线在「运行状态」前 —— 按 key 钉，不按下标钉，
+                  加节才不会让线悄悄挪走（P2 线 A 加 AI 时踩过这个坑） */}
+              {group.key === 'status' && <div className="sep" />}
               <button type="button" ref={currentSection === group.key ? currentNavButtonRef : undefined}
-                className={`sn${currentSection === group.key ? ' on' : ''}${group.key === 'danger' ? ' danger' : ''}`}
+                className={`sn${currentSection === group.key ? ' on' : ''}${group.cls ? ` ${group.cls}` : ''}`}
                 aria-current={currentSection === group.key ? 'true' : undefined}
                 onClick={() => onSectionChange(group.key)}>
                 <Icon name={group.icon} size="s" /><span className="label">{group.label}</span>
