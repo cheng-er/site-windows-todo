@@ -5,7 +5,7 @@
  * （`build/check-boundaries.mjs` 会拦住 main 直接碰 node:sqlite。）
  */
 
-import { app, Menu, safeStorage, BrowserWindow, dialog, globalShortcut, nativeTheme, screen, shell } from 'electron'
+import { app, Menu, safeStorage, BrowserWindow, clipboard, dialog, globalShortcut, nativeTheme, screen, shell } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { dirname, extname, join } from 'node:path'
@@ -41,6 +41,7 @@ import { assertProtocolSwitchAllowed, hasPasswordCipher, isConfigured, loadSetti
 import { createAiFacade } from './ai-settings.ts'
 import { APP_USER_MODEL_ID, configureUserData } from './user-data.ts'
 import { checkShotDebugIsolation } from './capture-shot-debug.ts'
+import { describeOpenFailure, type StartupMigrationView } from './startup-failure.ts'
 
 const DEV_URL = process.env['VITE_DEV_SERVER_URL']
 const isDev = !!DEV_URL
@@ -142,11 +143,19 @@ function main(): void {
                 summary: bootResult.failure.summary,
                 dbPath: bootResult.failure.dbPath,
                 reportPath: bootResult.failure.reportPath,
+                migration: bootResult.failure.migration,
               },
           openDataDirectory: () => openPath(app.getPath('userData')),
           openStartupReport: () => openPath(
             bootResult.ok ? join(app.getPath('userData'), 'startup-check.json') : bootResult.failure.reportPath,
           ),
+          /* 页面不传文字：写哪段命令由这里说了算，剪贴板通道就是最小的面。 */
+          copyMigrationCommand: () => {
+            const m = bootResult.ok ? undefined : bootResult.failure.migration
+            if (!m?.commands.length) return { copied: false }
+            clipboard.writeText(m.commands.join('\n'))
+            return { copied: true }
+          },
           quit: () => { quitting = true; app.quit() },
         },
         uiState: {
@@ -305,6 +314,8 @@ interface StartupFailure {
   dbPath: string
   reportPath: string
   rawError: string
+  /** schema 版本拒开才有：拒开页按它渲染迁移说明和命令块。 */
+  migration?: StartupMigrationView
 }
 
 type BootResult =
@@ -577,10 +588,10 @@ function openDatabase(): BootResult {
     const rawError = e instanceof Error ? `${e.name}: ${e.message}` : String(e)
     const failure: StartupFailure = {
       code: 'DB_OPEN_FAILED',
-      summary: '无法打开本地数据库，业务功能已停用；请保留当前数据并查看诊断报告。',
       dbPath,
       reportPath: join(app.getPath('userData'), 'startup-check.json'),
       rawError,
+      ...describeOpenFailure(e),
     }
     console.error('数据库打开失败：', rawError)
     return { ok: false, failure }

@@ -25,6 +25,7 @@
     "soak:check": "node --experimental-strip-types build/soak-check.ts",
     "cutover:check": "node --experimental-strip-types build/cutover-precheck.ts",
     "remote:shot": "node build/run-remote-shot.mjs",
+    "refusal:shot": "node build/run-startup-refusal-shot.mjs",
     "sync:check": "cross-env SYNCCHECK=1 npm run dev",
     "release": "node build/release.mjs",
     "docs:check": "node build/check-doc-links.mjs"

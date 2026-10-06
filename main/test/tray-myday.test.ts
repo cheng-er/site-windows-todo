@@ -51,10 +51,20 @@ describe('G-2 托盘今天', () => {
   test('L3 强制旧协议无暂停时托盘显示 1.1；M2 门控数独立于可发积压',()=>{
     configureForceLegacy(db,true)
     tray.create();tray.updateSync({running:false,lastSummary:'',lastOutcome:'SUCCESS',lastAtMs:0,consecutiveFailures:0,nextAtMs:0,
-      dryRunOnly:true,stuck:null,gatedCount:2,protocol:visibleV2(db)})
+      dryRunOnly:true,stuck:null,gatedCount:2,syncConfigured:true,protocol:visibleV2(db)})
     expect(h.labels()).toContain('旧协议 1.1')
     expect(h.labels()).not.toContain('等待对端升级')
     expect(h.labels()).toContain('2 条改动受门控，保留待恢复')
+  })
+  test('同步没开/没配置时托盘不显示协商状态；配置齐全才显示',()=>{
+    const base={running:false,lastSummary:'',lastOutcome:'NEVER' as const,lastAtMs:0,consecutiveFailures:0,nextAtMs:0,
+      dryRunOnly:true,stuck:null}
+    tray.create()
+    tray.updateSync({...base,syncConfigured:false,protocol:visibleV2(db)})
+    expect(h.labels()).not.toContain('等待对端升级')
+    expect(h.labels()).not.toContain('正在协商')
+    tray.updateSync({...base,syncConfigured:true,protocol:visibleV2(db)})
+    expect(h.labels()).toContain('等待对端升级')
   })
   test('今天跨归属：安排今天或截止不晚于今天；排除记录、闭环和非到期旧安排', () => {
     add('work-plan', '2026-09-30', null)

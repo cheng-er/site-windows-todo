@@ -8,7 +8,8 @@ const settings={forceLegacy11:false,enabled:false,baseUrl:'',dir:'',user:'',hasP
   encryptionAvailable:true,passwordUndecryptable:false,dryRunOnly:true,dryRunLocked:true,dryRunLockReason:'no-cutover' as const}
 const props=()=>({theme:'light' as const,onTheme:vi.fn(),sync:settings,syncStatus:null,onSyncConfigure:vi.fn(),onSyncNow:vi.fn(),
   onExport:vi.fn(),templates:[],onTemplateApply:vi.fn(),onTemplateDelete:vi.fn(),remote:null,onRemoteConfigure:vi.fn()})
-const status=(state:string,paused=0):SyncStatusView=>({running:false,lastSummary:'',lastOutcome:'NEVER',lastAtMs:0,
+const status=(state:string,paused=0,syncConfigured=true):SyncStatusView=>({running:false,lastSummary:'',lastOutcome:'NEVER',lastAtMs:0,
+  syncConfigured,
   protocol:{protocolState:state,pausedCount:paused,rejections:[],conflicts:[]}})
 
 test('旧协议开关传递布尔 patch；结构写闸仍锁定，开关与写闸权限独立',()=>{
@@ -23,6 +24,21 @@ test.each([['OFFER_SAVED',0,'正在协商'],['ACCEPT_SAVED',0,'正在协商'],['
   ['INACTIVE',0,'等待对端升级'],['INACTIVE',1,'已暂停'],['ACTIVE',0,'新版协议 2.0']])('状态 %s/%s 可见', (state,paused,label)=>{
   render(<SettingsView {...props()} syncStatus={status(String(state),Number(paused))} />)
   expect(screen.getByText(String(label))).toBeInTheDocument()
+})
+
+test('同步没开或没配置时，「同步协议」协商状态整行不显示',()=>{
+  const p=props()
+  for(const s of ['INACTIVE','OFFER_SAVED','ACCEPT_SAVED','ACTIVE_WAIT_UPLINK','ACTIVE']) {
+    const {unmount}=render(<SettingsView {...p} syncStatus={status(s,0,false)} />)
+    expect(screen.queryByText('同步协议'),s).toBeNull()
+    unmount()
+  }
+  /* 拒绝/冲突记录是真数据，同步没开也仍然可见 */
+  const s=status('INACTIVE',0,false)
+  s.protocol!.rejections=[{item_id:'任务A',field:'domain',reason:'ISSUE_MUST_BE_WORK',evidence:'{}'}]
+  render(<SettingsView {...p} syncStatus={s} />)
+  expect(screen.getByText('这条没采用')).toBeInTheDocument()
+  expect(screen.queryByText('同步协议')).toBeNull()
 })
 
 test('同步中禁止协议切换；拒收原因与冲突原值在设置内可读',()=>{

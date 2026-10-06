@@ -96,6 +96,8 @@ type StartupStatus = {
   summary: string
   dbPath: string
   reportPath: string
+  /** schema 版本拒开才有：专门说明 + 迁移命令。其他打开失败没有。 */
+  migration?: { found: number; expected: number; commands: string[] }
 }
 
 const EMPTY_UI: UiPrefsSnapshot = { prefs: {}, warning: null }
@@ -202,18 +204,46 @@ function StartupGate() {
 
 function StartupFailureScreen({ status }: { status: StartupStatus }) {
   const [message, setMessage] = useState('')
-  const call = async (method: string) => {
+  const call = async (method: string, okText = '已发送请求') => {
     if (!window.api) return
     const result = await window.api.request(method, {})
-    setMessage(result.ok ? '已发送请求' : result.message)
+    /* 复制通道就算路由成功也可能回报 copied:false（状态过期没有命令可写）——
+     * 那句「已复制」不能是假话。 */
+    if (result.ok && result.value && typeof result.value === 'object' && 'copied' in result.value && !(result.value as { copied: boolean }).copied) {
+      setMessage('没有可复制的命令')
+      return
+    }
+    setMessage(result.ok ? okText : result.message)
   }
+  const migration = status.migration
+  /* 专门说明只给两种库：有迁移命令的旧版本（1/2）、明确比本版新（found>expected）。
+   * main 已经拦过一遍，这里再挡一层——0/NaN 之类的版本直接走通用文案，
+   * 渲染层自己也不再靠「commands 为空」推断「比本版新」（终验 r1-M2）。 */
   return (
     <div className="app startup-failure" role="alert">
       <div className="solo-tb" />
       <div className="startup-card">
         <div className="startup-code">{status.code}</div>
         <h1>无法打开闪记</h1>
-        <p>{status.summary}</p>
+        {migration && (migration.commands.length > 0 || migration.found > migration.expected) ? (
+          migration.commands.length > 0 ? (
+            <>
+              <p>数据库是旧版本（第 {migration.found} 版，本版需要第 {migration.expected} 版）。本版不会自动升级，数据没有被改动。</p>
+              <ol className="startup-steps">
+                <li>完全退出闪记（包括托盘图标）。</li>
+                <li>在项目目录{migration.commands.length > 1 ? '依次' : ''}运行迁移命令：
+                  <span className="startup-cmdrow">
+                    <code className="startup-cmd">{migration.commands.join('\n')}</code>
+                    <button className="b lg" onClick={() => void call('app.copyMigrationCommand', '已复制命令')}>复制命令</button>
+                  </span>
+                </li>
+                <li>再打开闪记。</li>
+              </ol>
+            </>
+          ) : (
+            <p>数据库是第 {migration.found} 版，比本版程序（第 {migration.expected} 版）新，本版打不开。数据没有被改动，请换用更新版本的程序打开。</p>
+          )
+        ) : <p>{status.summary}</p>}
         {status.dbPath && <p className="startup-path">数据文件：{status.dbPath}</p>}
         {status.reportPath && <p className="startup-path">诊断报告：{status.reportPath}</p>}
         {/* 全站胶囊按钮（打磨 G11）。顺序、Tab 次序照旧，只换外观 */}
