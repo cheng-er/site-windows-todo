@@ -51,11 +51,11 @@ function refuseDetail(path: string, found: number): { message: string; commands:
       '请先完全退出工程记录（包括托盘图标），在项目目录用迁移命令升级（命令会先自动备份）。' +
       `先用 --dry-run 试一遍：${commands[0]} ；` +
       `试运行报告无误后再正式迁移：${commands[1]}；` +
-      `然后运行 ${commands[2]} 升到本版。` }
+      `然后运行 ${commands[2]} 升到本版。也可在闪记的提示页点「备份并升级」。` }
   }
   if (found === 2) {
     const commands = [`npm run db:migrate:v3 -- "${path}" "${path}.before-v3.db"`]
-    return { commands, message: head + `请完全退出工程记录后运行 ${commands[0]}；第二个路径必须不存在，命令先备份再迁移。` }
+    return { commands, message: head + `请完全退出工程记录后运行 ${commands[0]}；第二个路径必须不存在，命令先备份再迁移。也可在闪记的提示页点「备份并升级」。` }
   }
   return { commands: [], message: head +
     `迁移命令 npm run db:migrate 只支持 v1 → v2，处理不了 v${found}。` +

@@ -13,6 +13,8 @@ import { Rpc } from '@core/rpc.ts'
 import { RpcError } from '@core/errors.ts'
 import { CaptureAiRequests } from './capture-ai-requests.ts'
 import { openItemGuarded } from './main-raise.ts'
+import { canUpgradeDatabase, type DatabaseUpgradeResult } from './db-upgrade.ts'
+import type { DatabaseUpgradeBlock } from '../../core/src/db-upgrade-result.ts'
 
 export const RPC_CHANNEL = 'app:rpc'
 export const CHANGE_CHANNEL = 'app:changed'
@@ -26,6 +28,7 @@ export interface StartupStatusView {
   reportPath: string
   /** schema 版本拒开时才有：界面按它渲染迁移说明和命令。其他失败没有。 */
   migration?: { found: number; expected: number; commands: string[] }
+  upgradeBlocked?: DatabaseUpgradeBlock
 }
 
 export interface StartupIpc {
@@ -36,6 +39,7 @@ export interface StartupIpc {
   /** 「复制命令」：页面不传文字，main 写自己手上的迁移命令。
    *  零参数是刻意的——剪贴板内容没有校验的必要，校验面越窄越好。 */
   copyMigrationCommand?: () => Promise<unknown> | unknown
+  upgradeDatabase?: () => Promise<DatabaseUpgradeResult>
 }
 
 /** ui-state.json 的读写口。与 startup.* 同级：壳层直答，不进业务 registry。
@@ -165,6 +169,11 @@ export function installIpc(opts: IpcOptions): void {
       }
       if (payload.method === 'app.copyMigrationCommand') {
         return { ok: true, value: await opts.startup.copyMigrationCommand?.() ?? { copied: false } }
+      }
+      if (payload.method === 'app.upgradeDatabase') {
+        if (opts.rpc || !canUpgradeDatabase(opts.startup.status()) || !opts.startup.upgradeDatabase)
+          return { ok: false, code: 'UPGRADE_UNAVAILABLE', message: '仅在旧库导致启动失败时可备份并升级' }
+        return { ok: true, value: await opts.startup.upgradeDatabase() }
       }
       if (payload.method === 'app.getUiState') {
         return { ok: true, value: opts.uiState.load() }

@@ -33,7 +33,13 @@ const common = {
   /* schema 直接内联成字符串。打包后它在 asar 里，内联就完全不用管路径。 */
   loader: { '.sql': 'text' },
   alias: { '@core': resolve(ROOT, 'core/src') },
-  define: { 'process.env.NODE_ENV': JSON.stringify(DEV ? 'development' : 'production') },
+  // CJS 下 import.meta 本来就是空对象，这里只是显式化并消除打包警告。
+  // 迁移工具的 CLI 分支只属于原生 ESM；CJS 包使用注入 SQL，不能执行 CLI。
+  define: {
+    'process.env.NODE_ENV': JSON.stringify(DEV ? 'development' : 'production'),
+    'import.meta.url': 'undefined',
+    'import.meta.main': 'false',
+  },
 }
 
 export const targets = [

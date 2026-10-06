@@ -1,0 +1,133 @@
+// @vitest-environment node
+import { afterEach, expect, test, vi } from 'vitest'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { openDb } from '../../core/src/db.ts'
+import { openAppDb, SchemaVersionError } from '../../core/src/open-app-db.ts'
+import { V2_SCHEMA } from '../../core/test/v1-db.ts'
+import { readDatabaseUpgradeBlock, readStartupDatabaseUpgradeBlock, writeDatabaseUpgradeBlock } from '../src/db-upgrade-block.ts'
+
+const initSql = readFileSync(new URL('../../core/schema/001-init.sql', import.meta.url), 'utf8')
+const dirs: string[] = []
+afterEach(() => {
+  for (const dir of dirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    expect(existsSync(dir)).toBe(false)
+  }
+})
+function fixture(version?: number) {
+  const dir = mkdtempSync(join(tmpdir(), 'p141-startup-'))
+  dirs.push(dir)
+  const path = join(dir, 'data.db'), marker = join(dir, 'db-upgrade-blocked.json')
+  if (version !== undefined) {
+    const db = openDb(path)
+    try { db.exec(version === 3 ? initSql : V2_SCHEMA); db.run("UPDATE meta SET v=? WHERE k='schema_version'", String(version)) }
+    finally { db.close() }
+  }
+  return { dir, path, marker }
+}
+function matchingMarker(path: string, version: number) {
+  writeDatabaseUpgradeBlock(path, { ok: false, schemaVersion: version, completedVersion: 1, failedStep: '1→2',
+    message: 'verify-failed', backupPaths: ['v1-backup.db'], reportPath: 'upgrade.log' }, 'v1-backup.db')
+}
+
+test.each(['损坏', '匹配哈希'])('r2 v3 + %s旧标记正常打开，跳过标记读取和整库哈希', kind => {
+  const { dir, path, marker } = fixture(3)
+  if (kind === '损坏') writeFileSync(marker, '{broken')
+  else matchingMarker(path, 2)
+  const bytes = readFileSync(path), markerBytes = readFileSync(marker), readBlock = vi.fn(readDatabaseUpgradeBlock)
+  expect(readStartupDatabaseUpgradeBlock(path, readBlock)).toBeUndefined()
+  expect(readBlock).not.toHaveBeenCalled() // 不进入标记读取函数，就不会读取标记或计算 SHA256。
+  expect(readFileSync(path)).toEqual(bytes)
+  expect(readdirSync(dir).filter(f => /-(wal|shm|journal)$/.test(f))).toEqual([])
+  const opened = openAppDb(path, initSql)
+  try { expect(opened.schemaVersion).toBe(3); expect(opened.fresh).toBe(false) }
+  finally { opened.db.close() }
+  expect(readFileSync(marker)).toEqual(markerBytes)
+})
+
+test.each(['损坏', '匹配哈希'])('r2 v2 + %s标记仍阻止，原库和标记不变', kind => {
+  const { path, marker } = fixture(2)
+  if (kind === '损坏') writeFileSync(marker, '{}')
+  else matchingMarker(path, 2)
+  const bytes = readFileSync(path), markerBytes = readFileSync(marker), readBlock = vi.fn(readDatabaseUpgradeBlock)
+  expect(readStartupDatabaseUpgradeBlock(path, readBlock)).toMatchObject({ message: expect.stringContaining('请从备份恢复或联系开发者') })
+  expect(readBlock).toHaveBeenCalledExactlyOnceWith(path)
+  expect(readFileSync(path)).toEqual(bytes)
+  expect(readFileSync(marker)).toEqual(markerBytes)
+})
+
+test('r2 无 data.db：不读坏标记、不创建探针文件，openAppDb 照常新建', () => {
+  const { path, marker } = fixture()
+  writeFileSync(marker, '{broken')
+  const readBlock = vi.fn(readDatabaseUpgradeBlock)
+  expect(readStartupDatabaseUpgradeBlock(path, readBlock)).toBeUndefined()
+  expect(readBlock).not.toHaveBeenCalled()
+  expect(existsSync(path)).toBe(false)
+  const opened = openAppDb(path, initSql)
+  try { expect(opened.fresh).toBe(true); expect(opened.schemaVersion).toBe(3) }
+  finally { opened.db.close() }
+})
+
+test('r2 没有 items 表的新库跳过损坏标记，照常初始化', () => {
+  const { path, marker } = fixture()
+  const empty = openDb(path)
+  empty.close()
+  writeFileSync(marker, '{broken')
+  const readBlock = vi.fn(readDatabaseUpgradeBlock), bytes = readFileSync(path)
+  expect(readStartupDatabaseUpgradeBlock(path, readBlock)).toBeUndefined()
+  expect(readBlock).not.toHaveBeenCalled()
+  expect(readFileSync(path)).toEqual(bytes)
+  const opened = openAppDb(path, initSql)
+  try { expect(opened.fresh).toBe(true) }
+  finally { opened.db.close() }
+})
+
+test('r2 比本版新的库跳过标记，仍由 openAppDb 报版本错误', () => {
+  const { path, marker } = fixture(4)
+  writeFileSync(marker, '{broken')
+  const readBlock = vi.fn(readDatabaseUpgradeBlock)
+  expect(readStartupDatabaseUpgradeBlock(path, readBlock)).toBeUndefined()
+  expect(readBlock).not.toHaveBeenCalled()
+  expect(() => openAppDb(path, initSql)).toThrow(SchemaVersionError)
+})
+
+test('r2 探针读不出版本且没有标记：不引入新错误，正常开库仍报原始错误', () => {
+  const { path } = fixture()
+  writeFileSync(path, 'not a sqlite database')
+  const bytes = readFileSync(path), readBlock = vi.fn(readDatabaseUpgradeBlock)
+  expect(readStartupDatabaseUpgradeBlock(path, readBlock)).toBeUndefined()
+  expect(readBlock).toHaveBeenCalledExactlyOnceWith(path)
+  expect(readFileSync(path)).toEqual(bytes)
+  // 原有 openAppDb 的损坏库异常路径可能持有句柄；用子进程验证后释放，保证临时库可清理。
+  const opened = spawnSync(process.execPath, ['--input-type=module', '-e',
+    `import { openAppDb } from ${JSON.stringify(new URL('../../core/src/open-app-db.ts', import.meta.url).href)};
+     try { openAppDb(process.argv[1], '') } catch (e) { console.log(e.message) }`, path], { encoding: 'utf8', timeout: 10000 })
+  expect(opened.status).toBe(0)
+  expect(opened.stdout).toMatch(/not a database/)
+})
+
+test('r2 版本读不出且标记损坏时保持保守阻止', () => {
+  const { path, marker } = fixture(2)
+  const db = openDb(path)
+  try { db.exec('DROP TABLE meta') } finally { db.close() }
+  writeFileSync(marker, '{broken')
+  expect(readStartupDatabaseUpgradeBlock(path)).toBeDefined()
+})
+
+test('r2 WAL 中为 v3、主库仍是 v2：immutable 看到 v2 后继续标记检查，不改伴随文件', () => {
+  const { dir, path, marker } = fixture(2)
+  const live = openDb(path)
+  try {
+    live.run("UPDATE meta SET v='3' WHERE k='schema_version'")
+    expect(existsSync(path + '-wal')).toBe(true)
+    writeFileSync(marker, '{broken')
+    const before = Object.fromEntries(readdirSync(dir).map(name => [name, readFileSync(join(dir, name))]))
+    const readBlock = vi.fn(readDatabaseUpgradeBlock)
+    expect(readStartupDatabaseUpgradeBlock(path, readBlock)).toBeDefined()
+    expect(readBlock).toHaveBeenCalledExactlyOnceWith(path)
+    expect(Object.fromEntries(readdirSync(dir).map(name => [name, readFileSync(join(dir, name))]))).toEqual(before)
+  } finally { live.close() }
+})

@@ -70,3 +70,60 @@ test('app.copyMigrationCommand 调 startup 门面；不可信 sender 被拒', as
   expect(bad).toMatchObject({ ok: false, code: 'FORBIDDEN' })
   expect(copyMigrationCommand).toHaveBeenCalledTimes(1)
 })
+
+test('app.upgradeDatabase 是零参数白名单；未知路径/文字被忽略，不进业务 RPC', async () => {
+  const value = { ok: true, schemaVersion: 3, completedVersion: 3, failedStep: null,
+    message: '升级完成，正在重新打开…', backupPaths: ['backup.db'], reportPath: 'upgrade.log' }
+  const upgradeDatabase = vi.fn(async () => value)
+  installIpc({ rpc: null, startup: {
+    status: () => ({ ok: false, migration: { found: 1, expected: 3, commands: [] } }), upgradeDatabase,
+  } as never, uiState: {} as never, devUrl: undefined, windows: () => [] })
+  const { event } = trusted()
+  const run = handlers.get('app:rpc')!
+  expect(await run(event as never, { method: 'app.upgradeDatabase', params: { dbPath: 'evil.db', text: 'evil' }, extra: 123 } as never))
+    .toEqual({ ok: true, value })
+  expect(upgradeDatabase.mock.calls).toEqual([[]])
+  const bad = { sender: { id: 99 }, senderFrame: { url: 'file:///x' } }
+  expect(await run(bad as never, { method: 'app.upgradeDatabase' } as never)).toMatchObject({ ok: false, code: 'FORBIDDEN' })
+  expect(upgradeDatabase).toHaveBeenCalledTimes(1)
+})
+
+test.each([
+  { ok: true, migration: { found: 2, expected: 3, commands: [] } },
+  { ok: false, migration: { found: 4, expected: 3, commands: [] } },
+  { ok: false },
+  { ok: false, migration: { found: 0, expected: 3, commands: [] } },
+])('成功态或无旧库迁移信息时拒绝升级 ($ok / $migration)', async status => {
+  const upgradeDatabase = vi.fn()
+  installIpc({ rpc: null, startup: { status: () => status, upgradeDatabase } as never,
+    uiState: {} as never, devUrl: undefined, windows: () => [] })
+  const { event } = trusted()
+  expect(await handlers.get('app:rpc')!(event as never, { method: 'app.upgradeDatabase' } as never))
+    .toMatchObject({ ok: false, code: 'UPGRADE_UNAVAILABLE' })
+  expect(upgradeDatabase).not.toHaveBeenCalled()
+})
+
+test('业务 RPC 已打开时升级被拒绝，不能被旧的 status 绕过', async () => {
+  const upgradeDatabase = vi.fn(), dispatch = vi.fn()
+  installIpc({ rpc: { dispatch } as never, startup: {
+    status: () => ({ ok: false, migration: { found: 2, expected: 3, commands: [] } }), upgradeDatabase,
+  } as never, uiState: {} as never, devUrl: undefined, windows: () => [] })
+  const { event } = trusted()
+  expect(await handlers.get('app:rpc')!(event as never, { method: 'app.upgradeDatabase' } as never))
+    .toMatchObject({ ok: false, code: 'UPGRADE_UNAVAILABLE' })
+  expect(upgradeDatabase).not.toHaveBeenCalled()
+  expect(dispatch).not.toHaveBeenCalled()
+})
+
+test('I1 持久标记生效的启动拒开态，IPC 也拒绝升级', async () => {
+  const upgradeDatabase = vi.fn()
+  installIpc({ rpc: null, startup: {
+    status: () => ({ ok: false, migration: { found: 2, expected: 3, commands: [] },
+      upgradeBlocked: { message: '请从备份恢复或联系开发者', schemaVersion: 2, backupPaths: ['v1.db'], reportPath: 'failed.log' } }),
+    upgradeDatabase,
+  } as never, uiState: {} as never, devUrl: undefined, windows: () => [] })
+  const { event } = trusted()
+  expect(await handlers.get('app:rpc')!(event as never, { method: 'app.upgradeDatabase' } as never))
+    .toMatchObject({ ok: false, code: 'UPGRADE_UNAVAILABLE' })
+  expect(upgradeDatabase).not.toHaveBeenCalled()
+})

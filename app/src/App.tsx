@@ -13,6 +13,7 @@ import type { CanonicalStatus, Item } from './types'
 import { closable } from './types'
 import { setToday, today as todayKey } from './lib/date'
 import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
+import type { DatabaseUpgradeBlock, DatabaseUpgradeResult } from '@core/db-upgrade-result.ts'
 import { ClientError } from '@core/client.ts'
 import { typesForSide } from '@core/domain/item-types.ts'
 import { delayOf, doneWord, inDayTodo, inDayCarried, inDayDone, isInMyDay, myDaySort, reminderDay, type DelayRecord, type DomainSel } from './lib/item'
@@ -98,6 +99,7 @@ type StartupStatus = {
   reportPath: string
   /** schema 版本拒开才有：专门说明 + 迁移命令。其他打开失败没有。 */
   migration?: { found: number; expected: number; commands: string[] }
+  upgradeBlocked?: DatabaseUpgradeBlock
 }
 
 const EMPTY_UI: UiPrefsSnapshot = { prefs: {}, warning: null }
@@ -204,6 +206,31 @@ function StartupGate() {
 
 function StartupFailureScreen({ status }: { status: StartupStatus }) {
   const [message, setMessage] = useState('')
+  const [upgradeResult, setUpgradeResult] = useState<DatabaseUpgradeResult | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [attempted, setAttempted] = useState(false)
+  const busyRef = useRef(false)
+  useEffect(() => onUiWarning(setMessage), [])
+  const upgrade = async () => {
+    if (!window.api || busyRef.current) return
+    busyRef.current = true
+    setBusy(true)
+    setAttempted(true)
+    setMessage('')
+    setUpgradeResult(null)
+    try {
+      const response = await window.api.request('app.upgradeDatabase', undefined)
+      if (response.ok) {
+        const result = response.value as DatabaseUpgradeResult
+        setUpgradeResult(result)
+        if (result.ok) return // 重启期间继续禁用，显示完成状态。
+      } else setMessage(response.message)
+    } catch {
+      setMessage('无法取得升级结果，请查看迁移报告并重新打开闪记确认当前版本。')
+    }
+    busyRef.current = false
+    setBusy(false)
+  }
   const call = async (method: string, okText = '已发送请求') => {
     if (!window.api) return
     const result = await window.api.request(method, {})
@@ -216,29 +243,20 @@ function StartupFailureScreen({ status }: { status: StartupStatus }) {
     setMessage(result.ok ? okText : result.message)
   }
   const migration = status.migration
-  /* 专门说明只给两种库：有迁移命令的旧版本（1/2）、明确比本版新（found>expected）。
-   * main 已经拦过一遍，这里再挡一层——0/NaN 之类的版本直接走通用文案，
-   * 渲染层自己也不再靠「commands 为空」推断「比本版新」（终验 r1-M2）。 */
+  const oldSchema = migration?.found === 1 || migration?.found === 2
+  const blocked = upgradeResult?.blocked ?? status.upgradeBlocked
+  const upgradeView = blocked ?? upgradeResult
   return (
     <div className="app startup-failure" role="alert">
       <div className="solo-tb" />
       <div className="startup-card">
         <div className="startup-code">{status.code}</div>
         <h1>无法打开闪记</h1>
-        {migration && (migration.commands.length > 0 || migration.found > migration.expected) ? (
-          migration.commands.length > 0 ? (
+        {blocked ? null : migration && (oldSchema || migration.found > migration.expected) ? (
+          oldSchema ? (
             <>
-              <p>数据库是旧版本（第 {migration.found} 版，本版需要第 {migration.expected} 版）。本版不会自动升级，数据没有被改动。</p>
-              <ol className="startup-steps">
-                <li>完全退出闪记（包括托盘图标）。</li>
-                <li>在项目目录{migration.commands.length > 1 ? '依次' : ''}运行迁移命令：
-                  <span className="startup-cmdrow">
-                    <code className="startup-cmd">{migration.commands.join('\n')}</code>
-                    <button className="b lg" onClick={() => void call('app.copyMigrationCommand', '已复制命令')}>复制命令</button>
-                  </span>
-                </li>
-                <li>再打开闪记。</li>
-              </ol>
+              <p>数据库是旧版本（第 {migration.found} 版，本版需要第 {migration.expected} 版）。</p>
+              <p>每一步都会先备份；某一步失败时，那一步不会改动数据。</p>
             </>
           ) : (
             <p>数据库是第 {migration.found} 版，比本版程序（第 {migration.expected} 版）新，本版打不开。数据没有被改动，请换用更新版本的程序打开。</p>
@@ -246,13 +264,34 @@ function StartupFailureScreen({ status }: { status: StartupStatus }) {
         ) : <p>{status.summary}</p>}
         {status.dbPath && <p className="startup-path">数据文件：{status.dbPath}</p>}
         {status.reportPath && <p className="startup-path">诊断报告：{status.reportPath}</p>}
+        {upgradeView && <>
+          <p className="startup-upgrade-message" aria-live="polite">{upgradeView.message}</p>
+          {upgradeView.backupPaths.map(path => <p key={path} className="startup-path">备份位置：{path}</p>)}
+          {upgradeView.reportPath && <p className="startup-path">迁移报告：{upgradeView.reportPath}</p>}
+        </>}
         {/* 全站胶囊按钮（打磨 G11）。顺序、Tab 次序照旧，只换外观 */}
         <div className="startup-actions">
+          {oldSchema && !blocked && <button className="b pri lg" disabled={busy} onClick={() => void upgrade()}>
+            {upgradeResult?.ok ? upgradeResult.message : busy ? '正在备份并升级…' : '备份并升级'}
+          </button>}
           <button className="b lg" onClick={() => void call('app.openDataDirectory')}>打开数据目录</button>
           <button className="b lg" onClick={() => void call('app.openStartupReport')}>打开诊断报告</button>
-          <button className="b ghost lg" onClick={() => void call('app.quit')}>退出应用</button>
+          <button className="b ghost lg" disabled={busy} onClick={() => void call('app.quit')}>退出应用</button>
         </div>
-        {message && <div className="startup-message">{message}</div>}
+        {oldSchema && !blocked && attempted && !busy && migration.commands.length > 0 && <details className="startup-manual">
+          <summary>手动升级（开发者）</summary>
+          <ol className="startup-steps">
+            <li>完全退出闪记（包括托盘图标）。</li>
+            <li>在项目目录{migration.commands.length > 1 ? '依次' : ''}运行迁移命令：
+              <span className="startup-cmdrow">
+                <code className="startup-cmd">{migration.commands.join('\n')}</code>
+                <button className="b lg" onClick={() => void call('app.copyMigrationCommand', '已复制命令')}>复制命令</button>
+              </span>
+            </li>
+            <li>再打开闪记。若已升到第 2 版，只需执行最后一条命令；备份路径须为全新路径。</li>
+          </ol>
+        </details>}
+        {message && <div className="startup-message" role="status">{message}</div>}
       </div>
     </div>
   )
