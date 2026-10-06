@@ -61,6 +61,9 @@ ul { list-style: none; }
 }
 
 .startup-message { margin-top: var(--sp-3); color: var(--text-2); font-size: var(--fs-xs); }
+.startup-upgrade-message { white-space: pre-wrap; overflow-wrap: anywhere; }
+.startup-manual { margin-top: 20px; color: var(--ink2); font-size: 13px; }
+.startup-manual summary { cursor: pointer; }
 /* 远程登录页的样式在 v3.css 末尾「打磨」一节 */
 
 /* ============================================================

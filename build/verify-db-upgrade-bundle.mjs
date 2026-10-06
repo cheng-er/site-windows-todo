@@ -1,0 +1,127 @@
+/* npm run build 后运行：真正加载 dist/main/main.cjs，零窗口、隔离 userData。
+ * 只替换 Electron 壳：单实例锁返回 false，从而不执行 main()。
+ * 数据库服务、冻结 SQL、迁移及其依赖全部来自实际 bundle，不重新编译。
+ */
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+import { openDb } from '../core/src/db.ts'
+import { makeV1Db, V2_SCHEMA } from '../core/test/v1-db.ts'
+import { V1_ITEM_COLUMNS } from '../core/migrate/v1-to-v2.ts'
+import { openAppDb } from '../core/src/open-app-db.ts'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const bundle = join(root, 'dist/main/main.cjs')
+assert.ok(existsSync(bundle), '先运行 npm run build')
+const source = readFileSync(bundle, 'utf8')
+const hash = createHash('sha256').update(source).digest('hex')
+const scratch = mkdtempSync(join(tmpdir(), 'p141-bundle-'))
+function forbiddenWindow() { throw new Error('禁止创建窗口') }
+function inside(path) {
+  const part = relative(scratch, resolve(path))
+  return part !== '..' && !part.startsWith(`..${sep}`) && !isAbsolute(part)
+}
+function snapshot(path, columns) {
+  const db = openDb(path, { immutable: true })
+  try { return { version: Number(db.get("SELECT v FROM meta WHERE k='schema_version'").v),
+    rows: db.all(`SELECT ${columns.join(',')} FROM items ORDER BY id`) } }
+  finally { db.close() }
+}
+try {
+  let quitCalls = 0
+  const paths = { appData: scratch, userData: scratch }
+  const electron = {
+    app: {
+      isPackaged: true,
+      commandLine: { getSwitchValue: name => name === 'user-data-dir' ? scratch : '' },
+      getPath: name => { assert.ok(name in paths); return paths[name] },
+      setPath: (name, path) => { assert.ok(inside(path), `禁止访问隔离目录外路径：${path}`); paths[name] = path },
+      requestSingleInstanceLock: () => false,
+      quit: () => { quitCalls++ },
+    },
+    protocol: { registerSchemesAsPrivileged: () => {} },
+    BrowserWindow: forbiddenWindow,
+  }
+  const realRequire = createRequire(bundle)
+  const exported = { exports: {} }
+  const runBundle = vm.runInThisContext(`(function(require,module,exports,__filename,__dirname){${source}\n})`, { filename: bundle })
+  runBundle(id => id === 'electron' ? electron : realRequire(id), exported, exported.exports, bundle, dirname(bundle))
+  assert.equal(quitCalls, 1, '必须在主进程启动前停住 Electron 壳')
+  assert.equal(typeof exported.exports.createBundledDatabaseUpgrade, 'function')
+  for (const version of [1, 2]) {
+    const path = join(scratch, `v${version} 数据 # %25.db`)
+    if (version === 1) makeV1Db(path)
+    else {
+      const db = openDb(path)
+      try {
+        db.exec(V2_SCHEMA)
+        db.run(`INSERT INTO items(id,canonical_type,canonical_status,text,business_date,created_at_ms,updated_at_ms,status_updated_at_ms,domain)
+          VALUES ('v2','WORK_TASK','OPEN',?,'2026-10-06',1,2,3,'daily')`, '打包验证\u0000完整文本')
+      } finally { db.close() }
+    }
+    const columns = version === 2 ? [...V1_ITEM_COLUMNS, 'domain'] : V1_ITEM_COLUMNS
+    const before = snapshot(path, columns)
+    const result = await exported.exports.createBundledDatabaseUpgrade(path, () => true)()
+    assert.equal(result.ok, true, result.message)
+    assert.equal(result.schemaVersion, 3)
+    assert.deepEqual(snapshot(path, columns), { version: 3, rows: before.rows })
+    assert.equal(result.backupPaths.length, version === 1 ? 2 : 1)
+    for (const [i, backup] of result.backupPaths.entries()) {
+      assert.ok(inside(backup))
+      assert.deepEqual(snapshot(backup, columns), { version: version + i, rows: before.rows })
+    }
+    assert.ok(inside(result.reportPath))
+    assert.match(readFileSync(result.reportPath, 'utf8'), /2 → 3/)
+    assert.deepEqual(readdirSync(scratch, { recursive: true }).map(String).filter(f => /-(wal|shm|journal)$/.test(f)), [])
+    const opened = openAppDb(path, '')
+    assert.equal(opened.schemaVersion, 3)
+    opened.db.close()
+    console.log(`PASS actual main.cjs: v${version} → v3；${result.backupPaths.length} 份备份；逐行一致；openAppDb 可打开`)
+    const reopen = await exported.exports.createBundledDatabaseUpgrade(path, () => true)()
+    assert.equal(reopen.ok, true, reopen.message)
+    assert.equal(reopen.message, '数据库已是本版，正在重新打开…')
+    assert.deepEqual(reopen.backupPaths, [])
+  }
+  const blockedPath = join(scratch, 'blocked data.db'), markerPath = join(scratch, 'db-upgrade-blocked.json')
+  const db = openDb(blockedPath)
+  try { db.exec(V2_SCHEMA) } finally { db.close() }
+  const bytes = readFileSync(blockedPath)
+  writeFileSync(markerPath, JSON.stringify({ dbSha256: createHash('sha256').update(bytes).digest('hex'),
+    schemaVersion: 2, completedVersion: 1, reportPath: null, v1BackupPath: null, backupPaths: [] }))
+  const blocked = await exported.exports.createBundledDatabaseUpgrade(blockedPath, () => true)()
+  assert.equal(blocked.ok, false)
+  assert.ok(blocked.blocked)
+  assert.deepEqual(readFileSync(blockedPath), bytes)
+  const changed = openDb(blockedPath)
+  try { changed.run("INSERT INTO meta(k,v) VALUES('restored_marker_probe','changed')") } finally { changed.close() }
+  const restored = await exported.exports.createBundledDatabaseUpgrade(blockedPath, () => true)()
+  assert.equal(restored.ok, true, restored.message)
+  assert.ok(existsSync(markerPath))
+  writeFileSync(markerPath, '{broken') // 脚本自己的标记，用于验证读坏时阻止。
+  const broken = await exported.exports.createBundledDatabaseUpgrade(blockedPath, () => true)()
+  assert.equal(broken.ok, false)
+  assert.ok(broken.blocked)
+  console.log('PASS actual main.cjs: 已是 v3 不迁移；持久标记拒绝；字节变化后标记失效；标记损坏时拒绝')
+  // 服务自身保持不可重试规则；启动前检查应允许已修复的本版库。
+  const beforeStartup = readFileSync(blockedPath), brokenMarkerBytes = readFileSync(markerPath)
+  let markerCalls = 0
+  assert.equal(exported.exports.readStartupDatabaseUpgradeBlock(blockedPath, () => { markerCalls++; throw new Error('本版库不应读取标记或计算哈希') }), undefined)
+  assert.equal(markerCalls, 0)
+  assert.equal(exported.exports.readStartupDatabaseUpgradeBlock(blockedPath), undefined)
+  assert.deepEqual(readFileSync(blockedPath), beforeStartup)
+  const normal = openAppDb(blockedPath, '')
+  try { assert.equal(normal.schemaVersion, 3) } finally { normal.db.close() }
+  assert.deepEqual(readFileSync(markerPath), brokenMarkerBytes)
+  console.log('PASS actual main.cjs: v3 + 损坏标记可正常打开；启动跳过标记读取与整库哈希')
+  console.log(`bundle SHA256: ${hash}`)
+} finally {
+  assert.ok(inside(scratch))
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  assert.equal(existsSync(scratch), false)
+  console.log('临时 userData 已清理；创建窗口 0')
+}

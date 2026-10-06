@@ -1,0 +1,309 @@
+// @vitest-environment node
+import { afterEach, expect, test, vi } from 'vitest'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { createDatabaseUpgrade, canUpgradeDatabase, upgradeAndRelaunch } from '../src/db-upgrade.ts'
+import { openDb } from '../../core/src/db.ts'
+import { openAppDb } from '../../core/src/open-app-db.ts'
+import { makeV1Db, V2_SCHEMA } from '../../core/test/v1-db.ts'
+import { V1_ITEM_COLUMNS } from '../../core/migrate/v1-to-v2.ts'
+import { readDatabaseUpgradeBlock, writeDatabaseUpgradeBlock } from '../src/db-upgrade-block.ts'
+
+const dirs: string[] = []
+afterEach(() => {
+  for (const dir of dirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    expect(existsSync(dir)).toBe(false)
+  }
+})
+function fixture(version: 1 | 2) {
+  const dir = mkdtempSync(join(tmpdir(), 'p141-upgrade-'))
+  dirs.push(dir)
+  const path = join(dir, '数据 # %25.db')
+  if (version === 1) makeV1Db(path)
+  else {
+    const db = openDb(path)
+    try {
+      db.exec(V2_SCHEMA)
+      db.run(`INSERT INTO items(id,canonical_type,canonical_status,text,business_date,created_at_ms,updated_at_ms,status_updated_at_ms,domain)
+        VALUES ('daily','WORK_TASK','OPEN',?,'2026-10-06',1,2,3,'daily')`, '中文\u0000完整文本')
+    } finally { db.close() }
+  }
+  return { dir, path }
+}
+function inspect(path: string, columns: readonly string[] = V1_ITEM_COLUMNS) {
+  const db = openDb(path, { immutable: true })
+  try {
+    return { version: Number(db.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")!.v),
+      rows: db.all(`SELECT ${columns.join(',')} FROM items ORDER BY id`) }
+  } finally { db.close() }
+}
+function files(dir: string) {
+  return Object.fromEntries(readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter(f => f.isFile()).map(f => [join(f.parentPath, f.name), readFileSync(join(f.parentPath, f.name))]))
+}
+
+test.each([1, 2] as const)('v%s 一键升级到 v3：备份和每条业务行均保留，openAppDb 可打开', async version => {
+  const columns = version === 2 ? [...V1_ITEM_COLUMNS, 'domain'] : V1_ITEM_COLUMNS
+  const { dir, path } = fixture(version), before = inspect(path, columns)
+  const run = createDatabaseUpgrade(path, { canUpgrade: () => true, frozenV2Sql: V2_SCHEMA })
+  const result = await run()
+  expect(result).toMatchObject({ ok: true, schemaVersion: 3, completedVersion: 3, failedStep: null })
+  expect(inspect(path, columns)).toEqual({ version: 3, rows: before.rows })
+  expect(result.backupPaths).toHaveLength(version === 1 ? 2 : 1)
+  for (const [i, backup] of result.backupPaths.entries()) {
+    expect(existsSync(backup)).toBe(true)
+    expect(inspect(backup, columns)).toEqual({ version: version + i, rows: before.rows })
+  }
+  if (version === 1) expect(dirname(result.backupPaths[0]!)).toBe(join(dir, '备份', '迁移前'))
+  expect(result.reportPath && readFileSync(result.reportPath, 'utf8')).toContain('2 → 3')
+  expect(readdirSync(dir, { recursive: true }).map(String).filter(f => /-(wal|shm|journal)$/.test(f))).toEqual([])
+  const opened = openAppDb(path, '')
+  expect(opened.schemaVersion).toBe(3)
+  opened.db.close()
+})
+
+test('备份名冲突：换时间戳新名，已有备份字节不变', async () => {
+  const { path } = fixture(2)
+  const old = `${path}.before-v3.db`, bytes = Buffer.from('旧备份绝不能覆盖')
+  writeFileSync(old, bytes)
+  const result = await createDatabaseUpgrade(path, { canUpgrade: () => true })()
+  expect(readFileSync(old)).toEqual(bytes)
+  expect(result.ok).toBe(true)
+  expect(result.backupPaths[0]).toMatch(/\.before-v3-.+\.db$/)
+})
+
+test.each(['-wal', '-shm', '-journal'])('伴随文件 %s 存在时拒绝，所有原文件不删不改', async suffix => {
+  const { dir, path } = fixture(2)
+  writeFileSync(path + suffix, Buffer.from('必须保留现场'))
+  const before = files(dir)
+  const result = await createDatabaseUpgrade(path, { canUpgrade: () => true })()
+  expect(result).toMatchObject({ ok: false, failedStep: '检查', backupPaths: [] })
+  expect(result.message).toContain('请完全退出闪记（包括托盘图标）后重新打开再试')
+  expect(result.message).toContain('没有开始升级，数据未改动')
+  for (const [file, bytes] of Object.entries(before)) expect(readFileSync(file)).toEqual(bytes)
+  expect(Object.keys(files(dir)).filter(f => f !== result.reportPath)).toEqual(Object.keys(before))
+})
+
+test('第二步事务失败：停在 v2、如实报告，可再次点击继续', async () => {
+  const { path } = fixture(1), before = inspect(path)
+  const real = (await import('../../core/migrate/v2-to-v3.ts')).migrateV2File
+  // 已存在的 v3 表会让真实第二步在事务里失败，不改迁移规则。
+  const migrateV2 = vi.fn(real).mockImplementationOnce(async (source: string, target: string) => {
+    const db = openDb(source)
+    try { db.exec('CREATE TABLE sync_v2_rejections (blocked TEXT)') } finally { db.close() }
+    return real(source, target)
+  })
+  const run = createDatabaseUpgrade(path, { canUpgrade: () => true, migrateV2 })
+  const result = await run()
+  expect(result).toMatchObject({ ok: false, schemaVersion: 2, completedVersion: 2, failedStep: '2→3' })
+  expect(result.message).toContain('已升到第 2 版')
+  expect(result.message).toContain('再次点按钮继续')
+  expect(result.backupPaths).toHaveLength(2)
+  expect(inspect(path)).toEqual({ version: 2, rows: before.rows })
+  const db = openDb(path)
+  try { db.exec('DROP TABLE sync_v2_rejections') } finally { db.close() }
+  expect((await run()).ok).toBe(true)
+})
+
+test('连点只执行一次，共享结果；成功后再次调用也不重跑', async () => {
+  const { path } = fixture(2)
+  const real = (await import('../../core/migrate/v2-to-v3.ts')).migrateV2File
+  const migrateV2 = vi.fn(real)
+  const run = createDatabaseUpgrade(path, { canUpgrade: () => true, migrateV2 })
+  const [a, b] = await Promise.all([run(), run()])
+  expect(a.ok).toBe(true)
+  expect(a).toBe(b)
+  expect(await run()).toBe(a)
+  expect(migrateV2).toHaveBeenCalledTimes(1)
+})
+
+test('found=4、成功态、其他启动失败都不可升级；门禁拒绝不碰库或报告', async () => {
+  for (const status of [{ ok: false, migration: { found: 4, expected: 3 } }, { ok: true, migration: { found: 1, expected: 3 } }, { ok: false }]) {
+    expect(canUpgradeDatabase(status)).toBe(false)
+    const { dir, path } = fixture(2), before = files(dir)
+    expect((await createDatabaseUpgrade(path, { canUpgrade: () => canUpgradeDatabase(status) })()).ok).toBe(false)
+    expect(files(dir)).toEqual(before)
+  }
+  const { path } = fixture(2)
+  const db = openDb(path)
+  try { db.run("UPDATE meta SET v='4' WHERE k='schema_version'") } finally { db.close() }
+  const result = await createDatabaseUpgrade(path, { canUpgrade: () => true })()
+  expect(result).toMatchObject({ ok: false, schemaVersion: 4, failedStep: '检查', backupPaths: [] })
+})
+
+test('第一步事务失败：v1 不变，备份和错误进入报告，不调用第二步', async () => {
+  const { path } = fixture(1), before = inspect(path)
+  const real = (await import('../../core/migrate/v1-to-v2.ts')).migrateV1ToV2
+  const migrateV2 = vi.fn()
+  const result = await createDatabaseUpgrade(path, { canUpgrade: () => true, migrateV2,
+    migrateV1: (source, options) => real(source, { ...options, hooks: { inTransaction: () => { throw new Error('注入事务故障') } } }),
+  })()
+  expect(result).toMatchObject({ ok: false, schemaVersion: 1, completedVersion: 1, failedStep: '1→2' })
+  expect(inspect(path)).toEqual(before)
+  expect(result.backupPaths).toHaveLength(1)
+  expect(readFileSync(result.reportPath!, 'utf8')).toContain('注入事务故障')
+  expect(migrateV2).not.toHaveBeenCalled()
+})
+
+test('第一步提交后对拍异常不能宣称原库仍为 v1，也不能继续第二步', async () => {
+  const { dir, path } = fixture(1)
+  const real = (await import('../../core/migrate/v1-to-v2.ts')).migrateV1ToV2
+  const migrateV2 = vi.fn()
+  const run = createDatabaseUpgrade(path, { canUpgrade: () => true, migrateV2,
+    migrateV1: (source, options) => real(source, { ...options, hooks: { afterCommit: db => {
+      db.prepare("UPDATE items SET text='人为改变' WHERE id=(SELECT id FROM items LIMIT 1)").run()
+    } } }),
+  })
+  const result = await run()
+  expect(result).toMatchObject({ ok: false, schemaVersion: 2, completedVersion: 1, failedStep: '1→2' })
+  expect(result.message).toContain('数据库当前为第 2 版')
+  expect(result.backupPaths).toHaveLength(1)
+  expect(migrateV2).not.toHaveBeenCalled()
+  expect(await run()).toBe(result)
+  expect(result.ok).toBe(false)
+  expect(migrateV2).not.toHaveBeenCalled()
+  const marker = JSON.parse(readFileSync(join(dir, 'db-upgrade-blocked.json'), 'utf8'))
+  expect(marker).toMatchObject({ dbSha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
+    schemaVersion: 2, reportPath: result.reportPath, v1BackupPath: result.backupPaths[0] })
+  const restarted = createDatabaseUpgrade(path, { canUpgrade: () => true, migrateV2 })
+  const blocked = await restarted()
+  expect(blocked.ok).toBe(false)
+  expect(blocked.message).toContain('请从备份恢复或联系开发者')
+  expect(blocked.backupPaths).toContain(result.backupPaths[0])
+  expect(blocked.reportPath).toBe(result.reportPath)
+  expect(migrateV2).not.toHaveBeenCalled()
+  const bytes = readFileSync(join(dir, 'db-upgrade-blocked.json'))
+  copyFileSync(result.backupPaths[0]!, path)
+  expect((await createDatabaseUpgrade(path, { canUpgrade: () => true })()).ok).toBe(true)
+  expect(readFileSync(join(dir, 'db-upgrade-blocked.json'))).toEqual(bytes)
+})
+
+test('损坏的持久标记阻止新实例升级，不改数据、不删除标记', async () => {
+  const { dir, path } = fixture(2), migrateV2 = vi.fn()
+  writeFileSync(join(dir, 'db-upgrade-blocked.json'), '{broken')
+  const before = files(dir)
+  const result = await createDatabaseUpgrade(path, { canUpgrade: () => true, migrateV2 })()
+  expect(result.ok).toBe(false)
+  expect(result.message).toContain('请从备份恢复或联系开发者')
+  expect(migrateV2).not.toHaveBeenCalled()
+  expect(files(dir)).toEqual(before)
+})
+
+test('I1 已有持久标记用新名写入，不覆盖；哈希匹配时恢复信息可读取', () => {
+  const { dir, path } = fixture(2)
+  const result = { ok: false, schemaVersion: 2, completedVersion: 1, failedStep: '1→2' as const,
+    message: '核验失败', backupPaths: [join(dir, 'v1.db')], reportPath: join(dir, 'failed.log') }
+  writeDatabaseUpgradeBlock(path, result, result.backupPaths[0]!)
+  const first = readFileSync(join(dir, 'db-upgrade-blocked.json'))
+  writeDatabaseUpgradeBlock(path, result, result.backupPaths[0]!)
+  expect(readFileSync(join(dir, 'db-upgrade-blocked.json'))).toEqual(first)
+  expect(readdirSync(dir).filter(name => /^db-upgrade-blocked.*\.json$/.test(name))).toHaveLength(2)
+  expect(readDatabaseUpgradeBlock(path)).toMatchObject({ schemaVersion: 2,
+    backupPaths: result.backupPaths, reportPath: result.reportPath })
+})
+
+test('I1 v1 返回 verify-failed，即使版本没有前进也不可重试', async () => {
+  const { path } = fixture(1), migrateV2 = vi.fn()
+  const real = (await import('../../core/migrate/v1-to-v2.ts')).migrateV1ToV2
+  const run = createDatabaseUpgrade(path, { canUpgrade: () => true, migrateV2,
+    migrateV1: async (source, options) => ({
+      ...await real(source, { ...options, hooks: { inTransaction: () => { throw new Error('注入回滚核验失败') } } }),
+      outcome: 'verify-failed', exitCode: 4,
+    }),
+  })
+  const result = await run()
+  expect(result).toMatchObject({ ok: false, schemaVersion: 1, completedVersion: 1 })
+  expect(result.blocked).toBeTruthy()
+  expect(await run()).toBe(result)
+  expect((await createDatabaseUpgrade(path, { canUpgrade: () => true, migrateV2 })()).blocked).toBeTruthy()
+  expect(migrateV2).not.toHaveBeenCalled()
+})
+
+test.each(['{}', '{"dbSha256":false}', '[]'])('I1 JSON 可读但标记格式损坏也阻止（%s）', text => {
+  const { dir, path } = fixture(2)
+  writeFileSync(join(dir, 'db-upgrade-blocked.json'), text)
+  expect(readDatabaseUpgradeBlock(path)?.message).toContain('请从备份恢复或联系开发者')
+})
+
+test('S5 检查失败明确未开始，不调用任何迁移', async () => {
+  const { path } = fixture(2), migrateV1 = vi.fn(), migrateV2 = vi.fn()
+  const db = openDb(path)
+  try { db.run("UPDATE meta SET v='4' WHERE k='schema_version'") } finally { db.close() }
+  const before = readFileSync(path)
+  const result = await createDatabaseUpgrade(path, { canUpgrade: () => true, migrateV1, migrateV2 })()
+  expect(result).toMatchObject({ ok: false, failedStep: '检查' })
+  expect(result.message).toContain('没有开始升级，数据未改动')
+  expect(migrateV1).not.toHaveBeenCalled()
+  expect(migrateV2).not.toHaveBeenCalled()
+  expect(readFileSync(path)).toEqual(before)
+})
+
+test('原本 v2 的第二步失败：只说仍为第 2 版，数据未改动', async () => {
+  const { path } = fixture(2), before = readFileSync(path)
+  const result = await createDatabaseUpgrade(path, { canUpgrade: () => true,
+    migrateV2: async () => { throw new Error('注入第二步故障') },
+  })()
+  expect(result.message).toContain('升级未完成，数据库仍为第 2 版，数据未改动；可再次点按钮重试。')
+  expect(result.message).not.toContain('已升到第 2 版')
+  expect(readFileSync(path)).toEqual(before)
+})
+
+test('探针发现已是 v3：不迁移，成功返回并安排同一 relaunch', async () => {
+  const { path } = fixture(2)
+  expect((await createDatabaseUpgrade(path, { canUpgrade: () => true })()).ok).toBe(true)
+  const migrateV1 = vi.fn(), migrateV2 = vi.fn(), schedule = vi.fn()
+  const result = await upgradeAndRelaunch(createDatabaseUpgrade(path, {
+    canUpgrade: () => true, migrateV1, migrateV2,
+  }), { relaunch: vi.fn(), quit: vi.fn(), schedule })()
+  expect(result).toMatchObject({ ok: true, schemaVersion: 3, failedStep: null, backupPaths: [],
+    message: '数据库已是本版，正在重新打开…' })
+  expect(migrateV1).not.toHaveBeenCalled()
+  expect(migrateV2).not.toHaveBeenCalled()
+  expect(schedule).toHaveBeenCalledTimes(1)
+})
+
+test('R2 固定时间戳也冲突时选序号新名，两份已有备份字节不变', async () => {
+  const { path } = fixture(2)
+  const fixedDate = new Date('2026-10-06T12:34:56.789Z')
+  const now = () => fixedDate
+  const stamped = `${path}.before-v3-2026-10-06T12-34-56-789Z.db`
+  const old = `${path}.before-v3.db`
+  writeFileSync(old, '旧默认备份')
+  writeFileSync(stamped, '旧时间戳备份')
+  const before = [readFileSync(old), readFileSync(stamped)]
+  const result = await createDatabaseUpgrade(path, { canUpgrade: () => true, now })()
+  expect(result.ok).toBe(true)
+  expect(result.backupPaths).toEqual([`${path}.before-v3-2026-10-06T12-34-56-789Z-1.db`])
+  expect([readFileSync(old), readFileSync(stamped)]).toEqual(before)
+})
+
+test('报告在 v1 的 CLI 下一步提示之后说明按钮自动继续', async () => {
+  const { path } = fixture(1)
+  const result = await createDatabaseUpgrade(path, { canUpgrade: () => true })()
+  const log = readFileSync(result.reportPath!, 'utf8')
+  expect(log).toContain('（以上为命令行提示；按钮会自动继续 2→3）')
+  expect(log.indexOf('下一步：')).toBeLessThan(log.indexOf('（以上为命令行提示；按钮会自动继续 2→3）'))
+})
+
+test('成功结果先返回；仅安排一次 relaunch → quit；失败不重启', async () => {
+  const { path } = fixture(2)
+  const callbacks: (() => void)[] = [], events: string[] = []
+  const run = upgradeAndRelaunch(createDatabaseUpgrade(path, { canUpgrade: () => true }), {
+    relaunch: () => { events.push('relaunch') }, quit: () => { events.push('quit') },
+    schedule: callback => { callbacks.push(callback) },
+  })
+  expect((await run()).ok).toBe(true)
+  expect((await run()).ok).toBe(true)
+  expect(events).toEqual([])
+  expect(callbacks).toHaveLength(1)
+  callbacks[0]!()
+  expect(events).toEqual(['relaunch', 'quit'])
+  const schedule = vi.fn()
+  await upgradeAndRelaunch(createDatabaseUpgrade(path, { canUpgrade: () => false }), {
+    relaunch: vi.fn(), quit: vi.fn(), schedule,
+  })()
+  expect(schedule).not.toHaveBeenCalled()
+})

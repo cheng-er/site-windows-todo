@@ -8,7 +8,7 @@
  *   · userData 是 mkdtemp 出来的全新隔离目录，不碰正式库/开发库；
  *   · 不连任何外部服务；stub preload 只给 `window.api.request` 喂固定启动状态。
  *
- * 场景：schema 2 拒开页 × 两档尺寸 × 两主题；schema 1（三条命令、最高的卡片）一张。
+ * 场景：schema 2 拒开页 × 两档尺寸 × 两主题；schema 1 升级按钮一张。
  * 尺寸锚到 main 的 MIN_WINDOW（1024×640）+ 一档故意更窄的（验 r1-S2 的滚动/不裁顶）。
  * 截图出到 <用户目录>/shots/。
  */
@@ -51,6 +51,10 @@ contextBridge.exposeInMainWorld('api', {
     } }
     if (method === 'app.getUiState') return { ok: true, value: { prefs: { theme }, warning: null } }
     if (method === 'app.copyMigrationCommand') return { ok: true, value: { copied: true } }
+    if (method === 'app.upgradeDatabase') return { ok: true, value: {
+      ok: false, schemaVersion: 2, completedVersion: 2, failedStep: '2→3',
+      message: '测试失败：请查看迁移报告。', backupPaths: [DB + '.before-v3.db'], reportPath: DB + '.upgrade.log',
+    } }
     return { ok: true, value: null }
   },
   invoke: async () => null,
@@ -97,7 +101,8 @@ void app.whenReady().then(async () => {
       await wait(800)
       const ok = await win.webContents.executeJavaScript(
         `document.documentElement.getAttribute('data-theme') === ${JSON.stringify(s.theme)}`
-          + ` && !!document.querySelector('.startup-cmd')`,
+          + ` && [...document.querySelectorAll('button')].some(b => b.textContent === '备份并升级')`
+          + ` && !document.querySelector('.startup-cmd')`,
       )
       const img = await win.webContents.capturePage()
       const p = join(out, `${s.name}.png`)

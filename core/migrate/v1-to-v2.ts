@@ -99,7 +99,8 @@ export const EXIT = { OK: 0, REFUSED: 1, USAGE: 2, ROLLED_BACK: 3, VERIFY_FAILED
 /** SQLite 放在库旁边的三个伴随文件。存在任何一个，就不用 SQLite 打开原库。 */
 export const SIDECAR_SUFFIXES = ['-wal', '-shm', '-journal'] as const
 
-const INIT_SQL_PATH = fileURLToPath(new URL('../schema/002-frozen-v2.sql', import.meta.url))
+// CLI / node --test 惰性读取相邻 SQL；打包调用方注入内联文本。
+const defaultInitSql = (): string => readFileSync(new URL('../schema/002-frozen-v2.sql', import.meta.url), 'utf8')
 
 export type Outcome = 'migrated' | 'dry-run-ok' | 'already-v2' | 'refused' | 'rolled-back' | 'verify-failed'
 
@@ -142,6 +143,8 @@ export interface MigrateHooks {
 }
 
 export interface MigrateOptions {
+  /** 冻结 v2 SQL；不传时保留 CLI 的文件读取行为。 */
+  initSql?: string
   dryRun?: boolean
   /** 输出一行。默认 console.log。 */
   log?: (line: string) => void
@@ -151,6 +154,7 @@ export interface MigrateOptions {
 }
 
 interface Ctx {
+  initSql?: string
   log: (line: string) => void
   now: () => Date
   hooks: MigrateHooks
@@ -335,10 +339,10 @@ interface Reference {
   itemsInfo: TableInfoRow[]
 }
 
-function referenceV2(): Reference {
+function referenceV2(initSql?: string): Reference {
   const mem = new DatabaseSync(':memory:')
   try {
-    mem.exec(readFileSync(INIT_SQL_PATH, 'utf8'))
+    mem.exec(initSql ?? defaultInitSql())
     return { version: metaValue(mem, 'schema_version'), itemsInfo: tableInfo(mem, 'items') }
   } finally {
     mem.close()
@@ -735,6 +739,7 @@ function verifyUntouched(ctx: Ctx, report: MigrateReport, before: SourceSnapshot
 
 export async function migrateV1ToV2(inputPath: string, opts: MigrateOptions = {}): Promise<MigrateReport> {
   const ctx: Ctx = {
+    initSql: opts.initSql,
     log: opts.log ?? ((line: string) => { console.log(line) }),
     now: opts.now ?? (() => new Date()),
     hooks: opts.hooks ?? {},
@@ -784,9 +789,9 @@ async function run(dbPath: string, dryRun: boolean, ctx: Ctx, before: SourceSnap
 
   let ref: Reference
   try {
-    ref = referenceV2()
+    ref = referenceV2(ctx.initSql)
   } catch (e) {
-    return refuse(`读不了建表脚本 ${INIT_SQL_PATH}：${errText(e)}`)
+    return refuse(`读不了冻结 v2 建表脚本：${errText(e)}`)
   }
   if (ref.version !== TO_VERSION || String(EXPECTED_SCHEMA_VERSION) !== TO_VERSION) {
     return refuse(
@@ -862,9 +867,9 @@ async function run(dbPath: string, dryRun: boolean, ctx: Ctx, before: SourceSnap
 /* `import.meta.main` 是 Node 24.2 才有的；更早的 Node 上它是 undefined，
  * 不兜底的话命令行会什么都不做、静默退出 0——那比报错还糟。 */
 const isMain = (import.meta as { main?: boolean }).main ??
-  (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+  (typeof import.meta.url === 'string' && process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
 
-if (isMain) {
+async function runCli(): Promise<void> {
   const args = process.argv.slice(2)
   const dryRun = args.includes('--dry-run')
   const unknown = args.filter(a => a.startsWith('-') && a !== '--dry-run')
@@ -882,3 +887,4 @@ if (isMain) {
     process.exitCode = report.exitCode
   }
 }
+if (isMain) void runCli()
