@@ -1,6 +1,7 @@
+import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs'
+import { readFileSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createWebdavClient, type BinaryWebdavResponse } from '../src/sync/webdav.ts'

@@ -1,3 +1,4 @@
+import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 /* 迁移命令 v1 → v2（P1 批次 2，验收标准第 4、6 条）
  *
  * 大部分用例走**命令行**（和用户敲 `npm run db:migrate` 是同一个入口），看退出码、输出和文件；
@@ -10,7 +11,7 @@ import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -32,7 +33,7 @@ const CLI = join(REPO, 'core', 'migrate', 'v1-to-v2.ts')
 
 const scratch = (): string => mkdtempSync(join(tmpdir(), 'gj-migrate-test-'))
 const cleanup = (dir: string): void => {
-  try { rmSync(dir, { recursive: true, force: true }) } catch { /* 临时目录，清不掉交给系统 */ }
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 }
 const sha = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex')
 const listing = (dir: string): string[] => readdirSync(dir, { recursive: true }).map(String).toSorted()

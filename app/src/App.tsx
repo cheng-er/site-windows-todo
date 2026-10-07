@@ -210,12 +210,31 @@ function StartupFailureScreen({ status }: { status: StartupStatus }) {
   const [upgradeResult, setUpgradeResult] = useState<DatabaseUpgradeResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [attempted, setAttempted] = useState(false)
+  const [forceAvailable, setForceAvailable] = useState(false)
+  useEffect(() => {
+    if (!busy || upgradeResult?.ok) return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const poll = async () => {
+      try {
+        const response = await window.api?.request('app.canForceQuitUpgrade', undefined)
+        if (!cancelled) setForceAvailable(response?.ok === true && response.value === true)
+      } catch {
+        if (!cancelled) setForceAvailable(false)
+      }
+      // 定时器只安排查询，可用状态完全由主进程退出闸判定。
+      if (!cancelled) timer = setTimeout(() => { void poll() }, 1000)
+    }
+    void poll()
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [busy, upgradeResult?.ok])
   const busyRef = useRef(false)
   useEffect(() => onUiWarning(setMessage), [])
   const upgrade = async () => {
     if (!window.api || busyRef.current) return
     busyRef.current = true
     setBusy(true)
+    setForceAvailable(false)
     setAttempted(true)
     setMessage('')
     setUpgradeResult(null)
@@ -230,6 +249,7 @@ function StartupFailureScreen({ status }: { status: StartupStatus }) {
       setMessage('无法取得升级结果，请查看迁移报告并重新打开闪记确认当前版本。')
     }
     busyRef.current = false
+    setForceAvailable(false)
     setBusy(false)
   }
   const call = async (method: string, okText = '已发送请求') => {
@@ -247,6 +267,7 @@ function StartupFailureScreen({ status }: { status: StartupStatus }) {
   const oldSchema = migration?.found === 1 || migration?.found === 2
   const blocked = upgradeResult?.blocked ?? status.upgradeBlocked
   const upgradeView = blocked ?? upgradeResult
+  const canForceExit = busy && !upgradeResult && forceAvailable
   return (
     <div className="app startup-failure" role="alert">
       <div className="solo-tb" />
@@ -267,9 +288,11 @@ function StartupFailureScreen({ status }: { status: StartupStatus }) {
         {status.reportPath && <p className="startup-path">诊断报告：{status.reportPath}</p>}
         {upgradeView && <>
           <p className="startup-upgrade-message" aria-live="polite">{upgradeView.message}</p>
+          {upgradeResult?.blocked && <p>{upgradeResult.message.split(/\r?\n/)[0]}</p>}
           {upgradeView.backupPaths.map(path => <p key={path} className="startup-path">备份位置：{path}</p>)}
           {upgradeView.reportPath && <p className="startup-path">迁移报告：{upgradeView.reportPath}</p>}
         </>}
+        {canForceExit && <p>升级似乎卡住了。强制退出后，未提交的升级步骤会回滚，已完成的步骤会保留；备份可能尚未完整，请核对后再恢复。重新打开闪记可确认当前版本并再试。</p>}
         {/* 全站胶囊按钮（打磨 G11）。顺序、Tab 次序照旧，只换外观 */}
         <div className="startup-actions">
           {oldSchema && !blocked && <button className="b pri lg" disabled={busy} onClick={() => void upgrade()}>
@@ -277,6 +300,7 @@ function StartupFailureScreen({ status }: { status: StartupStatus }) {
           </button>}
           <button className="b lg" onClick={() => void call('app.openDataDirectory')}>打开数据目录</button>
           <button className="b lg" onClick={() => void call('app.openStartupReport')}>打开诊断报告</button>
+          {canForceExit && <button className="b ghost lg" onClick={() => void call('app.forceQuitUpgrade')}>强制退出</button>}
           <button className="b ghost lg" disabled={busy} onClick={() => void call('app.quit')}>退出应用</button>
         </div>
         {oldSchema && !blocked && attempted && !busy && migration.commands.length > 0 && <details className="startup-manual">

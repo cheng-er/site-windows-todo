@@ -1,6 +1,7 @@
+import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs'
+import { mkdirSync, rmSync, existsSync } from 'node:fs'
 import { join, toNamespacedPath } from 'node:path'
 import { tmpdir } from 'node:os'
 import { openDb } from '../src/db.ts'

@@ -1,3 +1,4 @@
+import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 /* 切换 · 旧库归档导入（`import.mjs --archive`）
  *
  * 任务单：docs/history/cutover/切换-旧库归档导入-任务单.md
@@ -17,7 +18,7 @@
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'

@@ -1,4 +1,4 @@
-/** 已提交但未核验通过时，只允许恢复；纯数据，不引入数据库依赖。 */
+/** 升级核验或提交后的处理异常时，阻止继续升级并提供恢复信息；纯数据。 */
 export interface DatabaseUpgradeBlock {
   message: string
   schemaVersion: number | null

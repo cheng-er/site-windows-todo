@@ -72,26 +72,30 @@ export interface OpenAppDbResult {
 export function openAppDb(path: string, initSql: string): OpenAppDbResult {
   const db = openDb(path)
 
-  const hasItems = db.get<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'items'",
-  )!.n > 0
+  try {
+    const hasItems = db.get<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'items'",
+    )!.n > 0
 
-  if (!hasItems) {
-    // 空库：建表。整段包在一个事务里，中途失败不会留下半张 schema。
-    db.tx(() => { db.exec(initSql) })
-    return { db, fresh: true, schemaVersion: EXPECTED_SCHEMA_VERSION }
-  }
+    if (!hasItems) {
+      // 空库：建表。整段包在一个事务里，中途失败不会留下半张 schema。
+      db.tx(() => { db.exec(initSql) })
+      return { db, fresh: true, schemaVersion: EXPECTED_SCHEMA_VERSION }
+    }
 
-  const v = Number(db.get<{ v: string }>("SELECT v FROM meta WHERE k = 'schema_version'")?.v ?? 0)
+    const v = Number(db.get<{ v: string }>("SELECT v FROM meta WHERE k = 'schema_version'")?.v ?? 0)
 
-  /* 版本不匹配就**报错退出，不自动迁移**。
-   * 自动迁移看着贴心，实际是在用户没准备好备份的时候改他的数据。
-   * 迁移要有自己的一步、自己的备份、自己的对拍。 */
-  if (v !== EXPECTED_SCHEMA_VERSION) {
+    /* 版本不匹配就**报错退出，不自动迁移**。
+     * 自动迁移看着贴心，实际是在用户没准备好备份的时候改他的数据。
+     * 迁移要有自己的一步、自己的备份、自己的对拍。 */
+    if (v !== EXPECTED_SCHEMA_VERSION) {
+      const detail = refuseDetail(path, v)
+      throw new SchemaVersionError(path, v, EXPECTED_SCHEMA_VERSION, detail.message, detail.commands)
+    }
+
+    return { db, fresh: false, schemaVersion: v }
+  } catch (error) {
     db.close()
-    const detail = refuseDetail(path, v)
-    throw new SchemaVersionError(path, v, EXPECTED_SCHEMA_VERSION, detail.message, detail.commands)
+    throw error
   }
-
-  return { db, fresh: false, schemaVersion: v }
 }

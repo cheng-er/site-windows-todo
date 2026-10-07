@@ -1,3 +1,4 @@
+import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 /* 当前 schema 3 保留 P1 的 items.domain 约束，新增版本与同步存储。
  *
  * 覆盖任务单验收标准第 1–3 条和第 2 节第 5 条：
@@ -10,7 +11,7 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDb } from '../src/db.ts'
@@ -23,7 +24,7 @@ import { assertDomainConstraints, itemsTableInfo, makeV1Db } from './v1-db.ts'
 const CURRENT_SCHEMA = readFileSync(new URL('../schema/001-init.sql', import.meta.url), 'utf8')
 const scratch = (): string => mkdtempSync(join(tmpdir(), 'gj-schema-v2-'))
 const cleanup = (dir: string): void => {
-  try { rmSync(dir, { recursive: true, force: true }) } catch { /* 临时目录，清不掉交给系统 */ }
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 }
 const sha = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex')
 

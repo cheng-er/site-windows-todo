@@ -127,3 +127,42 @@ test('I1 持久标记生效的启动拒开态，IPC 也拒绝升级', async () =
     .toMatchObject({ ok: false, code: 'UPGRADE_UNAVAILABLE' })
   expect(upgradeDatabase).not.toHaveBeenCalled()
 })
+
+
+test.each([false, true])('B2 强退 IPC 只认可信拒开窗口、超过阈值的退出闸（ready=%s）', async ready => {
+  const forceQuitUpgrade = vi.fn(() => ready)
+  installIpc({ rpc: null, startup: { forceQuitUpgrade } as never,
+    uiState: {} as never, devUrl: undefined, windows: () => [] })
+  const { event } = trusted(), invoke = handlers.get('app:rpc')!
+  expect(await invoke({ sender: { id: 919, mainFrame: { url: 'file:///x' } }, senderFrame: { url: 'file:///x' } } as never,
+    { method: 'app.forceQuitUpgrade' } as never)).toMatchObject({ ok: false, code: 'FORBIDDEN' })
+  expect(forceQuitUpgrade).not.toHaveBeenCalled()
+  expect(await invoke(event as never, { method: 'app.forceQuitUpgrade', params: { timeout: 0 } } as never))
+    .toMatchObject(ready ? { ok: true } : { ok: false, code: 'UPGRADE_EXIT_UNAVAILABLE' })
+  expect(forceQuitUpgrade).toHaveBeenCalledWith()
+  forceQuitUpgrade.mockClear()
+  installIpc({ rpc: {} as never, startup: { forceQuitUpgrade } as never,
+    uiState: {} as never, devUrl: undefined, windows: () => [] })
+  expect(await handlers.get('app:rpc')!(event as never, { method: 'app.forceQuitUpgrade' } as never))
+    .toMatchObject({ ok: false, code: 'UPGRADE_EXIT_UNAVAILABLE' })
+  expect(forceQuitUpgrade).not.toHaveBeenCalled()
+})
+
+test.each([false, true])('r1-I1 强退可用状态查询只认可信拒开窗口，不执行退出（ready=%s）', async ready => {
+  const canForceQuitUpgrade = vi.fn(() => ready), forceQuitUpgrade = vi.fn()
+  installIpc({ rpc: null, startup: { canForceQuitUpgrade, forceQuitUpgrade } as never,
+    uiState: {} as never, devUrl: undefined, windows: () => [] })
+  const { event } = trusted(), invoke = handlers.get('app:rpc')!
+  expect(await invoke(event as never, { method: 'app.canForceQuitUpgrade', params: { elapsed: 9999999 } } as never))
+    .toEqual({ ok: true, value: ready })
+  expect(canForceQuitUpgrade.mock.calls).toEqual([[]])
+  expect(forceQuitUpgrade).not.toHaveBeenCalled()
+  expect(await invoke({ sender: { id: 991 }, senderFrame: { url: 'file:///evil' } } as never,
+    { method: 'app.canForceQuitUpgrade' } as never)).toMatchObject({ ok: false, code: 'FORBIDDEN' })
+  expect(canForceQuitUpgrade).toHaveBeenCalledTimes(1)
+  installIpc({ rpc: {} as never, startup: { canForceQuitUpgrade } as never,
+    uiState: {} as never, devUrl: undefined, windows: () => [] })
+  expect(await handlers.get('app:rpc')!(event as never, { method: 'app.canForceQuitUpgrade' } as never))
+    .toEqual({ ok: true, value: false })
+  expect(canForceQuitUpgrade).toHaveBeenCalledTimes(1)
+})

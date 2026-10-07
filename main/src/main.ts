@@ -44,14 +44,17 @@ import { createAiFacade } from './ai-settings.ts'
 import { APP_USER_MODEL_ID, configureUserData } from './user-data.ts'
 import { checkShotDebugIsolation } from './capture-shot-debug.ts'
 import { describeOpenFailure, type StartupMigrationView } from './startup-failure.ts'
-import { canUpgradeDatabase, upgradeAndRelaunch } from './db-upgrade.ts'
+import { canUpgradeDatabase } from './db-upgrade.ts'
 import { createBundledDatabaseUpgrade } from './bundled-db-upgrade.ts'
 import { readStartupDatabaseUpgradeBlock } from './db-upgrade-block.ts'
 import { createUpgradeExitGuard } from './db-upgrade-exit-guard.ts'
+import { installUpgradeCloseGuard, openWithUpgradeBlock, wireDatabaseUpgrade } from './db-upgrade-wiring.ts'
 import type { DatabaseUpgradeBlock } from '../../core/src/db-upgrade-result.ts'
 // 无窗口打包验证可调用同一入口；IPC 从不接受数据库路径。
 export { createBundledDatabaseUpgrade } from './bundled-db-upgrade.ts'
 export { readStartupDatabaseUpgradeBlock } from './db-upgrade-block.ts'
+export { wireDatabaseUpgrade, installUpgradeCloseGuard } from './db-upgrade-wiring.ts'
+export { createUpgradeExitGuard } from './db-upgrade-exit-guard.ts'
 
 const DEV_URL = process.env['VITE_DEV_SERVER_URL']
 const isDev = !!DEV_URL
@@ -136,15 +139,11 @@ function main(): void {
     const runUpgrade = createBundledDatabaseUpgrade(dbPath,
       () => !bootResult.ok && canUpgradeDatabase({ ok: false, migration: bootResult.failure.migration, upgradeBlocked: upgradeBlock() }),
     )
-    const upgradeDatabase = upgradeAndRelaunch(() => upgradeExitGuard.run(async () => {
-      const result = await runUpgrade()
-      if (result.blocked) sessionBlock = result.blocked
-      return result
-    }), {
+    const upgradeDatabase = wireDatabaseUpgrade(runUpgrade, upgradeExitGuard, {
       relaunch: () => { app.relaunch() },
       // 用 app.quit 完成 Chromium/safeStorage 收尾，理由同诊断模式注释。
       quit: () => { quitting = true; app.quit() },
-    })
+    }, block => { sessionBlock = block })
     const win = createWindow()
     trustWindow(win)
     /* 运行期间窗口几何写失败：当场告诉界面一次（B6）。
@@ -188,6 +187,8 @@ function main(): void {
             return { copied: true }
           },
           upgradeDatabase,
+          canForceQuitUpgrade: () => upgradeExitGuard.canForceQuit(),
+          forceQuitUpgrade: () => upgradeExitGuard.forceQuit(() => { quitting = true; app.exit(0) }),
           quit: () => { quitting = true; app.quit() },
         },
         uiState: {
@@ -427,8 +428,7 @@ function openDatabase(): BootResult {
   // immutable 探针先排除本版/新库；旧库才核对原文件字节，不能先开 WAL 改变哈希。
   const upgradeBlocked = readStartupDatabaseUpgradeBlock(dbPath)
   try {
-    if (upgradeBlocked) throw new Error(upgradeBlocked.message)
-    const { db, fresh } = openAppDb(dbPath)
+    const { db, fresh } = openWithUpgradeBlock(upgradeBlocked, () => openAppDb(dbPath))
 
     /* 时钟与 id 生成器在这里注入。domain 和 service 自己一个都不产生——
      * 版本戳的铸造权归 main，这是协议级约束（`01-架构` §3.1）。 */
@@ -907,8 +907,7 @@ function createWindow(): BrowserWindow {
   win.on('maximize', schedulePersist)
   win.on('unmaximize', schedulePersist)
 
-  win.on('close', (e) => {
-    if (upgradeExitGuard.intercept(e)) return
+  installUpgradeCloseGuard(win, upgradeExitGuard, e => {
     /* 关窗前最后一存：拖动防抖可能还挂着，关窗后没机会再写。 */
     if (boundsTimer) { clearTimeout(boundsTimer); boundsTimer = null }
     persistBounds()

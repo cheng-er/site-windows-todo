@@ -22,7 +22,7 @@ export type Severity = 'high' | 'mid' | 'low'
 /** 优先级：电脑本地字段，不同步 */
 export type Priority = 'high' | 'normal'
 
-/** 归属：'work' 工程 / 'daily' 日常。电脑本地字段，不同步（schema v2 起）。
+/** 归属：'work' 工程 / 'daily' 日常。同步 v2 使用独立版本与 domain 出箱事件。
  *  问题（SITE_ISSUE）一律是 'work'，库里的列级 CHECK 兜底。 */
 export type ItemDomain = 'work' | 'daily'
 
@@ -103,9 +103,10 @@ export interface Item {
   // ── 电脑本地，不同步 ──
   priority?: Priority
   tags: string[]
-  /** 加进「我的一天」的那一天；次日自动失效 */
+  // ── 同步 v2：归属、安排日各有独立版本与出箱事件 ──
+  /** 安排日：同步 v2 用 my_day 事件下行；加进今天的标记次日自动失效 */
   myDayDate?: string
-  /** 归属：工程 / 日常。本批只读，创建与修改都还不开放选择。 */
+  /** 归属：工程 / 日常。创建和修改遵循领域规则，按独立版本同步。 */
   domain: ItemDomain
   domainUpdatedAtMs?: number
   domainUpdatedBy?: 'pc' | 'sj'
@@ -224,7 +225,7 @@ export interface SearchResult {
 
 /* ── 随手记（P1 批次 7）────────────────────────────────────────
  * 小窗识别出草稿、用户确认后，勾选的几条经 `items.createDrafts`
- * 在**一个事务**里建好。归属、安排日都是电脑本地字段，所以这条方法 local-only。 */
+ * 在**一个事务**里建好。该方法仅允许本机调用；归属、安排日按同步 v2 的独立版本出箱。 */
 
 /** 一条要保存的草稿。日期一律 YYYY-MM-DD，提醒是业务时刻（见 domain/date.ts）。 */
 export interface CaptureDraftInput {

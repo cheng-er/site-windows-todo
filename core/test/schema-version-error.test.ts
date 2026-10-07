@@ -1,3 +1,4 @@
+import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 /* 版本拒开必须是**类型化**错误
  *
  * 拒开页要按「当前版本 / 期望版本 / 建议命令」渲染专门说明，
@@ -7,7 +8,7 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDb } from '../src/db.ts'
@@ -15,7 +16,7 @@ import { openAppDb, SchemaVersionError, EXPECTED_SCHEMA_VERSION } from '../src/o
 
 const scratch = (): string => mkdtempSync(join(tmpdir(), 'gj-schemaerr-'))
 const cleanup = (dir: string): void => {
-  try { rmSync(dir, { recursive: true, force: true }) } catch { /* 临时目录 */ }
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 }
 
 /** 造一个只带 items 表 + 指定 schema_version 的库——版本闸只读这两样。 */

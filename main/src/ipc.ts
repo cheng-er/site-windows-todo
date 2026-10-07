@@ -45,6 +45,8 @@ export interface StartupIpc {
    *  零参数是刻意的——剪贴板内容没有校验的必要，校验面越窄越好。 */
   copyMigrationCommand?: () => Promise<unknown> | unknown
   upgradeDatabase?: () => Promise<DatabaseUpgradeResult>
+  forceQuitUpgrade?: () => boolean
+  canForceQuitUpgrade?: () => boolean
 }
 
 /** ui-state.json 的读写口。与 startup.* 同级：壳层直答，不进业务 registry。
@@ -233,6 +235,14 @@ export function installIpc(opts: IpcOptions): void {
       }
       if (payload.method === 'app.openStartupReport') {
         return { ok: true, value: await opts.startup.openStartupReport() }
+      }
+      if (payload.method === 'app.canForceQuitUpgrade') {
+        return { ok: true, value: !opts.rpc && (opts.startup.canForceQuitUpgrade?.() ?? false) }
+      }
+      if (payload.method === 'app.forceQuitUpgrade') {
+        if (opts.rpc || !opts.startup.forceQuitUpgrade?.())
+          return { ok: false, code: 'UPGRADE_EXIT_UNAVAILABLE', message: '仅在升级持续超过 10 分钟时可强制退出' }
+        return { ok: true, value: null }
       }
       if (payload.method === 'app.quit') {
         opts.startup.quit()

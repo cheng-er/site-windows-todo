@@ -5,7 +5,7 @@ import { openDb } from '../../core/src/db.ts'
 import { migrateV1ToV2, SIDECAR_SUFFIXES } from '../../core/migrate/v1-to-v2.ts'
 import { migrateV2File } from '../../core/migrate/v2-to-v3.ts'
 import type { DatabaseUpgradeBlock, DatabaseUpgradeResult } from '../../core/src/db-upgrade-result.ts'
-import { readDatabaseUpgradeBlock, UPGRADE_BLOCK_MESSAGE, writeDatabaseUpgradeBlock } from './db-upgrade-block.ts'
+import { readDatabaseUpgradeBlock, writeDatabaseUpgradeBlock } from './db-upgrade-block.ts'
 export type { DatabaseUpgradeResult } from '../../core/src/db-upgrade-result.ts'
 
 export function canUpgradeDatabase(status: { ok: boolean; migration?: { found: number; expected: number }; upgradeBlocked?: DatabaseUpgradeBlock }): boolean {
@@ -74,7 +74,6 @@ export function createDatabaseUpgrade(dbPath: string, options: UpgradeOptions): 
         addBackup(v1BackupPath)
       }
       if (reportPath) appendFileSync(reportPath, line + '\n', 'utf8')
-      if (line.startsWith('下一步：')) log('（以上为命令行提示；按钮会自动继续 2→3）')
     }
     const sidecars = () => SIDECAR_SUFFIXES.filter(s => existsSync(dbPath + s))
     try {
@@ -97,7 +96,14 @@ export function createDatabaseUpgrade(dbPath: string, options: UpgradeOptions): 
           log('开始 1 → 2（先备份）')
           result.failedStep = '1→2'
           migrationStarted = true
-          const migrated = await (options.migrateV1 ?? migrateV1ToV2)(dbPath, { initSql: options.frozenV2Sql, dryRun: false, log, now })
+          const migrated = await (options.migrateV1 ?? migrateV1ToV2)(dbPath, { initSql: options.frozenV2Sql, dryRun: false,
+            log: line => {
+              if (line.startsWith('下一步：')) log('第 1→2 步完成，闪记将自动继续升级到本版。')
+              else if (line.startsWith('开发库')) log('其他数据目录需分别打开闪记并升级。')
+              else log(line.replaceAll('重新运行本命令', '在闪记中再次尝试升级')
+                .replaceAll('再运行本命令', '在闪记中再次尝试升级')
+                .replaceAll('迁到 v2 之后继续运行 npm run db:migrate:v3。', '第 1→2 步完成后，闪记会继续升级到本版。'))
+            }, now })
           if (migrated.backupPath) { v1BackupPath = migrated.backupPath; addBackup(migrated.backupPath) }
           v1VerifyFailed = migrated.outcome === 'verify-failed'
           if (migrated.outcome !== 'migrated' || migrated.exitCode !== 0)
@@ -139,7 +145,9 @@ export function createDatabaseUpgrade(dbPath: string, options: UpgradeOptions): 
       result.message = `${state}\n${reason}`
       if (v1VerifyFailed || (result.completedVersion !== null && result.schemaVersion !== null && result.completedVersion < result.schemaVersion)) {
         result.message += '\n请从备份恢复或联系开发者。'
-        result.blocked = { message: UPGRADE_BLOCK_MESSAGE, schemaVersion: result.schemaVersion,
+        result.blocked = { message: v1VerifyFailed
+          ? '本次升级已提交但未通过核验，已停止继续升级。请从备份恢复或联系开发者。'
+          : '本次升级已提交，但后续处理出现异常，已停止继续升级。请保留数据和报告，重新打开闪记确认当前版本，必要时从备份恢复或联系开发者。', schemaVersion: result.schemaVersion,
           backupPaths: [...result.backupPaths], reportPath: result.reportPath }
         try { writeDatabaseUpgradeBlock(dbPath, result, v1BackupPath) }
         catch (writeError) {
@@ -150,6 +158,10 @@ export function createDatabaseUpgrade(dbPath: string, options: UpgradeOptions): 
     }
     try { log(result.message) }
     catch (e) {
+      if (result.ok) {
+        const state = migrationStarted ? '已升级到' : '已是'
+        result.message = `数据库${state}第 ${result.schemaVersion} 版，但升级报告没能写完；没有自动重启，请退出后重新打开闪记。`
+      }
       result.ok = false
       result.failedStep ??= '检查'
       result.message += `\n迁移报告写入失败：${errorText(e)}；请保留数据，重新打开后查看当前版本。`
@@ -170,7 +182,7 @@ export function createDatabaseUpgrade(dbPath: string, options: UpgradeOptions): 
   }
 }
 
-/** 先把结果交回 IPC，让页面显示完成；延后安全重启，合并重复请求。 */
+/** 成功立即登记一次重启；退出延后，让页面先显示完成。 */
 export function upgradeAndRelaunch(run: () => Promise<DatabaseUpgradeResult>, lifecycle: {
   relaunch: () => void; quit: () => void; schedule?: (callback: () => void) => void
 }): () => Promise<DatabaseUpgradeResult> {
@@ -179,8 +191,9 @@ export function upgradeAndRelaunch(run: () => Promise<DatabaseUpgradeResult>, li
     const result = await run()
     if (result.ok && !scheduled) {
       scheduled = true
+      lifecycle.relaunch()
       const schedule = lifecycle.schedule ?? (callback => { setTimeout(callback, 500) })
-      schedule(() => { lifecycle.relaunch(); lifecycle.quit() })
+      schedule(() => { lifecycle.quit() })
     }
     return result
   }

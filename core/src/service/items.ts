@@ -308,7 +308,7 @@ export class ItemService {
     return this.#apply(id, (item, env) => this.#planChange(item, date, env, audit), audit)
   }
 
-  /** 归属：工程 / 日常。纯本地字段，问题强制工程。 */
+  /** 归属：工程 / 日常。同步 v2 用独立版本出箱，问题强制工程。 */
   setDomain(id: string, domain: ItemDomain): WriteResult {
     return this.#apply(id, (item, env) => setDomain(item, domain, env))
   }

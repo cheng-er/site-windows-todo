@@ -1,3 +1,4 @@
+import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 /* dry-run 存档 —— 阶段 6 逐日比对的原料
  *
  * 这个模块很容易被当成「不重要的取证代码」而不测。
@@ -9,7 +10,7 @@
 
 import { test, describe, beforeEach, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { archiveDryRun, type ArchiveRecord } from '../src/sync/dryrun-archive.ts'

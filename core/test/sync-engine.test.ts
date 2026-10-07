@@ -1,3 +1,4 @@
+import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 /* 阶段 3d：WebDAV 客户端 ＋ 同步引擎 ＋ dry-run
  *
  * 对着一个**真的 HTTP 服务器**测（`fake-webdav.ts`），
@@ -286,7 +287,7 @@ import { ingestUplink } from '../src/sync/ingest.ts'
 import { readPendingDownlink } from '../src/sync/pending.ts'
 import { configureForceLegacy, visibleV2, storeV2Pending, revokeSession } from '../src/sync/v2-storage.ts'
 import { openDb } from '../src/db.ts'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -455,15 +456,20 @@ describe('P4-2 v2 运行时状态机与故障注入（内存假远端）', () =>
   })
   test('S1-03 强制 1.1 开关重开库仍有效，不宣告 v2，暂停事件和值保留',async()=>{
     const dir=mkdtempSync(join(tmpdir(),'p4-force-')),testPath=join(dir,'test.db')
-    let db=openDb(testPath);db.exec(readFileSync(new URL('../schema/001-init.sql',import.meta.url),'utf8'))
-    configureForceLegacy(db,true);db.close();db=openDb(testPath)
-    assert.equal(db.get<{v:string}>('SELECT v FROM meta WHERE k=?',FORCE_LEGACY_KEY)?.v,'true')
-    const puts:string[]=[]
-    const r=await runSync({db,dav:{writable:true,where:'内存',get:async()=>JSON.stringify(compatible()),put:async(_n,b)=>{puts.push(b)}},protocolV2:true,nowMs:()=>NOW,today:()=> '2026-10-01',makeDeliveryId:seqDeliveryId('forced')})
-    assert.equal(r.downlink?.envelope.schema_version,'1.0')
-    assert.equal(r.downlink?.envelope.capabilities.item_pool_v2,false)
-    assert.equal(r.downlink?.envelope.v2_offer,undefined)
-    db.close()
+    const initial=openDb(testPath)
+    try {
+      initial.exec(readFileSync(new URL('../schema/001-init.sql',import.meta.url),'utf8'))
+      configureForceLegacy(initial,true)
+    } finally { initial.close() }
+    const db=openDb(testPath)
+    try {
+      assert.equal(db.get<{v:string}>('SELECT v FROM meta WHERE k=?',FORCE_LEGACY_KEY)?.v,'true')
+      const puts:string[]=[]
+      const r=await runSync({db,dav:{writable:true,where:'内存',get:async()=>JSON.stringify(compatible()),put:async(_n,b)=>{puts.push(b)}},protocolV2:true,nowMs:()=>NOW,today:()=> '2026-10-01',makeDeliveryId:seqDeliveryId('forced')})
+      assert.equal(r.downlink?.envelope.schema_version,'1.0')
+      assert.equal(r.downlink?.envelope.capabilities.item_pool_v2,false)
+      assert.equal(r.downlink?.envelope.v2_offer,undefined)
+    } finally { db.close() }
   })
   test('回退暂停 v2 批，裸旧 ACK 不能标送达；恢复换会话/delivery，原事件内容不变',async()=>{
     const h=v2Harness();h.svc.create({type:'WORK_TASK',text:'重放'})

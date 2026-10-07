@@ -1,8 +1,9 @@
+import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 /* 存档目录解析：四种情形，注入 appData，不碰真环境。 */
 
 import { test, describe, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { findArchiveDir } from '../../build/archive-dir.mjs'

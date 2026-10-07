@@ -62,12 +62,17 @@ export function openDb(path: string, opts: OpenOptions = {}): Db {
    * `PRAGMA foreign_keys = ON` 只对建库那一次的连接生效。
    * 忘了这一条，外键约束会在生产里悄无声息地不起作用。
    * journal_mode 相反，是写进文件的；这里重设一次只是保险。 */
-  raw.exec(`PRAGMA busy_timeout = ${Math.max(0, opts.busyTimeoutMs ?? 5000)}`)
-  if (!readOnly) {
-    raw.exec('PRAGMA journal_mode = WAL')
-    raw.exec('PRAGMA synchronous = NORMAL')
+  try {
+    raw.exec(`PRAGMA busy_timeout = ${Math.max(0, opts.busyTimeoutMs ?? 5000)}`)
+    if (!readOnly) {
+      raw.exec('PRAGMA journal_mode = WAL')
+      raw.exec('PRAGMA synchronous = NORMAL')
+    }
+    raw.exec('PRAGMA foreign_keys = ON')
+  } catch (error) {
+    raw.close()
+    throw error
   }
-  raw.exec('PRAGMA foreign_keys = ON')
 
   let txDepth = 0
 

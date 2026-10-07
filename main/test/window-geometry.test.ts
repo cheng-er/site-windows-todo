@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { testTempDir as mkdtempSync } from './temp-dir.ts'
 /* 窗口恢复与保存的整条链路（B5 / B6 / B7）
  *
  * 用的都是 createWindow 实际调用的那几个函数：
@@ -8,7 +9,7 @@
  * 桩证明的是调用链和存下来的值；首帧有没有闪、真实多屏上怎么摆，桩证明不了。
  */
 import { describe, expect, test } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { UiStateStore, MIN_WINDOW, planWindow, UI_STATE_VERSION, type Rect, type WindowState } from '../src/ui-state.ts'

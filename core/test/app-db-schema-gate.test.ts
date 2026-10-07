@@ -1,3 +1,4 @@
+import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 /* `openAppDb` 的 schema 版本闸
  *
  * 以前这条闸只在打包态目验：`app-db.ts` 用 esbuild 文本导入 `.sql`，
@@ -9,7 +10,7 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,7 +23,7 @@ const SCHEMA = readFileSync(
 
 const scratch = (): string => mkdtempSync(join(tmpdir(), 'gj-appdb-'))
 const cleanup = (dir: string): void => {
-  try { rmSync(dir, { recursive: true, force: true }) } catch { /* 临时目录，清不掉不算失败 */ }
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 }
 
 describe('openAppDb schema 版本闸', () => {
@@ -113,4 +114,11 @@ describe('openAppDb schema 版本闸', () => {
     assert.match(src, /openAppDb\(dbPath\)/)
     assert.equal(/\bopenAppDb\([^)]*,/.test(src), false, 'main 不得开始传第二参数')
   })
+})
+
+
+test('F 开库建表异常关闭句柄并保留原错误，测试目录可立即清理', () => {
+  const dir = scratch(), path = join(dir, 'data.db')
+  assert.throws(() => openAppDb(path, 'this is invalid schema SQL'), /syntax error/i)
+  cleanup(dir)
 })

@@ -2,6 +2,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import App from '../src/App'
+import { createUpgradeExitGuard } from '../../main/src/db-upgrade-exit-guard.ts'
+import { execFileSync } from 'node:child_process'
 
 const DB = 'D:\\u\\data.db'
 const migrationStatus = (migration: unknown) => ({
@@ -19,7 +21,7 @@ const failure = {
 const failureV1 = { ...failure, message: '已升到第 2 版，第 2→3 步失败；库仍为第 2 版，可用命令或再次点按钮继续。',
   backupPaths: ['D:\\u\\备份\\迁移前\\v1.db', ...failure.backupPaths] }
 let notice: ((message: string) => void) | undefined
-function mountApi(status: unknown, upgrade?: () => Promise<unknown>) {
+function mountApi(status: unknown, upgrade?: () => Promise<unknown>, force?: { available: () => boolean; quit: () => boolean }) {
   calls = []
   window.api = {
     request: async (method: string) => {
@@ -27,6 +29,9 @@ function mountApi(status: unknown, upgrade?: () => Promise<unknown>) {
       if (method === 'app.startupStatus') return { ok: true as const, value: status }
       if (method === 'app.getUiState') return { ok: true as const, value: { prefs: {}, warning: null } }
       if (method === 'app.copyMigrationCommand') return { ok: true as const, value: { copied: true } }
+      if (method === 'app.canForceQuitUpgrade') return { ok: true as const, value: force?.available() ?? false }
+      if (method === 'app.forceQuitUpgrade') return force?.quit() ? { ok: true as const, value: null }
+        : { ok: false as const, code: 'UPGRADE_EXIT_UNAVAILABLE', message: '退出闸未放行' }
       if (method === 'app.upgradeDatabase') return { ok: true as const, value: upgrade ? await upgrade()
         : (status as { migration?: { found: number } }).migration?.found === 1 ? failureV1 : failure }
       return { ok: true as const, value: {} }
@@ -37,7 +42,7 @@ function mountApi(status: unknown, upgrade?: () => Promise<unknown>) {
     onUiWarning: cb => { notice = cb; return () => { notice = undefined } },
   }
 }
-afterEach(() => { delete window.api; notice = undefined })
+afterEach(() => { delete window.api; notice = undefined; vi.useRealTimers() })
 
 const v3Cmd = `npm run db:migrate:v3 -- "${DB}" "${DB}.before-v3.db"`
 
@@ -207,4 +212,89 @@ test('普通打开失败：仍是通用文案，没有命令块和复制按钮',
   expect(screen.queryByRole('button', { name: '复制命令' })).toBeNull()
   expect(screen.queryByText(/数据库是旧版本/)).toBeNull()
   expect(screen.queryByRole('button', { name: '备份并升级' })).toBeNull()
+})
+
+
+test.each([3600000, -3600000])('r1-I1 页面以实际后端门槛为准，墙钟跳变 %s 后出现按钮即可退出', async jump => {
+  let finish!: (value: unknown) => void
+  let elapsed = 0
+  const guard = createUpgradeExitGuard(vi.fn(), () => elapsed), quit = vi.fn()
+  mountApi(migrationStatus({ found: 2, expected: 3, commands: [v3Cmd] }),
+    () => guard.run(() => new Promise(resolve => { finish = resolve })),
+    { available: () => (guard as typeof guard & { canForceQuit?: () => boolean }).canForceQuit?.() ?? false,
+      quit: () => guard.forceQuit(quit) })
+  render(<App />)
+  const button = await screen.findByRole('button', { name: '备份并升级' })
+  vi.useFakeTimers()
+  fireEvent.click(button)
+  expect(screen.getByRole('button', { name: '退出应用' })).toBeDisabled()
+  vi.setSystemTime(Date.now() + jump)
+  await act(async () => vi.advanceTimersByTime(10 * 60 * 1000 + 1))
+  expect(screen.queryByRole('button', { name: '强制退出' })).toBeNull()
+  elapsed = 10 * 60 * 1000
+  await act(async () => vi.advanceTimersByTime(1000))
+  expect(screen.queryByRole('button', { name: '强制退出' })).toBeNull()
+  elapsed++
+  await act(async () => vi.advanceTimersByTime(1000))
+  expect(screen.getByText(/未提交的升级步骤会回滚，已完成的步骤会保留/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '强制退出' }))
+  expect(calls.filter(method => method === 'app.forceQuitUpgrade')).toHaveLength(1)
+  expect(quit).toHaveBeenCalledTimes(1)
+  expect(calls).toContain('app.canForceQuitUpgrade')
+  await act(async () => { finish(failure) })
+  expect(screen.queryByRole('button', { name: '强制退出' })).toBeNull()
+})
+
+test('r1-I2 页面显示真实 v2→v3 后最终报告 ENOSPC：已提交、没有自动重启', async () => {
+  const probe = JSON.parse(execFileSync(process.execPath, ['build/test-final-report-probe.mjs'],
+    { encoding: 'utf8', timeout: 30000, windowsHide: true }))
+  mountApi(migrationStatus({ found: 2, expected: 3, commands: [v3Cmd] }),
+    async () => probe.result)
+  const { container } = render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: '备份并升级' }))
+  await waitFor(() => expect(container.querySelector('.startup-upgrade-message')).toHaveTextContent(
+    '数据库已升级到第 3 版，但升级报告没能写完；没有自动重启，请退出后重新打开闪记。'))
+  expect(container.querySelector('.startup-upgrade-message')).not.toHaveTextContent('正在重新打开')
+  expect(probe.database).toEqual({ version: 3, text: '保留事项' })
+  expect(probe.relaunch).toBe(0)
+  expect(probe.quit).toBe(0)
+  expect(screen.getByRole('button', { name: '退出应用' })).toBeEnabled()
+})
+
+test('B2 10 分钟内结束或成功等待重启，不出现强制退出', async () => {
+  mountApi(migrationStatus({ found: 2, expected: 3, commands: [v3Cmd] }), async () => ({ ...failure, ok: true, message: '升级完成' }))
+  render(<App />)
+  const button = await screen.findByRole('button', { name: '备份并升级' })
+  vi.useFakeTimers()
+  await act(async () => fireEvent.click(button))
+  act(() => vi.advanceTimersByTime(10 * 60 * 1000 + 1))
+  expect(screen.queryByRole('button', { name: '强制退出' })).toBeNull()
+})
+
+test('r1-I1 超时后才成功，撤下强退按钮，等待自动重启', async () => {
+  let finish!: (value: unknown) => void
+  mountApi(migrationStatus({ found: 2, expected: 3, commands: [v3Cmd] }),
+    () => new Promise(resolve => { finish = resolve }), { available: () => true, quit: vi.fn() })
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: '备份并升级' }))
+  await screen.findByRole('button', { name: '强制退出' })
+  await act(async () => { finish({ ...failure, ok: true, message: '升级完成，正在重新打开…' }) })
+  expect(screen.getByRole('button', { name: '升级完成，正在重新打开…' })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: '强制退出' })).toBeNull()
+})
+
+test.each([
+  ['本次升级已提交但未通过核验，已停止继续升级。请从备份恢复或联系开发者。', 2],
+  ['本次升级已提交，但后续处理出现异常，已停止继续升级。请保留数据和报告，重新打开闪记确认当前版本。', 3],
+])('B3 当前会话阻止文案及结果第一行如实显示：%s', async (message, version) => {
+  const first = `升级未完成，数据库当前为第 ${version} 版。`
+  mountApi(migrationStatus({ found: 1, expected: 3, commands: [v3Cmd] }), async () => ({
+    ...failure, message: first + '\n服务原始原因', blocked: { message, schemaVersion: version, backupPaths: [], reportPath: null },
+  }))
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: '备份并升级' }))
+  expect(await screen.findByText(message)).toBeInTheDocument()
+  expect(screen.getByText(first)).toBeInTheDocument()
+  expect(screen.queryByText(/上次升级/)).toBeNull()
+  if (version === 3) expect(screen.queryByText(/未通过核验/)).toBeNull()
 })

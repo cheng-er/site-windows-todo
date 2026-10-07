@@ -1,12 +1,15 @@
+import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdirSync,mkdtempSync,readFileSync,rmSync} from 'node:fs'
-import {resolve,join,relative,sep} from 'node:path'
+import {mkdirSync,readFileSync,rmSync} from 'node:fs'
+import {join,relative,sep} from 'node:path'
 import {openAppDb} from '../src/open-app-db.ts'
 import {morningDue} from '../src/reminders.ts'
 import {todayKey} from '../src/domain/date.ts'
 import * as seed from '../../build/capture-p2e-seed.mjs'
-const root=resolve(import.meta.dirname,'../../../agent-tmp/p2e/r7/cwd')
+import {tmpdir} from 'node:os'
+const scratchRoot=mkdtempSync(join(tmpdir(),'shanji-capture-seed-'))
+const root=join(scratchRoot,'agent-tmp','p2e')
 mkdirSync(root,{recursive:true})
 const schema=readFileSync(new URL('../schema/001-init.sql',import.meta.url),'utf8')
 for(const [at,day] of [

@@ -1,3 +1,4 @@
+import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 /* 远程服务器 —— 端到端，对着真的 HTTPS 服务器打
  *
  * 这是整个项目里**唯一一个对外开端口的面**。守卫的纯函数版本已经单测过了
@@ -14,7 +15,7 @@ import type { IncomingMessage } from 'node:http'
 import { channel } from 'node:diagnostics_channel'
 import { createHook } from 'node:async_hooks'
 import { createServer as createTcpServer } from 'node:net'
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { makeHarness } from './helpers.ts'

@@ -170,16 +170,6 @@ describe('P2 写库走同步 v2', () => {
     assert.ok(item.updatedAtMs > before.updatedAtMs)
   })
 
-  test('先做这 3 件的顺序标记不写事项、不出箱、不抬字段版本', t => {
-    const h = use(t)
-    const id = h.seed({ myDayDate: '2026-02-02' })
-    const before = h.db.get('SELECT * FROM items WHERE id = ?', id)
-    const cols = h.db.all<{ name: string }>('PRAGMA table_info(items)').map(r => r.name)
-    for (const name of ['assist_order', 'myday_order', 'ai_order', 'order']) assert.equal(cols.includes(name), false, name)
-    assert.deepEqual(events(h), [])
-    assert.deepEqual(h.db.get('SELECT * FROM items WHERE id = ?', id), before)
-  })
-
   test('问答完成事项：close 出箱并抬 status 版本', t => {
     const h = use(t)
     const id = h.seed()

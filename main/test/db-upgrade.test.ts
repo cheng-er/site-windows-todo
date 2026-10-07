@@ -1,6 +1,7 @@
 // @vitest-environment node
+import { testTempDir as mkdtempSync } from './temp-dir.ts'
 import { afterEach, expect, test, vi } from 'vitest'
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -280,12 +281,25 @@ test('R2 固定时间戳也冲突时选序号新名，两份已有备份字节�
   expect([readFileSync(old), readFileSync(stamped)]).toEqual(before)
 })
 
-test('报告在 v1 的 CLI 下一步提示之后说明按钮自动继续', async () => {
+test('按钮升级报告只给人话，不保留 CLI 下一步或开发库命令提示', async () => {
   const { path } = fixture(1)
   const result = await createDatabaseUpgrade(path, { canUpgrade: () => true })()
   const log = readFileSync(result.reportPath!, 'utf8')
-  expect(log).toContain('（以上为命令行提示；按钮会自动继续 2→3）')
-  expect(log.indexOf('下一步：')).toBeLessThan(log.indexOf('（以上为命令行提示；按钮会自动继续 2→3）'))
+  expect(log).toContain('第 1→2 步完成，闪记将自动继续升级到本版。')
+  expect(log).not.toMatch(/npm run|schema 2|%APPDATA%|命令行提示/)
+})
+
+test('按钮迁移遇到晚到的伴随文件拒绝提示，也不保留命令行用语', async () => {
+  const { path } = fixture(1)
+  const result = await createDatabaseUpgrade(path, { canUpgrade: () => true,
+    migrateV1: async (_source, options) => {
+      options?.log?.('请完全退出后再运行本命令。然后重新运行本命令。迁到 v2 之后继续运行 npm run db:migrate:v3。')
+      throw new Error('拒绝迁移')
+    },
+  })()
+  const log = readFileSync(result.reportPath!, 'utf8')
+  expect(log).toContain('在闪记中再次尝试升级')
+  expect(log).not.toMatch(/npm run|运行本命令/)
 })
 
 test('成功结果先返回；仅安排一次 relaunch → quit；失败不重启', async () => {
@@ -297,7 +311,7 @@ test('成功结果先返回；仅安排一次 relaunch → quit；失败不重�
   })
   expect((await run()).ok).toBe(true)
   expect((await run()).ok).toBe(true)
-  expect(events).toEqual([])
+  expect(events).toEqual(['relaunch'])
   expect(callbacks).toHaveLength(1)
   callbacks[0]!()
   expect(events).toEqual(['relaunch', 'quit'])
@@ -306,4 +320,58 @@ test('成功结果先返回；仅安排一次 relaunch → quit；失败不重�
     relaunch: vi.fn(), quit: vi.fn(), schedule,
   })()
   expect(schedule).not.toHaveBeenCalled()
+})
+
+// 用户关窗发生在 500ms 等待内，也必须已有重启登记。
+test.each([true, false])('A 升级 ok=%s 后立即关窗：只成功登记一次重启', async ok => {
+  const relaunch = vi.fn(), quit = vi.fn(), callbacks: (() => void)[] = []
+  const result = { ok, schemaVersion: ok ? 3 : 2, completedVersion: ok ? 3 : 2,
+    failedStep: null, message: '结果', backupPaths: [], reportPath: null }
+  const run = upgradeAndRelaunch(async () => result, { relaunch, quit, schedule: cb => { callbacks.push(cb) } })
+  await Promise.all([run(), run()])
+  quit() // close → window-all-closed → quit，发生在等待回调之前。
+  expect(relaunch).toHaveBeenCalledTimes(ok ? 1 : 0)
+  expect(callbacks).toHaveLength(ok ? 1 : 0)
+  callbacks[0]?.()
+  expect(relaunch).toHaveBeenCalledTimes(ok ? 1 : 0)
+})
+
+
+test.each([1, 2] as const)('N1/V4 第 %i 版迁移真实提交后抛异常：阻止、标记、不可重试，文案如实', async version => {
+  const { dir, path } = fixture(version)
+  const realV1 = (await import('../../core/migrate/v1-to-v2.ts')).migrateV1ToV2
+  const realV2 = (await import('../../core/migrate/v2-to-v3.ts')).migrateV2File
+  const migrateV2 = vi.fn(async (...args: Parameters<typeof realV2>) => {
+    const migrated = await realV2(...args)
+    if (version === 2) throw new Error('提交后报告处理异常')
+    return migrated
+  })
+  const run = createDatabaseUpgrade(path, { canUpgrade: () => true, migrateV2,
+    migrateV1: async (source, options) => { await realV1(source, options); throw new Error('提交后报告处理异常') },
+  })
+  const result = await run()
+  expect(result).toMatchObject({ ok: false, schemaVersion: version + 1, completedVersion: version })
+  expect(result.blocked).toBeTruthy()
+  expect(result.blocked?.message).toContain('本次升级已提交，但后续处理出现异常')
+  expect(result.blocked?.message).not.toContain('未通过核验')
+  expect(JSON.parse(readFileSync(join(dir, 'db-upgrade-blocked.json'), 'utf8'))).toMatchObject({ schemaVersion: version + 1 })
+  expect(await run()).toBe(result)
+  expect(migrateV2).toHaveBeenCalledTimes(version === 1 ? 0 : 1)
+})
+
+
+test('N1/R7 第一步返回成功但版本复查不符：停止第二步并如实报告', async () => {
+  const { path } = fixture(1), migrateV2 = vi.fn()
+  const real = (await import('../../core/migrate/v1-to-v2.ts')).migrateV1ToV2
+  const result = await createDatabaseUpgrade(path, { canUpgrade: () => true, migrateV2,
+    migrateV1: async (source, options) => {
+      const migrated = await real(source, options)
+      const db = openDb(source)
+      try { db.run("UPDATE meta SET v='1' WHERE k='schema_version'") } finally { db.close() }
+      return migrated
+    },
+  })()
+  expect(result).toMatchObject({ ok: false, failedStep: '1→2', schemaVersion: 1 })
+  expect(result.message).toContain('第 1→2 步返回后版本复查不符')
+  expect(migrateV2).not.toHaveBeenCalled()
 })

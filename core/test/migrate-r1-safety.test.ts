@@ -1,3 +1,4 @@
+import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 /* 迁移命令 · 返工 r1（终验 D1、D2）
  *
  * D1：库旁边有 -wal / -shm / -journal 时，试运行和各种拒绝路径以前会用可写连接打开源库，
@@ -17,7 +18,7 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,7 +34,7 @@ const CLI = join(REPO, 'core', 'migrate', 'v1-to-v2.ts')
 
 const scratch = (): string => mkdtempSync(join(tmpdir(), 'gj-migrate-r1-'))
 const cleanup = (dir: string): void => {
-  try { rmSync(dir, { recursive: true, force: true }) } catch { /* 临时目录，清不掉交给系统 */ }
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 }
 const sha = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex')
 

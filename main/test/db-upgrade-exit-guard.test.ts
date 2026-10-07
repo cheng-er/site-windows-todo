@@ -42,7 +42,7 @@ test('S1 升级自己安排的 relaunch→quit 在完成后放行', async () => 
     schedule: cb => { callbacks.push(cb) },
   })
   expect(await run()).toBe(value)
-  expect(order).toEqual([])
+  expect(order).toEqual(['relaunch'])
   callbacks[0]!()
   expect(order).toEqual(['relaunch', 'quit'])
   expect(quitEvent.preventDefault).not.toHaveBeenCalled()

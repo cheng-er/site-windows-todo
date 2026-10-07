@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
+import { testTempDir as mkdtempSync } from './temp-dir.ts'
+import { rmSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'

@@ -1,3 +1,4 @@
+import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 /* 损坏 / 不可用的库必须**打不开**，不许降级成空库
  *
  * R4 的出口是「打开失败进入持久错误页，绝不挂载业务查询」。那条红线成立的前提，
@@ -18,17 +19,16 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
+import { writeFileSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDb } from '../src/db.ts'
 
 const scratch = (): string => mkdtempSync(join(tmpdir(), 'gj-dbfail-'))
 
-/* Windows 上坏库的句柄可能还锁着文件，删不掉。**清理失败不算测试失败**——
- * 这些目录在系统临时区，断言本身已经跑完了。 */
+/* 先关闭数据库，再删除本次自建目录；清理失败也是测试失败。 */
 const cleanup = (dir: string): void => {
-  try { rmSync(dir, { recursive: true, force: true }) } catch { /* 交给系统清 */ }
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 }
 
 /** `openAppDb` 判「是不是空库」用的就是这一句。坏文件必须让它抛，而不是回 0。 */

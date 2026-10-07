@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { testTempDir as mkdtempSync } from './temp-dir.ts'
 /* ui-state.json —— 本机界面偏好
  *
  * 这层只管「文件 ↔ 合法状态」。它是桌面外壳偏好，不进业务库、不进同步——
@@ -8,7 +9,7 @@
  *   · 窗口几何在多显示器变化时被夹回可见区域
  */
 import { describe, expect, test } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {

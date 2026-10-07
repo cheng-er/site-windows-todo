@@ -3,6 +3,8 @@
  * 数据库服务、冻结 SQL、迁移及其依赖全部来自实际 bundle，不重新编译。
  */
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -18,7 +20,11 @@ import { openAppDb } from '../core/src/open-app-db.ts'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const bundle = join(root, 'dist/main/main.cjs')
 assert.ok(existsSync(bundle), '先运行 npm run build')
-const source = readFileSync(bundle, 'utf8')
+const packaged = process.argv.includes('--asar')
+const source = packaged
+  ? createRequire(bundle)('@electron/asar').extractFile(join(root, 'release/win-unpacked/resources/app.asar'), join('dist', 'main', 'main.cjs')).toString('utf8')
+  : readFileSync(bundle, 'utf8')
+if (packaged) assert.equal(source, readFileSync(bundle, 'utf8'), 'ASAR 中的实际 main.cjs 必须与本次构建逐字相同')
 const hash = createHash('sha256').update(source).digest('hex')
 const scratch = mkdtempSync(join(tmpdir(), 'p141-bundle-'))
 function forbiddenWindow() { throw new Error('禁止创建窗口') }
@@ -33,7 +39,8 @@ function snapshot(path, columns) {
   finally { db.close() }
 }
 try {
-  let quitCalls = 0
+  let quitCalls = 0, relaunchCalls = 0
+  const lifecycleEvents = []
   const paths = { appData: scratch, userData: scratch }
   const electron = {
     app: {
@@ -42,7 +49,8 @@ try {
       getPath: name => { assert.ok(name in paths); return paths[name] },
       setPath: (name, path) => { assert.ok(inside(path), `禁止访问隔离目录外路径：${path}`); paths[name] = path },
       requestSingleInstanceLock: () => false,
-      quit: () => { quitCalls++ },
+      quit: () => { quitCalls++; lifecycleEvents.push('quit') },
+      relaunch: () => { relaunchCalls++; lifecycleEvents.push('relaunch') },
     },
     protocol: { registerSchemesAsPrivileged: () => {} },
     BrowserWindow: forbiddenWindow,
@@ -66,7 +74,23 @@ try {
     }
     const columns = version === 2 ? [...V1_ITEM_COLUMNS, 'domain'] : V1_ITEM_COLUMNS
     const before = snapshot(path, columns)
-    const result = await exported.exports.createBundledDatabaseUpgrade(path, () => true)()
+    const callbacks = []
+    const guard = exported.exports.createUpgradeExitGuard(() => {})
+    const run = exported.exports.wireDatabaseUpgrade(
+      exported.exports.createBundledDatabaseUpgrade(path, () => true), guard,
+      { relaunch: () => electron.app.relaunch(), quit: () => electron.app.quit(), schedule: cb => callbacks.push(cb) }, () => {})
+    const beforeRelaunch = relaunchCalls
+    const [result, repeated] = await Promise.all([run(), run()])
+    assert.equal(result, repeated)
+    assert.equal(relaunchCalls, beforeRelaunch + 1, '成功结果返回时已登记且只登记一次 relaunch')
+    assert.equal(callbacks.length, 1)
+    const window = new EventEmitter()
+    exported.exports.installUpgradeCloseGuard(window, guard, () => electron.app.quit())
+    window.emit('close', { preventDefault: () => { throw new Error('成功后关窗不应被拦') } })
+    assert.deepEqual(lifecycleEvents.slice(-2), ['relaunch', 'quit'], '等待期关窗前已登记重启')
+    callbacks[0]() // 壳只记录，不启动新进程，也不创建窗口。
+    await run()
+    assert.equal(relaunchCalls, beforeRelaunch + 1, '延迟退出及重复请求不得重复登记')
     assert.equal(result.ok, true, result.message)
     assert.equal(result.schemaVersion, 3)
     assert.deepEqual(snapshot(path, columns), { version: 3, rows: before.rows })
@@ -81,7 +105,7 @@ try {
     const opened = openAppDb(path, '')
     assert.equal(opened.schemaVersion, 3)
     opened.db.close()
-    console.log(`PASS actual main.cjs: v${version} → v3；${result.backupPaths.length} 份备份；逐行一致；openAppDb 可打开`)
+    console.log(`PASS actual main.cjs: v${version} → v3；${result.backupPaths.length} 份备份；逐行一致；openAppDb 可打开；relaunch 仅登记一次，等待期 close 已登记`)
     const reopen = await exported.exports.createBundledDatabaseUpgrade(path, () => true)()
     assert.equal(reopen.ok, true, reopen.message)
     assert.equal(reopen.message, '数据库已是本版，正在重新打开…')
@@ -107,6 +131,49 @@ try {
   assert.equal(broken.ok, false)
   assert.ok(broken.blocked)
   console.log('PASS actual main.cjs: 已是 v3 不迁移；持久标记拒绝；字节变化后标记失效；标记损坏时拒绝')
+  // r1：产物退出闸可注入单调经过时间，页面查询和退出使用同一判定。
+  let elapsed = 0, forceQuits = 0, finish
+  const timedGuard = exported.exports.createUpgradeExitGuard(() => {}, () => elapsed)
+  const pending = timedGuard.run(() => new Promise(done => { finish = done }))
+  elapsed = 600000
+  assert.equal(timedGuard.canForceQuit(), false)
+  elapsed++
+  assert.equal(timedGuard.canForceQuit(), true)
+  assert.equal(timedGuard.forceQuit(() => { forceQuits++ }), true)
+  assert.equal(timedGuard.forceQuit(() => { forceQuits++ }), false)
+  assert.equal(forceQuits, 1)
+  finish(); await pending
+  console.log('PASS actual main.cjs: 单调时钟门槛、后端可用状态、强退一次')
+  // 每个 userData 的阻止标记共用目录；报告失败用独立目录，避免借到上面的坏标记。
+  const finalDirectory = join(scratch, 'final-report')
+  fs.mkdirSync(finalDirectory)
+  const finalPath = join(finalDirectory, 'data.db'), finalDb = openDb(finalPath)
+  try { finalDb.exec(V2_SCHEMA) } finally { finalDb.close() }
+  const oldRows = snapshot(finalPath, [...V1_ITEM_COLUMNS, 'domain']).rows
+  const originalAppend = fs.appendFileSync, beforeFailedRelaunch = relaunchCalls
+  let injected = false, finalResult
+  try {
+    fs.appendFileSync = (...args) => {
+      if (String(args[1]).startsWith('升级完成')) {
+        injected = true
+        throw Object.assign(new Error('ENOSPC final report append'), { code: 'ENOSPC' })
+      }
+      return originalAppend(...args)
+    }
+    finalResult = await exported.exports.wireDatabaseUpgrade(
+      exported.exports.createBundledDatabaseUpgrade(finalPath, () => true),
+      exported.exports.createUpgradeExitGuard(() => {}),
+      { relaunch: () => electron.app.relaunch(), quit: () => electron.app.quit(),
+        schedule: () => { throw new Error('失败不可安排重启') } }, () => {})()
+  } finally { fs.appendFileSync = originalAppend }
+  assert.equal(injected, true)
+  assert.equal(finalResult.ok, false)
+  assert.equal(finalResult.schemaVersion, 3)
+  assert.equal(finalResult.completedVersion, 3)
+  assert.equal(finalResult.message.split('\n')[0], '数据库已升级到第 3 版，但升级报告没能写完；没有自动重启，请退出后重新打开闪记。')
+  assert.equal(relaunchCalls, beforeFailedRelaunch)
+  assert.deepEqual(snapshot(finalPath, [...V1_ITEM_COLUMNS, 'domain']), { version: 3, rows: oldRows })
+  console.log('PASS actual main.cjs: 真实 v2→v3 后最终日志 ENOSPC；保留已提交版本，不登记重启，文案如实')
   // 服务自身保持不可重试规则；启动前检查应允许已修复的本版库。
   const beforeStartup = readFileSync(blockedPath), brokenMarkerBytes = readFileSync(markerPath)
   let markerCalls = 0
@@ -118,7 +185,7 @@ try {
   try { assert.equal(normal.schemaVersion, 3) } finally { normal.db.close() }
   assert.deepEqual(readFileSync(markerPath), brokenMarkerBytes)
   console.log('PASS actual main.cjs: v3 + 损坏标记可正常打开；启动跳过标记读取与整库哈希')
-  console.log(`bundle SHA256: ${hash}`)
+  console.log(`${packaged ? 'actual ASAR main.cjs' : 'bundle'} SHA256: ${hash}`)
 } finally {
   assert.ok(inside(scratch))
   rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
