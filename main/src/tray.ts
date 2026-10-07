@@ -36,6 +36,8 @@ export interface TrayDeps {
   stopRemote?: () => void
   /** 「看没回应的提醒」：打开主窗并清掉全部「没回应」标记（任务单 §3.2）。 */
   openUnanswered?: () => void
+  /** 桌面组件勾选项（P4）。没接（拒开态）时菜单项灰着。 */
+  widget?: { toggle(): void; isOpen(): boolean }
   /** 任务栏深浅从哪读。不给就读注册表（`REGISTRY_TASKBAR_TONE`）；测试注入假的。 */
   taskbarTone?: TaskbarToneSource
 }
@@ -257,6 +259,15 @@ export class AppTray {
         : []),
       { type: 'separator' },
       { label: '显示主窗口', click: () => this.#deps.showWindow() },
+      /* 桌面组件（P4）：勾选 = 开着；勾掉 = 隐藏（组件上的 ✕ 同义）。
+       * 没接服务时（拒开态）灰着——点了也没地方去。 */
+      {
+        label: '桌面组件',
+        type: 'checkbox',
+        checked: this.#deps.widget?.isOpen() ?? false,
+        enabled: !!this.#deps.widget,
+        click: () => { this.#deps.widget?.toggle(); this.refresh() },
+      },
       { type: 'separator' },
       { label: '退出', click: () => this.#deps.quit() },
     ]

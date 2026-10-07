@@ -46,6 +46,8 @@ export const targets = [
   { ...common, entryPoints: [resolve(ROOT, 'main/src/main.ts')], outdir: resolve(ROOT, 'dist/main') },
   { ...common, entryPoints: [resolve(ROOT, 'main/src/preload.ts')], outdir: resolve(ROOT, 'dist/main') },
   { ...common, entryPoints: [resolve(ROOT, 'main/src/capture-shot-preload.ts')], outdir: resolve(ROOT, 'dist/main') },
+  /* 桌面组件的窄 preload（P4）——同一份 CJS 规矩 */
+  { ...common, entryPoints: [resolve(ROOT, 'main/src/widget-preload.ts')], outdir: resolve(ROOT, 'dist/main') },
 ]
 
 /** 编一次就走。 */

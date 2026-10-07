@@ -29,7 +29,7 @@ import { todayKey } from './domain/date.ts'
 import { normalizeReminderInstant } from './domain/date.ts'
 import { TemplateService, type TemplateRow } from './service/templates.ts'
 import { CANONICAL_STATUSES, CANONICAL_TYPES, ISSUE_CATEGORIES, captureShortcutProblem } from './types.ts'
-import type { BatchOp, CanonicalStatus, CaptureDraftInput, Priority, SearchParams } from './types.ts'
+import type { BatchOp, CanonicalStatus, CaptureDraftInput, Priority, SearchParams, WidgetPrefsPatch } from './types.ts'
 import type { RepeatRule, Filter } from './types.ts'
 
 /* 错误码定义在 errors.ts —— 那是个零依赖模块，
@@ -74,6 +74,11 @@ export interface Services {
    */
   capture?: CaptureFacade | null
   /**
+   * 桌面组件门面（P4）。**由 main 注入**——组件窗口、全局快捷键、
+   * 几何记忆都是 Electron/屏幕的事；偏好存 meta，只在本机。
+   */
+  widget?: WidgetFacade | null
+  /**
    * AI 门面（P2 线 A）。**由 main 注入**——key 由 safeStorage 管、AiConfig 在 main 组装，
    * core 碰不到。设置三条 local-only 方法走它；C、D 线的功能方法也共用 `svc.ai`。
    */
@@ -94,6 +99,16 @@ export interface CaptureFacade {
   saveState(input: { state: string }): unknown
   /** 小窗自己要收起（Esc、保存成功后）。 */
   hide(): unknown
+}
+
+/** 桌面组件与设置的门面。**全是 local-only**：窗口、快捷键、几何都只属这台电脑。 */
+export interface WidgetFacade {
+  /** 组件页与设置页看到的：快捷键现状 + 本机偏好 + 主题。 */
+  settings(): unknown
+  /** 合并写组件偏好（视图/归属/置顶/开合）。 */
+  configure(patch: WidgetPrefsPatch): unknown
+  /** 录好一个新组合键：立刻试注册，成功才替换旧的。 */
+  record(input: { accelerator: string }): unknown
 }
 
 /** 提醒卡片与设置的门面。**全是 local-only**：账本在本机，不该被远程碰到。 */
@@ -306,6 +321,16 @@ export const METHODS: Record<string, MethodDef> = {
     kind: 'write',
     parse: idParam,
     run: (svc, p: { id: string }) => svc.items.toggleDone(p.id),
+  },
+
+  'items.undoDone': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({
+      id: str({ min: 1, max: 128 }),
+      token: object({ updatedAtMs: int({ min: 0 }), statusUpdatedAtMs: int({ min: 0 }) }),
+    }),
+    run: (svc, p: { id: string; token: { updatedAtMs: number; statusUpdatedAtMs: number } }) => svc.items.undoDone(p.id, p.token),
   },
 
   'items.setStatus': {
@@ -886,6 +911,54 @@ export const METHODS: Record<string, MethodDef> = {
     run: (svc) => svc.capture?.hide() ?? null,
   },
 
+  /* ── 桌面组件（P4）─────────────────────────────────────────────
+   * **全部 local-only**：窗口、快捷键、几何都只属这台电脑。
+   * 组件页自己走 widget:call 白名单调进来；设置页走主窗的 app:rpc——
+   * 两边进的是同一个 registry，校验只有一处。 */
+  'widget.settings': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => {
+      if (!svc.widget) throw new RpcError('INTERNAL', '桌面组件未接入')
+      return svc.widget.settings()
+    },
+  },
+
+  'widget.configure': {
+    permission: 'local-only',
+    /* write：写完广播 change——设置页/组件页互相看得到对方的改动。 */
+    kind: 'write',
+    parse: object({
+      view: optional(oneOf(['quad', 'month'] as const)),
+      domain: optional(oneOf(['work', 'daily', 'all'] as const)),
+      pinned: optional(bool()),
+      open: optional(bool()),
+    }),
+    run: (svc, p: WidgetPrefsPatch) => {
+      if (!svc.widget) throw new RpcError('INTERNAL', '桌面组件未接入')
+      return svc.widget.configure(p)
+    },
+  },
+
+  'widget.record': {
+    permission: 'local-only',
+    kind: 'write',
+    /* 格式规矩与随手记共用一处（types.ts 的 captureShortcutProblem） */
+    parse: object({
+      accelerator: (raw: unknown, path = '') => {
+        const v = str({ min: 1, max: 40 })(raw, path)
+        const why = captureShortcutProblem(v)
+        if (why) throw new ValidationError(path, why)
+        return v
+      },
+    }),
+    run: (svc, p: { accelerator: string }) => {
+      if (!svc.widget) throw new RpcError('INTERNAL', '桌面组件未接入')
+      return svc.widget.record(p)
+    },
+  },
+
   /* ── AI 设置与通道（P2 线 A）────────────────────────────────────
    * 三条全是 local-only（key 是本机凭据）。方法体在 rpc-ai-settings.ts，
    * 这里只展开，方便 B 线合并不撞车。 */
@@ -975,8 +1048,10 @@ export class Rpc {
       throw new RpcError('BAD_PARAMS', e instanceof ValidationError ? e.message : '参数不合法')
     }
 
-    // 只对写方法防重。读方法重复执行无副作用，缓存反而会读到旧值。
-    const key = def.kind === 'write' && method !== 'ai.undo' && typeof requestId === 'string' && requestId
+    // 条件撤销每次重新核验令牌；重复请求必须返回当前冲突，不能重播旧成功。
+    // 其他写方法沿用 requestId 防重；读方法重复执行，避免旧缓存。
+    const key = def.kind === 'write' && method !== 'ai.undo' && method !== 'items.undoDone'
+      && typeof requestId === 'string' && requestId
       ? ai ? JSON.stringify(['ai', ai.opId, ai.provider, ai.model, method, requestId]) : `${method}:${requestId}` : null
     if (key) {
       const hit = this.#seen.get(key)
@@ -1024,7 +1099,8 @@ export class Rpc {
     /* 广播在 commit **之后**（`01-架构` §3.3）。
      * service 的 #apply 已经 commit 完才返回，所以这里发是安全的。
      * 它只是「缓存已失效」的提示，不是事实源——订阅方拿到就全量重拉。 */
-    if (def.kind === 'write' && (method !== 'ai.undo' || (result as { undone: number }).undone > 0)) {
+    if (def.kind === 'write' && (method !== 'ai.undo' || (result as { undone: number }).undone > 0)
+      && (method !== 'items.undoDone' || (result as { outcome: string }).outcome === 'restored')) {
       this.#onChange?.(this.#svc.items.revision)
     }
 

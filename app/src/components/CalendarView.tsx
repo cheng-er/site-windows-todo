@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { Item } from '../types'
 import { closable, TYPE_LABEL } from '../types'
 import { addMonths, parse, toKey, today } from '../lib/date'
+import { calendarCellDay } from '../lib/days'
 import { Icon } from './icons'
 import { TbSlot } from './TbSlot'
 
@@ -27,7 +28,7 @@ export function CalendarView({
   const byDay = useMemo(() => {
     const m = new Map<string, Item[]>()
     for (const it of items) {
-      const key = closable(it.type) ? it.dueAt : it.businessDate
+      const key = calendarCellDay(it)
       if (!key) continue
       const g = m.get(key) ?? []
       g.push(it)
@@ -57,7 +58,7 @@ export function CalendarView({
   const inMonth = (k: string) => monthOf(k) === monthOf(cursor)
 
   const total = items.filter(it => {
-    const key = closable(it.type) ? it.dueAt : it.businessDate
+    const key = calendarCellDay(it)
     return key && inMonth(key)
   }).length
 

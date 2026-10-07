@@ -13,12 +13,17 @@ import { Rpc } from '@core/rpc.ts'
 import { RpcError } from '@core/errors.ts'
 import { CaptureAiRequests } from './capture-ai-requests.ts'
 import { openItemGuarded } from './main-raise.ts'
+import {
+  WIDGET_CALL_CHANNEL, WIDGET_METHODS,
+  WIDGET_OPEN_ITEM_CHANNEL, WIDGET_OPEN_MAIN_CHANNEL,
+} from './widget-service.ts'
 import { canUpgradeDatabase, type DatabaseUpgradeResult } from './db-upgrade.ts'
 import type { DatabaseUpgradeBlock } from '../../core/src/db-upgrade-result.ts'
 
 export const RPC_CHANNEL = 'app:rpc'
 export const CHANGE_CHANNEL = 'app:changed'
-const captureAiRequests = new CaptureAiRequests()
+/** 在途 AI 请求表（按窗口隔离）。导出只为让测试能观察取消是否真的生效。 */
+export const captureAiRequests = new CaptureAiRequests()
 
 export interface StartupStatusView {
   ok: boolean
@@ -73,6 +78,19 @@ export function trustWindow(win: BrowserWindow): void {
   win.on('closed', () => { trusted.delete(id); captureAiRequests.cancel(id) })
 }
 
+/* ── 桌面组件（P4）──────────────────────────────────────────
+ * 组件窗也走 trustWindow，但额外记进 widgetSenders——`widget:call`
+ * 只认登记过的组件窗。主窗调 RPC 走 app:rpc（全量注册表），
+ * 组件窗走 widget:call（WIDGET_METHODS 白名单），两条路分开。 */
+const widgetSenders = new Set<number>()
+
+export function trustWidgetWindow(win: BrowserWindow): void {
+  trustWindow(win)
+  const id = win.webContents.id
+  widgetSenders.add(id)
+  win.on('closed', () => { widgetSenders.delete(id) })
+}
+
 /**
  * sender 校验。三条都要过：
  *
@@ -95,6 +113,19 @@ function isTrustedSender(event: IpcMainInvokeEvent, devUrl: string | undefined):
   return url.startsWith('file://')
 }
 
+/** 组件窗的 sender 校验：过 trustWindow 三道 + 必须是登记过的组件窗。 */
+function isWidgetSender(event: IpcMainInvokeEvent, devUrl: string | undefined): boolean {
+  return isTrustedSender(event, devUrl) && widgetSenders.has(event.sender.id)
+}
+
+/** 面向主窗口的通用通道用的校验：可信、且**不是组件窗**。
+ *  r2-I1：组件窗原本只是普通 trusted，能走 `app:rpc` 调 `items.create` 等任意方法，
+ *  等于把 `widget:call` 的白名单整个绕过去。现在按窗口角色分权——
+ *  组件窗只有 `widget:*` 三条通道 + 白名单四个方法，其余一律 FORBIDDEN。 */
+function isMainUiSender(event: IpcMainInvokeEvent, devUrl: string | undefined): boolean {
+  return isTrustedSender(event, devUrl) && !widgetSenders.has(event.sender.id)
+}
+
 export interface IpcOptions {
   rpc: Rpc | null
   startup: StartupIpc
@@ -105,6 +136,8 @@ export interface IpcOptions {
   windows: () => BrowserWindow[]
   /** 小窗打开一条事项。只收已经校验过的 id，由调用方发给主窗定位。 */
   focusCapturedItem?: (id: string) => void
+  /** 组件窗「打开主窗口」——不定位条目，只是把主窗叫出来（带唤起守卫）。 */
+  showMainWindow?: () => void
 }
 
 /**
@@ -125,8 +158,9 @@ export type Envelope =
   | { ok: true; value: unknown }
   | { ok: false; code: string; message: string }
 
-/** 小窗打开事项只收一条 id。空白和控制字符在这里丢掉，不进主窗。 */
-function captureItemId(raw: unknown): string | null {
+/** 「打开某条事项」只收一条 id。空白和控制字符在这里丢掉，不进主窗。
+ *  随手记小窗和桌面组件共用这一条。 */
+function openItemId(raw: unknown): string | null {
   if (typeof raw !== 'string' || raw.length < 1 || raw.length > 128) return null
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i] ?? ''
@@ -137,17 +171,54 @@ function captureItemId(raw: unknown): string | null {
 
 export function installIpc(opts: IpcOptions): void {
   ipcMain.on('capture:cancel-recognition', (event, requestId: unknown) => {
-    if (isTrustedSender(event, opts.devUrl) && typeof requestId === 'string' && requestId.length <= 128) {
+    if (isMainUiSender(event, opts.devUrl) && typeof requestId === 'string' && requestId.length <= 128) {
       captureAiRequests.cancel(event.sender.id, requestId)
     }
   })
   ipcMain.on('capture:open-item', (event, raw: unknown) => {
-    const id = captureItemId(raw)
-    if (!isTrustedSender(event, opts.devUrl) || !opts.focusCapturedItem || !id) return
+    const id = openItemId(raw)
+    if (!isMainUiSender(event, opts.devUrl) || !opts.focusCapturedItem || !id) return
     openItemGuarded(id, opts.focusCapturedItem)
   })
+  /* ── 桌面组件（P4）──────────────────────────────────────────
+   * 打开条目与「叫出主窗」是 send 通道；读数据/勾完成/偏好走 widget:call。 */
+  ipcMain.on(WIDGET_OPEN_ITEM_CHANNEL, (event, raw: unknown) => {
+    const id = openItemId(raw)
+    if (!isWidgetSender(event, opts.devUrl) || !opts.focusCapturedItem || !id) return
+    openItemGuarded(id, opts.focusCapturedItem)
+  })
+  ipcMain.on(WIDGET_OPEN_MAIN_CHANNEL, (event) => {
+    if (!isWidgetSender(event, opts.devUrl)) return
+    opts.showMainWindow?.()
+  })
+  /* 组件窗的窄 RPC 口：sender 必须是登记过的组件窗，
+   * 方法必须在 WIDGET_METHODS 里——其余一律拒，不解释差哪一条。 */
+  ipcMain.handle(WIDGET_CALL_CHANNEL, async (event, raw: unknown): Promise<Envelope> => {
+    if (!isWidgetSender(event, opts.devUrl)) {
+      return { ok: false, code: 'FORBIDDEN', message: '拒绝' }
+    }
+    const payload = (raw ?? {}) as { method?: unknown; params?: unknown; requestId?: unknown }
+    if (typeof payload.method !== 'string' || !WIDGET_METHODS.has(payload.method)) {
+      return { ok: false, code: 'FORBIDDEN', message: '该方法不在桌面组件的白名单里' }
+    }
+    if (!opts.rpc) {
+      return { ok: false, code: 'STARTUP_FAILURE', message: '数据库未打开，业务功能已停用' }
+    }
+    try {
+      /* 与 app:rpc 同一个 registry——规则只在 core/rpc 一处。
+       * 必须 await（dispatch 可能返回 Promise），同上面的注释。 */
+      const value: unknown = await opts.rpc.dispatch(
+        payload.method, payload.params, 'local', payload.requestId)
+      return { ok: true, value }
+    } catch (e) {
+      const err = e instanceof RpcError ? e : new RpcError('INTERNAL', '内部错误')
+      return { ok: false, code: err.code, message: err.message }
+    }
+  })
   ipcMain.handle(RPC_CHANNEL, async (event, raw: unknown): Promise<Envelope> => {
-    if (!isTrustedSender(event, opts.devUrl)) {
+    /* 组件窗不许走这条：它的业务面只有 widget:call 白名单那四个方法。
+     * ui-state / startup 这几个壳层直答同样不答组件窗。 */
+    if (!isMainUiSender(event, opts.devUrl)) {
       // 不解释为什么被拒——那等于告诉攻击方还差哪一条
       return { ok: false, code: 'FORBIDDEN', message: '拒绝' }
     }

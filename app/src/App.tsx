@@ -8,6 +8,7 @@ import './styles/v3.css'
 import './styles/date-panel.css'
 import { writeEditedDateDraft, DATE_FIELDS, sameDateField, type DateDraft, type DateEditContext } from './lib/date-model'
 import { daySummaryParts } from './lib/day-summary'
+import { planDay, recordDay, sidebarDays } from './lib/days'
 
 import type { CanonicalStatus, Item } from './types'
 import { closable } from './types'
@@ -473,13 +474,11 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     it.type === 'WORK_NOTE' && it.businessDate === myDay)
     .sort((a, b) => a.createdAtMs - b.createdAtMs), [domItems, myDay])
 
-  /* 索引栏：有安排或有记录的日子画点；日志摆最近 7 个这样的日子 */
+  /* 索引栏：有安排或有记录的日子画点；日志摆最近 7 个这样的日子。
+   * 归日字段口径在 lib/days.ts——这里只是挑用哪几个（哪天做 ∪ 记录日）。 */
   const mydayMarked = useMemo(() => {
     const s = new Set<string>()
-    for (const it of domItems) {
-      if (closable(it.type) && it.myDayDate) s.add(it.myDayDate)
-      if (it.type === 'WORK_NOTE') s.add(it.businessDate)
-    }
+    for (const it of domItems) for (const d of sidebarDays(it)) s.add(d)
     return s
   }, [domItems])
   const mydayJournal = useMemo(() => {
@@ -487,11 +486,11 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
      * 将来的安排只在月历上打点（初验修 #1）。 */
     const days = [...mydayMarked].filter(d => d <= todayOverride).sort().reverse().slice(0, 7)
     return days.map(day => {
-      const recs = domItems.filter(it => it.type === 'WORK_NOTE' && it.businessDate === day)
+      const recs = domItems.filter(it => recordDay(it) === day)
         .sort((a, b) => a.createdAtMs - b.createdAtMs).map(it => it.text)
       const titles = recs.length ? recs
         /* 有安排没记录的日子，摘要落安排的事——空行等于没写 */
-        : domItems.filter(it => closable(it.type) && it.myDayDate === day)
+        : domItems.filter(it => planDay(it) === day)
             .sort((a, b) => a.createdAtMs - b.createdAtMs).map(it => it.text)
       return { day, titles }
     })

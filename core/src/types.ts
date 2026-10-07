@@ -275,3 +275,56 @@ export function captureShortcutProblem(accel: string): string | null {
   if (!parts.includes('Ctrl') && !parts.includes('Alt')) return '必须带 Ctrl 或 Alt，不然打字时会误触发'
   return null
 }
+
+/* ── 桌面组件（P4）───────────────────────────────────────────
+ * 小组件的本机偏好。存 main 的 meta 表（widget_prefs / widget_shortcut），
+ * 只在本机、不进业务库、不同步——形状与随手记的取舍相同。 */
+
+export type WidgetView = 'quad' | 'month'
+export type WidgetDomain = 'work' | 'daily' | 'all'
+
+/** 组件自身偏好（meta `widget_prefs` 的 JSON 形状）。 */
+export interface WidgetPrefs {
+  /** 上次停留在哪个视图 */
+  view: WidgetView
+  /** 归属筛选。默认工程，同主界面「没存过 = 工程」的取舍 */
+  domain: WidgetDomain
+  /** 图钉置顶 */
+  pinned: boolean
+  /** 上次是否开着——启动按它恢复 */
+  open: boolean
+  /** 记住的位置和大小；没有 = 首摆右下角 */
+  bounds?: { x: number; y: number; width: number; height: number }
+}
+
+/** `widget.configure` 收的补丁——只许动这几个字段。 */
+export interface WidgetPrefsPatch {
+  view?: WidgetView
+  domain?: WidgetDomain
+  pinned?: boolean
+  open?: boolean
+}
+
+/** `widget.settings` 返回的视图：偏好 + 快捷键现状 + 主题（首屏要）。 */
+export interface WidgetSettingsView extends WidgetPrefsPatch {
+  accelerator: string | null
+  status: 'ok' | 'all-taken' | 'taken'
+  /** 当前主题偏好（renderer 自己 resolve；system 由 matchMedia 决定） */
+  theme: string
+  bounds?: { x: number; y: number; width: number; height: number }
+}
+
+/** 组件默认快捷键依次试（Ctrl+Alt+N 与随手记默认组都不沾）。 */
+export const WIDGET_DEFAULT_SHORTCUTS = ['Ctrl+Alt+D'] as const
+
+/** 一次完成的权威版本；只用于条件撤销，不持久化、不参与同步。 */
+export interface DoneToken {
+  updatedAtMs: number
+  statusUpdatedAtMs: number
+}
+
+export interface UndoDoneResult {
+  outcome: 'restored' | 'conflict'
+  item?: Item
+  revision: number
+}

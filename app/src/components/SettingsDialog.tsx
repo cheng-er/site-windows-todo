@@ -5,11 +5,12 @@ import { Icon, type IconName } from './icons'
 import { pushEscape } from '../lib/esc-stack'
 import { useModalFocus } from '../lib/modal-focus'
 
-export type SettingsSection = 'general' | 'capture' | 'remind' | 'ai' | 'sync' | 'remote' | 'backup' | 'templates' | 'status' | 'danger'
+export type SettingsSection = 'general' | 'capture' | 'widget' | 'remind' | 'ai' | 'sync' | 'remote' | 'backup' | 'templates' | 'status' | 'danger'
 
 const SETTINGS_SECTIONS: { key: SettingsSection; label: string; icon: IconName; cls?: string }[] = [
   { key: 'general', label: '常规', icon: 'gear' },
   { key: 'capture', label: '随手记', icon: 'pencil' },
+  { key: 'widget', label: '桌面组件', icon: 'pin' },
   { key: 'remind', label: '提醒与系统', icon: 'bell' },
   { key: 'ai', label: 'AI', icon: 'spark', cls: 'ai' },
   { key: 'sync', label: '与手机同步', icon: 'phone' },

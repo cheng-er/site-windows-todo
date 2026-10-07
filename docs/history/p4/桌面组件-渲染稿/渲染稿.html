@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>闪记 · 桌面组件渲染稿</title>
+<style>
+:root {
+  --sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "Microsoft YaHei UI", serif;
+}
+.light {
+  --canvas:#faf9f6; --side:#f3f1ec; --sheet:#fefdfb; --raise:#ffffff;
+  --ink:#28251f; --ink2:#655e53; --ink3:#857c6f; --rule:#ebe7e0; --fline:#ddd8ce; --dim:#cdc6b9;
+  --box:#8a8172; --chip:#f0ede7; --hover:#f2f0eb; --selbg:#ebe7df; --onbg:#ffffff;
+  --red:#ad3f2a; --redbg:#f9e8e2; --amber:#8a5a0c; --amberbg:#f8eedb; --green:#38702f;
+  --q1:#fcf4f0; --q2:#f6f4f0; --q3:#fcf6ea; --q4:#f6f5f2; --dot:#b89f78;
+  --btn:#28251f; --btnfg:#fefdfb;
+  --float:0 10px 30px -8px rgba(40,30,15,.30), 0 2px 6px rgba(40,30,15,.10);
+  --lift:0 1px 2px rgba(40,30,15,.10), 0 0 0 .5px rgba(40,30,15,.06);
+}
+.dark {
+  --canvas:#1c1a17; --side:#171512; --sheet:#211f1b; --raise:#282521;
+  --ink:#ece6db; --ink2:#aaa192; --ink3:#878073; --rule:#2e2b26; --fline:#3b3730; --dim:#4a453d;
+  --box:#7d766a; --chip:#2a2723; --hover:#24221e; --selbg:#2c2924; --onbg:#3c3832;
+  --red:#ec8e76; --redbg:#3a2620; --amber:#e0b168; --amberbg:#352c1d; --green:#93c07e;
+  --q1:#251d19; --q2:#221f1b; --q3:#241f17; --q4:#201e1b; --dot:#8a7650;
+  --btn:#ece6db; --btnfg:#1c1a17;
+  --float:0 12px 32px -6px rgba(0,0,0,.65), 0 2px 6px rgba(0,0,0,.4);
+  --lift:0 1px 2px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.06);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { width: 1800px; font: 13px/1.4 var(--sans); color: #28251f;
+  background: linear-gradient(135deg, #5d7a8c 0%, #8ea3a8 38%, #c9b99a 72%, #a88a6a 100%); padding: 36px 40px 40px; }
+h1 { font: 600 22px/1.3 var(--serif); color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.sub { color: rgba(255,255,255,.88); font-size: 13px; margin: 6px 0 26px; text-shadow: 0 1px 2px rgba(0,0,0,.3); }
+.board { display: grid; grid-template-columns: repeat(4, auto); gap: 30px 34px; align-items: start; }
+.cap { margin-top: 10px; color: #fff; font-size: 12.5px; text-shadow: 0 1px 2px rgba(0,0,0,.4); max-width: 360px; }
+.cap b { font-weight: 600; }
+
+/* ── 组件本体 ── */
+.w { width: 420px; height: 500px; border-radius: 8px; background: var(--canvas); color: var(--ink);
+  border: 1px solid var(--fline); box-shadow: var(--float); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+.w.min { width: 300px; height: 360px; }
+.tb { height: 38px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--rule); }
+.logo { width: 16px; height: 16px; border-radius: 4px; background: var(--ink); position: relative; flex: none; }
+.logo::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; border: 2px solid var(--canvas); }
+.seg { display: inline-flex; background: var(--chip); border-radius: 7px; padding: 2px; }
+.seg span { font-size: 12px; padding: 3px 10px; border-radius: 5px; color: var(--ink2); }
+.seg span.on { background: var(--onbg); color: var(--ink); box-shadow: var(--lift); font-weight: 600; }
+.sp { flex: 1; }
+.ib { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; color: var(--ink3); }
+.ib.on { color: var(--ink); background: var(--selbg); }
+.ib svg { width: 15px; height: 15px; }
+.bar { height: 34px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; }
+.dom { display: inline-flex; gap: 2px; }
+.dom span { font-size: 12px; padding: 2px 8px; border-radius: 5px; color: var(--ink3); }
+.dom span.on { color: var(--ink); background: var(--selbg); font-weight: 600; }
+.cnt { margin-left: auto; font-size: 12px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+
+/* 四象限 */
+.qg { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 6px; padding: 0 8px 8px; }
+.qc { min-height: 0; border-radius: 8px; border: 1px solid var(--rule); background: var(--qb); display: flex; flex-direction: column; padding: 4px 8px 4px; overflow: hidden; }
+.qc.q1 { --qb: var(--q1); --ql: var(--red); } .qc.q2 { --qb: var(--q2); --ql: var(--ink2); }
+.qc.q3 { --qb: var(--q3); --ql: var(--amber); } .qc.q4 { --qb: var(--q4); --ql: var(--dim); }
+.qh { height: 24px; flex: none; display: flex; align-items: center; gap: 6px; font: 600 12px/1 var(--sans); }
+.qh::before { content: ''; width: 7px; height: 7px; border-radius: 2px; background: var(--ql); }
+.qh i { font-style: normal; margin-left: auto; font-weight: 400; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.ql { flex: 1; min-height: 0; overflow: hidden; position: relative; }
+.ql.more::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 18px; background: linear-gradient(transparent, var(--qb)); }
+.r { display: flex; align-items: center; gap: 6px; height: 26px; font-size: 12.5px; }
+.cb { width: 13px; height: 13px; border-radius: 3px; border: 1.5px solid var(--box); flex: none; }
+.cb.fu { border-radius: 50%; position: relative; } .cb.fu::after { content: ''; position: absolute; inset: 2.5px; border-radius: 50%; background: var(--ink2); }
+.cb.done { background: var(--ink); border-color: var(--ink); position: relative; }
+.cb.done::after { content: ''; position: absolute; left: 3.5px; top: 0.5px; width: 3px; height: 7px; border: solid var(--btnfg); border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); }
+.t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t.x { color: var(--ink3); text-decoration: line-through; }
+.wn { color: var(--red); flex: none; width: 12px; height: 12px; }
+.c { flex: none; font-size: 11px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.c.red { color: var(--red); }
+.c { display: inline-flex; align-items: center; gap: 2px; }
+.c svg { width: 10px; height: 10px; flex: none; }
+.r.hov { background: var(--hover); margin: 0 -4px; padding: 0 4px; border-radius: 5px; }
+.empty { font-size: 12px; color: var(--ink3); padding: 4px 0; }
+.qmore { font-size: 11px; color: var(--ink3); height: 18px; line-height: 18px; flex: none; }
+
+/* 月历 */
+.mh { height: 32px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 14px; }
+.mh b { font: 600 14px/1 var(--serif); }
+.mh .today { font-size: 12px; height: 26px; line-height: 24px; padding: 0 9px; border: 1px solid var(--fline); border-radius: 6px; color: var(--ink2); margin-left: 6px; }
+.mg { flex: none; display: grid; grid-template-columns: repeat(7, 1fr); padding: 0 10px; row-gap: 1px; }
+.mg .wd { text-align: center; font-size: 11px; color: var(--ink3); height: 22px; line-height: 22px; }
+.mg .d { height: 30px; display: grid; place-items: center; position: relative; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.mg .d span { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; }
+.mg .d.o { color: var(--dim); }
+.mg .d span { position: relative; box-sizing: border-box; padding-bottom: 4px; }
+.mg .d.td span { background: var(--btn); color: var(--btnfg); font-weight: 600; }
+.mg .d.sel span { box-shadow: 0 0 0 1.5px var(--ink2); }
+.mg .d.td.sel span { box-shadow: 0 0 0 1.5px var(--canvas), 0 0 0 3px var(--ink2); }
+.mg .d.dt span::after { content: ''; position: absolute; bottom: 2px; left: 50%; margin-left: -2px; width: 4px; height: 4px; border-radius: 50%; background: var(--dot); }
+.mg .d.td.dt span::after { background: var(--btnfg); }
+.mg .d.o.dt span::after { opacity: .5; }
+.w.min .mg .d { height: 26px; } .w.min .mg .d span { width: 22px; height: 22px; } .w.min .mg .d.dt span::after { bottom: 1.5px; } .w.min .mg .wd { height: 18px; line-height: 18px; }
+.dl { flex: 1; min-height: 0; border-top: 1px solid var(--rule); margin-top: 6px; padding: 6px 12px 0; overflow: hidden; }
+.dlh { display: flex; align-items: baseline; gap: 6px; height: 24px; }
+.dlh b { font-size: 12.5px; font-weight: 600; } .dlh i { font-style: normal; font-size: 12px; color: var(--ink3); }
+.dl .r { height: 28px; }
+.tag { flex: none; font-size: 10.5px; padding: 1px 5px; border-radius: 4px; background: var(--chip); color: var(--ink2); }
+.tag.red { background: var(--redbg); color: var(--red); }
+
+/* 撤销条 */
+.toast { position: absolute; left: 10px; right: 10px; bottom: 10px; height: 36px; border-radius: 8px; background: var(--btn); color: var(--btnfg);
+  display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; font-size: 12.5px; box-shadow: 0 6px 16px -4px rgba(0,0,0,.35); }
+.toast .t { color: var(--btnfg); }
+.toast u { text-decoration: none; font-weight: 600; padding: 4px 10px; border-radius: 6px; background: rgba(127,127,127,.22); flex: none; }
+
+/* 标注 */
+.callout { position: absolute; background: #fff7d6; color: #5b4a12; font-size: 11px; padding: 2px 6px; border-radius: 4px; border: 1px solid #e6cf7a; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.15); z-index: 3; }
+</style>
+</head>
+<body>
+<h1>闪记 · 桌面组件 渲染稿</h1>
+<p class="sub">普通无边框小窗，可拖动、可改大小、记住位置；默认不置顶，点图钉切换。只能看、勾完成、点开详情。数据为演示数据，今天 = 10 月 7 日 周三。</p>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="pin" viewBox="0 0 16 16"><path d="M9.8 1.8l4.4 4.4-1.3.6-2.6 2.6.3 3-1.1 1.1-2.7-2.7-3.6 3.6-.7-.7 3.6-3.6L3.4 7.4l1.1-1.1 3 .3 2.6-2.6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="pinf" viewBox="0 0 16 16"><path d="M9.8 1.8l4.4 4.4-1.3.6-2.6 2.6.3 3-1.1 1.1-2.7-2.7-3.6 3.6-.7-.7 3.6-3.6L3.4 7.4l1.1-1.1 3 .3 2.6-2.6z" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="open" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5L8 8M11.5 9.5v3a1 1 0 01-1 1h-7a1 1 0 01-1-1v-7a1 1 0 011-1h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="lt" viewBox="0 0 16 16"><path d="M10 3.5L5.5 8 10 12.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="rt" viewBox="0 0 16 16"><path d="M6 3.5L10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="bell" viewBox="0 0 16 16"><path d="M4 11V7.5a4 4 0 018 0V11l1.2 1.5H2.8zM6.5 14h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></symbol><symbol id="hg" viewBox="0 0 16 16"><path d="M4.5 2h7M4.5 14h7M5 2c0 3.5 6 4.5 6 6s-6 2.5-6 6M11 2c0 3.5-6 4.5-6 6s6 2.5 6 6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol><symbol id="warn" viewBox="0 0 16 16"><path d="M8 2.2L14.3 13.3H1.7z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.5v3.2M8 11.4v.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="board">
+
+<!-- 1 四象限 浅色 默认 -->
+<div>
+<div class="w light" style="position:relative">
+  <div class="tb">
+    <div class="logo"></div>
+    <div class="seg"><span class="on">四象限</span><span>月历</span></div>
+    <div class="sp"></div>
+    <div class="ib" title="打开主窗口"><svg><use href="#open"/></svg></div>
+    <div class="ib" title="置顶"><svg><use href="#pin"/></svg></div>
+    <div class="ib" title="隐藏"><svg><use href="#x"/></svg></div>
+  </div>
+  <div class="bar"><div class="dom"><span class="on">工程</span><span>日常</span><span>全部</span></div><span class="cnt">未完成 15 件</span></div>
+  <div class="qg">
+    <div class="qc q1"><div class="qh">重要且紧急<i>2</i></div><div class="ql">
+      <div class="r"><span class="cb"></span><svg class="wn"><use href="#warn"/></svg><span class="t">三层脚手架连墙件缺失</span><span class="c red"><svg><use href="#hg"/></svg>逾期 3 天</span></div>
+      <div class="r hov"><span class="cb"></span><span class="t">补测 B 区 3 层混凝土回弹</span><span class="c red"><svg><use href="#hg"/></svg>今天截止</span></div>
+    </div></div>
+    <div class="qc q2"><div class="qh">重要，不紧急<i>0</i></div><div class="ql"><div class="empty">没有</div></div></div>
+    <div class="qc q3"><div class="qh">紧急，不重要<i>5</i></div><div class="ql more">
+      <div class="r"><span class="cb"></span><span class="t">塔吊维保联系单回传</span><span class="c red"><svg><use href="#hg"/></svg>逾期 1 天</span></div>
+      <div class="r"><span class="cb"></span><svg class="wn"><use href="#warn"/></svg><span class="t">外架安全网破损更换</span><span class="c red"><svg><use href="#hg"/></svg>今天截止</span></div>
+      <div class="r"><span class="cb"></span><span class="t">整理本周监理例会纪要</span><span class="c red"><svg><use href="#hg"/></svg>今天截止</span></div>
+      <div class="r"><span class="cb"></span><svg class="wn"><use href="#warn"/></svg><span class="t">B 区柱混凝土蜂窝</span><span class="c"><svg><use href="#hg"/></svg>明天截止</span></div>
+      <div class="r"><span class="cb"></span><span class="t">提交 8 月进度款报审表</span><span class="c"><svg><use href="#hg"/></svg>明天截止</span></div>
+    </div></div>
+    <div class="qc q4"><div class="qh">不重要，不紧急<i>8</i></div><div class="ql more">
+      <div class="r"><span class="cb"></span><span class="t">每周安全巡检</span><span class="c"><svg><use href="#hg"/></svg>周五截止</span></div>
+      <div class="r"><span class="cb fu"></span><svg class="wn"><use href="#warn"/></svg><span class="t">南侧基坑积水</span><span class="c"><svg><use href="#hg"/></svg>周六截止</span></div>
+      <div class="r"><span class="cb"></span><span class="t">核对钢筋下料单与图纸</span><span class="c"><svg><use href="#hg"/></svg>周一截止</span></div>
+      <div class="r"><span class="cb"></span><svg class="wn"><use href="#warn"/></svg><span class="t">塔吊司机证件复印件</span></div>
+      <div class="r"><span class="cb fu"></span><span class="t">催甲方确认外墙涂料样板</span></div>
+    </div></div>
+  </div>
+</div>
+<p class="cap"><b>① 四象限 · 浅色 · 默认 420×500</b><br>格名＋件数；格内放不下就滚动（底部渐隐提示）。悬停行浅底，点行打开主窗口定位到它。</p>
+</div>
+
+<!-- 2 月历 浅色 默认 -->
+<div>
+<div class="w light">
+  <div class="tb">
+    <div class="logo"></div>
+    <div class="seg"><span>四象限</span><span class="on">月历</span></div>
+    <div class="sp"></div>
+    <div class="ib"><svg><use href="#open"/></svg></div>
+    <div class="ib"><svg><use href="#pin"/></svg></div>
+    <div class="ib"><svg><use href="#x"/></svg></div>
+  </div>
+  <div class="bar"><div class="dom"><span class="on">工程</span><span>日常</span><span>全部</span></div></div>
+  <div class="mh"><b>2026 年 10 月</b><div class="sp"></div><div class="ib"><svg><use href="#lt"/></svg></div><div class="ib"><svg><use href="#rt"/></svg></div><span class="today">今天</span></div>
+  <div class="mg">
+    <div class="wd">一</div><div class="wd">二</div><div class="wd">三</div><div class="wd">四</div><div class="wd">五</div><div class="wd">六</div><div class="wd">日</div>
+    <div class="d o"><span>28</span></div><div class="d o"><span>29</span></div><div class="d o"><span>30</span></div><div class="d"><span>1</span></div><div class="d"><span>2</span></div><div class="d dt"><span>3</span></div><div class="d"><span>4</span></div>
+    <div class="d dt"><span>5</span></div><div class="d dt"><span>6</span></div><div class="d td sel dt"><span>7</span></div><div class="d dt"><span>8</span></div><div class="d dt"><span>9</span></div><div class="d dt"><span>10</span></div><div class="d"><span>11</span></div>
+    <div class="d dt"><span>12</span></div><div class="d"><span>13</span></div><div class="d"><span>14</span></div><div class="d dt"><span>15</span></div><div class="d"><span>16</span></div><div class="d"><span>17</span></div><div class="d"><span>18</span></div>
+    <div class="d"><span>19</span></div><div class="d dt"><span>20</span></div><div class="d"><span>21</span></div><div class="d"><span>22</span></div><div class="d"><span>23</span></div><div class="d"><span>24</span></div><div class="d"><span>25</span></div>
+    <div class="d"><span>26</span></div><div class="d"><span>27</span></div><div class="d"><span>28</span></div><div class="d"><span>29</span></div><div class="d dt"><span>30</span></div><div class="d"><span>31</span></div><div class="d o"><span>1</span></div>
+  </div>
+  <div class="dl">
+    <div class="dlh"><b>10月7日 周三 · 今天</b><i>4 件</i></div>
+    <div class="r"><span class="cb"></span><svg class="wn"><use href="#warn"/></svg><span class="t">外架安全网破损未及时更换</span><span class="tag red">截止</span></div>
+    <div class="r"><span class="cb"></span><span class="t">补测 B 区 3 层混凝土回弹</span><span class="tag red">截止</span></div>
+    <div class="r"><span class="cb"></span><span class="t">整理本周监理例会纪要</span><span class="tag red">截止</span></div>
+    <div class="r"><span class="cb"></span><span class="t">给监理回电话</span><span class="c"><svg style="width:11px;height:11px;vertical-align:-1px"><use href="#bell"/></svg> 15:00</span></div>
+  </div>
+</div>
+<p class="cap"><b>② 月历 · 浅色 · 默认</b><br>有事项的日子在圆内底部标点；实心墨色圆 = 今天，描边圈 = 正在看的那天（与主界面月历一致）。点日子，下面列那天的事项（截止 / 哪天做 / 提醒）。</p>
+</div>
+
+<!-- 3 四象限 深色 置顶 -->
+<div>
+<div class="w dark">
+  <div class="tb">
+    <div class="logo"></div>
+    <div class="seg"><span class="on">四象限</span><span>月历</span></div>
+    <div class="sp"></div>
+    <div class="ib"><svg><use href="#open"/></svg></div>
+    <div class="ib on" title="已置顶"><svg><use href="#pinf"/></svg></div>
+    <div class="ib"><svg><use href="#x"/></svg></div>
+  </div>
+  <div class="bar"><div class="dom"><span class="on">工程</span><span>日常</span><span>全部</span></div><span class="cnt">未完成 14 件</span></div>
+  <div class="qg">
+    <div class="qc q1"><div class="qh">重要且紧急<i>2</i></div><div class="ql">
+      <div class="r"><span class="cb"></span><svg class="wn"><use href="#warn"/></svg><span class="t">三层脚手架连墙件缺失</span><span class="c red"><svg><use href="#hg"/></svg>逾期 3 天</span></div>
+      <div class="r"><span class="cb"></span><span class="t">补测 B 区 3 层混凝土回弹</span><span class="c red"><svg><use href="#hg"/></svg>今天截止</span></div>
+    </div></div>
+    <div class="qc q2"><div class="qh">重要，不紧急<i>0</i></div><div class="ql"><div class="empty">没有</div></div></div>
+    <div class="qc q3"><div class="qh">紧急，不重要<i>4</i></div><div class="ql">
+      <div class="r"><span class="cb"></span><span class="t">塔吊维保联系单回传</span><span class="c red"><svg><use href="#hg"/></svg>逾期 1 天</span></div>
+      <div class="r"><span class="cb"></span><svg class="wn"><use href="#warn"/></svg><span class="t">外架安全网破损更换</span><span class="c red"><svg><use href="#hg"/></svg>今天截止</span></div>
+      <div class="r"><span class="cb done"></span><span class="t x">整理本周监理例会纪要</span></div>
+      <div class="r"><span class="cb"></span><svg class="wn"><use href="#warn"/></svg><span class="t">B 区柱混凝土蜂窝</span><span class="c"><svg><use href="#hg"/></svg>明天截止</span></div>
+    </div></div>
+    <div class="qc q4"><div class="qh">不重要，不紧急<i>8</i></div><div class="ql more">
+      <div class="r"><span class="cb"></span><span class="t">每周安全巡检</span><span class="c"><svg><use href="#hg"/></svg>周五截止</span></div>
+      <div class="r"><span class="cb fu"></span><svg class="wn"><use href="#warn"/></svg><span class="t">南侧基坑积水</span><span class="c"><svg><use href="#hg"/></svg>周六截止</span></div>
+      <div class="r"><span class="cb"></span><span class="t">核对钢筋下料单与图纸</span><span class="c"><svg><use href="#hg"/></svg>周一截止</span></div>
+      <div class="r"><span class="cb"></span><svg class="wn"><use href="#warn"/></svg><span class="t">塔吊司机证件复印件</span></div>
+    </div></div>
+  </div>
+  <div class="toast"><span class="t">已完成「整理本周监理例会纪要」</span><u>撤销</u></div>
+</div>
+<p class="cap"><b>③ 四象限 · 深色 · 已置顶 · 刚勾完成</b><br>图钉实心 = 置顶中。勾选后该行划线淡出，底部出现约 5 秒「撤销」。主题跟随主界面。</p>
+</div>
+
+<!-- 4 月历 深色 最小 + 四象限最小 -->
+<div>
+<div class="w dark min">
+  <div class="tb">
+    <div class="logo"></div>
+    <div class="seg"><span>四象限</span><span class="on">月历</span></div>
+    <div class="sp"></div>
+    <div class="ib"><svg><use href="#pin"/></svg></div>
+    <div class="ib"><svg><use href="#x"/></svg></div>
+  </div>
+  <div class="mh"><b>10 月</b><div class="sp"></div><div class="ib"><svg><use href="#lt"/></svg></div><div class="ib"><svg><use href="#rt"/></svg></div><span class="today">今天</span></div>
+  <div class="mg">
+    <div class="wd">一</div><div class="wd">二</div><div class="wd">三</div><div class="wd">四</div><div class="wd">五</div><div class="wd">六</div><div class="wd">日</div>
+    <div class="d o"><span>28</span></div><div class="d o"><span>29</span></div><div class="d o"><span>30</span></div><div class="d"><span>1</span></div><div class="d"><span>2</span></div><div class="d dt"><span>3</span></div><div class="d"><span>4</span></div>
+    <div class="d dt"><span>5</span></div><div class="d dt"><span>6</span></div><div class="d td dt"><span>7</span></div><div class="d dt"><span>8</span></div><div class="d sel dt"><span>9</span></div><div class="d dt"><span>10</span></div><div class="d"><span>11</span></div>
+    <div class="d dt"><span>12</span></div><div class="d"><span>13</span></div><div class="d"><span>14</span></div><div class="d dt"><span>15</span></div><div class="d"><span>16</span></div><div class="d"><span>17</span></div><div class="d"><span>18</span></div>
+    <div class="d"><span>19</span></div><div class="d dt"><span>20</span></div><div class="d"><span>21</span></div><div class="d"><span>22</span></div><div class="d"><span>23</span></div><div class="d"><span>24</span></div><div class="d"><span>25</span></div>
+    <div class="d"><span>26</span></div><div class="d"><span>27</span></div><div class="d"><span>28</span></div><div class="d"><span>29</span></div><div class="d dt"><span>30</span></div><div class="d"><span>31</span></div><div class="d o"><span>1</span></div>
+  </div>
+  <div class="dl">
+    <div class="dlh"><b>10月9日 周五</b><i>2 件</i></div>
+    <div class="r"><span class="cb"></span><span class="t">每周安全巡检</span><span class="tag">截止</span></div>
+    <div class="r"><span class="cb"></span><span class="t">报下周劳务实名制人数</span><span class="tag">安排</span></div>
+  </div>
+</div>
+<p class="cap"><b>④ 月历 · 深色 · 最小 300×360</b><br>窄了就收起「打开主窗口」按钮和归属切换（沿用上次选择），年份省略。选中其他日子时，今天保持实心圆，选中日描边。</p>
+</div>
+
+</div>
+</body>
+</html>

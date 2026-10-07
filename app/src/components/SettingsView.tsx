@@ -670,6 +670,7 @@ export function SettingsView({
         </section>}
 
         <CaptureSection client={captureClient ?? null} />
+        <WidgetSection client={captureClient ?? null} />
         <AiSection client={aiClient ?? null} />
     </>
   )
@@ -705,35 +706,20 @@ function formatBytes(bytes: number): string {
  *       - 按下、松开都收不到的（实机：Ctrl+Alt+Space），页面只看得见修饰键起落——
  *         这时当场提示「只收到了 Ctrl+Alt…多半已被别的软件占用，换一个」。 */
 
-interface CaptureSettingsView {
-  accelerator: string | null
-  status: 'ok' | 'all-taken' | 'taken'
-  defaultSide: 'follow' | 'work' | 'daily'
-}
-
-/** 修饰键：KeyboardEvent.key → 组合键写法里的名字 */
-const MOD_OF: Record<string, string> = { Control: 'Ctrl', Alt: 'Alt', Shift: 'Shift' }
-const CAPTURE_MOD_ORDER = ['Ctrl', 'Alt', 'Shift']
-
-const CAPTURE_SIDES: { v: CaptureSettingsView['defaultSide']; label: string }[] = [
-  { v: 'follow', label: '跟着主窗口' }, { v: 'work', label: '工程' }, { v: 'daily', label: '日常' },
-]
-
-function CaptureSection({ client }: { client: AppClient | null }) {
-  const [view, setView] = useState<CaptureSettingsView | null>(null)
+/** 快捷键录制：试注册→成功换/失败报，全按 captureShortcutProblem 的规矩走。
+ *  随手记和桌面组件共用这一个——方法名是唯一的区别。 */
+function useShortcutRecorder<V extends { accelerator: string | null; status: string }>(
+  client: AppClient | null,
+  method: 'capture.record' | 'widget.record',
+  apply: (v: V) => void,
+) {
   const [recording, setRecording] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const seenDown = useRef(new Set<string>())
   const busy = useRef(false)
-
-  useEffect(() => {
-    if (!client) return
-    let alive = true
-    void client.request<CaptureSettingsView>('capture.settings')
-      .then(v => { if (alive) setView(v) })
-      .catch(() => { /* 拿不到就显示「只在本机窗口可调」 */ })
-    return () => { alive = false }
-  }, [client])
+  /* apply 是调用处现写的 lambda，存 ref——不让它进 effect 依赖里反复拆装监听 */
+  const applyRef = useRef(apply)
+  useEffect(() => { applyRef.current = apply })
 
   useEffect(() => {
     if (!recording || !client) return
@@ -742,10 +728,10 @@ function CaptureSection({ client }: { client: AppClient | null }) {
       if (why) { setMsg({ ok: false, text: why }); return }
       if (busy.current) return
       busy.current = true
-      void client.mutate<{ ok: boolean; message?: string; settings: CaptureSettingsView }>(
-        'capture.record', { accelerator: combo })
+      void client.mutate<{ ok: boolean; message?: string; settings: V }>(
+        method, { accelerator: combo })
         .then(r => {
-          setView(r.settings)
+          applyRef.current(r.settings)
           if (r.ok) {
             setRecording(false)
             setMsg({ ok: true, text: `已换成 ${combo}，立即生效` })
@@ -798,13 +784,76 @@ function CaptureSection({ client }: { client: AppClient | null }) {
       window.removeEventListener('keydown', onDown, true)
       window.removeEventListener('keyup', onUp, true)
     }
-  }, [recording, client])
+  }, [recording, client, method])
+
+  return {
+    recording,
+    toggle: () => { setMsg(null); setRecording(r => !r) },
+    msg,
+    /* 非录制的写失败也走这条 callout（默认记到/组件设置没落库——r2-N3 恢复提示） */
+    fail: (text: string) => { setMsg({ ok: false, text }) },
+  }
+}
+
+/** 录制行内 UI：kbd 显示当前键 + 重新录制按钮 + 消息。两节共用。
+ *  msg 摆在 Row 外面（set-callout 本来就是整行 callout），不在 value 区里挤。 */
+function ShortcutRow({ view, recording, onToggle }: {
+  view: { accelerator: string | null } | null
+  recording: boolean
+  onToggle: () => void
+}) {
+  return view ? (
+    <>
+      {recording && <span className="set-value">请按下新的组合键…（Esc 取消）</span>}
+      {view.accelerator && (
+        <span className="set-chips" aria-label={`当前快捷键 ${view.accelerator}`}>
+          <span className="ch">{view.accelerator.split('+').map(k => <kbd key={k}>{k}</kbd>)}</span>
+        </span>
+      )}
+      <button className="btn" onClick={onToggle}>
+        {recording ? '取消' : '重新录制'}
+      </button>
+    </>
+  ) : <span className="set-value set-muted">只在本机窗口可调</span>
+}
+
+function ShortcutMsg({ msg }: { msg: { ok: boolean; text: string } | null }) {
+  if (!msg) return null
+  return <div className={`set-callout${msg.ok ? '' : ' err'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>
+}
+
+interface CaptureSettingsView {
+  accelerator: string | null
+  status: 'ok' | 'all-taken' | 'taken'
+  defaultSide: 'follow' | 'work' | 'daily'
+}
+
+/** 修饰键：KeyboardEvent.key → 组合键写法里的名字 */
+const MOD_OF: Record<string, string> = { Control: 'Ctrl', Alt: 'Alt', Shift: 'Shift' }
+const CAPTURE_MOD_ORDER = ['Ctrl', 'Alt', 'Shift']
+
+const CAPTURE_SIDES: { v: CaptureSettingsView['defaultSide']; label: string }[] = [
+  { v: 'follow', label: '跟着主窗口' }, { v: 'work', label: '工程' }, { v: 'daily', label: '日常' },
+]
+
+function CaptureSection({ client }: { client: AppClient | null }) {
+  const [view, setView] = useState<CaptureSettingsView | null>(null)
+  const rec = useShortcutRecorder<CaptureSettingsView>(client, 'capture.record', v => setView(v))
+
+  useEffect(() => {
+    if (!client) return
+    let alive = true
+    void client.request<CaptureSettingsView>('capture.settings')
+      .then(v => { if (alive) setView(v) })
+      .catch(() => { /* 拿不到就显示「只在本机窗口可调」 */ })
+    return () => { alive = false }
+  }, [client])
 
   const configure = (defaultSide: CaptureSettingsView['defaultSide']): void => {
     if (!client) return
     void client.mutate<CaptureSettingsView>('capture.configure', { defaultSide })
       .then(setView)
-      .catch(() => setMsg({ ok: false, text: '默认记到没能保存' }))
+      .catch(() => rec.fail('默认记到没能保存'))
   }
 
   const hint = view?.status === 'all-taken'
@@ -818,24 +867,9 @@ function CaptureSection({ client }: { client: AppClient | null }) {
       <h2>随手记</h2>
       <div className="set-card">
       <Row label="唤起快捷键" hint={hint}>
-        {client && view ? (
-          <>
-            {recording && <span className="set-value">请按下新的组合键…（Esc 取消）</span>}
-            {/* 录制中旧的照样显示——失败时旧的保持不变，看得见 */}
-            {view.accelerator && (
-              <span className="set-chips" aria-label={`当前快捷键 ${view.accelerator}`}>
-                <span className="ch">{view.accelerator.split('+').map(k => <kbd key={k}>{k}</kbd>)}</span>
-              </span>
-            )}
-            <button className="btn" onClick={() => { setMsg(null); setRecording(r => !r) }}>
-              {recording ? '取消' : '重新录制'}
-            </button>
-          </>
-        ) : <span className="set-value set-muted">只在本机窗口可调</span>}
+        <ShortcutRow view={view} recording={rec.recording} onToggle={rec.toggle} />
       </Row>
-      {msg && (
-        <div className={`set-callout${msg.ok ? '' : ' err'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>
-      )}
+      <ShortcutMsg msg={rec.msg} />
       <Row label="默认记到" hint="跟着主窗口当前所在的一边；问题一律归工程">
         {client && view ? (
           <span className="segment" role="group" aria-label="默认记到">
@@ -843,6 +877,76 @@ function CaptureSection({ client }: { client: AppClient | null }) {
               <button key={o.v} aria-pressed={view.defaultSide === o.v} onClick={() => configure(o.v)}>{o.label}</button>
             ))}
           </span>
+        ) : <span className="set-value set-muted">只在本机窗口可调</span>}
+      </Row>
+      </div>
+    </section>
+  )
+}
+
+/* ── 桌面组件（P4）─────────────────────────────────────────────
+ * 照随手记那节的写法：唤起快捷键（显示 + 重新录制）、显示/隐藏、置顶。
+ * 偏好存在 main 的 meta（widget_prefs / widget_shortcut），只在本机、不同步；
+ * 读写走 widget.settings / widget.configure / widget.record（全是 local-only）。 */
+
+interface WidgetSettingsViewLite {
+  accelerator: string | null
+  status: 'ok' | 'all-taken' | 'taken'
+  view: 'quad' | 'month'
+  domain: 'work' | 'daily' | 'all'
+  pinned: boolean
+  open: boolean
+  theme: string
+}
+
+function WidgetSection({ client }: { client: AppClient | null }) {
+  const [view, setView] = useState<WidgetSettingsViewLite | null>(null)
+  const rec = useShortcutRecorder<WidgetSettingsViewLite>(client, 'widget.record', v => setView(v))
+
+  useEffect(() => {
+    if (!client) return
+    let alive = true
+    const load = (): void => {
+      void client.request<WidgetSettingsViewLite>('widget.settings')
+        .then(v => { if (alive) setView(v) })
+        .catch(() => { /* 拿不到就显示「只在本机窗口可调」 */ })
+    }
+    load()
+    /* 组件被托盘/快捷键/✕ 开合、图钉切置顶，主进程都会广播 change——
+     * 订阅它重读 widget.settings，开关才跟得上实际状态（r2-I6）。卸载退订。 */
+    const off = client.subscribe(load)
+    return () => { alive = false; off() }
+  }, [client])
+
+  const configure = (patch: { pinned?: boolean; open?: boolean }): void => {
+    if (!client) return
+    void client.mutate<WidgetSettingsViewLite>('widget.configure', patch)
+      .then(setView)
+      .catch(() => rec.fail('桌面组件设置没能保存'))
+  }
+
+  const hint = view?.status === 'all-taken'
+    ? '默认快捷键被占用了，请录一个'
+    : view?.status === 'taken' && view.accelerator
+      ? `${view.accelerator} 这次没注册上（可能被别的软件占用），请重录一个`
+      : '在任何软件里按下，开合桌面组件'
+
+  return (
+    <section className="set-group" id="set-widget">
+      <h2>桌面组件</h2>
+      <div className="set-card">
+      <Row label="开合快捷键" hint={hint}>
+        <ShortcutRow view={view} recording={rec.recording} onToggle={rec.toggle} />
+      </Row>
+      <ShortcutMsg msg={rec.msg} />
+      <Row label="显示桌面组件" hint="四象限/月历小窗；关掉了托盘菜单也能再叫出来">
+        {client && view ? (
+          <Toggle on={view.open} onChange={on => configure({ open: on })} label="显示桌面组件" />
+        ) : <span className="set-value set-muted">只在本机窗口可调</span>}
+      </Row>
+      <Row label="总在最前" hint="置顶时盖在别的窗口上面；组件上的图钉是同一个开关">
+        {client && view ? (
+          <Toggle on={view.pinned} onChange={on => configure({ pinned: on })} label="总在最前" />
         ) : <span className="set-value set-muted">只在本机窗口可调</span>}
       </Row>
       </div>

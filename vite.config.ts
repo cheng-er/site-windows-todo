@@ -63,6 +63,8 @@ export default defineConfig(({ command }) => ({
         /* 随手记小窗是第三个页面（批次 7），载法同提醒卡片窗 */
         capture: at('./app/capture.html'),
         captureShot: at('./app/capture-shot.html'),
+        /* 桌面组件是第五页（P4），载法同随手记/提醒卡片窗 */
+        widget: at('./app/widget.html'),
       },
     },
     emptyOutDir: true,

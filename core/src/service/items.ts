@@ -12,7 +12,7 @@ import type { Db } from '../db.ts'
 import { isDeepStrictEqual } from 'node:util'
 import type {
   Item, TimelineEntry, CanonicalStatus, BatchOp, ItemDomain, Priority,
-  SearchParams, SearchResult, CaptureDraftInput,
+  SearchParams, SearchResult, CaptureDraftInput, DoneToken, UndoDoneResult,
 } from '../types.ts'
 import { CAPTURE_BATCHES_KEEP, META_CAPTURE_BATCHES, META_CAPTURE_STATE } from '../types.ts'
 import { searchItems } from './search.ts'
@@ -267,8 +267,31 @@ export class ItemService {
 
   // ── 写 ────────────────────────────────────────────────────
 
-  toggleDone(id: string): WriteResult {
-    return this.#apply(id, (item, env) => toggleDone(item, env))
+  toggleDone(id: string): WriteResult & { undoToken?: DoneToken } {
+    const result = this.#apply(id, (item, env) => toggleDone(item, env))
+    if (result.item.status !== 'DONE') return result
+    return { ...result, undoToken: {
+      updatedAtMs: result.item.updatedAtMs, statusUpdatedAtMs: result.item.statusUpdatedAtMs,
+    } }
+  }
+
+  /** BEGIN IMMEDIATE 保护读取、版本校验、普通取消完成写入的整个区间。 */
+  undoDone(id: string, token: DoneToken): UndoDoneResult {
+    const env: Env = { nowMs: this.#clock.nowMs(), today: this.#clock.today() }
+    const result = this.#db.tx(() => {
+      const row = this.#db.get<ItemRow>('SELECT * FROM items WHERE id = ?', id)
+      const current = row ? rowToItem(row) : undefined
+      if (!current || current.status !== 'DONE'
+        || current.updatedAtMs !== token.updatedAtMs
+        || current.statusUpdatedAtMs !== token.statusUpdatedAtMs) {
+        return { outcome: 'conflict' as const, item: current }
+      }
+      // 与普通取消完成共享领域与四表写入；stamp 铸造新戳，旧 DONE 无法 LWW 盖回。
+      this.#applyIn(id, (item, e) => toggleDone(item, e), env)
+      return { outcome: 'restored' as const, item: this.get(id) }
+    })
+    if (result.outcome === 'restored') this.#revision++
+    return { ...result, revision: this.#revision }
   }
 
   setStatus(id: string, to: CanonicalStatus): WriteResult {

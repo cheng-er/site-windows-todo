@@ -217,10 +217,32 @@ export function fitBoundsToDisplays(saved: WindowState, workAreas: Rect[], prima
   return fitWithArea(saved, workAreas, primary).bounds
 }
 
+/** 桌面组件等辅助小窗的矩形纠正——与主窗同一份规则，
+ *  只是最小尺寸归各窗自己（组件最小 300×360，不能按主窗的 1024×640 撑）。
+ *  返回纯矩形；没有 x/y 时（初次摆放）只收尺寸。 */
+export function fitRectToAreas(
+  rect: { x?: number; y?: number; width: number; height: number },
+  workAreas: Rect[],
+  min: { width: number; height: number },
+  primary?: Rect,
+): { x?: number; y?: number; width: number; height: number } {
+  const saved: WindowState = { ...rect, maximized: false }
+  const { bounds } = fitWithArea(saved, workAreas, primary, min)
+  const out: { x?: number; y?: number; width: number; height: number } = {
+    width: bounds.width, height: bounds.height,
+  }
+  if (bounds.x !== undefined) out.x = bounds.x
+  if (bounds.y !== undefined) out.y = bounds.y
+  return out
+}
+
 /** fitBoundsToDisplays 的本体，外加「窗口实际会落在哪块工作区」——
  *  最小尺寸必须按同一块算（B5），否则尺寸按小副屏夹、最小尺寸按大主屏算，二者打架。
- *  没存位置或完全离屏时，窗口由系统摆到主屏；传了 primary 就按主屏算。 */
-function fitWithArea(saved: WindowState, workAreas: Rect[], primary?: Rect): { bounds: WindowState; area: Rect | null } {
+ *  没存位置或完全离屏时，窗口由系统摆到主屏；传了 primary 就按主屏算。
+ *  `min` 默认主窗最小尺寸；小窗（桌面组件）要传自己的，否则被撑大。 */
+function fitWithArea(saved: WindowState, workAreas: Rect[], primary?: Rect,
+  min: { width: number; height: number } = MIN_WINDOW,
+): { bounds: WindowState; area: Rect | null } {
   const out: WindowState = { width: saved.width, height: saved.height, maximized: saved.maximized }
   if (workAreas.length === 0) return { bounds: out, area: null }
   const fallback = primary ?? workAreas[0]!
@@ -244,9 +266,9 @@ function fitWithArea(saved: WindowState, workAreas: Rect[], primary?: Rect): { b
   }
 
   /* 3：尺寸夹进目标工作区，下限是「工作区与最小窗取小」——
-   *  小工作区（任务栏吃掉大半的屏）不该被 1024 的最小尺寸顶出去。 */
-  const minW = Math.min(MIN_WINDOW.width, area.width)
-  const minH = Math.min(MIN_WINDOW.height, area.height)
+   *  小工作区（任务栏吃掉大半的屏）不该被最小尺寸顶出去。 */
+  const minW = Math.min(min.width, area.width)
+  const minH = Math.min(min.height, area.height)
   out.width = Math.max(minW, Math.min(saved.width, area.width))
   out.height = Math.max(minH, Math.min(saved.height, area.height))
 

@@ -26,6 +26,8 @@ import { focusItem, startReminders } from './reminder-scheduler.ts'
 import type { ReminderService } from './reminder-service.ts'
 import { startCapture } from './capture-window.ts'
 import type { CaptureService } from './capture-service.ts'
+import { startWidget } from './widget-window.ts'
+import type { WidgetService } from './widget-service.ts'
 import { bindMainRaise, focusCapturedItemWhenReady, handleActivate, handleOpenUnanswered, handleQuickAdd, interceptMainRaise, showMainWindow } from './main-raise.ts'
 import { loadReminderSettings, saveReminderSettings, unansweredIds, clearUnanswered, snoozeLabel } from '@core/reminders.ts'
 import { SyncScheduler } from './sync-scheduler.ts'
@@ -198,6 +200,7 @@ function main(): void {
             /* r2-D4：主窗主题偏好一变，弹着的提醒卡实时跟随 */
             if (patch && typeof patch === 'object' && 'theme' in patch) {
               reminderSvc?.pushTheme()
+              widgetSvc?.pushTheme()
               /* v4：系统按钮底色、窗口底色跟着换（§6.4） */
               applyChrome()
             }
@@ -209,6 +212,8 @@ function main(): void {
         focusCapturedItem: (id: string) => {
           focusCapturedItemWhenReady(mainWindow(), id, focusItem)
         },
+        /* 桌面组件「打开主窗口」：走主窗唤起守卫——框选截图中不抬主窗。 */
+        showMainWindow: () => { showMainWindow() },
       })
 
     if (boot) {
@@ -257,6 +262,12 @@ function main(): void {
             clearUnanswered: () => { reminderSvc?.clearUnanswered({}) },
           })
         },
+        /* 桌面组件勾选项（P4）：懒引用——widgetSvc 在下方才起；
+         * 菜单每次 refresh 时现读，勾选态不会停留在建菜单那一刻。 */
+        widget: {
+          toggle: () => { widgetSvc?.toggle() },
+          isOpen: () => widgetSvc?.isOpen() ?? false,
+        },
       })
       tray.create()
       boot.sync.onStatus = (st) => tray?.updateSync(st)
@@ -284,6 +295,23 @@ function main(): void {
         ownedElsewhere: accel => globalShortcut.isRegistered(accel),
         bindShots: (next) => { shots = next },
       })
+
+      /* 桌面组件（P4）：挑/注册快捷键，上次开着就自己回来（showInactive 不抢焦点）。
+       * 小窗**不碰主窗口**：打开条目走 ipc.ts 的 widget:open-item → openItemGuarded。 */
+      widgetSvc = startWidget({
+        db: boot.db,
+        devUrl: DEV_URL,
+        ownedElsewhere: accel => globalShortcut.isRegistered(accel),
+        themePref: () => uiState?.state.prefs.theme ?? 'system',
+        systemDark: () => nativeTheme.shouldUseDarkColors,
+        onVisibility: () => {
+          tray?.refresh()
+          /* 组件被托盘/快捷键/✕ 开合不走 RPC，设置页收不到 app:changed 就停旧值——
+           * 这里补一炮广播，订阅方重读 widget.settings（r2-I6）。 */
+          if (boot) broadcastChange(BrowserWindow.getAllWindows(), boot.bump())
+        },
+      })
+      tray?.refresh() // startWidget 同步通知发生在赋值前；这里刷新实际恢复态。
       const s = loadSettings(boot.db)
       console.log(`  同步：${isConfigured(s) ? `已配置（每 ${s.intervalMinutes} 分钟）` : '未配置，待命'}`)
     }
@@ -310,6 +338,8 @@ function main(): void {
 
   app.on('will-quit', () => {
     globalShortcut.unregisterAll()
+    /* 桌面组件：退出前把防抖挂着的位置写完（窗口随应用销毁，不单独关）。 */
+    widgetSvc?.dispose()
     /* 退出路径上 close 不一定都走到（比如 SYNCCHECK 直接 quit）。
      * 这里兜底强写一次——防抖挂着的最后一版不能丢。 */
     uiState?.flush()
@@ -363,6 +393,8 @@ let remote: RemoteServer | null = null
 let reminderSvc: ReminderService | null = null
 /** 随手记服务（批次 7）。库开不出来时是 null，门面那时只回兜底值。 */
 let captureSvc: CaptureService | null = null
+/** 桌面组件服务（P4）。库开不出来时是 null——组件不出现、托盘项不可用。 */
+let widgetSvc: WidgetService | null = null
 /** 截图会话视图。主窗守卫和随手记快捷键读的是同一份 isSelecting。 */
 let shots: { isSelecting(): boolean; refocusSelectors(): void } | null = null
 /** ui-state.json 的唯一写者。建窗口前就存在，所以 createWindow 可以直接读。 */
@@ -609,6 +641,17 @@ function openDatabase(): BootResult {
         state: () => captureSvc?.state() ?? null,
         saveState: (input) => captureSvc?.saveState(input) ?? { ok: true },
         hide: () => captureSvc?.hide() ?? { ok: true },
+      },
+      /* 桌面组件（P4）。服务在 whenReady 里才起，这里挂懒引用；
+       * 拒开态（库打不开）服务根本不会建，rpc 也拿不到这个对象。 */
+      widget: {
+        settings: () => widgetSvc?.settings() ?? {
+          accelerator: null, status: 'all-taken',
+          view: 'quad', domain: 'work', pinned: false, open: false,
+          theme: uiState?.state.prefs.theme ?? 'system',
+        },
+        configure: (patch) => widgetSvc?.configure(patch) ?? null,
+        record: (input) => widgetSvc?.record(input) ?? { ok: false, message: '桌面组件还没启动' },
       },
     }, revision => {
       broadcastChange(BrowserWindow.getAllWindows(), revision)

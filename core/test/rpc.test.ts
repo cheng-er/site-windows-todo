@@ -234,6 +234,7 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
       'items.delay', 'items.delays',
       /* `items.search` 搜时间线——时间线是本地审计数据，不对远程开放（批次 5）。 */
       'items.search', 'items.setDomain', 'items.setPlanDate',
+      'items.undoDone',
       'photos.export',
       /* 提醒（P1 批次 6）整套 local-only：设置是本机的、卡片动作是本机的、
        * 「没回应」标记也是本机的——手机上没有这套东西，同步协议里也没有。 */
@@ -248,6 +249,9 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
       /* 本机把拒收/冲突标成已处理。远程不该替这台电脑把提示清掉。 */
       'sync.acknowledge',
       'sync.configure', 'sync.runNow', 'sync.settings',
+      /* 桌面组件（P4）整套 local-only：偏好/快捷键存在本机 meta，
+       * 连同步协议里都没有它们——手机上没有组件这回事。 */
+      'widget.configure', 'widget.record', 'widget.settings',
     ]
     const actual = Object.entries(METHODS)
       .filter(([, d]) => d.permission === 'local-only')
