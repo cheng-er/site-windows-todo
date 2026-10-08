@@ -23,13 +23,16 @@ describe('v4 b4 · 弹层与对话框', () => {
     expect(declared(document.documentElement, '--tb-h')).toBe('40px')
   })
 
-  test('B4-C10 筛选内容宽 300px，外壳 padding 与边框加在外面', () => {
+  test('B4-C10 筛选弹层外框 = 基座外框（R2：不再 content-box + translate 补偿）', () => {
     const { container } = render(<Popover anchor={new DOMRect(700, 80, 20, 20)} width={300} onClose={noop}>
       <FilterPopover filter={{}} tags={[]} onChange={noop} onSave={noop} onClear={noop} />
     </Popover>)
-    expect(cs(container.querySelector('.popover')!).boxSizing).toBe('content-box')
-    expect(cs(container.querySelector('.popover')!).translate).toBe('-10px 0')
-    expect(cs(container.querySelector('.filter-pop')!).width).toBe('300px')
+    /* 旧契约：内容 300 + padding/边框另加、translate -10 补位——这让真实外框
+     * 比定位值宽 10 还左移 10，贴边时两边越界。R2 起统一 border-box：
+     * 外框就是定位函数量到的 offsetWidth，内容格随它填满。 */
+    expect(cs(container.querySelector('.popover')!).boxSizing).toBe('border-box')
+    expect(cs(container.querySelector('.popover')!).translate).not.toBe('-10px 0')
+    expect(cs(container.querySelector('.filter-pop')!).width).toBe('100%')
   })
 
   test('B4-C11 启动失败路径的 12px 字体覆盖普通段落', () => {
@@ -152,7 +155,8 @@ describe('v4 b4 · 弹层与对话框', () => {
   test('B4-C7 筛选组沿用全局分段轨道与浮起选中格', () => {
     const { container } = render(<FilterPopover filter={{ types: ['WORK_TASK'] }} tags={['方案']} onChange={noop} onSave={noop} onClear={noop} />)
     const pop = container.querySelector('.filter-pop')!
-    expect(cs(pop).width).toBe('300px')
+    /* R2 起基座外框即定位宽（border-box），filter-pop 用 100% 填满内容格 */
+    expect(cs(pop).width).toBe('100%')
     expect(cs(pop.querySelector('.segment')!).background).toBe('var(--chip)')
     const selected = pop.querySelector('[aria-pressed="true"]')!
     expect(cs(selected).background).toBe('var(--onbg)')

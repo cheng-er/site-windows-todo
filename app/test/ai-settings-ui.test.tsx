@@ -22,7 +22,9 @@ const CAP = (over: Partial<Capability> = {}): Capability => ({
 })
 
 const blankView = (): AiSettingsView => ({
-  enabled: false,
+  /* m12：总开关关掉时子项一律 disabled——要操作子控件的用例先把总开关打开，
+   * 需要「关掉后」语义的用例再显式置回 false。 */
+  enabled: true,
   encryptionAvailable: true,
   providers: [],
   routes: { fast: null, deep: null, vision: null },
@@ -137,6 +139,7 @@ beforeEach(() => {
 
 describe('分节与说明', () => {
   test('分节出现，说明与总开关在', async () => {
+    view.enabled = false
     await mount()
     expect(within(section()).getByRole('heading', { name: 'AI' })).toBeInTheDocument()
     expect(section().textContent).toContain('不填 key 就完全不外发')
@@ -145,6 +148,7 @@ describe('分节与说明', () => {
   })
 
   test('总开关 → ai.configure {enabled:true}', async () => {
+    view.enabled = false
     await mount()
     await act(async () => { fireEvent.click(within(section()).getByRole('switch', { name: '用 AI' })) })
     expect(calls.filter(c => c.method === 'ai.configure').map(c => c.params))
@@ -665,16 +669,18 @@ describe('复核 r2', () => {
     expect(document.activeElement).toBe(addBtn)
   })
 
-  /* r2-6/7：样式断言走注入真样式表后的层叠求值（jsdom 不算样式） */
-  test('r2-6：「格式」分段收窄到按钮宽度；r2-7：「回答问题」不折行', async () => {
+  /* r2-6/7：样式断言走注入真样式表后的层叠求值（jsdom 不算样式）
+   * 1.4.3 m12：balance + nowrap 凑出来的断点看着像硬换行——撤了，没有 .nb */
+  test('r2-6：「格式」分段收窄到按钮宽度；说明文字交给自动折行（m12）', async () => {
     const remove = injectAppCss()
     try {
       withProvider()
       await mount()
-      /* r2-7：说明里「回答问题」四个字包在 .nb 里，text-wrap: nowrap */
-      const nb = section().querySelector('.ai-note .nb')
-      expect(nb?.textContent).toBe('回答问题')
-      expect(declared(nb!, 'text-wrap')).toBe('nowrap')
+      const note = section().querySelector('.ai-note')
+      expect(note?.querySelector('.nb')).toBeNull()
+      for (const p of note?.querySelectorAll('p') ?? []) {
+        expect(declared(p, 'text-wrap')).toBe('pretty')
+      }
       /* r2-6：编辑表单里的 .segment 不铺满整列 */
       const row = [...section().querySelectorAll('.ai-prov')].find(r => r.textContent!.includes('DeepSeek'))! as HTMLElement
       await act(async () => { fireEvent.click(within(row).getByRole('button', { name: '编辑' })) })
@@ -683,6 +689,53 @@ describe('复核 r2', () => {
     } finally {
       remove()
     }
+  })
+})
+
+/* ── m12：总开关关掉时，子项一律 disabled 并置灰 ── */
+describe('总开关关闭（m12）', () => {
+  test('关掉后：服务商操作、添加、路由下拉、内容开关全部 disabled', async () => {
+    withProvider()
+    /* 给个能看图的探测结论——不然「看图的」渲染成静态文本，没有可断言的按钮 */
+    view.providers[0]!.capabilities = { 'deepseek-flash': CAP({ vision: true }) }
+    view.enabled = false
+    await mount()
+    const s = within(section())
+    /* 服务商行 */
+    expect(s.getByRole('button', { name: '测试一下' })).toBeDisabled()
+    expect(s.getByRole('button', { name: '编辑' })).toBeDisabled()
+    expect(s.getByRole('button', { name: '删除' })).toBeDisabled()
+    /* 添加一家 */
+    expect(s.getByRole('button', { name: '添加一家' })).toBeDisabled()
+    /* 三个路由下拉 */
+    for (const name of ['快的用途模型', '深的用途模型', '看图的用途模型']) {
+      expect(s.getByRole('button', { name })).toBeDisabled()
+    }
+    /* 能发出去的内容四个子开关 */
+    for (const name of ['事项标题', '步骤', '备注', '时间线']) {
+      expect(s.getByRole('switch', { name })).toBeDisabled()
+    }
+    /* 总开关本身不受影响——得能再开回来 */
+    expect(s.getByRole('switch', { name: '用 AI' })).toBeEnabled()
+  })
+
+  test('子控件点不动：点 disabled 的开关不发 configure', async () => {
+    view.enabled = false
+    await mount()
+    fireEvent.click(within(section()).getByRole('switch', { name: '备注' }))
+    fireEvent.click(within(section()).getByRole('button', { name: '添加一家' }))
+    expect(calls.filter(c => c.method === 'ai.configure')).toHaveLength(0)
+    expect(section().querySelector('.ai-form')).toBeNull()
+  })
+
+  test('总开关开着时子控件照常可用（别把禁用写死）', async () => {
+    withProvider()
+    await mount()
+    const s = within(section())
+    expect(s.getByRole('button', { name: '添加一家' })).toBeEnabled()
+    expect(s.getByRole('button', { name: '编辑' })).toBeEnabled()
+    expect(s.getByRole('switch', { name: '备注' })).toBeEnabled()
+    expect(s.getByRole('button', { name: '快的用途模型' })).toBeEnabled()
   })
 })
 

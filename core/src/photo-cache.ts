@@ -5,8 +5,10 @@
  * 校验大小和图片签名后再原子改名。renderer/main/远程 HTTP 都复用同一份规则。
  */
 
-import { mkdir, open, rename, stat, unlink } from 'node:fs/promises'
-import { join, relative, resolve, sep } from 'node:path'
+import { lstatSync, realpathSync, statSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { mkdir, open, rename, unlink } from 'node:fs/promises'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { checkPhoto } from './sync/photos.ts'
 import type { BinaryWebdavResponse } from './sync/webdav.ts'
 
@@ -75,20 +77,23 @@ export class PhotoCacheService {
     }
   }
 
-  /** 只返回经过同一份照片规范和根目录守卫验证的正式缓存路径。 */
+  /** 只返回真实落在照片根内、可读的正式缓存路径；越界或不存在的引用给 null。 */
   localPath(ref: string): string | null {
     const normalized = normalizeCanonicalReference(ref)
     if (!normalized) return null
-    return this.#safePath(normalized)
+    const abs = this.#safePath(normalized)
+    return abs === null ? null : this.#realFileInside(abs)
+  }
+
+  /** 导出边界复验 ensure 返回的绝对路径；拒绝越界、断链及非普通文件。 */
+  readablePath(path: string): string | null {
+    return this.#realFileInside(path)
   }
 
   /** 确保照片可读；同引用合并，跨引用最多三条下载。 */
   ensure(ref: string): Promise<PhotoCacheResult> {
     if (isHistoricalReference(ref)) {
-      return Promise.resolve({
-        ref, status: 'offline', code: 'HISTORICAL_REFERENCE',
-        message: '历史附件，仅有引用，未找到原文件',
-      })
+      return this.#ensureHistorical(ref)
     }
 
     const normalized = normalizeCanonicalReference(ref)
@@ -112,11 +117,73 @@ export class PhotoCacheService {
     return abs
   }
 
+  /* R1：词法边界挡不住链接——根目录内某个目录是 junction/符号链接时，
+   * resolve 出来的字符串仍在根内，真实文件却在根外。所以凡是**要读出去**
+   * 的本地文件（历史引用、缓存命中、以及经 result.path 交给导出
+   * copyFileSync 的路径），都在真实路径层再校验一次：
+   * realpath 落在照片根 realpath 之内、且目标是普通文件，才许读。
+   * 越界、断链、目录/管道等一律当作不可读（返回 null），不抛异常。
+   * Windows 文件名不区分大小写，比较前统一转小写。 */
+  #realFileInside(abs: string): string | null {
+    try {
+      const root = realpathSync.native(this.#root)
+      const real = realpathSync.native(abs)
+      if (!inside(root, real)) return null
+      return statSync(real).isFile() ? abs : null
+    } catch {
+      return null
+    }
+  }
+
+  /* 缺失可以下载，归属失败则必须结束。lstat 能区分断链和真正缺失；
+   * 缺失目标按最近已存在的祖先解析，阻止中段 junction 把新文件写到根外。 */
+  #fileState(path: string): 'ready' | 'missing' | 'invalid' {
+    try {
+      lstatSync(path)
+      return this.#realFileInside(path) ? 'ready' : 'invalid'
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return 'invalid'
+      return this.#directoryInside(dirname(path)) ? 'missing' : 'invalid'
+    }
+  }
+
+  #directoryInside(path: string): boolean {
+    const root = projectedRealDirectory(this.#root)
+    const target = projectedRealDirectory(path)
+    return root !== null && target !== null && inside(root, target, true)
+  }
+
+  #invalidPath(ref: string): PhotoCacheResult {
+    return this.#unsupported(ref, 'INVALID_PHOTO_REFERENCE', '照片真实路径不在照片目录内或不可读')
+  }
+
+  /* I06：历史附件先在照片根目录下找本地原文件——恢复回来的库常带着
+   * 完整的照片目录，找到照常读取/导出，找不到才是「仅有引用」的离线提示。
+   * 安全口径与受控引用一致：.. 穿越、绝对路径、反斜杠、协议头一律拒；
+   * 字符串层之上再由 #realFileInside 校验真实路径不出根（junction/符号链接
+   * 都能被它抓住——词法的 resolve 分辨不出链接）。 */
+  async #ensureHistorical(ref: string): Promise<PhotoCacheResult> {
+    if (ref.includes('..') || ref.includes('\\') || ref.includes('://')) {
+      return this.#unsupported(ref, 'INVALID_PHOTO_REFERENCE', '照片引用不符合协议规范')
+    }
+    const path = this.#safePath(ref)
+    if (!path) return this.#unsupported(ref, 'INVALID_PHOTO_REFERENCE', '照片引用解析后越出缓存根目录')
+    if (this.#realFileInside(path) !== null) {
+      return { ref, status: 'ready', path, mimeType: mimeForRef(ref), message: '已从本地缓存读取' }
+    }
+    return {
+      ref, status: 'offline', code: 'HISTORICAL_REFERENCE',
+      message: '历史附件，仅有引用，未找到原文件',
+    }
+  }
+
   async #ensureCanonical(ref: string): Promise<PhotoCacheResult> {
     const path = this.#safePath(ref)
     if (!path) return this.#unsupported(ref, 'INVALID_PHOTO_REFERENCE', '照片引用解析后越出缓存根目录')
 
-    if (await isRegularFile(path)) {
+    const cached = this.#fileState(path)
+    if (cached === 'invalid') return this.#invalidPath(ref)
+    if (cached === 'ready') {
       return { ref, status: 'ready', path, mimeType: mimeForRef(ref), message: '已从本地缓存读取' }
     }
 
@@ -128,7 +195,9 @@ export class PhotoCacheService {
     await this.#acquire()
     try {
       /* 等待槽位期间同引用可能已被别的调用完成。 */
-      if (await isRegularFile(path)) {
+      const waiting = this.#fileState(path)
+      if (waiting === 'invalid') return this.#invalidPath(ref)
+      if (waiting === 'ready') {
         return { ref, status: 'ready', path, mimeType: mimeForRef(ref), message: '已从本地缓存读取' }
       }
       return await this.#download(ref, path)
@@ -138,18 +207,24 @@ export class PhotoCacheService {
   }
 
   async #download(ref: string, path: string): Promise<PhotoCacheResult> {
-    const partial = `${path}.partial`
+    // 每次下载独立命名；旧固定名残留和未知链接全部忽略，不读取也不删除。
+    const partial = `${path}.partial-${randomUUID()}`
     const controller = new AbortController()
     let handle: Awaited<ReturnType<typeof open>> | null = null
+    let partialCreated = false
     try {
-      await mkdir(resolve(path, '..'), { recursive: true })
-      handle = await open(partial, 'w')
       const response = await this.#source!.getBinary(`工地记录/${ref}`, controller.signal)
       if (!response) {
-        await handle.close(); handle = null
-        await remove(partial)
         return { ref, status: 'missing', message: '云端没有找到照片原文件' }
       }
+
+      const directory = dirname(path)
+      if (!this.#directoryInside(directory)) return this.#invalidPath(ref)
+      await mkdir(directory, { recursive: true })
+      if (!this.#directoryInside(directory)) return this.#invalidPath(ref)
+      // 即使唯一名发生碰撞，也独占新建，不跟随或覆盖已存在的未知链接。
+      handle = await open(partial, 'wx')
+      partialCreated = true
 
       let size = 0
       const head = new Uint8Array(12)
@@ -172,16 +247,20 @@ export class PhotoCacheService {
 
       const kind = imageKind(head.slice(0, headSize))
       if (!kind) throw new PhotoCacheFailure('UNSUPPORTED_IMAGE', '照片不是受支持的 JPEG、PNG 或 WebP')
+      if (!this.#directoryInside(directory)) return this.#invalidPath(ref)
       await rename(partial, path)
+      partialCreated = false
+      if (this.#realFileInside(path) === null) return this.#invalidPath(ref)
       return { ref, status: 'ready', path, mimeType: kind.mime, message: '照片已缓存' }
     } catch (e) {
       if (handle) { try { await handle.close() } catch { /* 清理继续 */ } }
-      await remove(partial)
       if (e instanceof PhotoCacheFailure) return this.#unsupported(ref, e.code, e.message)
       return {
         ref, status: 'retry', code: 'PHOTO_CACHE_FAILED',
         message: `照片下载失败，可重试：${errorMessage(e)}`,
       }
+    } finally {
+      if (partialCreated && this.#directoryInside(dirname(path))) await remove(partial)
     }
   }
 
@@ -201,6 +280,32 @@ export class PhotoCacheService {
   }
 }
 
+function inside(root: string, target: string, allowRoot = false): boolean {
+  if (process.platform === 'win32') { root = root.toLowerCase(); target = target.toLowerCase() }
+  const rel = relative(root, target)
+  return (allowRoot || rel !== '') && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
+}
+
+/** 尚未创建的目录，只补齐不存在的尾段；遇到断链、不可访问或文件祖先即拒绝。 */
+function projectedRealDirectory(path: string): string | null {
+  let ancestor = path
+  while (true) {
+    try {
+      lstatSync(ancestor)
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return null
+      const parent = dirname(ancestor)
+      if (parent === ancestor) return null
+      ancestor = parent
+      continue
+    }
+    try {
+      const real = realpathSync.native(ancestor)
+      return statSync(real).isDirectory() ? resolve(real, relative(ancestor, path)) : null
+    } catch { return null }
+  }
+}
+
 class PhotoCacheFailure extends Error {
   readonly code: PhotoErrorCode
   constructor(code: PhotoErrorCode, message: string) {
@@ -217,12 +322,10 @@ function normalizeCanonicalReference(ref: string): string | null {
   return check.ok && check.path === ref ? ref : null
 }
 
+/* I06：判别只看前缀——「这条是不是历史引用」；安全过滤归 #ensureHistorical，
+ * 不然带 .. 的引用会直接绕过历史分支的安全提示，语义也不对。 */
 function isHistoricalReference(ref: string): boolean {
-  return typeof ref === 'string'
-    && ref.startsWith('附件/历史/')
-    && !ref.includes('..')
-    && !ref.includes('\\')
-    && !ref.includes('://')
+  return typeof ref === 'string' && ref.startsWith('附件/历史/')
 }
 
 function imageKind(head: Uint8Array): { mime: string } | null {
@@ -247,10 +350,6 @@ function mimeForRef(ref: string): string {
   if (lower.endsWith('.png')) return 'image/png'
   if (lower.endsWith('.webp')) return 'image/webp'
   return 'image/jpeg'
-}
-
-async function isRegularFile(path: string): Promise<boolean> {
-  try { return (await stat(path)).isFile() } catch { return false }
 }
 
 async function remove(path: string): Promise<void> {

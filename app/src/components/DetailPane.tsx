@@ -257,7 +257,7 @@ function DetailItem({
   /** 「提醒没回应」标记（批次 6）：提醒行尾挂琥珀小字 */
   unanswered?: boolean
 }) {
-  const [picker, setPicker] = useState<{ kind: PickerKind; rect: DOMRect } | null>(null)
+  const [picker, setPicker] = useState<{ kind: PickerKind; anchor: HTMLElement } | null>(null)
   const [confirming, setConfirming] = useState(false)
   const completionRef = useRef<CompletionHandle>(null)
 
@@ -272,7 +272,7 @@ function DetailItem({
   const isNote = !closable(item.type)
   const open = (kind: PickerKind) => (e: React.MouseEvent) => {
     onDateEditing?.(kind === 'repeat' ? null : item.id)
-    setPicker({ kind, rect: e.currentTarget.getBoundingClientRect() })
+    setPicker({ kind, anchor: e.currentTarget as HTMLElement })
   }
   const close = useCallback(() => { setPicker(null); onDateEditing?.(null) }, [onDateEditing])
   useEffect(() => () => onDateEditing?.(null), [onDateEditing])
@@ -529,16 +529,19 @@ function DetailItem({
         )}
 
         {/* ── 操作记录：默认收拢，审计信息不该日常占位。
-             原生 details/summary 自带键盘开关与展开态，不必再造一套。 ── */}
-        <details className="dsec detail-log">
-          <summary>操作记录</summary>
-          {[...item.timeline].reverse().slice(0, 6).map(t => (
-            <div key={t.id} className="timeline-entry">
-              <time>{stamp(t.atMs)}</time>
-              <span>{timelineText(t.action, t.content)}</span>
-            </div>
-          ))}
-        </details>
+             原生 details/summary 自带键盘开关与展开态，不必再造一套。
+             m13：没有记录的详情不摆空标题。 ── */}
+        {item.timeline.length > 0 && (
+          <details className="dsec detail-log">
+            <summary>操作记录</summary>
+            {[...item.timeline].reverse().slice(0, 6).map(t => (
+              <div key={t.id} className="timeline-entry">
+                <time>{stamp(t.atMs)}</time>
+                <span>{timelineText(t.action, t.content)}</span>
+              </div>
+            ))}
+          </details>
+        )}
       </div>
 
       <div className="detail-foot">
@@ -552,13 +555,13 @@ function DetailItem({
       </div>
 
       {(picker?.kind === 'due' || picker?.kind === 'plan') && (
-        <Popover anchor={picker.rect} width={288} className="dp-pop" onClose={close} onOutside={false}>
+        <Popover anchor={picker.anchor} width={288} className="dp-pop" onClose={close} onOutside={false}>
           <DatePanel key={item.id} item={item} initialMode={picker.kind} onCommit={commit} onCancel={close} />
         </Popover>
       )}
 
       {picker?.kind === 'repeat' && (
-        <Popover anchor={picker.rect} onClose={close}>
+        <Popover anchor={picker.anchor} onClose={close}>
           <RepeatPicker
             value={item.repeat}
             onPick={r => { onPatch({ repeat: r }, '修改重复'); close() }}

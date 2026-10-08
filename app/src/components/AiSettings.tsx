@@ -58,13 +58,13 @@ function Pick({ options, selKey, placeholder, onPick, disabled, ariaLabel, width
   /** 占满所在列、外观照输入框——表单里的预设选择器用 */
   block?: boolean
 }) {
-  const [rect, setRect] = useState<DOMRect | null>(null)
+  const [rect, setRect] = useState<HTMLButtonElement | null>(null)
   const cur = options.find(o => o.key === selKey)
   return (
     <Fragment>
       <button type="button" className={`btn ai-pick${block ? ' ai-pick-block' : ''}`} disabled={disabled}
         aria-haspopup="dialog" aria-expanded={rect !== null} aria-label={ariaLabel}
-        onClick={e => { const r = e.currentTarget.getBoundingClientRect(); setRect(prev => prev ? null : r) }}>
+        onClick={e => { const button = e.currentTarget; setRect(prev => prev ? null : button) }}>
         <span className="ai-pick-v">{cur ? cur.label : placeholder}</span>
         <Icon name="chevD" size="xs" />
       </button>
@@ -86,10 +86,10 @@ function Pick({ options, selKey, placeholder, onPick, disabled, ariaLabel, width
 }
 
 /** 两个选项用分段（同「主题」），不开弹层 */
-const FormatSeg = ({ value, onChange }: { value: ApiFormat; onChange: (f: ApiFormat) => void }) => (
+const FormatSeg = ({ value, onChange, disabled }: { value: ApiFormat; onChange: (f: ApiFormat) => void; disabled?: boolean }) => (
   <span className="segment" role="group" aria-label="格式">
-    <button type="button" aria-pressed={value === 'openai'} onClick={() => onChange('openai')}>OpenAI 兼容</button>
-    <button type="button" aria-pressed={value === 'anthropic'} onClick={() => onChange('anthropic')}>Claude</button>
+    <button type="button" aria-pressed={value === 'openai'} disabled={disabled} onClick={() => onChange('openai')}>OpenAI 兼容</button>
+    <button type="button" aria-pressed={value === 'anthropic'} disabled={disabled} onClick={() => onChange('anthropic')}>Claude</button>
   </span>
 )
 
@@ -294,7 +294,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
     ]
     return (
       <Pick options={opts} selKey={route ? routeKey(route) : ''} placeholder="（不选）"
-        disabled={!view} width={280} alignEnd
+        disabled={!view || !view.enabled} width={280} alignEnd
         ariaLabel={purpose === 'fast' ? '快的用途模型' : purpose === 'deep' ? '深的用途模型' : '看图的用途模型'}
         onPick={k => setRoute(purpose, k)} />
     )
@@ -302,6 +302,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
 
   const presetPick = (
     <Pick selKey={addPreset} placeholder="选预设" width={320} block ariaLabel="预设"
+      disabled={!view?.enabled}
       options={[...PRESETS.map(p => ({ key: p.id, label: p.name })), { key: 'custom', label: '自定义' }]}
       onPick={pickPreset} />
   )
@@ -310,7 +311,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
     <section className="set-group" id="set-ai">
       <h2>AI</h2>
       <div className="set-callout ai-note">
-        <p>AI 用来识别随手记、排今天先做什么、体检四象限、<span className="nb">回答问题</span>。不填 key 就完全不外发，这些功能退回规则版。</p>
+        <p>AI 用来识别随手记、排今天先做什么、体检四象限、回答问题。不填 key 就完全不外发，这些功能退回规则版。</p>
         <p>key 加密存在这台电脑上，不同步。AI 能改什么：只出草稿和建议，写库一律要你点确认，AI 引起的改动可以按一次整批撤回。<b>这一条固定，不能改。</b></p>
       </div>
       <div className="set-card">
@@ -365,15 +366,16 @@ export function AiSection({ client }: { client: AppClient | null }) {
                       {probing?.id === p.id ? (
                         <button className="btn" onClick={() => { probeGen.current++; setProbing(null) }}>取消</button>
                       ) : (
-                        <button className="btn" disabled={!!probing || p.models.length === 0}
+                        /* m12：总开关关掉后子项一律 disabled；开着的编辑表单留「收起来」可关 */
+                        <button className="btn" disabled={!view.enabled || !!probing || p.models.length === 0}
                           onClick={() => void probeProvider(p)}>测试一下</button>
                       )}
                       {/* m-1：探测进行中这家不许编辑/删除，防止删了还把结果写回来 */}
-                      <button className="btn" disabled={probing?.id === p.id}
+                      <button className="btn" disabled={(!view.enabled && editing !== p.id) || probing?.id === p.id}
                         onClick={() => editing === p.id ? setEditing(null) : startEdit(p)}>
                         {editing === p.id ? '收起来' : '编辑'}
                       </button>
-                      <button className="btn danger" disabled={probing?.id === p.id}
+                      <button className="btn danger" disabled={!view.enabled || probing?.id === p.id}
                         onClick={() => removeProvider(p)}>删除</button>
                     </span>
                   </div>
@@ -381,24 +383,24 @@ export function AiSection({ client }: { client: AppClient | null }) {
                 {editing === p.id && (
                   <div className="set-edit ai-form">
                     <label className="ai-fld">名称
-                      <input className="set-input" value={editName} onChange={e => setEditName(e.target.value)} />
+                      <input className="set-input" value={editName} disabled={!view.enabled} onChange={e => setEditName(e.target.value)} />
                     </label>
                     {/* I-2：label 包按钮会让点标题也触发按钮，放控件的一律 div+span */}
                     <div className="ai-fld"><span className="ai-fld-t">格式</span>
-                      <FormatSeg value={editFormat} onChange={setEditFormat} />
+                      <FormatSeg value={editFormat} onChange={setEditFormat} disabled={!view.enabled} />
                     </div>
                     <label className="ai-fld">地址
-                      <input className="set-input" value={editUrl} onChange={e => setEditUrl(e.target.value)} />
+                      <input className="set-input" value={editUrl} disabled={!view.enabled} onChange={e => setEditUrl(e.target.value)} />
                     </label>
                     <label className="ai-fld">模型名
                       <span>
-                        <input className="set-input" value={editModels}
+                        <input className="set-input" value={editModels} disabled={!view.enabled}
                           onChange={e => setEditModels(e.target.value)} />
                         <span className="ai-fld-note">多个模型用空格或逗号分开</span>
                       </span>
                     </label>
                     <label className="ai-fld">key
-                      <input className="set-input" type="password" value={editKey}
+                      <input className="set-input" type="password" value={editKey} disabled={!view.enabled}
                         onChange={e => setEditKey(e.target.value)}
                         placeholder={p.hasKey ? '已保存（留空则不改）'
                           : p.keyUndecryptable ? '请重新输入（旧的解不开了）'
@@ -406,10 +408,10 @@ export function AiSection({ client }: { client: AppClient | null }) {
                     </label>
                     <div className="ai-form-actions">
                       {/* r2-1：这家正在探测时表单只读——保存会把测试中的旧模型名单写回去 */}
-                      <button className="btn" ref={saveBtnRef} disabled={!editName.trim() || probing?.id === p.id}
+                      <button className="btn" ref={saveBtnRef} disabled={!view.enabled || !editName.trim() || probing?.id === p.id}
                         onClick={() => submitEdit(p)}>保存</button>
                       {p.hasKey && (
-                        <button className="btn" disabled={probing?.id === p.id} onClick={() => setConfirming({
+                        <button className="btn" disabled={!view.enabled || probing?.id === p.id} onClick={() => setConfirming({
                           title: `清掉「${p.name}」的 key？`,
                           body: '清掉后这家不能再用，重新填一个才能恢复。',
                           confirmText: '清掉 key',
@@ -433,7 +435,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
 
             {/* ── 添加一家 ── */}
             <Row label="添加一家" hint="预设或自定义；key 是密码框，加密存在本机">
-              <button className="btn" ref={addAnchorRef} onClick={openAdd}>{adding ? '收起来' : '添加一家'}</button>
+              <button className="btn" ref={addAnchorRef} disabled={!view.enabled && !adding} onClick={openAdd}>{adding ? '收起来' : '添加一家'}</button>
             </Row>
             {adding && (
               <div className="set-edit ai-form">
@@ -441,30 +443,30 @@ export function AiSection({ client }: { client: AppClient | null }) {
                   {presetPick}
                 </div>
                 <label className="ai-fld">名称
-                  <input className="set-input" value={addName} onChange={e => setAddName(e.target.value)} />
+                  <input className="set-input" value={addName} disabled={!view.enabled} onChange={e => setAddName(e.target.value)} />
                 </label>
                 {addPreset === 'custom' && (
                   <div className="ai-fld"><span className="ai-fld-t">格式</span>
-                    <FormatSeg value={addFormat} onChange={setAddFormat} />
+                    <FormatSeg value={addFormat} onChange={setAddFormat} disabled={!view.enabled} />
                   </div>
                 )}
                 <label className="ai-fld">地址
-                  <input className="set-input" value={addUrl} onChange={e => setAddUrl(e.target.value)} />
+                  <input className="set-input" value={addUrl} disabled={!view.enabled} onChange={e => setAddUrl(e.target.value)} />
                 </label>
                 <label className="ai-fld">模型名
                   <span>
-                    <input className="set-input" value={addModels}
+                    <input className="set-input" value={addModels} disabled={!view.enabled}
                       onChange={e => setAddModels(e.target.value)} />
                     <span className="ai-fld-note">多个模型用空格或逗号分开</span>
                   </span>
                 </label>
                 <label className="ai-fld">key
-                  <input className="set-input" type="password" value={addKey}
+                  <input className="set-input" type="password" value={addKey} disabled={!view.enabled}
                     onChange={e => setAddKey(e.target.value)}
                     placeholder={view.encryptionAvailable === false ? '看上面的黄字提示' : '填了才加密存下'} />
                 </label>
                 <div className="ai-form-actions">
-                  <button className="btn" disabled={!addName.trim()} onClick={submitAdd}>添加</button>
+                  <button className="btn" disabled={!view.enabled || !addName.trim()} onClick={submitAdd}>添加</button>
                   <button className="btn" onClick={() => setAdding(false)}>取消</button>
                 </div>
               </div>
@@ -480,7 +482,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
               <span className="ai-scope">
                 {SCOPES.map(([k, label]) => (
                   <span className="ai-scope-item" key={k}>
-                    <Toggle on={view.content[k]} label={label}
+                    <Toggle on={view.content[k]} label={label} disabled={!view.enabled}
                       onChange={v => configure({ content: { [k]: v } })} />{label}
                   </span>
                 ))}

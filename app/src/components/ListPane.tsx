@@ -209,7 +209,7 @@ export function ListPane({
   const addRef = useRef<HTMLInputElement>(null)
   const rowsRef = useRef<HTMLElement>(null)
   const setRowsRef = useCallback((node: HTMLElement | null) => { rowsRef.current = node }, [])
-  const [filterAnchor, setFilterAnchor] = useState<DOMRect | null>(null)
+  const [filterAnchor, setFilterAnchor] = useState<HTMLButtonElement | null>(null)
 
   const searching = query.trim().length > 0
   const filtering = !isEmptyFilter(filter)
@@ -507,7 +507,7 @@ export function ListPane({
   const filterButtonRef = useRef<HTMLButtonElement>(null)
   const filterChipsRef = useRef<HTMLDivElement>(null)
   const openFilter = (e: React.MouseEvent<HTMLButtonElement>) =>
-    setFilterAnchor(e.currentTarget.getBoundingClientRect())
+    setFilterAnchor(e.currentTarget)
 
   /* v4 S2：页头按钮统一 `.tbb tool`（图标 + 字）；`tool` 类名保留（现有逻辑按它找按钮） */
   const multiBtn = (

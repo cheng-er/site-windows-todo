@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { pushEscape } from '../lib/esc-stack'
 import { useModalFocus } from '../lib/modal-focus'
+import { placePopover } from '../lib/popover-place'
 
 /** 锚定弹层基座。统一日期面板和重复选择器共用它。
  *
@@ -11,7 +12,8 @@ import { useModalFocus } from '../lib/modal-focus'
 export function Popover({
   anchor, onClose, children, width = 264, onOutside, className = '', alignEnd = false,
 }: {
-  anchor: DOMRect
+  /** 元素锚点在每次重测时读取当前位置；右键等点状锚点仍可传 DOMRect。 */
+  anchor: DOMRect | HTMLElement
   onClose: () => void
   children: React.ReactNode
   width?: number
@@ -23,31 +25,33 @@ export function Popover({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const opener = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null)
-  const [pos, setPos] = useState<{ top: number; left: number; maxHeight?: number } | null>(null)
+  const [pos, setPos] = useState<{ top: number; left: number; maxHeight?: number; maxWidth?: number } | null>(null)
 
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
     /* 打开者只记一次——anchor 换位置（滚动后重定位）不该换焦点归属 */
     if (!opener.current) opener.current = document.activeElement as HTMLElement | null
-    /* 定位（修复单 11-1）：放得下就整个放在锚点下方；放不下时，下方还有 240px
-     * 就仍往下开、高度收到下方可用高度（里面滚），不翻上去盖住锚点；
-     * 下方连 240 都没有才翻到上方，同样按上方可用高度收。 */
-    el.style.maxHeight = ''
-    const h = el.scrollHeight
-    const gap = 6
-    const edge = 8
-    const below = anchor.bottom + gap
-    const roomBelow = window.innerHeight - edge - below
-    const roomAbove = anchor.top - gap - edge
-    let next: { top: number; maxHeight?: number }
-    if (h <= roomBelow) next = { top: below }
-    else if (roomBelow >= 240 || roomBelow >= roomAbove) next = { top: below, maxHeight: Math.max(120, roomBelow) }
-    else if (h <= roomAbove) next = { top: anchor.top - gap - h }
-    else next = { top: edge, maxHeight: roomAbove }
-    const left = Math.min(Math.max(8, className === 'dp-pop' || alignEnd ? anchor.right - width : anchor.left), window.innerWidth - width - 8)
-    setPos({ ...next, left })
+    /* 定位规则收进 lib/popover-place 纯函数（I2）：下方放不下就翻到上方、
+     * 左右越界平移回视口、放不下的一侧按可用空间限高、内容内部滚。
+     * 尺寸以实际外框为准：offsetWidth/offsetHeight 都含 padding 和 border。 */
+    const measure = () => {
+      const place = placePopover({
+        anchor: anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : anchor,
+        width: el.offsetWidth || width,
+        // scrollHeight 含 padding、不含 border；保留限高也能量到自然外框高度。
+        // maxHeight/maxWidth 只由下面的 React style 管理，不手动清除同值样式。
+        height: Math.max(el.scrollHeight + el.offsetHeight - el.clientHeight, el.offsetHeight),
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        alignEnd: alignEnd || className === 'dp-pop',
+      })
+      setPos({ top: place.top, left: place.left, maxHeight: place.maxHeight, maxWidth: place.maxWidth })
+    }
+    measure()
     if (!el.contains(document.activeElement)) el.focus()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
   }, [anchor, width, className, alignEnd])
 
   // 首次量高时弹层仍隐藏；等定位显示后，月历才能真正接到焦点。
@@ -79,6 +83,7 @@ export function Popover({
         style={{
           width, top: pos?.top ?? -9999, left: pos?.left ?? -9999, visibility: pos ? 'visible' : 'hidden',
           ...(pos?.maxHeight ? { maxHeight: pos.maxHeight } : {}),
+          ...(pos?.maxWidth ? { maxWidth: pos.maxWidth } : {}),
         }}
       >
         {children}

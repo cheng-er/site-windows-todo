@@ -11,7 +11,8 @@
  * 窗口选项用与真组件同一份 `widgetWindowOptions`（r1 返工 · 问题5）：
  * 上一版自建带边框默认窗，截到的内容区是 404×435 而不是 420×500。
  * 现在 frame:false → 内容区即窗体，建完/改尺寸后断言 getContentSize()，
- * 不符就把这张算失败。8 张：四象限/月历 × 浅色/深色 × 默认 420×500 / 最小 300×360。
+ * 不符就把这张算失败。12 张：四象限/月历 × 浅色/深色 × 420×500 / 300×360 / 640×500，
+ * 另加撤销条与图钉两张状态图（1.4.3 起宽档进断言范围：行标题保底 ≥6 汉字）。
  *
  * 收尾（r1 · 问题6）：内置 60s 看门狗强退；外层 run-widget-shot.mjs 还有一道
  * spawnSync 超时——Electron 不退出不许把作业吊着。
@@ -26,7 +27,7 @@ import {
   WIDGET_DEFAULT_SIZE, WIDGET_MIN, widgetWindowOptions,
 } from '../main/src/widget-service.ts'
 
-const OUT = 'D:\\CCSwitch\\claude\\agent-tmp\\widget\\shots'
+const OUT = process.env.WIDGET_SHOT_OUT || 'D:\\CCSwitch\\claude\\agent-tmp\\widget\\shots'
 const WATCHDOG_MS = 60_000
 
 // 在 ready 前隔离两个目录，避免 Chromium 初始化时使用默认 sessionData。
@@ -102,6 +103,8 @@ contextBridge.exposeInMainWorld('widget', {
 const SIZES = [
   { tag: 'default', width: WIDGET_DEFAULT_SIZE.width, height: WIDGET_DEFAULT_SIZE.height },
   { tag: 'min', width: WIDGET_MIN.width, height: WIDGET_MIN.height },
+  /* I3：标题保底断言覆盖「宽屏」档——三种宽度（300/420/宽）同一口径 */
+  { tag: 'wide', width: 640, height: 500 },
 ] as const
 
 interface Shot {
@@ -194,11 +197,14 @@ const LAYOUT_ASSERT_JS = `(() => {
     const full = [...document.querySelectorAll('.dll .r')]
       .filter(r => r.getBoundingClientRect().bottom <= wdgB - 1)
     if (document.querySelector('.dll') && full.length < 1) bad.push('窄月历没有完整可见的列表行')
-    /* 行标题至少留 ~4 个汉字宽（12px 字号 ≈ 44px） */
-    const ts = [...document.querySelectorAll('.qg .r .t')].map(el => el.getBoundingClientRect().width)
-    const minT = ts.length ? Math.min(...ts) : 999
-    if (ts.length && minT < 40) bad.push('行标题最窄 ' + minT.toFixed(0) + 'px < 40')
   }
+
+  /* I3：行标题保底 ≥6 个汉字（12px ≈ 72px，取 70 容亚像素）——
+   * 三种宽度同一条，不再只在 <360 检查；四格行与某日列表行都算。 */
+  const ts = [...document.querySelectorAll('.qg .r .t, .dll .r .t')]
+    .map(el => el.getBoundingClientRect().width)
+  const minT = ts.length ? Math.min(...ts) : 999
+  if (ts.length && minT < 70) bad.push('行标题最窄 ' + minT.toFixed(0) + 'px < 70（保底 6 个汉字）')
   return bad
 })()`
 

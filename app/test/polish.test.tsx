@@ -704,10 +704,10 @@ describe('r2-N1 多选栏「存为模板」名字框：只留一层、圆角 r-s
 })
 
 describe('r2 筛选「存为清单」输入框平时样子和设置输入框一套（补验建议）', () => {
-  test('输入底色、--fline 描边、圆角 4（v4）', () => {
+  test('输入底色、--fieldline 描边、圆角 4（v4；1.4.3 I5 起控件边框考核 3:1）', () => {
     const r = rulesOf('styles/app.css').find(x => x.sel.includes('.save-row input'))
     expect(r?.decls['background']).toBe('var(--field)')
-    expect(r?.decls['border']).toBe('1px solid var(--fline)')
+    expect(r?.decls['border']).toBe('1px solid var(--fieldline)')
     expect(r?.decls['border-radius']).toBe('var(--r-xs)')
   })
 })

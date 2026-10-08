@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { pushEscape } from '../lib/esc-stack'
+import { placePopover } from '../lib/popover-place'
 
 export interface MenuAction {
   key: string
@@ -36,7 +37,7 @@ export function ItemMenu({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const opener = useRef<HTMLElement | null>(anchor ?? null)
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
+  const [pos, setPos] = useState<{ top: number; left: number; maxHeight?: number; maxWidth?: number } | null>(null)
   const visible = pos !== null
 
   useLayoutEffect(() => {
@@ -51,13 +52,28 @@ export function ItemMenu({
       const at = anchor?.getBoundingClientRect()
       const bounds = host?.getBoundingClientRect()
       const scrollBar = host ? Math.max(0, host.offsetWidth - host.clientWidth) : 0
-      const lo = Math.max(0, bounds?.left ?? 0) + 8
-      const hi = Math.min(window.innerWidth, bounds ? bounds.right - scrollBar : window.innerWidth) - 8
-      const left = Math.max(lo, Math.min(at?.left ?? x, hi - el.offsetWidth))
-      const originY = at?.top ?? y
-      const want = above ? originY - el.offsetHeight - 6 : originY
-      const top = Math.max(8, Math.min(want, window.innerHeight - el.offsetHeight - 8))
-      setPos(prev => prev?.top === top && prev.left === left ? prev : { top, left })
+      /* I2：与 Popover 同一份定位规则（lib/popover-place）——
+       * 放不下翻转/限高内滚、越界平移回界内。
+       * 元素锚点退化成「上沿点」：above 菜单底边照旧贴锚点上沿 6px。 */
+      const place = placePopover({
+        anchor: at
+          ? { top: at.top, bottom: at.top, left: at.left, right: at.left }
+          : { top: y, bottom: y, left: x, right: x },
+        width: el.offsetWidth,
+        /* 自然高 = scrollHeight；jsdom 里 scrollHeight 恒为 0，退回 offsetHeight */
+        height: Math.max(el.scrollHeight, el.offsetHeight),
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        gap: anchor ? 6 : 0,
+        preferAbove: above,
+        boundLeft: bounds ? Math.max(0, bounds.left) + 8 : undefined,
+        boundRight: bounds ? Math.min(window.innerWidth, bounds.right - scrollBar) - 8 : undefined,
+      })
+      setPos(prev =>
+        prev && prev.top === place.top && prev.left === place.left
+          && prev.maxHeight === place.maxHeight && prev.maxWidth === place.maxWidth
+          ? prev
+          : { top: place.top, left: place.left, maxHeight: place.maxHeight, maxWidth: place.maxWidth })
     }
     measure()
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
@@ -118,7 +134,11 @@ export function ItemMenu({
         role="menu"
         aria-label={title ?? '事项操作'}
         onKeyDown={onMenuKey}
-        style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, visibility: pos ? 'visible' : 'hidden' }}
+        style={{
+          top: pos?.top ?? -9999, left: pos?.left ?? -9999, visibility: pos ? 'visible' : 'hidden',
+          ...(pos?.maxHeight ? { maxHeight: pos.maxHeight } : {}),
+          ...(pos?.maxWidth ? { maxWidth: pos.maxWidth } : {}),
+        }}
       >
         {title && <div className="ctx-title">{title}</div>}
         {actions.map((a, i) => a.key === 'sep' ? (

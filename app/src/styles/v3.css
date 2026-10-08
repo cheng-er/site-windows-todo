@@ -183,6 +183,8 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
   position: fixed; z-index: 43; min-width: 200px; max-width: 280px; padding: 4px;
   background: var(--raise); border: 1px solid var(--fline); border-radius: var(--r-md); box-shadow: var(--pop);
   display: flex; flex-direction: column;
+  /* I2：maxHeight 限高时菜单内部滚，条目不许被压扁 */
+  overflow-y: auto; overscroll-behavior: contain;
   animation: pop-in var(--t-fast); -webkit-app-region: no-drag; }
 /* opt M1 · 遮罩/查看器开着：标题栏带上的控件压暗且不响应，拖动区仍可拖（遮罩从带子下沿起） */
 .app:has(.dim, .viewer) :is(.tb, .side-tb, .detail-host.inline .detail-head) > * { opacity: .4; pointer-events: none; }
@@ -251,7 +253,9 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .sheet .row-thumbs .thumb { width: 48px; height: 36px; border-radius: var(--r-xs); }
 .sheet .row:has(.ty) .row-thumbs { margin-left: 26px; }
 .sheet .row[aria-selected="true"] .row-meta .c:not(.red):not(.green):not(.amber):not(.plain):not(.more), .sheet .row.checked .row-meta .c:not(.red):not(.green):not(.amber):not(.plain):not(.more) { background: var(--raise); }
-.sheet .newl { min-height: var(--row-h); display: flex; align-items: center; gap: 10px; margin: 6px -8px 0; padding: 0 8px; border-radius: var(--r-sm); color: var(--ink3); border: 1px solid transparent; scroll-margin: 8px; }
+/* m3：「添加待办」钉在列表可视区下沿——列表长高时它不跟着滚走；
+ * sheet 无底色，背景取 mainwrap 的 --canvas，滚过的行不透视出来。 */
+.sheet .newl { min-height: var(--row-h); display: flex; align-items: center; gap: 10px; margin: 6px -8px 0; padding: 0 8px; border-radius: var(--r-sm); color: var(--ink3); border: 1px solid transparent; scroll-margin: 8px; position: sticky; bottom: 0; z-index: 2; background: var(--canvas); }
 .sheet .newl:hover { background: var(--hover); }
 .sheet .newl kbd { margin-left: auto; }
 .sheet .empty-state { padding: 40px 0 24px; text-align: center; font-size: 13px; color: var(--ink2); }
@@ -281,14 +285,16 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .sheet .row.checked .row-menu, .sheet .hit[aria-selected="true"] .row-menu { background: var(--selbg); box-shadow: -12px 0 0 0 var(--selbg), -24px 0 12px -4px var(--selbg); }
 .row-menu:active, .sheet .row-menu:active { background: color-mix(in srgb, var(--selbg) 55%, var(--dim)); }
 .sheet .newl input { min-width: 0; flex: 1; border: 0; background: transparent; }
-.find-search { scroll-margin: 8px; display: flex; align-items: center; gap: 8px; height: 38px; margin-top: 8px; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--fline); background: var(--field); color: var(--ink3); }
+.find-search { scroll-margin: 8px; display: flex; align-items: center; gap: 8px; height: 38px; margin-top: 8px; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--fieldline); background: var(--field); color: var(--ink3); }
 .sheet .newl input:focus-visible { outline: 0; }
 .sheet .newl:focus-within { border-style: solid; border-color: var(--ink); outline: 2px solid var(--ink); outline-offset: 2px; background: var(--field); color: var(--ink); }
 .sheet .listpane-rows:focus-visible { outline-offset: -2px; border-radius: var(--r-sm); }
 .sheet .stats-scroll { padding: 0; overflow: visible; }
 .sheet .set-group { scroll-margin-top: 24px; }
 .find-search kbd { margin-left: auto; }
-.find-search input { min-width: 0; flex: 1; width: 100%; border: 0; background: transparent; outline: 0; font-size: 14px; }
+/* I4：输入的文字用正文色；放大镜与占位符保持浅一档的 ink3 */
+.find-search input { min-width: 0; flex: 1; width: 100%; border: 0; background: transparent; outline: 0; font-size: 14px; color: var(--ink); }
+.find-search input::placeholder { color: var(--ink3); }
 .find-search:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
 .find-search input:focus-visible { outline: 0; }
 /* 详情栏（v4 §5.4）：停靠时是 .work 里 .maincol 右边的兄弟；放不下时变抽屉，
@@ -415,7 +421,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .dlg .ch { height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--fline); font-size: 13px; color: var(--ink2); background: var(--raise); }
 .dlg .ch:hover { color: var(--ink); border-color: var(--dim); }
 .dlg .ch.on { background: var(--btn); color: var(--btnfg); border-color: transparent; }
-.dlg .ta { display: block; width: 100%; margin-top: 8px; min-height: 56px; padding: 8px 10px; border-radius: var(--r-sm); border: 1px solid var(--fline); background: var(--field); font-size: 14px; color: var(--ink); resize: vertical; }
+.dlg .ta { display: block; width: 100%; margin-top: 8px; min-height: 56px; padding: 8px 10px; border-radius: var(--r-sm); border: 1px solid var(--fieldline); background: var(--field); font-size: 14px; color: var(--ink); resize: vertical; }
 .dlg .dl-date { margin-top: 8px; font-size: 14px; color: var(--ink); }
 .dlg .acts { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .dlg .dl-date s { color: var(--ink3); }
@@ -544,8 +550,9 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .bbar.compact button { padding: 0 9px; }
 .bbar.compact .lb { display: none; }
 .bbar.compact .bbar-name input { width: 88px; }
-/* 栏浮在列表上：列表底部让出栏的高度，滚到底时最后一行不被压住 */
-.sheet .listpane:has(> .bbar) { padding-bottom: 48px; }
+/* 栏浮在列表上：列表底部让出栏的高度（bottom 20 + 高 40 = 60px 占位），
+ * 滚到底时最后一行不被压住（m6） */
+.sheet .listpane:has(> .bbar) { padding-bottom: 60px; }
 
 /* ══ P1 · 前端质感打磨（清单见 docs/history/p1/visual-polish/P1-前端质感打磨-交付说明.md）════════════ */
 

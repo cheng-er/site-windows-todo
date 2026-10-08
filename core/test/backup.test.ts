@@ -51,6 +51,117 @@ test('backup uses SQLite backup, verifies the result, separates manual and autom
   }
 })
 
+test('当天自动备份的文件丢了或空了：不跳过，重新备份（I09）', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'site-windows-backup-regen-'))
+  const db = openDb(join(dir, 'data.db'))
+  db.exec(SCHEMA)
+  let now = 1_780_000_000_000
+  const service = new BackupService({
+    db, userDataDir: dir, nowMs: () => now, today: () => '2026-08-25',
+  })
+  const autoDir = join(dir, '备份', '自动')
+  const autoFiles = (): string[] =>
+    existsSync(autoDir) ? readdirSync(autoDir).filter(x => x.endsWith('.db')) : []
+  try {
+    /* 1. 当天第一份自动备份 */
+    const first = await service.runAutomatic()
+    assert.equal(first.ok, true)
+    const firstFile = join(dir, first.relativePath!.replaceAll('/', '\\'))
+    assert.equal(existsSync(firstFile), true)
+
+    /* 2. 文件被删 → 记录还在说今天备过，但文件没了必须重备 */
+    now += 1000
+    rmSync(firstFile)
+    const regen = await service.runAutomatic()
+    assert.equal(regen.ok, true)
+    assert.equal(regen.skipped, undefined, '文件丢了不许跳过')
+    const regenFile = join(dir, regen.relativePath!.replaceAll('/', '\\'))
+    assert.equal(existsSync(regenFile), true, '必须真的落一份新文件')
+    assert.notEqual(regen.relativePath, first.relativePath)
+
+    /* 3. 文件被掏空（0 字节）同样不许算数 */
+    now += 1000
+    writeFileSync(regenFile, '')
+    const regen2 = await service.runAutomatic()
+    assert.equal(regen2.ok, true)
+    assert.equal(regen2.skipped, undefined, '0 字节文件不许跳过')
+    assert.equal(existsSync(join(dir, regen2.relativePath!.replaceAll('/', '\\'))), true)
+
+    /* 文件好好在的时候还是跳过——别矫枉过正成天备份 */
+    const still = await service.runAutomatic()
+    assert.equal(still.skipped, true)
+    assert.equal(autoFiles().length, 2, '删掉那份被清走，剩掏空那份和最新那份')
+  } finally {
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+/* R3：存在且非空只是廉价预检。复用当天自动备份记录之前必须先轻量校验——
+ * 只读打开、schema_version 正确、PRAGMA quick_check 为 ok。
+ * 三种坏法（非数据库字节、版本不对、页损坏）都要重建，且 lastError 留原因。
+ * 同一份文件（路径+大小+mtime 不变）本进程只校验一次。 */
+test('当天自动备份被换成坏文件：不跳过、重建、lastError 留原因（R3）', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'site-windows-backup-bad-'))
+  const db = openDb(join(dir, 'data.db'))
+  db.exec(SCHEMA)
+  let now = 1_780_000_000_000
+  const service = new BackupService({
+    db, userDataDir: dir, nowMs: () => now, today: () => '2026-08-25',
+  })
+  const abs = (rel: string) => join(dir, rel.replaceAll('/', '\\'))
+  const expectRebuild = async (why: string) => {
+    now += 1000
+    const r = await service.runAutomatic()
+    assert.equal(r.ok, true, why)
+    assert.equal(r.skipped, undefined, `${why}：坏文件不许跳过`)
+    const lastError = service.status().lastError
+    assert.ok(lastError, `${why}：lastError 必须留原因给设置页`)
+    assert.match(lastError!, /校验不过/, why)
+    return abs(r.relativePath!)
+  }
+  try {
+    /* 先产一份真备份 */
+    const first = await service.runAutomatic()
+    assert.equal(first.ok, true)
+    let current = abs(first.relativePath!)
+
+    /* 1) 被换成非数据库内容（终验 R3 的实际场景：14 字节「not a database」） */
+    writeFileSync(current, 'not a database')
+    current = await expectRebuild('非数据库内容')
+
+    /* 2) 仍是 SQLite 但 schema_version 不对 */
+    const wrong = openDb(current)
+    try { wrong.exec("UPDATE meta SET v='0' WHERE k='schema_version'") } finally { wrong.close() }
+    current = await expectRebuild('schema 版本不对')
+
+    /* 3) 版本对但页损坏——把 items 根页的细胞数改成 0xffff，quick_check 必不过 */
+    const peek = openDb(current, { readonly: true })
+    const rootpage = peek.get<{ r: number }>("SELECT rootpage AS r FROM sqlite_master WHERE name='items'")!.r
+    const pageSize = peek.get<{ page_size: number }>('PRAGMA page_size')!.page_size
+    peek.close()
+    const bytes = readFileSync(current)
+    bytes.writeUInt16BE(0xffff, (rootpage - 1) * pageSize + 3)
+    writeFileSync(current, bytes)
+    current = await expectRebuild('完整性不过')
+
+    /* 4) 正常文件照旧跳过（这次校验过一遍、缓存 ok） */
+    const ok1 = await service.runAutomatic()
+    assert.equal(ok1.skipped, true, '正常备份仍跳过')
+
+    /* 5) 同指纹（路径+大小+mtime 全同）不重复校验。直接的观察点：只要再开库
+     * 做 probe，#removeSidecars 就会清掉旁边的 -wal 标记；标记还在 = 没再校验。 */
+    writeFileSync(`${current}-wal`, 'probe-marker')
+    const cached = await service.runAutomatic()
+    assert.equal(cached.skipped, true, '同一份文件（指纹不变）进程内只校验一次')
+    assert.equal(existsSync(`${current}-wal`), true,
+      '指纹命中就不该再开库校验——再校验的话 sidecar 清理会把这个标记删掉')
+  } finally {
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('failed backup removes only its partial file and leaves prior files alone', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'site-windows-backup-fail-'))
   const db = openDb(join(dir, 'data.db'))

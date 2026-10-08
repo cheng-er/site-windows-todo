@@ -1,8 +1,8 @@
 import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, existsSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, readdirSync, lstatSync, existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createWebdavClient, type BinaryWebdavResponse } from '../src/sync/webdav.ts'
 import { PhotoCacheService, type PhotoBinarySource } from '../src/photo-cache.ts'
@@ -78,6 +78,63 @@ describe('binary WebDAV', () => {
 })
 
 describe('PhotoCacheService', () => {
+  test('r3 普通固定名 partial 残留不阻止下载，重建服务后仍 ready', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'photo-r3-'))
+    try {
+      const path = join(dir, REF)
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path + '.partial', 'SYNTHETIC-INTERRUPTED-DOWNLOAD')
+      const source = sourceOf(new Map([['工地记录/' + REF, jpeg()]]))
+      assert.equal((await cache(source, dir).ensure(REF)).status, 'ready')
+      assert.deepEqual(readFileSync(path), Buffer.from(jpeg()))
+      assert.equal((await cache(source, dir).ensure(REF)).status, 'ready')
+      assert.equal(source.calls.length, 1)
+      assert.equal(readFileSync(path + '.partial', 'utf8'), 'SYNTHETIC-INTERRUPTED-DOWNLOAD')
+      assert.deepEqual(readdirSync(dirname(path)).toSorted(), ['photo.jpg', 'photo.jpg.partial'])
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  test('r3 断流只清理本次临时文件，保留旧残留并可实际重试', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'photo-r3-'))
+    try {
+      const path = join(dir, REF)
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path + '.partial', 'SYNTHETIC-OLD-PARTIAL')
+      let broken = true, entered = false
+      const svc = cache({ getBinary: async () => ({ contentType: 'image/jpeg', body: (async function* () {
+        entered = true
+        yield jpeg()
+        if (broken) throw new Error('合成断流')
+      })() }) }, dir)
+      const failed = await svc.ensure(REF)
+      assert.equal(failed.status, 'retry')
+      assert.equal(entered, true, '旧残留不能阻止本次下载进入二进制流')
+      assert.match(failed.message, /可重试/)
+      assert.equal(existsSync(path), false)
+      assert.deepEqual(readdirSync(dirname(path)), ['photo.jpg.partial'], '失败不能留下本次新建的临时文件')
+      assert.equal(readFileSync(path + '.partial', 'utf8'), 'SYNTHETIC-OLD-PARTIAL')
+      broken = false
+      assert.equal((await svc.ensure(REF)).status, 'ready', '可重试提示必须对应真实恢复')
+      assert.deepEqual(readFileSync(path), Buffer.from(jpeg()))
+      assert.deepEqual(readdirSync(dirname(path)).toSorted(), ['photo.jpg', 'photo.jpg.partial'])
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  test('r3 固定名 partial 是根外 junction 时忽略它，既不跟随也不删除', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'photo-r3-'))
+    try {
+      const root = join(dir, '照片'), outside = join(dir, 'outside'), path = join(root, REF)
+      mkdirSync(dirname(path), { recursive: true }); mkdirSync(outside)
+      writeFileSync(join(outside, 'proof'), 'SYNTHETIC-OUTSIDE-ONLY')
+      symlinkSync(outside, path + '.partial', 'junction')
+      assert.equal((await cache(sourceOf(new Map([['工地记录/' + REF, jpeg()]])), root).ensure(REF)).status, 'ready')
+      assert.deepEqual(readFileSync(path), Buffer.from(jpeg()))
+      assert.equal(lstatSync(path + '.partial').isSymbolicLink(), true)
+      assert.deepEqual(readdirSync(outside), ['proof'])
+      assert.equal(readFileSync(join(outside, 'proof'), 'utf8'), 'SYNTHETIC-OUTSIDE-ONLY')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
   test('合法引用下载后原子落缓存，第二次命中不二次 GET', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'photo-cache-'))
     try {
@@ -174,6 +231,243 @@ describe('PhotoCacheService', () => {
       assert.equal((await svc.ensure(REF)).status, 'unconfigured')
       assert.equal((await svc.ensure('附件/历史/2019/old.jpg')).status, 'offline')
       assert.equal(source.calls.length, 0)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+})
+
+describe('历史附件本地原文件（I06）', () => {
+  test('照片根目录下已有历史原文件：直接读，不发网络请求', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'photo-cache-hist-'))
+    try {
+      const ref = '附件/历史/2019/old.png'
+      mkdirSync(join(dir, '附件', '历史', '2019'), { recursive: true })
+      writeFileSync(join(dir, ref), pngBytes())
+      const source = sourceOf(new Map())
+      const svc = cache(source, dir)
+      const result = await svc.ensure(ref)
+      assert.equal(result.status, 'ready')
+      assert.equal(result.path, join(dir, ref))
+      assert.equal(result.mimeType, 'image/png')
+      assert.equal(source.calls.length, 0, '本地已有不该再去 GET')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  test('本地没有原文件：回到原来的离线提示，code 不变', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'photo-cache-hist-'))
+    try {
+      const source = sourceOf(new Map())
+      const svc = cache(source, dir)
+      const result = await svc.ensure('附件/历史/2019/none.jpg')
+      assert.equal(result.status, 'offline')
+      assert.equal(result.code, 'HISTORICAL_REFERENCE')
+      assert.equal(result.message, '历史附件，仅有引用，未找到原文件')
+      assert.equal(source.calls.length, 0)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  test('带 .. 的历史引用一律拒，不许越出照片根目录', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'photo-cache-hist-'))
+    try {
+      /* 根目录（dir/照片）外真放一个文件——守卫失效的话它会被读出来，断言抓得到 */
+      const photoRoot = join(dir, '照片')
+      mkdirSync(photoRoot, { recursive: true })
+      writeFileSync(join(dir, 'escape-proof.jpg'), jpeg())
+      const source = sourceOf(new Map())
+      const svc = cache(source, photoRoot)
+      for (const bad of [
+        '附件/历史/../escape-proof.jpg',
+        '附件/历史/../../escape-proof.jpg',
+        '附件/历史/a..b/odd.jpg',
+        '附件/历史/x\\..\\backslash.jpg',
+        '附件/历史/a\\b.jpg',
+      ]) {
+        const result = await svc.ensure(bad)
+        assert.equal(result.status, 'unsupported', bad)
+        assert.equal(result.code, 'INVALID_PHOTO_REFERENCE', bad)
+        assert.equal(result.path, undefined, '拒绝的引用不许吐出路径')
+      }
+      assert.equal(source.calls.length, 0)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+})
+
+function pngBytes(): Uint8Array {
+  return new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+}
+
+/* ── R1：真实路径层边界 ─────────────────────────────────────────
+ * 词法的 resolve/relative 挡不住 junction/符号链接：根目录内
+ * `附件/历史/link` 若是通向根外的 junction，`附件/历史/link/secret.png`
+ * 的字符串路径仍在根内，真实文件却在根外。所有本地读取（历史分支、
+ * 缓存命中、返回给导出 copyFileSync 的 result.path）都要按真实路径校验。 */
+describe('R1 真实路径边界：链接不得把读取带出照片根目录', () => {
+  const REF_OUT = '附件/历史/link/secret.png'
+
+  /* 目录 junction 不需要特权，Windows 普通用户就能建——这一例不许跳过。 */
+  test('根内 junction 指向根外：历史引用拒读，导出拿不到路径', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'photo-r1-'))
+    try {
+      const root = join(dir, '照片')
+      const outside = join(dir, 'outside')
+      mkdirSync(join(root, '附件', '历史'), { recursive: true })
+      mkdirSync(outside, { recursive: true })
+      writeFileSync(join(outside, 'secret.png'), 'ROOT-OUTSIDE-PROOF')
+      symlinkSync(outside, join(root, '附件', '历史', 'link'), 'junction')
+
+      const svc = cache(sourceOf(new Map()), root)
+      const result = await svc.ensure(REF_OUT)
+      assert.notEqual(result.status, 'ready', 'junction 越出照片根目录必须拒读')
+      assert.equal(result.path, undefined,
+        '拒读的引用不许吐路径——main.ts 的导出 copyFileSync 用的就是 result.path')
+      /* 对照：根外文件真实存在，拒绝的原因是越界而不是文件缺失 */
+      assert.equal(readFileSync(join(outside, 'secret.png'), 'utf8'), 'ROOT-OUTSIDE-PROOF')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  test('同一个越界 junction 在受控日期形态引用下同样拒读', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'photo-r1-'))
+    try {
+      const root = join(dir, '照片')
+      const outside = join(dir, 'outside')
+      mkdirSync(join(root, '2026-08-25', '原图'), { recursive: true })
+      mkdirSync(outside, { recursive: true })
+      writeFileSync(join(outside, 'secret.png'), 'ROOT-OUTSIDE-PROOF')
+      symlinkSync(outside, join(root, '2026-08-25', '原图', 'link'), 'junction')
+
+      /* 同步开着也配好了，但缓存命中的安全检查必须先于下载决策 */
+      const svc = cache(sourceOf(new Map()), root)
+      const result = await svc.ensure('2026-08-25/原图/link/secret.png')
+      assert.notEqual(result.status, 'ready', '缓存目录内的 junction 越界同样不许读出')
+      assert.equal(result.path, undefined)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  test('junction 指向根内照常读：边界看真实路径，不一刀切拒链接', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'photo-r1-'))
+    try {
+      const root = join(dir, '照片')
+      mkdirSync(join(root, '附件', '历史'), { recursive: true })
+      mkdirSync(join(root, 'inner'), { recursive: true })
+      writeFileSync(join(root, 'inner', 'ok.png'), pngBytes())
+      symlinkSync(join(root, 'inner'), join(root, '附件', '历史', 'alias'), 'junction')
+
+      const svc = cache(sourceOf(new Map()), root)
+      const result = await svc.ensure('附件/历史/alias/ok.png')
+      assert.equal(result.status, 'ready')
+      assert.equal(readFileSync(result.path!).at(0), 0x89)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  test('链接断开（目标已不存在）被拒，不抛异常', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'photo-r1-'))
+    try {
+      const root = join(dir, '照片')
+      mkdirSync(join(root, '附件', '历史'), { recursive: true })
+      symlinkSync(join(dir, 'gone'), join(root, '附件', '历史', 'dead'), 'junction')
+
+      const svc = cache(sourceOf(new Map()), root)
+      const result = await svc.ensure('附件/历史/dead/secret.png')
+      assert.notEqual(result.status, 'ready')
+      assert.equal(result.path, undefined)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  test('文件符号链接越界同样拒；本机 EPERM 建不出时跳过此例', async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'photo-r1-'))
+    try {
+      const root = join(dir, '照片')
+      const outside = join(dir, 'outside')
+      mkdirSync(join(root, '附件', '历史'), { recursive: true })
+      mkdirSync(outside, { recursive: true })
+      writeFileSync(join(outside, 'secret.png'), 'ROOT-OUTSIDE-PROOF')
+      try {
+        symlinkSync(join(outside, 'secret.png'), join(root, '附件', '历史', 'file.png'), 'file')
+      } catch (e) {
+        /* Windows 默认无开发者模式时建文件符号链接吃 EPERM——平台所限，跳过 */
+        if ((e as NodeJS.ErrnoException).code === 'EPERM') {
+          t.skip('本机没有创建文件符号链接的权限（EPERM）')
+          return
+        }
+        throw e
+      }
+
+      const svc = cache(sourceOf(new Map()), root)
+      const result = await svc.ensure('附件/历史/file.png')
+      assert.notEqual(result.status, 'ready', '文件符号链接越出根目录同样拒读')
+      assert.equal(result.path, undefined)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  test('引用指向目录而非普通文件：拒读，不抛异常', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'photo-r1-'))
+    try {
+      const root = join(dir, '照片')
+      mkdirSync(join(root, '附件', '历史', 'adir'), { recursive: true })
+      const svc = cache(sourceOf(new Map()), root)
+      const result = await svc.ensure('附件/历史/adir')
+      assert.notEqual(result.status, 'ready')
+      assert.equal(result.path, undefined)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+})
+
+describe('r2 下载路径归属', () => {
+  test('同步开启且下载源可用：根外 junction 的已有/缺失照片均拒绝下载，根外内容不变', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'photo-r2-'))
+    try {
+      const root = join(dir, '照片'), outside = join(dir, 'outside')
+      mkdirSync(join(root, '2026-08-25', '原图'), { recursive: true })
+      mkdirSync(outside)
+      writeFileSync(join(outside, 'secret.png'), 'SYNTHETIC-OUTSIDE-ONLY')
+      symlinkSync(outside, join(root, '2026-08-25', '原图', 'link'), 'junction')
+      const refs = ['2026-08-25/原图/link/secret.png', '2026-08-25/原图/link/missing.png']
+      const source = sourceOf(new Map(refs.map(ref => ['工地记录/' + ref, pngBytes()])))
+      const svc = cache(source, root)
+      for (const ref of refs) {
+        const result = await svc.ensure(ref)
+        assert.notEqual(result.status, 'ready', '归属失败必须拒绝，不能退回下载')
+        assert.equal(result.path, undefined)
+        assert.equal(result.code, 'INVALID_PHOTO_REFERENCE')
+      }
+      assert.equal(source.calls.length, 0, '路径归属失败时不下载')
+      assert.equal(readFileSync(join(outside, 'secret.png'), 'utf8'), 'SYNTHETIC-OUTSIDE-ONLY')
+      assert.equal(existsSync(join(outside, 'missing.png')), false)
+      assert.equal(existsSync(join(outside, 'secret.png.partial')), false)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  test('照片根及正常子目录尚未创建：缺失照片照常下载并可读', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'photo-r2-'))
+    try {
+      const root = join(dir, '照片')
+      const source = sourceOf(new Map([['工地记录/' + REF, jpeg()]]))
+      const svc = cache(source, root)
+      const result = await svc.ensure(REF)
+      assert.equal(result.status, 'ready')
+      assert.deepEqual(readFileSync(result.path!), Buffer.from(jpeg()))
+      assert.equal(svc.localPath(REF), result.path)
+      assert.equal(source.calls.length, 1)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  test('下载源等待期间目标目录改为根外 junction：写入前复验拒绝，不覆盖根外合成文件', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'photo-r2-'))
+    try {
+      const root = join(dir, '照片'), outside = join(dir, 'outside')
+      const ref = '2026-08-25/原图/normal/secret.png'
+      const parent = join(root, '2026-08-25', '原图', 'normal')
+      mkdirSync(parent, { recursive: true }); mkdirSync(outside)
+      writeFileSync(join(outside, 'secret.png'), 'SYNTHETIC-OUTSIDE-ONLY')
+      const svc = cache({ getBinary: async () => {
+        renameSync(parent, join(root, 'saved-normal'))
+        symlinkSync(outside, parent, 'junction')
+        return response(pngBytes())
+      } }, root)
+      const result = await svc.ensure(ref)
+      assert.equal(result.code, 'INVALID_PHOTO_REFERENCE')
+      assert.equal(result.path, undefined)
+      assert.equal(readFileSync(join(outside, 'secret.png'), 'utf8'), 'SYNTHETIC-OUTSIDE-ONLY')
+      assert.equal(existsSync(join(outside, 'secret.png.partial')), false)
     } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 })

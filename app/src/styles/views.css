@@ -116,9 +116,9 @@
 .set-value { font-size: 13px; color: var(--ink2); }
 .set-muted { color: var(--ink2); font-size: 12px; }
 .set-inline { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink2); white-space: nowrap; }
-.set-input { height: 30px; width: 220px; padding: 0 10px; border: 1px solid var(--fline); border-radius: var(--r-sm); background: var(--field); color: var(--ink); font-size: 13px; display: inline-flex; align-items: center; transition: border-color var(--t-fast), background-color var(--t-fast); }
+.set-input { height: 30px; width: 220px; padding: 0 10px; border: 1px solid var(--fieldline); border-radius: var(--r-sm); background: var(--field); color: var(--ink); font-size: 13px; display: inline-flex; align-items: center; transition: border-color var(--t-fast), background-color var(--t-fast); }
 /* 数字与时间框按实际 type 取宽度，端口框另用 port 档。 */
-.set-input:hover { border-color: var(--dim); }
+.set-input:hover { border-color: var(--ink2); }
 .set-input:focus-visible { border-color: var(--ink); outline: none; }
 .set-input[type="number"] { width: 64px; font-variant-numeric: tabular-nums; }
 .set-input[type="time"] { width: 96px; font-variant-numeric: tabular-nums; }
@@ -212,8 +212,8 @@
 /* r1：原生 select 全部换掉——多于 2 项用按钮+Popover（.ai-pick），两项用全局 .segment */
 .ai-pick { display: inline-flex; align-items: center; gap: 6px; max-width: 320px; }
 /* m-5：表单里的预设选择器占满整列、文字靠左、箭头靠右，外观照 .set-input */
-.ai-pick-block { width: 100%; max-width: none; height: 30px; padding: 0 10px; text-align: left; font-weight: 400; background: var(--field); border-color: var(--fline); }
-.ai-pick-block:hover { background: var(--field); border-color: var(--dim); }
+.ai-pick-block { width: 100%; max-width: none; height: 30px; padding: 0 10px; text-align: left; font-weight: 400; background: var(--field); border-color: var(--fieldline); }
+.ai-pick-block:hover { background: var(--field); border-color: var(--ink2); }
 .ai-pick-block .ai-pick-v { flex: 1; text-align: left; }
 .ai-pick-block svg.i { margin-left: auto; flex: none; }
 .ai-pick-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -221,16 +221,15 @@
 /* r2-6：「格式」分段默认铺满 1fr 列，灰底拉太宽——收窄到按钮自己的宽度 */
 .ai-fld > .segment { justify-self: start; }
 .ai-raw { display: block; margin-top: 1px; font-size: 11px; color: var(--ink3); }
-/* 顶部说明拆两段 + pretty 折行：1440 / 1024 下都不许孤字 */
+/* 顶部说明拆两段 + pretty 折行：1440 / 1024 下都不许孤字。
+ * m12：balance + nowrap 凑出来的断点看着像硬换行——撤掉，交给 pretty 自动折行。 */
 .ai-note p { margin: 0; text-wrap: pretty; }
-/* m-6：第一段用 balance，1440 宽时不会把「规则」两个字单独剩一行 */
-.ai-note p:first-child { text-wrap: balance; }
-/* r2-7：balance 会把「回答问题」四个字拆成两行——四个字包起来不许折 */
-.ai-note .nb { text-wrap: nowrap; }
 .ai-note p + p { margin-top: 6px; }
 
 /* v4-opt ②：开关，保留产品 .knob 标记、悬停/按下/禁用态。 */
 .toggle, .tg { width: 34px; height: 20px; flex: none; position: relative; border-radius: var(--r-full); background: var(--dim); transition: background-color var(--t-fast); }
+/* I5：关着的开关轨道 --dim 只有 ~1.7:1——外描一圈 --fieldline，控件边界 ≥3:1 */
+.toggle:not(.on), .tg:not(.on) { box-shadow: 0 0 0 1px var(--fieldline); }
 .toggle .knob, .tg::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--raise); box-shadow: var(--knob); transition: transform var(--t-base); }
 .toggle.on, .tg.on { background: var(--btn); }
 .toggle.on .knob, .tg.on::after { transform: translateX(14px); background: var(--btnfg); }

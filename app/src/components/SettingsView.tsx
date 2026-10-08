@@ -408,7 +408,7 @@ export function SettingsView({
           <Row label="备份放在哪" hint="自动和手动分开存。覆盖恢复不由本应用执行">
             <button className="btn" onClick={onOpenBackupDirectory}>打开备份目录</button>
           </Row>
-          <Row label="导出" hint="CSV 给 Excel 做台账 · Markdown 给人看 · JSON 是原始数据">
+          <Row label="导出" hint="CSV 给 Excel 做台账 · Markdown 给人看 · JSON 是事项快照（不含历史和同步记录，完整备份请用「备份」）">
             {/* 三个并排按钮（打磨 S6）：原来塞在分段控件里，看起来像一个没选中的单选 */}
             <span className="set-actions">
               <button className="b" onClick={() => onExport('csv')}>CSV</button>
@@ -603,6 +603,7 @@ export function SettingsView({
           <h2>运行状态</h2>
           <div className="about-id">
             <img src={logoUrl} width={44} height={44} alt="" />
+            {/* 版本号从 package.json 来，构建期注入，全页只显示这一处（m10） */}
             <div><b>闪记</b><span className="num">版本 {APP_VERSION}</span></div>
           </div>
           <div className="set-card">
@@ -646,8 +647,6 @@ export function SettingsView({
                 <span className="set-value">{backup.lastError}</span>
               </Row>
             )}
-            {/* 版本号从 package.json 来，构建期注入 —— 手写的版本号一定会漂。 */}
-            <Row label="版本"><span className="set-value num">{APP_VERSION}</span></Row>
           </Fold>
           </div>
         </section>

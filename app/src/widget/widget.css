@@ -148,16 +148,21 @@ body { margin: 0; overflow: hidden; }
 .wdg .wn svg { width: 12px; height: 12px; }
 .wdg .rec { color: var(--ink3); flex: none; display: inline-flex; }
 .wdg .rec svg { width: 12px; height: 12px; }
-.wdg .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
-.wdg .t.x { color: var(--ink3); text-decoration: line-through; }
+/* I3：标题列保底约 6 个汉字（6em ≈ 72px@12px）；放不下时右侧小标先缩、
+ * 缩到极限用省略号收尾，标题不被挤没。 */
+.wdg .r .t { flex: 1; min-width: 6em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.wdg .r .t.x { color: var(--ink3); text-decoration: line-through; }
 .wdg .c {
-  flex: none; font-size: 11px; color: var(--ink3); font-variant-numeric: tabular-nums;
+  flex: 0 1 auto; min-width: 0; overflow: hidden;
+  font-size: 11px; color: var(--ink3); font-variant-numeric: tabular-nums;
   display: inline-flex; align-items: center; gap: 2px;
 }
+.wdg .c .ct { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wdg .c svg { width: 10px; height: 10px; flex: none; }
 .wdg .c.red { color: var(--red); }
 .wdg .tag {
-  flex: none; font-size: 11px; padding: 1px 5px; border-radius: 4px;
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 11px; padding: 1px 5px; border-radius: 4px;
   background: var(--chip); color: var(--ink2);
 }
 .wdg .tag.red { background: var(--redbg); color: var(--red); }
@@ -269,9 +274,10 @@ body { margin: 0; overflow: hidden; }
 .wdg.narrow .r { height: 24px; gap: 4px; }
 .wdg.narrow .dll .r { height: 25px; }
 .wdg.narrow .bar { height: 30px; }
-/* 行内小标收紧（窄宽度，约给标题让出 ≥4 个汉字）：
+/* 行内小标收紧（窄宽度）：
  * 图标全省略只留短文案（「逾期2天」「今天」「10/16」），铃铛时间整条隐藏；
- * 格内边距从 8 收到 6，多让 4px 给标题。字号仍走 v4 档位（11px）。 */
+ * 格内边距从 8 收到 6，多让 4px 给标题。字号仍走 v4 档位（11px）。
+ * 标题 ≥6 个汉字的保底由 .wdg .r .t 的 min-width 承担，宽窄一致（I3）。 */
 .wdg.narrow .qc { padding-left: 6px; padding-right: 6px; }
 .wdg.narrow .c svg { display: none; }
 .wdg.narrow .c.rem { display: none; }

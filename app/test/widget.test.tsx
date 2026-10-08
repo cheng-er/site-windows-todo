@@ -580,20 +580,33 @@ describe('归日口径（纯函数）', () => {
   })
 })
 
-describe('窄宽度小标（r1 返工）', () => {
-  test('short 版截止文案：逾期N天 / 今天 / 明天 / M/D', () => {
+describe('行小标短日期（I3：宽窄同一套，标题保底 6 个汉字）', () => {
+  test('截止小标：逾期N天 / 今天 / 明天 / 7天内周X / 同年M/D / 跨年YYYY/M/D', () => {
     const overdue = item({ text: 'a', dueAt: addDays(T, -2) })
     const today = item({ text: 'b', dueAt: T })
     const tomorrow = item({ text: 'c', dueAt: addDays(T, 1) })
-    const later = item({ text: 'd', dueAt: addDays(T, 9) })
-    expect(quadChips(overdue, T, true).find(c => c.kind === 'due')!.text).toBe('逾期2天')
-    expect(quadChips(today, T, true).find(c => c.kind === 'due')!.text).toBe('今天')
-    expect(quadChips(tomorrow, T, true).find(c => c.kind === 'due')!.text).toBe('明天')
-    /* 远日期收掉「截止」后缀与周X，只留 M/D——比「10/16 截止」省一半宽 */
-    expect(quadChips(later, T, true).find(c => c.kind === 'due')!.text).toMatch(/^\d{1,2}\/\d{1,2}$/)
-    /* 宽形态照旧走 dueText 原话 */
-    expect(quadChips(overdue, T).find(c => c.kind === 'due')!.text).toBe('逾期 2 天')
-    expect(quadChips(today, T).find(c => c.kind === 'due')!.text).toBe('今天截止')
+    const week = item({ text: 'd', dueAt: addDays(T, 3) })
+    const later = item({ text: 'e', dueAt: addDays(T, 9) })
+    const nextYear = item({ text: 'f', dueAt: `${Number(T.slice(0, 4)) + 1}-01-05` })
+    expect(quadChips(overdue, T).find(c => c.kind === 'due')!.text).toBe('逾期2天')
+    expect(quadChips(today, T).find(c => c.kind === 'due')!.text).toBe('今天')
+    expect(quadChips(tomorrow, T).find(c => c.kind === 'due')!.text).toBe('明天')
+    /* 7 天内用「周X」，不写 M/D——比数字更认得出星期几 */
+    expect(quadChips(week, T).find(c => c.kind === 'due')!.text).toMatch(/^周[一二三四五六日]$/)
+    expect(quadChips(later, T).find(c => c.kind === 'due')!.text).toMatch(/^\d{1,2}\/\d{1,2}$/)
+    expect(quadChips(nextYear, T).find(c => c.kind === 'due')!.text).toMatch(/^\d{4}\/\d{1,2}\/\d{1,2}$/)
+    /* 警示语义不变：逾期与今天仍是红标 */
+    expect(quadChips(overdue, T).find(c => c.kind === 'due')!.hot).toBe(true)
+    expect(quadChips(today, T).find(c => c.kind === 'due')!.hot).toBe(true)
+    expect(quadChips(later, T).find(c => c.kind === 'due')!.hot).toBe(false)
+  })
+
+  test('提醒小标：今天只留时刻；别的日子用同一套短日期', () => {
+    const it = (d: string, hm: string): Item => item({ text: 'x', remindAt: `${d}T${hm}:00+08:00` })
+    const todayChip = quadChips(it(T, '09:30'), T).find(c => c.kind === 'remind')
+    expect(todayChip!.text).toBe('9:30')
+    const laterChip = quadChips(it(addDays(T, 3), '08:00'), T).find(c => c.kind === 'remind')
+    expect(laterChip!.text).toMatch(/^周[一二三四五六日] 8:00$/)
   })
 
   test('窄宽度四象限：行内渲染短文案，铃铛标带 .rem 由 CSS 隐藏', async () => {

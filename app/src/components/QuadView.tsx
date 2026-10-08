@@ -166,7 +166,7 @@ export function QuadView({
   const t = today()
   const [dragId, setDragId] = useState<string | null>(null)
   const [chkOpen, setChkOpen] = useState(false)
-  const [planPick, setPlanPick] = useState<{ id: string; at: DOMRect } | null>(null)
+  const [planPick, setPlanPick] = useState<{ id: string; at: HTMLButtonElement } | null>(null)
   /* 「不用」/「今天不再显示」记的是模块内存——本地 bump 一下让它重渲。
    * chkVer 也进 aiSugs 的 memo 依赖：缓存对象引用稳定，忽略键的变化只有 bump 能带进重算 */
   const [chkVer, setChkVer] = useState(0)
@@ -280,7 +280,7 @@ export function QuadView({
       )}
       {c.kind === 'unplanned' && c.itemId && (
         <button type="button" className="b sm"
-          onClick={e => setPlanPick({ id: c.itemId!, at: e.currentTarget.getBoundingClientRect() })}>
+          onClick={e => setPlanPick({ id: c.itemId!, at: e.currentTarget })}>
           排个日子
         </button>
       )}

@@ -64,7 +64,7 @@
 | `npm run pack` | 生成 `release/win-unpacked/` 验证目录 |
 | `npm run dist` | 构建并生成 NSIS 与 ZIP |
 | `npm run release` | 构建、打包、生成版本目录和 SHA-256 / 发版说明 |
-| `npm run db:import -- <旧库> <新库> [--archive] [--soak]` | 旧版一次性导入，直接生成 schema v2 |
+| `npm run db:import -- <旧库> <新库> [--archive] [--soak]` | 旧版（闪记 1.x）一次性导入，生成当前 schema v3；新版库会被拒绝，恢复请直接用备份文件 |
 | `npm run db:verify -- <旧库> <新库> [--archive]` | 校验导入结果；归档导入须带 --archive，浸泡模式由新库标记识别 |
 | `npm run db:migrate -- <库路径> [--dry-run]` | 已有新版 v1 库迁到 v2，先备份并正常退出 |
 | `npm run soak:check -- [存档目录]` | 历史离线对拍工具，依赖脚本指定的旧库；执行前核对输入，不属于发版门禁 |

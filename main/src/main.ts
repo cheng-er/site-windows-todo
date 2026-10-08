@@ -721,6 +721,10 @@ async function exportPhotos(
       results.push({ index, ok: false, code: result.code ?? result.status.toUpperCase(), message: result.message })
       continue
     }
+    if (cache.readablePath(result.path) === null) {
+      results.push({ index, ok: false, code: 'INVALID_PHOTO_REFERENCE', message: '照片路径不可读，未导出' })
+      continue
+    }
     ready.push({ index, path: result.path, ext: safePhotoExtension(ref) })
   }
 
@@ -739,6 +743,11 @@ async function exportPhotos(
   for (const item of ready) {
     const filename = `闪记-${safeFilePart(input.itemId)}-${String(item.index + 1).padStart(2, '0')}${item.ext}`
     try {
+      // 选目录的异步间隔之后、实际复制之前再次核实归属。
+      if (cache.readablePath(item.path) === null) {
+        results.push({ index: item.index, ok: false, code: 'INVALID_PHOTO_REFERENCE', message: '照片路径不可读，未导出' })
+        continue
+      }
       copyFileSync(item.path, join(dir, filename))
       results.push({ index: item.index, ok: true, filename })
     } catch {

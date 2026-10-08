@@ -134,11 +134,27 @@ describe('F1-M 返工 r3：批量菜单在可见主区内，鼠标与键盘可�
 })
 
 describe('公共 ItemMenu 的既有右键操作', () => {
-  test('光标坐标仍按视口夹住，不改成向上锚定', () => {
+  /* I2：点状锚点也走统一规则——光标下方只剩 2px 时向上翻，底边贴光标点。
+   * 旧行为是硬钳在视口底（top=522，菜单盖住光标）。 */
+  test('光标坐标下方放不下时向上翻开，仍在视口内', () => {
     render(<ItemMenu x={1000} y={630} onClose={vi.fn()} actions={[{ key: 'a', label: '操作', run: vi.fn() }]} />)
     const menu = screen.getByRole('menu')
     expect(menu.style.left).toBe('826px')
-    expect(menu.style.top).toBe('522px')
+    expect(menu.style.top).toBe('520px')
+  })
+
+  test('光标坐标在视口外时先钳回界内再定位，整个外框都在视口内', () => {
+    render(<ItemMenu x={99999} y={99999} onClose={vi.fn()} actions={[{ key: 'a', label: '操作', run: vi.fn() }]} />)
+    const menu = screen.getByRole('menu')
+    const top = parseInt(menu.style.top, 10)
+    const left = parseInt(menu.style.left, 10)
+    expect(top).toBeLessThan(99999)
+    expect(left).toBeLessThan(99999)
+    /* 完整外框四边都收进视口（含 8px 边距）：不光左上，右下也一样 */
+    expect(top).toBeGreaterThanOrEqual(8)
+    expect(left).toBeGreaterThanOrEqual(8)
+    expect(top + menu.offsetHeight).toBeLessThanOrEqual(window.innerHeight - 8)
+    expect(left + menu.offsetWidth).toBeLessThanOrEqual(window.innerWidth - 8)
   })
 
   test('键盘导航跳过禁用项/分隔符；关闭后回到触发行', () => {

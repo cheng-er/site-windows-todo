@@ -173,7 +173,8 @@ export function MydayIndex({ day, marked, journal, onDay }: {
           </button>
         ))}
       </div>
-      <div className="side-sec">日志</div>
+      {/* m13/I7：没有日志的日子不摆空「日志」标题 */}
+      {journal.length > 0 && <div className="side-sec">日志</div>}
       {journal.map(j => (
         <button type="button" key={j.day}
           className={`je${j.day === day ? ' on' : ''}`}

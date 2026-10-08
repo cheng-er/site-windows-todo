@@ -9,7 +9,7 @@
 import type { Item } from '../types'
 import { closable } from '../types'
 import { DOMAIN_LABEL, myDaySort, quadrant, reminderDay } from '../lib/item'
-import { addDays, addMonths, diffDays, dueText, md, parse, weekOf } from '../lib/date'
+import { addDays, addMonths, diffDays, md, parse, weekOf } from '../lib/date'
 import { widgetDays } from '../lib/days'
 import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
 
@@ -85,28 +85,31 @@ function hmOf(remindAt: string | undefined): string | null {
   return `${p.hour}:${String(p.minute).padStart(2, '0')}`
 }
 
-/** 窄宽度的截止短文案：「逾期2天」「今天」「明天」「10/16」——比 dueText 省一半宽。 */
-function shortDueText(due: string, t: string): string {
-  if (due < t) return `逾期${diffDays(due, t)}天`
-  if (due === t) return '今天'
-  return diffDays(t, due) === 1 ? '明天' : md(due, t)
+/** I3：行小标的短日期——今天 / 明天 / 一周内「周X」 / 同年「M/D」 / 跨年「YYYY/M/D」。
+ *  右侧信息列会受压变窄，日期小标一律走这套短写法，不再分宽窄两版。 */
+export function shortDay(day: string, t: string): string {
+  if (day === t) return '今天'
+  const d = diffDays(t, day)
+  if (d === 1) return '明天'
+  if (d >= 2 && d <= 7) return weekOf(day)
+  return md(day, t)
 }
 
-/** 四格行的小标。short=窄宽度收紧版（图标与文案由 CSS/这里分工省宽）。 */
-export function quadChips(it: Item, t: string, short = false): RowChip[] {
+/** 四格行的小标：截止与提醒的语义、警示色不变，只是日期一律短格式（I3）。 */
+export function quadChips(it: Item, t: string): RowChip[] {
   const chips: RowChip[] = []
-  const due = dueText(it.dueAt)
+  const due = it.dueAt
   if (due) {
     chips.push({
       kind: 'due', icon: 'due',
-      text: short && it.dueAt ? shortDueText(it.dueAt, t) : due.text,
-      hot: due.overdue || it.dueAt === t,
+      text: due < t ? `逾期${diffDays(due, t)}天` : shortDay(due, t),
+      hot: due <= t,
     })
   }
   const day = reminderDay(it)
   const hm = hmOf(it.remindAt)
   if (day && hm) {
-    chips.push({ kind: 'remind', icon: 'bell', text: day === t ? hm : `${md(day, t)} ${hm}` })
+    chips.push({ kind: 'remind', icon: 'bell', text: day === t ? hm : `${shortDay(day, t)} ${hm}` })
   }
   return chips
 }

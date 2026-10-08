@@ -195,7 +195,8 @@ describe('b3 设置对话框', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  test('运行状态最上方有原应用图标和版本号，诊断默认展开且原版本行保留', () => {
+  /* m10：版本号全页只显示一处（about-id），诊断卡里不再重复 */
+  test('运行状态最上方有原应用图标和版本号，诊断默认展开，版本号不重复', () => {
     render(<Host />)
     open()
     pick('运行状态')
@@ -209,7 +210,7 @@ describe('b3 设置对话框', () => {
     expect(about).toHaveTextContent('版本 开发中')
     expect(about.nextElementSibling).toHaveClass('set-card')
     expect(group.querySelector('.set-fold')).toHaveAttribute('open')
-    expect(group.querySelector('.set-card')).toHaveTextContent('版本开发中')
+    expect(group.querySelector('.set-card')).not.toHaveTextContent('版本')
   })
 
   test('八组各一张卡；提示、小标题、关于块在卡外，原行和折叠均在卡内', () => {

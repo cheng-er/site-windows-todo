@@ -54,7 +54,7 @@
 .dp-hint svg.i { width: 12px; height: 12px; vertical-align: -2px; }
 .dp-rem + .dp-hint { margin-top: 4px; text-align: right; }
 .dp-time { display: flex; align-items: center; justify-content: flex-end; gap: 8px; font-size: 12px; color: var(--ink2); }
-.dp-time .ti { width: 88px; height: 26px; display: inline-flex; align-items: center; padding: 0 8px; border: 1px solid var(--fline); border-radius: var(--r-xs); background: var(--field); font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.dp-time .ti { width: 88px; height: 26px; display: inline-flex; align-items: center; padding: 0 8px; border: 1px solid var(--fieldline); border-radius: var(--r-xs); background: var(--field); font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
 .dp-time .ti.kf { border-color: var(--ink); outline: none; }
 .dp-time .ti .cur { width: 1px; height: 14px; margin-left: 1px; background: var(--ink); }
 /* 提示块：红 = 截止早于哪天做；琥珀 = 提醒不在这天（例外） */

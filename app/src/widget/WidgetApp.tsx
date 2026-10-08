@@ -65,12 +65,10 @@ function WCheckbox({ done, follow, label, busy, onToggle }: {
 }
 
 /** 格子内列表：内容超出来时底部渐隐（渲染稿 .ql.more），装得下就不遮。 */
-function QuadCell({ q, list, t, narrow, justDone, busyIds, onToggle, onOpen }: {
+function QuadCell({ q, list, t, justDone, busyIds, onToggle, onOpen }: {
   q: (typeof QUAD_ORDER)[number]
   list: Item[]
   t: string
-  /** 窄宽度：行内小标收紧成短文案 */
-  narrow: boolean
   justDone: ReadonlySet<string>
   busyIds: ReadonlySet<string>
   onToggle: (it: Item) => void
@@ -96,7 +94,7 @@ function QuadCell({ q, list, t, narrow, justDone, busyIds, onToggle, onOpen }: {
         {list.length === 0
           ? <div className="empty">没有</div>
           : list.map(it => (
-              <WRow key={it.id} it={it} t={t} ctx="quad" day="" narrow={narrow}
+              <WRow key={it.id} it={it} t={t} ctx="quad" day=""
                 struck={justDone.has(it.id)} busy={busyIds.has(it.id)}
                 onToggle={onToggle} onOpen={onOpen} />
             ))}
@@ -105,7 +103,7 @@ function QuadCell({ q, list, t, narrow, justDone, busyIds, onToggle, onOpen }: {
   )
 }
 
-function WRow({ it, t, ctx, day, struck, narrow, busy, onToggle, onOpen }: {
+function WRow({ it, t, ctx, day, struck, busy, onToggle, onOpen }: {
   it: Item
   t: string
   ctx: 'quad' | 'day'
@@ -113,14 +111,12 @@ function WRow({ it, t, ctx, day, struck, narrow, busy, onToggle, onOpen }: {
   day: string
   /** 划线淡出（做完的，或刚勾掉还在撤销窗口里的） */
   struck: boolean
-  /** 窄宽度：四格小标用短文案（铃铛整条由 CSS 隐藏） */
-  narrow: boolean
   busy: boolean
   onToggle: (it: Item) => void
   onOpen: (id: string) => void
 }) {
   const done = it.status === 'DONE' || struck
-  const chips: RowChip[] = ctx === 'day' ? dayChips(it, day, t) : quadChips(it, t, narrow)
+  const chips: RowChip[] = ctx === 'day' ? dayChips(it, day, t) : quadChips(it, t)
   return (
     <div className="r" role="button" tabIndex={0}
       onClick={() => onOpen(it.id)}
@@ -140,9 +136,9 @@ function WRow({ it, t, ctx, day, struck, narrow, busy, onToggle, onOpen }: {
       )}
       <span className={`t${done ? ' x' : ''}`} title={it.text}>{it.text}</span>
       {chips.map(c => c.kind === 'remind' ? (
-        /* .rem：窄宽度下整条隐藏（widget.css） */
+        /* .rem：窄宽度下整条隐藏（widget.css）；.ct 是省略号的落点（I3） */
         <span key={c.kind} className="c rem" title={`提醒 ${c.text}`}>
-          <Icon name="bell" size="xs" />{c.text}
+          <Icon name="bell" size="xs" /><span className="ct">{c.text}</span>
         </span>
       ) : ctx === 'day' ? (
         <span key={c.kind} className={`tag${c.hot ? ' red' : ''}`}>
@@ -150,7 +146,7 @@ function WRow({ it, t, ctx, day, struck, narrow, busy, onToggle, onOpen }: {
         </span>
       ) : (
         <span key={c.kind} className={`c${c.hot ? ' red' : ''}`} title={c.text}>
-          <Icon name={c.icon} size="xs" />{c.text}
+          <Icon name={c.icon} size="xs" /><span className="ct">{c.text}</span>
         </span>
       ))}
     </div>
@@ -444,7 +440,7 @@ export default function WidgetApp() {
       {view.view === 'quad' && (
         <div className="qg">
           {QUAD_ORDER.map(q => (
-            <QuadCell key={q} q={q} list={buckets[q]} t={t} narrow={narrow}
+            <QuadCell key={q} q={q} list={buckets[q]} t={t}
               justDone={new Set(doneMarks.keys())} busyIds={busyIds} onToggle={onToggle} onOpen={openItem} />
           ))}
         </div>
@@ -486,7 +482,7 @@ export default function WidgetApp() {
               {dayItems.length === 0
                 ? <div className="empty">没有</div>
                 : dayItems.map(it => (
-                    <WRow key={it.id} it={it} t={t} ctx="day" day={selDay} narrow={narrow}
+                    <WRow key={it.id} it={it} t={t} ctx="day" day={selDay}
                       struck={doneMarks.has(it.id)} busy={busyIds.has(it.id)}
                       onToggle={onToggle} onOpen={openItem} />
                   ))}

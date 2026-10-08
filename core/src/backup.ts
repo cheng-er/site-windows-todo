@@ -49,6 +49,9 @@ export class BackupService {
   readonly #nowMs: () => number
   readonly #today: () => string
   #running: Promise<BackupResult> | null = null
+  /** R3：复用校验缓存——同一份文件（路径、大小、mtime 都不变）本进程只验一次，
+   *  避免每 30 分钟跑一次完整检查。键是路径，指纹变了（被替换/改写）就重验。 */
+  readonly #reuseCheck = new Map<string, { size: number; mtimeMs: number; ok: boolean; reason: string | null }>()
 
   constructor(deps: {
     db: Db
@@ -88,8 +91,27 @@ export class BackupService {
 
   async runAutomatic(): Promise<BackupResult> {
     const current = this.#readStored()
-    if (current.automatic?.businessDate === this.#today()) {
-      return { ok: true, kind: 'automatic', skipped: true, relativePath: current.automatic.relativePath }
+    /* I09：记录说今天备过还不算数——那份文件得真实存在且非空；
+     * 文件被删了或是 0 字节就重新备份，不能只认 businessDate。 */
+    const rel = current.automatic?.businessDate === this.#today()
+      ? current.automatic.relativePath
+      : null
+    if (rel !== null && this.#safeRelative(rel)) {
+      const abs = join(this.#userDataDir, rel)
+      if (existsSync(abs) && this.#fileSize(abs) > 0) {
+        /* R3：存在且非空只是廉价预检——文件可能早被换成坏库。
+         * 复用记录之前先轻量校验：只读打开、schema 版本对、quick_check 过；
+         * 任一不过都当缺失处理：重备，并把原因留在 lastError 给设置页看。 */
+        const check = this.#checkReusable(abs)
+        if (check.ok) {
+          return { ok: true, kind: 'automatic', skipped: true, relativePath: rel }
+        }
+        const result = await this.run('automatic')
+        /* 重备成功会把 lastError 清成 null——校验失败的原因补写回去，
+         * 设置页才看得到「上一份为什么被换掉」。 */
+        if (result.ok) this.#noteLastError(`当天自动备份校验不过（${check.reason}），已重新备份`)
+        return result
+      }
     }
     return this.run('automatic')
   }
@@ -134,6 +156,46 @@ export class BackupService {
       }
       return { ok: false, kind, error: message }
     }
+  }
+
+  /** 复用前的轻量校验：指纹命中缓存就直接用结论，不重复开库检查。 */
+  #checkReusable(abs: string): { ok: boolean; reason: string | null } {
+    let st: ReturnType<typeof statSync>
+    try { st = statSync(abs) } catch { return { ok: false, reason: '读不到文件' } }
+    const cached = this.#reuseCheck.get(abs)
+    if (cached && cached.size === st.size && cached.mtimeMs === st.mtimeMs) {
+      return { ok: cached.ok, reason: cached.reason }
+    }
+    const result = this.#probe(abs)
+    this.#reuseCheck.set(abs, { size: st.size, mtimeMs: st.mtimeMs, ...result })
+    return result
+  }
+
+  /** 只读打开那份备份，查 schema 版本与 quick_check——只查不验写，失败给原因。 */
+  #probe(abs: string): { ok: boolean; reason: string | null } {
+    let db: Db | null = null
+    try {
+      db = openDb(abs, { readonly: true })
+      const schema = db.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")?.v
+      if (schema !== SCHEMA_VERSION) {
+        return { ok: false, reason: `schema_version=${schema ?? 'missing'}` }
+      }
+      const quick = db.get<{ quick_check: string }>('PRAGMA quick_check')?.quick_check
+      if (quick !== 'ok') return { ok: false, reason: `quick_check=${quick ?? 'unknown'}` }
+      return { ok: true, reason: null }
+    } catch (e) {
+      return { ok: false, reason: e instanceof Error ? e.message : String(e) }
+    } finally {
+      try { db?.close() } catch { /* 关不掉不挡结论 */ }
+      this.#removeSidecars(abs)
+    }
+  }
+
+  #noteLastError(message: string): void {
+    try {
+      const stored = this.#readStored()
+      this.#writeStored({ ...stored, lastError: message })
+    } catch { /* meta 表坏了也不许把备份结果弄丢 */ }
   }
 
   #verify(path: string): void {

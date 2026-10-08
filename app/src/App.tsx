@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import './styles/tokens.css'
 import './styles/app.css'
@@ -362,6 +362,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
    * 详情停靠后 mainwrap 会变窄，量它会让 inline/drawer 来回翻（§5.4）。 */
   const [workWidth, setWorkWidth] = useState(0)
   const workRef = useRef<HTMLDivElement>(null)
+  const mainwrapRef = useRef<HTMLDivElement>(null)
   const [tbHost, setTbHost] = useState<HTMLElement | null>(null)
   const narrow = useMedia(NARROW_QUERY)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -483,6 +484,12 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     () => (domain === 'all' ? items : items.filter(it => (it.domain ?? 'work') === domain)),
     [items, domain])
   const myDay = myDaySel ?? todayOverride
+  /* I1：.mainwrap 是所有页共用的滚动容器——换页/换视图时把滚动位置归零，
+   * 不然上一页滚到哪儿，新页面就停在哪儿。useLayoutEffect 保证绘制前完成，
+   * 用户看不到「先停在旧位置再跳回顶」的一帧。 */
+  useLayoutEffect(() => {
+    if (mainwrapRef.current) mainwrapRef.current.scrollTop = 0
+  }, [page, view, mydayView, savedId, myDay, domain])
   const mydayTodo = useMemo(() => myDaySort(domItems.filter(it => inDayTodo(it, myDay, todayOverride)), todayOverride), [domItems, myDay, todayOverride])
   const quadItems = useMemo(() => domItems.filter(it => closable(it.type) && it.status !== 'DONE'), [domItems])
   const mydayCarried = useMemo(() => myDay !== todayOverride ? [] : domItems.filter(it =>
@@ -1173,7 +1180,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         <div className="maincol">
           {/* 标题栏带：页头由当前页用 TbSlot 传送进来（§5.2） */}
           <header className="tb" ref={setTbHost} />
-          <div className={`mainwrap${railFits ? ' has-rail' : ''}`}>
+          <div className={`mainwrap${railFits ? ' has-rail' : ''}`} ref={mainwrapRef}>
             <div className="sheet">
       {page === 'myday' && mydayHeader}
       {page === 'calendar' && <CalendarView items={domItems}

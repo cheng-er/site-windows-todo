@@ -50,6 +50,42 @@ if (existsSync(NEW_PATH)) {
 const SCHEMA = resolve(dirname(fileURLToPath(import.meta.url)), '../schema/001-init.sql')
 
 /* ════════════════════════════════════════════════════════════
+ * 源库代际检查（S02）——这个脚本只接闪记 1.x 的旧库（旧应用 schema 2.4）
+ * ════════════════════════════════════════════════════════════
+ * 判别用 meta.schema_version 的值分代际，提示语各自不同：
+ *   · schema_version = '1' → 重写后程序的早期库（v1）。schema-v1 同时带
+ *     my_day_date，先按版本值判断——不能拿 my_day_date 把它错报成 v2/v3；
+ *   · schema_version = '2'/'3'（或任何其他标记值）、以及没有版本标记但
+ *     items 带 my_day_date 新列的库 → 闪记 1.x 新版库，恢复走备份文件；
+ *   · 没有 meta.schema_version 标记 → 旧应用 schema 2.4，本导入器支持，
+ *     放行。
+ * 喂进错代际的库不会报错，会静默产出一座错表错列的空壳：edit_log 清空、
+ * outbox 归零、安排日/重复规则写 NULL。宁可早拒——目标文件一个字节都不建。 */
+const oldDb = new DatabaseSync(`file:${OLD_PATH.replace(/\\/g, '/')}?mode=ro`, { open: true })
+{
+  const hasMeta = !!oldDb.prepare(
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").get()
+  const marker = hasMeta ? oldDb.prepare(
+    "SELECT v FROM meta WHERE k='schema_version' LIMIT 1").get() : undefined
+  const schemaVersion = marker ? String(marker.v) : null
+  const cols = new Set(
+    oldDb.prepare("SELECT name FROM pragma_table_info('items')").all().map(r => r.name))
+  /* planned_date 不能当代际标记——旧库本来就有这列（导入时并进备注）。
+   * my_day_date 才是新代才有的列。 */
+  const newCols = ['my_day_date'].some(c => cols.has(c))
+  if (schemaVersion === '1') {
+    console.error('这是闪记早期版本的数据库，请直接用新版闪记打开，提示页点「备份并升级」。')
+    oldDb.close()
+    process.exit(1)
+  }
+  if (schemaVersion !== null || newCols) {
+    console.error('这是闪记 1.x 的新版数据库，不需要也不能用旧库导入；恢复请直接用备份文件')
+    oldDb.close()
+    process.exit(1)
+  }
+}
+
+/* ════════════════════════════════════════════════════════════
  * 映射表 —— 全部来自对旧库 96 条真实数据的普查，不是猜的
  * ════════════════════════════════════════════════════════════ */
 
@@ -128,7 +164,6 @@ const jsonOr = (v, fallback) => {
 
 /* ════════════════════════════════════════════════════════════ */
 
-const oldDb = new DatabaseSync(`file:${OLD_PATH.replace(/\\/g, '/')}?mode=ro`, { open: true })
 mkdirSync(dirname(resolve(NEW_PATH)), { recursive: true })
 const newDb = new DatabaseSync(NEW_PATH)
 newDb.exec(readFileSync(SCHEMA, 'utf8'))
