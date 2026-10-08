@@ -69,14 +69,20 @@ const WDN: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, �
 // 拒绝形状和正常日期在同一轮扫描中消费，不逐候选重扫范围或长后缀。
 const RE_DATE = /(?<range>(?:下周|周|星期)[一二三四五六日天](?:\s*(?:到|至|[-—~～])\s*(?:下周|周|星期)?[一二三四五六日天])+)|(?<frequency>(?:下周|周|星期)[一二两三四五六七八九十日天\d]+\s*次(?!数))|(?<daily>(?:周|星期)日\s*常(?!规|去))|(?<past>上\s*(?:周|星期)[一二三四五六日天])|(?<relativeRejected>[之负/-]\s*(?:\d+|[一二两三四五六七八九十]{1,3})天后)|(?<word>大后天|后天|明天|今天|今晚|下周[一二三四五六日天]?|(?:周|星期)[一二三四五六日天]|(?<!\d)(?<month>\d+)月(?<monthDay>\d+)[日号]|(?<![\d月])(?<day>\d+)[日号](?![楼院栋线房])|月底|(?<![\d零一二两三四五六七八九十百千万亿.．点+\-/／eE负－−﹣＋])(?<days>\d+|[一二两三四五六七八九十]{1,3})天后)(?<deadline>之前|以前|前(?![往台门期面])|截止)?/g
 // 中文分钟仅在分后为句末、标点、空白或钟时消费；分公司等仍留给标题。
-const RE_TIME = /(?<!\d)(?:(早上|上午|中午|下午|晚上|傍晚)\s*)?(\d+|[一二两三四五六七八九十]{1,3}|零(?=\s*点\s*(?:半|\d+分|[零一二两三四五六七八九十]{1,3}分(?=$|[\s\p{P}\p{Z}]|钟)|[^\d零一二两三四五六七八九十几]|$)))\s*(?:点|:)\s*(半|\d+分?|(?<chineseMinute>[零一二两三四五六七八九十]{1,3})分(?=$|[\s\p{P}\p{Z}]|钟))?(?!\d)/gu
-const RE_PERIOD = /(早上|上午|中午|下午|晚上|傍晚)/g
+// 时段词只定义一次：RE_TIME、RE_PERIOD 与冒号例外共用，加词时不会只在部分地方生效。
+const CLOCK_PERIOD_WORDS = ['早上', '上午', '中午', '下午', '晚上', '傍晚']
+const RE_TIME = new RegExp(String.raw`(?<!\d)(?:(${CLOCK_PERIOD_WORDS.join('|')})\s*)?(\d+|[一二两三四五六七八九十]{1,3}|零(?=\s*点\s*(?:半|\d+分|[零一二两三四五六七八九十]{1,3}分(?=$|[\s\p{P}\p{Z}]|钟)|[^\d零一二两三四五六七八九十几]|$)))\s*(?:点|:)\s*(半|\d+分?|(?<chineseMinute>[零一二两三四五六七八九十]{1,3})分(?=$|[\s\p{P}\p{Z}]|钟))?(?!\d)`, 'gu')
+const RE_PERIOD = new RegExp(`(${CLOCK_PERIOD_WORDS.join('|')})`, 'g')
 const RE_VAGUE = /过两天|过几天|这两天|改天|抽空/g
 const RE_RELATIVE_NUMBER = /^(?:\d+|[一二两三四五六七八九]|十[一二两三四五六七八九]?|[一二两三四五六七八九]十[一二两三四五六七八九]?)$/
 const RE_CLOCK_SEPARATOR = /[\s\p{P}\p{S}\p{Z}]/u
 const RE_CLOCK_END = /^(?:$|[\s\p{P}\p{Z}])/u
 // 这些时段仅为中文零点提供紧邻依据，不增加非零钟点或默认时段语法。
-const RE_ZERO_PERIOD = /凌晨|夜里|午夜|半夜|深夜|清晨|早晨|夜晚/g
+const ZERO_PERIOD_WORDS = ['凌晨', '夜里', '午夜', '半夜', '深夜', '清晨', '早晨', '夜晚']
+const RE_ZERO_PERIOD = new RegExp(ZERO_PERIOD_WORDS.join('|'), 'g')
+// 冒号后无分钟时，数字前紧挨任一时段词（含日期词「今晚」）即按「X点」处理。
+const RE_PERIOD_TAIL = new RegExp(`(?:${[...CLOCK_PERIOD_WORDS, ...ZERO_PERIOD_WORDS, '今晚'].join('|')})[ \t\u3000]*$`)
+const MAX_PERIOD_WORD_LENGTH = Math.max(...[...CLOCK_PERIOD_WORDS, ...ZERO_PERIOD_WORDS, '今晚'].map(word => word.length))
 const PERIOD_DEFAULT: Record<string, number> = { 早上: 8, 上午: 9, 中午: 12, 下午: 14, 晚上: 20, 傍晚: 18 }
 const RE_ISSUE = /缺|漏|渗|裂|隐患|不合格|破损|没戴|未戴|松动|违规|积水|空鼓|露筋/
 const CAT_RE: readonly [CaptureCategory, RegExp][] = [
@@ -242,7 +248,7 @@ function resolveDate(match: RegExpExecArray, today: string): DateRead | null {
   }
 }
 
-interface TimeScan { read: TimeRead | null; attempted: boolean }
+interface TimeScan { read: TimeRead | null; attempted: boolean; abandoned: number[] }
 
 function readTime(text: string, date: DateRead | null, clockStarts: Set<number>): TimeScan {
   const dateEnd = date ? date.index + date.seg.length : -1
@@ -259,11 +265,24 @@ function readTime(text: string, date: DateRead | null, clockStarts: Set<number>)
   }
   const invalidPeriods = new Set<number>()
   let attempted = false
+  const abandoned: number[] = []
+  let read: TimeRead | null = null
   for (const match of clockText.matchAll(RE_TIME)) {
     const clockStart = match.index + match[0].search(/\S/)
     const before = text.slice(Math.max(0, clockStart - 16), clockStart)
     const after = text.slice(match.index + match[0].length, match.index + match[0].length + 32)
     const period = match[1]
+    // 冒号后没有分钟数字或「半」不算钟点；紧挨时段词（含今晚）时按「X点」处理。
+    // 只跨过紧邻横向空白，遇换行即停，再回看最长时段词；既不截断空白，也不逐候选重扫整个前缀。
+    let periodEnd = clockStart
+    while (periodEnd > 0 && /[ \t\u3000]/u.test(text[periodEnd - 1]!)) periodEnd--
+    const adjacentPeriod = Boolean(period) || RE_PERIOD_TAIL.test(text.slice(Math.max(0, periodEnd - MAX_PERIOD_WORD_LENGTH), periodEnd))
+    if (match[0].includes(':') && match[3] === undefined && !adjacentPeriod) {
+      abandoned.push(match.index + match[0].indexOf(':'))
+      continue
+    }
+    // 首个有效钟点仍优先；继续扫描仅为收集后面的废弃冒号。
+    if (read) continue
     const clockContext = /:/.test(match[0]) || Boolean(period) || clockStarts.has(clockStart)
       || /^(?:之前|以前|前|以后|左右|整(?!改))/.test(after)
     if (match[2] === '零') {
@@ -304,8 +323,9 @@ function readTime(text: string, date: DateRead | null, clockStarts: Set<number>)
       unsure = true
       reason = `没说上午还是下午，先按 ${hour}:${pad(minute)}`
     }
-    return { read: { seg: match[0].trimStart(), time: `${pad(hour)}:${pad(minute)}`, unsure, reason }, attempted }
+    read = { seg: match[0].trimStart(), time: `${pad(hour)}:${pad(minute)}`, unsure, reason }
   }
+  if (read) return { read, attempted, abandoned }
   for (const candidate of periods) {
     if (invalidPeriods.has(candidate.index)) continue
     const period = candidate.name
@@ -313,9 +333,9 @@ function readTime(text: string, date: DateRead | null, clockStarts: Set<number>)
     return { read: {
       seg: period, time: `${pad(hour)}:00`, unsure: true,
       reason: `“${period}”没说几点，先按 ${hour}:00`,
-    }, attempted }
+    }, attempted, abandoned }
   }
-  return { read: null, attempted }
+  return { read: null, attempted, abandoned }
 }
 
 interface TextPart { text: string; start: number }
@@ -368,9 +388,31 @@ function parseOne(raw: string, ctx: ParseContext, original: string): Draft {
   let rest = raw
   const dates = readDate(rest, ctx.today)
   const date = dates.read
-  if (date) rest = rest.replace(date.seg, ' ')
   const scan = readTime(raw, date, dates.clockStarts)
   let time = scan.read
+  // 标记在原文中不存在，只替换废弃位置；其他时间被采用也不应剪掉这些冒号。
+  let colonMarker = ''
+  if (scan.abandoned.length) {
+    const usedPrivateCharacters = new Set<number>()
+    for (let index = 0; index < raw.length; index++) {
+      const code = raw.charCodeAt(index)
+      if (code >= 0xE000 && code <= 0xF8FF) usedPrivateCharacters.add(code)
+    }
+    let code = 0xE000
+    while (code <= 0xF8FF && usedPrivateCharacters.has(code)) code++
+    if (code <= 0xF8FF) colonMarker = String.fromCharCode(code)
+    else {
+      // BMP私用区全部用尽时，单次收集已有标记；选取过程仍为线性，不逐候选重扫全文。
+      const usedIds = new Set(Array.from(raw.matchAll(/\uE000(\d+)\uE001/g), match => match[1]!))
+      let markerId = 0
+      while (usedIds.has(String(markerId))) markerId++
+      colonMarker = `\uE000${markerId}\uE001`
+    }
+    const chars = raw.split('')
+    for (const index of scan.abandoned) chars[index] = colonMarker
+    rest = chars.join('')
+  }
+  if (date) rest = rest.replace(date.seg, ' ')
   if (time?.seg) rest = rest.replace(time.seg, ' ')
   if (!time && date?.evening && !scan.attempted) time = {
     time: '20:00', unsure: true, reason: '“今晚”没说几点，先按 20:00',
@@ -465,7 +507,7 @@ function parseOne(raw: string, ctx: ParseContext, original: string): Draft {
 
   const title = trimPunctuation(trimPunctuation(rest.replace(/\s{2,}/g, ' ').replace(/[，,]{2,}/g, '，'))
     .replace(/^(记得|要)/, ''))
-  draft.title = title || original
+  draft.title = (scan.abandoned.length ? title.replaceAll(colonMarker, ':') : title) || original
   return draft
 }
 

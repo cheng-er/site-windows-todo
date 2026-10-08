@@ -318,3 +318,235 @@ describe('返工 r1：终验 D2 先选年份再验证闰日', () => {
     assert.equal(draft.title, draft.original)
   })
 })
+
+describe('1.4.3 冒号写法后无分钟不算钟点', () => {
+  for (const text of ['08：开会', '08:开会', '设备08：检查', '03：开会']) {
+    test(`${text}：不产生时间和提醒`, () => {
+      const draft = one(text)
+      assert.equal(draft.remind, null)
+      assert.equal(draft.planDate, null)
+    })
+  }
+
+  test('明天08：开会：日期照常识别，时间为空', () => {
+    const draft = one('明天08：开会')
+    assert.equal(draft.planDate, '2026-09-30')
+    assert.equal(draft.remind, null)
+  })
+
+  test('冒号后有两位分钟的写法仍是钟点', () => {
+    assert.deepEqual(one('08:30开会').remind, { date: '2026-09-30', time: '08:30' })
+    assert.deepEqual(one('08：30开会').remind, { date: '2026-09-30', time: '08:30' })
+    assert.deepEqual(one('设备08:30检查').remind, { date: '2026-09-30', time: '08:30' })
+  })
+
+  test('明天8:05提醒我：带分钟的冒号写法不变', () => {
+    const draft = one('明天8:05提醒我')
+    assert.equal(draft.planDate, '2026-09-30')
+    assert.deepEqual(draft.remind, { date: '2026-09-30', time: '08:05' })
+  })
+
+  test('下午3点开会、明天8点：非冒号写法不变', () => {
+    assert.deepEqual(one('下午3点开会').remind, { date: '2026-09-29', time: '15:00' })
+    assert.deepEqual(one('明天8点').remind, { date: '2026-09-30', time: '08:00' })
+  })
+})
+
+describe('1.4.3 设计方决定：冒号后无分钟但紧挨时段词按「X点」', () => {
+  test('下午8：开会 与 下午8点开会 同为 20:00，确定程度一致', () => {
+    const colon = one('下午8：开会')
+    assert.deepEqual(colon.remind, { date: '2026-09-29', time: '20:00' })
+    assert.deepEqual(colon.remind, one('下午8点开会').remind)
+    assert.equal(colon.remindUnsure, one('下午8点开会').remindUnsure)
+  })
+
+  test('今晚8:开会 为 20:00，不拿不准，与今晚8点开会一致', () => {
+    const draft = one('今晚8:开会')
+    assert.deepEqual(draft.remind, { date: '2026-09-29', time: '20:00' })
+    assert.deepEqual(draft.remind, one('今晚8点开会').remind)
+  })
+
+  test('上午8：开会 为 08:00，与上午8点开会一致', () => {
+    const draft = one('上午8：开会')
+    assert.deepEqual(draft.remind, { date: '2026-09-30', time: '08:00' })
+    assert.deepEqual(draft.remind, one('上午8点开会').remind)
+  })
+
+  test('明天下午8：开会：日期照常识别，时间 20:00', () => {
+    const draft = one('明天下午8：开会')
+    assert.equal(draft.planDate, '2026-09-30')
+    assert.deepEqual(draft.remind, { date: '2026-09-30', time: '20:00' })
+  })
+
+  test('无时段词的冒号写法仍无时间（反例不变）', () => {
+    assert.equal(one('08：开会').remind, null)
+    assert.equal(one('设备08：检查').remind, null)
+    assert.equal(one('03：开会').remind, null)
+    assert.equal(one('明天08：开会').remind, null)
+  })
+})
+// 去掉 original 后比较两条草稿的全部字段。
+const withoutOrigin = (draft: ReturnType<typeof one>) => {
+  const { original: _original, ...rest } = draft
+  return rest
+}
+
+describe('1.4.3 r1：冒号钟点的时段词例外覆盖全部现有时段词', () => {
+  const words = ['早上', '上午', '中午', '下午', '晚上', '傍晚', '凌晨', '夜里', '午夜', '半夜', '深夜', '清晨', '早晨', '夜晚', '今晚']
+  const hoursByWord: Record<string, string[]> = { 夜里: ['1'], 清晨: ['8'], 早晨: ['8'], 凌晨: ['0'], 午夜: ['0'], 半夜: ['0'], 深夜: ['0'] }
+  for (const word of words) {
+    for (const hour of hoursByWord[word] ?? ['0', '8']) {
+      for (const colon of [':', '：']) {
+        test(`${word}${hour}${colon}开会 与 ${word}${hour}点开会 结果一致`, () => {
+          assert.deepEqual(withoutOrigin(one(`${word}${hour}${colon}开会`)), withoutOrigin(one(`${word}${hour}点开会`)))
+        })
+      }
+    }
+  }
+
+  test('凌晨0：开会 给出次日 00:00 提醒（与凌晨0点开会一致）', () => {
+    assert.deepEqual(one('凌晨0：开会').remind, { date: '2026-09-30', time: '00:00' })
+  })
+
+  test('没有时段词的 08：、设备08： 仍不算钟点', () => {
+    assert.equal(one('08：开会').remind, null)
+    assert.equal(one('设备08：检查').remind, null)
+  })
+})
+
+describe('1.4.3 r1：放弃的冒号钟点在标题末尾保留冒号', () => {
+  test('08：、第3：、１：、价格08：、明天08：（日期照常识别）的标题保留半角冒号', () => {
+    assert.equal(one('08：').title, '08:')
+    assert.equal(one('第3：').title, '第3:')
+    assert.equal(one('１：').title, '1:')
+    assert.equal(one('价格08：').title, '价格08:')
+    assert.equal(one('明天08：').title, '08:')
+  })
+
+  test('其他标题不受影响：中间冒号保留、其他末尾标点照常剪掉', () => {
+    assert.equal(one('08：开会').title, '08:开会')
+    assert.equal(one('设备08：检查').title, '设备08:检查')
+    assert.equal(one('开会：').title, '开会')
+    assert.equal(one('开会。').title, '开会')
+  })
+
+  test('冒号钟点被采用时（下午8：开会）标题不带冒号', () => {
+    assert.equal(one('下午8：开会').title, '开会')
+  })
+})
+
+describe('1.4.3 r2：时段词与冒号钟点之间的空白不受回看窗口限制', () => {
+  const words = ['早上', '上午', '中午', '下午', '晚上', '傍晚', '凌晨', '夜里', '午夜', '半夜', '深夜', '清晨', '早晨', '夜晚', '今晚']
+  for (const word of words) {
+    for (const spaces of [15, 40]) {
+      for (const colon of [':', '：']) {
+        test(`${word}与8之间${spaces}个空格、${colon}：整份草稿与X点一致`, () => {
+          const prefix = word + ' '.repeat(spaces)
+          assert.deepEqual(withoutOrigin(one(`${prefix}8${colon}开会`)), withoutOrigin(one(`${prefix}8点开会`)))
+        })
+      }
+    }
+  }
+
+  test('长空白可以包含制表符和全角空格，正文和标点仍隔断时段词', () => {
+    const prefix = '清晨' + '\t\u3000 '.repeat(20)
+    assert.deepEqual(withoutOrigin(one(`${prefix}8：开会`)), withoutOrigin(one(`${prefix}8点开会`)))
+    assert.equal(one(`清晨${' '.repeat(40)}设备8：开会`).remind, null)
+    assert.equal(one(`清晨${' '.repeat(40)}，8：开会`).remind, null)
+  })
+})
+
+describe('1.4.3 r2：放弃的冒号不受其他已采用时间影响', () => {
+  for (const [text, title, time] of [
+    ['下午开会08：', '开会08:', '14:00'],
+    ['08：检查，下午开会03：', '08:检查， 开会03:', '14:00'],
+    ['08：检查，下午3点开会03：', '08:检查， 开会03:', '15:00'],
+    ['下午8：开会设备08：', '开会设备08:', '20:00'],
+    ['08:30开会设备03：', '开会设备03:', '08:30'],
+  ]) {
+    test(`${text}：所有放弃位置保留，其他提醒仍为${time}`, () => {
+      const draft = one(text!)
+      assert.equal(draft.title, title)
+      assert.equal(draft.remind?.time, time)
+    })
+  }
+})
+
+describe('1.4.3 r2：用户原有私用区字符不与冒号保护标记碰撞', () => {
+  for (const text of ['开会\uE000', '\uE000', '\uE0000\uE001', '开会\uE0000\uE001', '\uE00008：', '08：\uE000', '明天\uE00008：', '下午开会\uE00008：', '\uE000\uE00108：', '\uE0000\uE00108：', '\uE0000\uE001\uE0001\uE00108：']) {
+    test(`${JSON.stringify(text)}：原字符保留且内部标记不泄漏`, () => {
+      const draft = one(text)
+      const expected = text.replace('明天', '').replace('下午', '').replace(/：/g, ':')
+      assert.equal(draft.title, expected)
+      assert.equal(draft.original, text)
+    })
+  }
+})
+
+
+describe('1.4.3 r3：冒号例外仅跨横向空白，换行立即隔断', () => {
+  for (const word of ['清晨', '今晚']) {
+    for (const [name, linebreak] of [['LF', '\n'], ['CRLF', '\r\n'], ['CR', '\r'], ['LS', '\u2028'], ['PS', '\u2029']]) {
+      for (const spaces of [0, 15, 40]) {
+        for (const colon of [':', '：']) {
+          test(`带圈 ${word} ${name} ${spaces}空格 ${colon}：保留8:和独立时段默认`, () => {
+            const first = `${word}${linebreak}${' '.repeat(spaces)}8${colon}开会`
+            const drafts = parseCapture(`①${first}②检查`, BASE)
+            assert.equal(drafts.length, 2)
+            assert.equal(drafts[0]!.original, first)
+            assert.ok(drafts[0]!.title.includes('8:开会'))
+            if (word === '清晨') {
+              assert.equal(drafts[0]!.planDate, null)
+              assert.equal(drafts[0]!.remind, null)
+            } else {
+              assert.deepEqual(drafts[0]!.remind, { date: BASE.today, time: '20:00' })
+              assert.equal(drafts[0]!.remindUnsure, true)
+              assert.ok(drafts[0]!.remindReason?.includes('没说几点'))
+            }
+            assert.deepEqual(drafts[1], one('检查'))
+          })
+        }
+      }
+    }
+  }
+  for (const linebreak of ['\r', '\u2028', '\u2029', '\v', '\f', '\u0085']) {
+    test(`单条 ${JSON.stringify(linebreak)}：不能跨换行或其他非横向空白`, () => {
+      const draft = one(`清晨${linebreak}${' '.repeat(40)}8：开会`)
+      assert.ok(draft.title.includes('8:开会'))
+      assert.equal(draft.remind, null)
+    })
+  }
+  test('横向空格、制表符、全角空格仍与X点一致', () => {
+    for (const gap of [' ', '\t', '\u3000', ' \t\u3000'.repeat(1024)]) {
+      assert.deepEqual(withoutOrigin(one(`清晨${gap}8：开会`)), withoutOrigin(one(`清晨${gap}8点开会`)))
+    }
+  })
+})
+
+describe('1.4.3 r3：冒号标记选择保持线性且不碰撞', () => {
+  test('20000个已有候选标记的148905字符输入小于250ms', t => {
+    const markers = Array.from({ length: 20000 }, (_, i) => `\uE000${i}\uE001 `).join('')
+    const text = `明天08:30开会，${markers}设备03:`
+    assert.equal(text.length, 148905)
+    parseCapture(text, BASE)
+    const samples = Array.from({ length: 3 }, () => {
+      const start = performance.now()
+      const draft = one(text)
+      const elapsed = performance.now() - start
+      assert.equal(draft.title, `开会，${markers}设备03:`)
+      assert.equal(draft.original, text)
+      assert.deepEqual(draft.remind, { date: '2026-09-30', time: '08:30' })
+      return elapsed
+    }).toSorted((a, b) => a - b)
+    t.diagnostic(`候选标记中位数 ${samples[1]!.toFixed(3)}ms；上限250ms`)
+    assert.ok(samples[1]! < 250, `${samples[1]!.toFixed(3)}ms >= 250ms`)
+  })
+  test('BMP私用区全占用时仍保留原字符和冒号', () => {
+    const payload = Array.from({ length: 0x1900 }, (_, i) => String.fromCharCode(0xE000 + i)).join('')
+    const text = `${payload}\uE0000\uE001\uE0001\uE00108：`
+    const draft = one(text)
+    assert.equal(draft.title, text.replace('：', ':'))
+    assert.equal(draft.original, text)
+    assert.equal(draft.remind, null)
+  })
+})
