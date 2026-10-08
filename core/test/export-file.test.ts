@@ -166,14 +166,14 @@ describe('文件名', () => {
 })
 
 describe('v4 polish 13：归属和哪天做', () => {
-  test('CSV 仅尾部追加两列；旧列的顺序和内容保留', () => {
+  test('CSV 保留归属和哪天做位置，尾部增加时间原值列', () => {
     const lines = toCsv([anItem({ domain: 'daily', myDayDate: '2026-10-03', note: '原备注' })]).slice(1).split('\r\n')
-    assert.deepEqual(lines[0]!.split(','), ['编号','类型','状态','内容','业务日','截止','提醒','分类','严重度','优先级','标签','照片数','闭环结果','闭环时间','备注','归属','哪天做'])
-    assert.deepEqual(lines[1]!.split(',').slice(-3), ['原备注', '日常', '2026-10-03'])
+    assert.deepEqual(lines[0]!.split(','), ['编号','类型','状态','内容','业务日','截止','提醒（北京时间）','分类','严重度','优先级','标签','照片数','闭环结果','闭环时间（北京时间）','备注','归属','哪天做','闭环时间原始毫秒','提醒原始值'])
+    assert.deepEqual(lines[1]!.split(',').slice(14, 17), ['原备注', '日常', '2026-10-03'])
     assert.equal(lines[1]!.split(',')[4], '2026-08-23')
   })
   test('无归属按工程、未安排为空；不把业务日当哪天做', () => {
-    assert.deepEqual(toCsv([anItem()]).split('\r\n')[1]!.split(',').slice(-2), ['工程', ''])
+    assert.deepEqual(toCsv([anItem()]).split('\r\n')[1]!.split(',').slice(15, 17), ['工程', ''])
     const md = toMarkdown([anItem()], '2026-10-02')
     assert.ok(md.includes('归属 工程'))
     assert.ok(md.includes('哪天做 未安排'))

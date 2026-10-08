@@ -15,6 +15,7 @@
 
 import type { Item } from '../types.ts'
 import { TYPE_LABEL, STATUS_LABEL, SEVERITY_LABEL } from '../types.ts'
+import { BUSINESS_TZ_OFFSET_MIN, parseReminderInstant } from '../domain/date.ts'
 
 export type ExportFormat = 'csv' | 'markdown' | 'json'
 
@@ -24,11 +25,18 @@ export interface ExportResult {
   content: string
   /** 存盘时用它做扩展名过滤 */
   ext: string
+  /** CSV 单元格超过 Excel 上限；内容照常完整导出。列序号从 1 开始。 */
+  csvWarnings?: CsvWarning[]
 }
+export interface CsvWarning { itemId: string; title: string; column: string; columnIndex: number; length: number }
 
 export function buildExport(items: readonly Item[], format: ExportFormat, today: string): ExportResult {
   switch (format) {
-    case 'csv': return { filename: `闪记-${today}.csv`, ext: 'csv', content: toCsv(items) }
+    case 'csv': {
+      const csvWarnings: CsvWarning[] = []
+      const content = csvContent(items, csvWarnings)
+      return { filename: `闪记-${today}.csv`, ext: 'csv', content, csvWarnings }
+    }
     case 'markdown': return { filename: `闪记-${today}.md`, ext: 'md', content: toMarkdown(items, today) }
     case 'json': return { filename: `闪记-${today}.json`, ext: 'json', content: toJson(items) }
   }
@@ -37,19 +45,24 @@ export function buildExport(items: readonly Item[], format: ExportFormat, today:
 /* ── CSV ──────────────────────────────────────────────────────── */
 
 const COLUMNS = [
-  '编号', '类型', '状态', '内容', '业务日', '截止', '提醒',
-  '分类', '严重度', '优先级', '标签', '照片数', '闭环结果', '闭环时间', '备注', '归属', '哪天做',
+  '编号', '类型', '状态', '内容', '业务日', '截止', '提醒（北京时间）',
+  '分类', '严重度', '优先级', '标签', '照片数', '闭环结果', '闭环时间（北京时间）', '备注', '归属', '哪天做',
+  '闭环时间原始毫秒', '提醒原始值',
 ] as const
 
 /** UTF-8 BOM。**没它 Excel 就把中文解成乱码**——这是这个功能唯一的硬要求。 */
 const BOM = '\uFEFF'
 
 export function toCsv(items: readonly Item[]): string {
+  return csvContent(items)
+}
+function csvContent(items: readonly Item[], warnings?: CsvWarning[]): string {
   const rows = [COLUMNS.join(',')]
   for (const it of items) {
-    rows.push([
+    const reminderMs = it.remindAt ? parseReminderInstant(it.remindAt) : null
+    const values = [
       it.id, TYPE_LABEL[it.type], STATUS_LABEL[it.status], it.text,
-      it.businessDate, it.dueAt ?? '', it.remindAt ?? '',
+      it.businessDate, it.dueAt ?? '', reminderMs === null ? (it.remindAt ?? '') : businessTime(reminderMs),
       it.category ?? '',
       /* **严重度与优先级导中文。** 这是给人在 Excel 里看的台账，
        * 一列 `mid` / `normal` 等于让他每次自己翻译一遍。
@@ -57,9 +70,15 @@ export function toCsv(items: readonly Item[]): string {
       it.severity ? SEVERITY_LABEL[it.severity] : '',
       it.priority === 'high' ? '高' : it.priority === 'normal' ? '普通' : '',
       it.tags.join(' '), String(it.photos.length),
-      it.result ?? '', it.closedAtMs ? isoLocal(it.closedAtMs) : '',
+      it.result ?? '', it.closedAtMs == null ? '' : businessTime(it.closedAtMs),
       it.note ?? '', it.domain === 'daily' ? '日常' : '工程', it.myDayDate ?? '',
-    ].map(cell).join(','))
+      it.closedAtMs == null ? '' : String(it.closedAtMs), it.remindAt ?? '',
+    ]
+    values.forEach((value, index) => {
+      const length = value.length + (/^[=+\-@\t\r]/.test(value) ? 1 : 0)
+      if (length > 32_767) warnings?.push({ itemId: it.id, title: it.text, column: COLUMNS[index]!, columnIndex: index + 1, length })
+    })
+    rows.push(values.map(cell).join(','))
   }
   /* **CRLF**：Excel 与记事本都认，纯 LF 在老记事本里会连成一行。 */
   return BOM + rows.join('\r\n') + '\r\n'
@@ -119,9 +138,8 @@ export function toJson(items: readonly Item[]): string {
   return JSON.stringify(items.map(item => ({ ...item, domain: item.domain ?? 'work', myDayDate: item.myDayDate ?? null })), null, 2)
 }
 
-/** 毫秒 → 本地 `YYYY-MM-DD HH:MM`。Excel 认这个格式，ISO 的 `T` 它不认。 */
-function isoLocal(ms: number): string {
-  const d = new Date(ms)
-  const p = (n: number): string => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+/** 可读时间固定使用业务时区，并保留秒和毫秒。 */
+function businessTime(ms: number): string {
+  const d = new Date(ms + BUSINESS_TZ_OFFSET_MIN * 60_000)
+  return d.toISOString().slice(0, -1).replace('T', ' ') + '+08:00'
 }

@@ -6,6 +6,7 @@
  */
 
 import { lstatSync, realpathSync, statSync } from 'node:fs'
+import type { Stats } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { mkdir, open, rename, unlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -125,14 +126,7 @@ export class PhotoCacheService {
    * 越界、断链、目录/管道等一律当作不可读（返回 null），不抛异常。
    * Windows 文件名不区分大小写，比较前统一转小写。 */
   #realFileInside(abs: string): string | null {
-    try {
-      const root = realpathSync.native(this.#root)
-      const real = realpathSync.native(abs)
-      if (!inside(root, real)) return null
-      return statSync(real).isFile() ? abs : null
-    } catch {
-      return null
-    }
+    return realPhotoPathInside(this.#root, abs) === null ? null : abs
   }
 
   /* 缺失可以下载，归属失败则必须结束。lstat 能区分断链和真正缺失；
@@ -278,6 +272,22 @@ export class PhotoCacheService {
   #unsupported(ref: string, code: PhotoErrorCode, message: string): PhotoCacheResult {
     return { ref, status: 'unsupported', code, message }
   }
+}
+
+/** 照片导出与缓存共用真实路径归属判定；目录只供受控遍历，不能直接读取。 */
+export function realPhotoPathInside(rootPath: string, target: string, directory = false): string | null {
+  return realPhotoIdentityInside(rootPath, target, directory)?.path ?? null
+}
+
+/** 将真实路径归属判定与当次 stat 身份一起返回，供打开句柄后复核。 */
+export function realPhotoIdentityInside(rootPath: string, target: string, directory = false): { path: string; stat: Stats } | null {
+  try {
+    const root = realpathSync.native(rootPath)
+    const real = realpathSync.native(target)
+    if (!inside(root, real)) return null
+    const stat = statSync(real)
+    return (directory ? stat.isDirectory() : stat.isFile()) ? { path: real, stat } : null
+  } catch { return null }
 }
 
 function inside(root: string, target: string, allowRoot = false): boolean {
