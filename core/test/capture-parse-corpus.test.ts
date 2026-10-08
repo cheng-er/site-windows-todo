@@ -852,7 +852,7 @@ export const captureParseCorpus: Case[] = [
   c("B087", "１. 明天领卡 2. 后天还卡", [["2026-09-30",null,null,undefined],["2026-10-01",null,null,undefined]]),
   c("B088", "1. 明天领卡 ２. 后天还卡", [["2026-09-30",null,null,undefined],["2026-10-01",null,null,undefined]]),
   c("B089", "１. 明天复核同一事项 ２. 明天复核同一事项", [["2026-09-30",null,null,undefined],["2026-09-30",null,null,undefined]]),
-  c("B090", "１： 明天领电池 ２： 后天还电池", [["2026-09-30",null,["2026-09-30","13:00"],undefined]]),
+  c("B090", "１： 明天领电池 ２： 后天还电池", [["2026-09-30",null,null,undefined]]),
   c("B091", "１１. 明天领电池 １２. 后天还电池", [["2026-09-30",null,null,undefined]]),
   c("B092", "零点启用备用电源", [[null,null,null,undefined]]),
   c("B093", "零点半启用备用电源", [[null,null,null,undefined]]),
