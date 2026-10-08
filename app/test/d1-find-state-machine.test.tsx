@@ -1,5 +1,5 @@
 // r3：迁入复验顺序、故障 F1–F7、同版本 H1/H2 和遗留显示 G1/G2 探针。
-import { act, render, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { AppClient } from '@core/client.ts'
@@ -16,13 +16,13 @@ const out = (v: number, q: string): SearchResult => ({ hits: [{ item: item(v, q)
 const shown = () => document.querySelector('.hit')?.textContent ?? ''
 const settle = () => act(async () => { await new Promise(r => setTimeout(r, 50)) })
 function setup() {
-  const state = { version: 1, held: false, fail: false, calls: [] as { q: string; v: number }[], releases: [] as (() => void)[] }
+  const state = { version: 1, held: false, fail: false, empty: false, calls: [] as { q: string; v: number }[], releases: [] as (() => void)[] }
   const request = vi.fn(async (_method: string, p: { q: string }) => {
     const v = state.version; const fail = state.fail
     state.calls.push({ q: p.q, v })
     if (state.held) await new Promise<void>(r => state.releases.push(r))
     if (fail) throw new Error('一次性搜索故障')
-    return out(v, p.q)
+    return state.empty ? { hits: [], otherCount: 0 } : out(v, p.q)
   })
   const client = { request } as unknown as AppClient
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }); clients.push(qc)
@@ -122,7 +122,7 @@ test('F1 初次失败且无缓存：同版本不重试；连续版本1、2、3�
   await waitFor(()=>expect(entries(qc)[0]!.state.status).toBe('error'))
   for(let i=0;i<4;i++){view.rerender(ui(1));await settle()}
   expect(state.calls).toEqual([{q:'回弹',v:1}]);expect(shown()).toBe('')
-  expect(document.body.textContent).toContain('没有找到');record('初次失败',state,qc)
+  expect(document.body.textContent).toContain('搜索没有完成');expect(document.body.textContent).not.toContain('没有找到');record('初次失败',state,qc)
   for(const v of [2,3]){
     state.version=v;view.rerender(ui(v))
     await waitFor(()=>expect(entries(qc)[0]!.state.errorUpdateCount).toBe(v))
@@ -161,7 +161,7 @@ test('F4 占位后失败且同版本不再变：旧占位消失，显示没有�
   await waitFor(()=>expect(state.calls).toHaveLength(2));expect(shown()).toContain('回弹 版本1')
   state.held=false;await act(async()=>{state.releases.shift()!()})
   await waitFor(()=>expect(entries(qc).find(e=>e.queryKey[1]==='钢筋')!.state.status).toBe('error'));await settle()
-  expect(shown()).toBe('');expect(document.body.textContent).toContain('没有找到');record('换词占位失败',state,qc)
+  expect(shown()).toBe('');expect(document.body.textContent).toContain('搜索没有完成');expect(document.body.textContent).not.toContain('没有找到');record('换词占位失败',state,qc)
   expect(state.calls).toHaveLength(2)
   state.version=3;state.fail=false;view.rerender(ui(3,'钢筋'));await waitFor(()=>expect(shown()).toContain('钢筋 版本3'))
 })
@@ -215,23 +215,57 @@ test('H2 远程成功同版本：重复渲染、卸载重开、切词后切回�
   expect(request).not.toHaveBeenCalled()
 })
 
-test('G1 初次查询失败：无命中行，显示没有命中，没有失败提示',async()=>{
+test('G1 初次查询失败：无命中行，显示「搜索没有完成」和重试，不显示没有找到，不露出故障原文',async()=>{
   const {state,ui,qc}=setup();state.fail=true;render(ui(1))
   await waitFor(()=>expect(qc.getQueryCache().findAll({queryKey:['items.search']}).at(-1)!.state.status).toBe('error'));await settle()
-  expect(shown()).toBe('');expect(document.body.textContent).toContain('没有找到')
-  expect(document.body.textContent).not.toMatch(/故障|失败|重试|一次性搜索/)
+  expect(shown()).toBe('');expect(document.body.textContent).toContain('搜索没有完成');expect(document.body.textContent).not.toContain('没有找到')
+  expect(screen.getByRole('button',{name:'重试'})).toBeTruthy()
+  expect(document.body.textContent).not.toContain('一次性搜索故障')
   console.log('[G1]',JSON.stringify({calls:state.calls,body:document.body.textContent}))
 })
-test('G2 换词请求失败：旧占位消失，显示没有命中，没有失败提示',async()=>{
+test('G2 换词请求失败：旧占位消失，显示「搜索没有完成」和重试，不显示没有找到，不露出故障原文',async()=>{
   const {state,ui,qc}=setup();const view=render(ui(1));await waitFor(()=>expect(shown()).toContain('回弹 版本1'))
   state.fail=true;state.held=true;view.rerender(ui(1,'钢筋'));await waitFor(()=>expect(state.calls).toHaveLength(2))
   expect(shown()).toContain('回弹 版本1');state.held=false;await act(async()=>{state.releases.shift()!()})
   await waitFor(()=>expect(qc.getQueryCache().findAll({queryKey:['items.search','钢筋']}).at(-1)!.state.status).toBe('error'));await settle()
-  expect(shown()).toBe('');expect(document.body.textContent).toContain('没有找到')
-  expect(document.body.textContent).not.toMatch(/故障|失败|重试|一次性搜索/)
+  expect(shown()).toBe('');expect(document.body.textContent).toContain('搜索没有完成');expect(document.body.textContent).not.toContain('没有找到')
+  expect(screen.getByRole('button',{name:'重试'})).toBeTruthy()
+  expect(document.body.textContent).not.toContain('一次性搜索故障')
   console.log('[G2]',JSON.stringify({calls:state.calls,body:document.body.textContent}))
 })
 
+test('G3 正常无结果：仍是「没有找到」和完整提示，不出现出错文案和重试',async()=>{
+  const {state,ui,qc}=setup();state.empty=true;render(ui(1))
+  await waitFor(()=>expect(entries(qc)[0]!.state.status).toBe('success'));await settle()
+  expect(document.body.textContent).toContain('没有找到「回弹」')
+  expect(document.body.textContent).toContain('试试其他关键字，或打开「包括已完成」。')
+  expect(document.body.textContent).not.toContain('搜索没有完成')
+  expect(screen.queryByRole('button',{name:'重试'})).toBeNull()
+})
+test('G4 出错后点「重试」：只发 1 次请求，成功后显示命中，出错空态消失',async()=>{
+  const {state,ui,qc}=setup();state.fail=true;render(ui(1))
+  await waitFor(()=>expect(entries(qc)[0]!.state.status).toBe('error'));await settle()
+  expect(state.calls).toHaveLength(1)
+  state.fail=false;fireEvent.click(screen.getByRole('button',{name:'重试'}))
+  await waitFor(()=>expect(shown()).toContain('回弹 版本1'));await settle()
+  expect(state.calls).toEqual([{q:'回弹',v:1},{q:'回弹',v:1}])
+  expect(document.body.textContent).not.toContain('搜索没有完成')
+  expect(screen.queryByRole('button',{name:'重试'})).toBeNull()
+})
+test('G5 「重试」在途时禁用、不重复发请求；重试再失败仍是「搜索没有完成」',async()=>{
+  const {state,ui,qc}=setup();state.fail=true;render(ui(1))
+  await waitFor(()=>expect(entries(qc)[0]!.state.status).toBe('error'));await settle()
+  state.held=true;fireEvent.click(screen.getByRole('button',{name:'重试'}))
+  await waitFor(()=>expect(state.calls).toHaveLength(2))
+  expect((screen.getByRole('button',{name:'重试'}) as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button',{name:'重试'}));await settle()
+  expect(state.calls).toHaveLength(2)
+  state.held=false;await act(async()=>{state.releases.shift()!()})
+  await waitFor(()=>expect(entries(qc)[0]!.state.fetchStatus).toBe('idle'));await settle()
+  expect(state.calls).toHaveLength(2)
+  expect(document.body.textContent).toContain('搜索没有完成');expect(document.body.textContent).not.toContain('没有找到')
+  expect((screen.getByRole('button',{name:'重试'}) as HTMLButtonElement).disabled).toBe(false)
+})
 test.each([false, true])('卸载并重开同版本在途词，旧请求失败=%s：不重复查询失败版本，下一版本仍可恢复', async fail => {
   const { state, ui, qc } = setup()
   state.held = true

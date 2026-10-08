@@ -146,6 +146,9 @@ export function FindView({
     if (current.state.data?.stamp === stamp || attemptedStamps.get(current.queryKey) === stamp) return
     void refetch({ cancelRefetch: false })
   }, [queryCache, keyHash, stamp, data, isFetching, isError, refetch, q])
+  /* 出错判定：本词查询最近一次失败。重试在途时 TanStack 会把无成功数据的查询置回 pending，
+     所以「曾失败过且仍在重查」也算出错，免得重试按钮在在途期间消失。 */
+  const failed = isError || (r.isPending && r.errorUpdateCount > 0)
   const result: SearchResult = data?.result ?? { hits: [], otherCount: 0 }
   const groups = FIELD_GROUP
     .map(g => ({ ...g, hits: result.hits.filter(h => h.field === g.f) }))
@@ -264,7 +267,12 @@ export function FindView({
               <span>这是远程页，时间线在主机上，这里只能搜标题、备注、步骤和标签。</span>
             </div>
           )}
-          {groups.length === 0 && !r.isPending && (
+          {groups.length === 0 && failed && (
+            <div className="empty-state find-empty"><strong>搜索没有完成</strong>
+              <button type="button" className="btn" disabled={isFetching} onClick={() => void refetch()}>重试</button>
+            </div>
+          )}
+          {groups.length === 0 && !r.isPending && !failed && (
             <div className="empty-state find-empty"><strong>没有找到「{q}」</strong>试试其他关键字，或打开「包括已完成」。</div>
           )}
           {groups.map(g => (
