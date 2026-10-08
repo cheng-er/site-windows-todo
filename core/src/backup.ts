@@ -1,8 +1,12 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync } from 'node:fs'
-import { join, relative, sep } from 'node:path'
+import { constants, existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, unlinkSync, openSync, readSync, closeSync, rmSync } from 'node:fs'
+import { link, copyFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { join, relative, resolve, isAbsolute, sep, basename } from 'node:path'
 import type { Db } from './db.ts'
 import { openDb } from './db.ts'
 import { EXPECTED_SCHEMA_VERSION } from './open-app-db.ts'
+import { checkDataFile } from './service/check-data.ts'
+import type { DataCheckResult } from './service/check-data.ts'
 
 const META_KEY = 'backup_status_v1'
 /** 备份校验认的版本。**引用同一个常量，不写死**——写死的话升版本后每次备份都校验失败。 */
@@ -25,7 +29,10 @@ export interface BackupRecord {
   lastSuccessAtMs: number | null
   relativePath: string | null
   exists: boolean
+  check?: BackupCheck
 }
+export interface BackupCheck extends DataCheckResult { checkedAtMs: number }
+export interface CheckedBackup { lastSuccessAtMs: number; relativePath: string; check: BackupCheck; generationSequence?: number; fileName?: string; sha256?: string }
 
 export interface BackupResult {
   ok: boolean
@@ -33,13 +40,23 @@ export interface BackupResult {
   skipped?: boolean
   relativePath?: string
   error?: string
+  check?: BackupCheck
+  warnings?: string[]
 }
 
 interface StoredBackupStatus {
-  automatic: { businessDate: string; lastSuccessAtMs: number; relativePath: string } | null
+  automatic: { businessDate: string; lastSuccessAtMs: number; relativePath: string; check?: BackupCheck } | null
   manual: { lastSuccessAtMs: number; relativePath: string } | null
   lastError: string | null
+  automaticChecks: CheckedBackup[]
+  checksTrusted: boolean
+  historyWarning: string | null
+  lastGenerationSequence: number
 }
+
+const emptyStored = (): StoredBackupStatus => ({ automatic: null, manual: null, lastError: null, automaticChecks: [], checksTrusted: true, historyWarning: null, lastGenerationSequence: 0 })
+const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const integer = (v: unknown): v is number => Number.isSafeInteger(v) && Number(v) >= 0
 
 export class BackupService {
   readonly #db: Db
@@ -76,7 +93,52 @@ export class BackupService {
       running: this.#running !== null,
       automatic: this.#record(stored.automatic),
       manual: this.#record(stored.manual),
-      lastError: stored.lastError,
+      lastError: [stored.lastError, stored.historyWarning].filter(Boolean).join('；') || null,
+    }
+  }
+
+  /** 按生成顺序找仍与检查记录字节一致的好备份；旧记录无摘要时不追认。 */
+  latestCheckedBackup(): CheckedBackup | null {
+    return this.#readStored().automaticChecks
+      .filter(record => record.check.ok && this.#matchesCheckedFile(record))
+      .sort((a, b) => b.generationSequence! - a.generationSequence!)[0] ?? null
+  }
+
+  #matchesCheckedFile(record: CheckedBackup): boolean {
+    if (!this.#safeRelative(record.relativePath) || record.fileName !== basename(record.relativePath) || !record.sha256) return false
+    try { return this.#sha256(join(this.#userDataDir, record.relativePath)) === record.sha256 }
+    catch { return false } // 文件缺失、不可读或变成目录时，该记录不能证明检查通过。
+  }
+
+  #sha256(path: string): string {
+    const fd = openSync(path, 'r')
+    try {
+      const hash = createHash('sha256'), buffer = Buffer.allocUnsafe(64 * 1024)
+      let size: number
+      while ((size = readSync(fd, buffer, 0, buffer.length, null)) > 0) hash.update(buffer.subarray(0, size))
+      return hash.digest('hex')
+    } finally { closeSync(fd) }
+  }
+
+  async #publish(partial: string, dir: string, stem: string): Promise<string> {
+    for (let sequence = 1; ; sequence++) {
+      const target = join(dir, `${stem}${sequence === 1 ? '' : `-${sequence}`}.db`)
+      try {
+        try { await link(partial, target) }
+        catch (error) {
+          if (!['EXDEV', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+          await copyFile(partial, target, constants.COPYFILE_EXCL)
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+          // 目录占用属于路径错误，保持既有失败契约；已有文件则换序号重试。
+          if (statSync(target).isDirectory()) throw new Error('备份目标被目录占用', { cause: error })
+          continue
+        }
+        throw error
+      }
+      this.#unlinkIfExists(partial)
+      return target
     }
   }
 
@@ -104,7 +166,7 @@ export class BackupService {
          * 任一不过都当缺失处理：重备，并把原因留在 lastError 给设置页看。 */
         const check = this.#checkReusable(abs)
         if (check.ok) {
-          return { ok: true, kind: 'automatic', skipped: true, relativePath: rel }
+          return { ok: true, kind: 'automatic', skipped: true, relativePath: rel, ...(current.historyWarning ? { warnings: [current.historyWarning] } : {}) }
         }
         const result = await this.run('automatic')
         /* 重备成功会把 lastError 清成 null——校验失败的原因补写回去，
@@ -121,33 +183,62 @@ export class BackupService {
     const businessDate = this.#today()
     const dir = kind === 'automatic' ? this.#autoDir : this.#manualDir
     const prefix = kind === 'automatic' ? 'auto' : 'manual'
-    const filename = `${prefix}-${businessDate}-${now}.db`
-    const finalPath = join(dir, filename)
-    const partialPath = `${finalPath}.partial`
+    const stem = `${prefix}-${businessDate}-${now}`
+    let temporary: string | undefined
+    let partialPath: string | undefined
     try {
+      const stored = this.#readStored()
       mkdirSync(dir, { recursive: true })
-      this.#unlinkIfExists(partialPath)
+      temporary = mkdtempSync(join(dir, '.backup-'))
+      partialPath = join(temporary, 'snapshot.db.partial')
       await this.#db.backupTo(partialPath)
       this.#verify(partialPath)
-      renameSync(partialPath, finalPath)
-      if (kind === 'automatic') this.#pruneAutomatic()
+      const check = kind === 'automatic'
+        ? { ...checkDataFile(partialPath, { immutable: true }), checkedAtMs: this.#nowMs() }
+        : undefined
+      const finalPath = await this.#publish(partialPath, dir, stem)
 
-      const stored = this.#readStored()
-      const next: StoredBackupStatus = {
-        automatic: kind === 'automatic'
-          ? { businessDate, lastSuccessAtMs: now, relativePath: this.#relative(finalPath) }
-          : stored.automatic,
-        manual: kind === 'manual'
-          ? { lastSuccessAtMs: now, relativePath: this.#relative(finalPath) }
-          : stored.manual,
-        lastError: null,
+      const warnings: string[] = []
+      try {
+        if (stored.historyWarning) warnings.push(stored.historyWarning)
+        const identity = kind === 'automatic' ? { fileName: basename(finalPath), sha256: this.#sha256(finalPath) } : undefined
+        const generationSequence = stored.lastGenerationSequence + 1
+        const next: StoredBackupStatus = {
+          automatic: kind === 'automatic'
+            ? { businessDate, lastSuccessAtMs: now, relativePath: this.#relative(finalPath), check }
+            : stored.automatic,
+          manual: kind === 'manual'
+            ? { lastSuccessAtMs: now, relativePath: this.#relative(finalPath) }
+            : stored.manual,
+          lastError: null,
+          automaticChecks: kind === 'automatic' && check
+            ? [...stored.automaticChecks, { lastSuccessAtMs: now, relativePath: this.#relative(finalPath), check, generationSequence, ...identity }]
+            : stored.automaticChecks,
+          checksTrusted: stored.checksTrusted,
+          historyWarning: stored.historyWarning,
+          lastGenerationSequence: kind === 'automatic' ? generationSequence : stored.lastGenerationSequence,
+        }
+        this.#writeStored(next)
+        if (kind === 'automatic') {
+          if (next.checksTrusted) this.#pruneAutomatic()
+          this.#writeStored({ ...next, automaticChecks: next.automaticChecks.filter(r => this.#safeRelative(r.relativePath) && existsSync(join(this.#userDataDir, r.relativePath))) })
+        }
+      } catch (error) {
+        // 正式快照已经落地，历史记录/轮换失败只能返回警告。
+        const message = `备份已生成，但记录或轮换处理失败：${error instanceof Error ? error.message : String(error)}`
+        warnings.push(message); this.#noteLastError(message)
       }
-      this.#writeStored(next)
-      return { ok: true, kind, relativePath: this.#relative(finalPath) }
+      try { rmSync(temporary, { recursive: true, force: true }) }
+      catch (error) {
+        const message = `备份已生成，但临时目录清理失败：${error instanceof Error ? error.message : String(error)}`
+        warnings.push(message); this.#noteLastError(message)
+      }
+      return { ok: true, kind, relativePath: this.#relative(finalPath), ...(check ? { check } : {}), ...(warnings.length ? { warnings } : {}) }
     } catch (error) {
-      this.#unlinkIfExists(partialPath)
-      this.#removeSidecars(partialPath)
-      const message = error instanceof Error ? error.message : String(error)
+      if (partialPath) { this.#unlinkIfExists(partialPath); this.#removeSidecars(partialPath) }
+      let message = error instanceof Error ? error.message : String(error)
+      try { if (temporary) rmSync(temporary, { recursive: true, force: true }) }
+      catch (cleanupError) { message += `；临时目录清理失败：${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}` }
       try {
         const stored = this.#readStored()
         this.#writeStored({ ...stored, lastError: message })
@@ -199,7 +290,7 @@ export class BackupService {
   }
 
   #verify(path: string): void {
-    const backup = openDb(path, { readonly: true })
+    const backup = openDb(path, { immutable: true })
     try {
       const integrity = backup.get<{ integrity_check: string }>('PRAGMA integrity_check')?.integrity_check
       if (integrity !== 'ok') throw new Error(`备份 integrity_check=${integrity ?? 'unknown'}`)
@@ -212,28 +303,56 @@ export class BackupService {
   }
 
   #pruneAutomatic(): void {
+    const protectedPath = this.latestCheckedBackup()?.relativePath
     const files = readdirSync(this.#autoDir, { withFileTypes: true })
-      .filter(entry => entry.isFile() && /^auto-\d{4}-\d{2}-\d{2}-\d+\.db$/.test(entry.name))
+      .filter(entry => entry.isFile() && /^auto-\d{4}-\d{2}-\d{2}-\d+(?:-\d+)?\.db$/.test(entry.name))
       .map(entry => {
         const path = join(this.#autoDir, entry.name)
         return { path, mtime: statSync(path).mtimeMs }
       })
       .sort((a, b) => b.mtime - a.mtime)
-    for (const entry of files.slice(AUTO_RETENTION)) this.#unlinkIfExists(entry.path)
+    for (const entry of files.slice(AUTO_RETENTION)) {
+      if (this.#relative(entry.path) !== protectedPath) this.#unlinkIfExists(entry.path)
+    }
   }
 
   #readStored(): StoredBackupStatus {
-    const raw = this.#db.get<{ v: string }>('SELECT v FROM meta WHERE k = ?', META_KEY)?.v
-    if (!raw) return { automatic: null, manual: null, lastError: null }
+    const broken = (message: string): StoredBackupStatus => ({ ...emptyStored(), checksTrusted: false, historyWarning: `${message}；检查记录不可信，跳过自动备份轮换删除` })
+    const hasAutomaticFiles = () => existsSync(this.#autoDir) && readdirSync(this.#autoDir).some(n => n.endsWith('.db'))
     try {
-      const value = JSON.parse(raw) as Partial<StoredBackupStatus>
-      return {
-        automatic: value.automatic ?? null,
-        manual: value.manual ?? null,
-        lastError: typeof value.lastError === 'string' ? value.lastError : null,
+      const raw = this.#db.get<{ v: string }>('SELECT v FROM meta WHERE k = ?', META_KEY)?.v
+      if (raw === undefined) {
+        if (hasAutomaticFiles()) return broken('备份检查记录缺失')
+        return emptyStored()
       }
-    } catch {
-      return { automatic: null, manual: null, lastError: 'backup_status_v1 不是合法 JSON' }
+      const value: unknown = JSON.parse(raw)
+      const issue = (v: unknown): boolean => object(v) && ['table', 'field', 'value', 'reason'].every(k => typeof v[k] === 'string') && ['rowId', 'itemId'].every(k => v[k] === null || typeof v[k] === 'string')
+      const check = (v: unknown): v is BackupCheck => object(v) && typeof v.ok === 'boolean' && integer(v.checkedAtMs) && integer(v.totalIssues) && Array.isArray(v.issues) && v.issues.every(issue) && v.issues.length <= v.totalIssues && v.ok === (v.totalIssues === 0)
+      const record = (v: unknown): boolean => object(v) && integer(v.lastSuccessAtMs) && typeof v.relativePath === 'string' && this.#safeRelative(v.relativePath) && (v.check === undefined || check(v.check))
+      if (!object(value)) return broken('备份记录不是对象')
+      let invalid = false
+      const automaticChecks: CheckedBackup[] = []
+      if (value.automaticChecks === undefined ? hasAutomaticFiles() : !Array.isArray(value.automaticChecks)) invalid = true
+      if (Array.isArray(value.automaticChecks)) value.automaticChecks.forEach((v: unknown, index) => {
+        if (!record(v) || !object(v) || !check(v.check) || (v.generationSequence !== undefined && !integer(v.generationSequence))) { invalid = true; return }
+        const identityValid = typeof v.fileName === 'string' && v.fileName === basename(v.relativePath as string) && typeof v.sha256 === 'string' && /^[a-f0-9]{64}$/.test(v.sha256)
+        if (!identityValid) invalid = true
+        automaticChecks.push({ lastSuccessAtMs: v.lastSuccessAtMs as number, relativePath: v.relativePath as string, check: v.check, generationSequence: (v.generationSequence as number | undefined) ?? index + 1, ...(identityValid ? { fileName: v.fileName as string, sha256: v.sha256 as string } : {}) })
+      })
+      const automatic = value.automatic == null ? null : record(value.automatic) && object(value.automatic) && typeof value.automatic.businessDate === 'string' ? value.automatic as unknown as StoredBackupStatus['automatic'] : null
+      const manual = value.manual == null ? null : record(value.manual) ? value.manual as StoredBackupStatus['manual'] : null
+      if ((value.automatic != null && !automatic) || (value.manual != null && !manual)) invalid = true
+      if ((value.checksTrusted !== undefined && typeof value.checksTrusted !== 'boolean') || (value.lastGenerationSequence !== undefined && !integer(value.lastGenerationSequence))) invalid = true
+      const checksTrusted = !invalid && value.checksTrusted !== false
+      const historyWarning = checksTrusted ? null : typeof value.historyWarning === 'string' && value.historyWarning ? value.historyWarning : '备份检查记录含不合法元素（已忽略）；检查记录不可信，跳过自动备份轮换删除'
+      return {
+        automatic, manual,
+        lastError: typeof value.lastError === 'string' ? value.lastError : null,
+        automaticChecks, checksTrusted, historyWarning,
+        lastGenerationSequence: automaticChecks.reduce((max, r) => Math.max(max, r.generationSequence!), integer(value.lastGenerationSequence) ? value.lastGenerationSequence : 0),
+      }
+    } catch (error) {
+      return broken(`backup_status_v1 记录无法读取或不是合法 JSON：${error instanceof Error ? error.message : String(error)}`)
     }
   }
 
@@ -253,6 +372,7 @@ export class BackupService {
       exists: relativePath !== null && this.#safeRelative(relativePath)
         ? existsSync(join(this.#userDataDir, relativePath))
         : false,
+      ...(value && 'check' in value && value.check ? { check: value.check } : {}),
     }
   }
 
@@ -261,7 +381,9 @@ export class BackupService {
   }
 
   #safeRelative(path: string): boolean {
-    return path !== '' && !path.startsWith('/') && !path.includes('..')
+    if (path === '' || isAbsolute(path) || path.includes('\0')) return false
+    const rel = relative(resolve(this.#userDataDir), resolve(this.#userDataDir, path))
+    return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
   }
 
   #fileSize(path: string): number {
