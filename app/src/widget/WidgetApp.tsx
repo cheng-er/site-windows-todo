@@ -26,6 +26,9 @@ import {
 /** 撤销窗口 ~5s；重复事项/状态冲突这类提示条 ~3s 自己消失。 */
 const UNDO_MS = 5000
 const INFO_MS = 3000
+/* 恢复事件与紧随的广播通常相邻到达；200ms 兼顾 IPC 调度抖动与可见刷新延迟。
+ * 从最后一条广播起算，窗口内只合并请求，不丢变化。 */
+const REFRESH_MERGE_MS = 200
 
 /* 令牌由 core 返回；渲染中的标记只控制留位和提示。 */
 interface DoneMark {
@@ -182,55 +185,112 @@ export default function WidgetApp() {
     if (list) setItems(list)
   }, [])
 
+  /* 隐藏时只记录变化；恢复与广播共用串行刷新队列（r2）。 */
+  const tRef = useRef(t)
+
+  /* 把「今天」推进到 next：跟着今天的选中日与月历游标一起挪；
+   * 手动挑过别的日子就停住（r2-N1）。 */
+  const applyBusinessDay = useCallback((next: string): void => {
+    tRef.current = next
+    if (followToday.current) { setSelDay(next); setCursor(monthOf(next)) }
+    setT(next)
+  }, [])
+
   useEffect(() => {
     const b = widgetBridge()
     let offChange: (() => void) | undefined
     let offTheme: (() => void) | undefined
-    if (b) {
-      void call<WidgetSettingsView>('widget.settings').then(v => {
-        if (v) {
-          setView(v)
-          setThemePref((v.theme as ThemePref) ?? 'system')
+    let active = true
+    let dirty = false
+    let refreshing = false
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null
+    const isHidden = (): boolean => document.visibilityState === 'hidden'
+    const cancelScheduled = (): void => {
+      if (refreshTimer !== null) clearTimeout(refreshTimer)
+      refreshTimer = null
+    }
+    const scheduleRefresh = (): void => {
+      if (!active || isHidden() || refreshing || !dirty) return
+      cancelScheduled()
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null
+        void refresh()
+      }, REFRESH_MERGE_MS)
+    }
+    /* 数据与偏好共用一个在途标记；两项都结束后才允许下一轮。
+     * 查询前清 dirty，查询中到达的任何广播会重新置真，完成后再补一次。 */
+    const refresh = async (initial = false): Promise<void> => {
+      if (!active || refreshing || (!initial && (isHidden() || !dirty))) return
+      dirty = false
+      refreshing = true
+      const [list, settings] = await Promise.allSettled([
+        call<Item[]>('items.list'), call<WidgetSettingsView>('widget.settings'),
+      ])
+      if (!active) return
+      if (list.status === 'fulfilled') {
+        if (list.value) setItems(list.value)
+      } else console.error('组件数据刷新失败', list.reason)
+      if (settings.status === 'fulfilled') {
+        if (settings.value) {
+          setView(settings.value)
+          setThemePref((settings.value.theme as ThemePref) ?? 'system')
         }
-      })
-      void call<Item[]>('items.list').then(list => { if (list) setItems(list) })
+      } else console.error('组件偏好刷新失败', settings.reason)
+      refreshing = false
+      scheduleRefresh()
+    }
+    const onRestored = (): void => {
+      /* 先按墙上时间校准业务日；不依赖午夜回调是否曾运行（I2-r1）。 */
+      const next = businessToday()
+      if (next !== tRef.current) applyBusinessDay(next)
+      scheduleRefresh()
+    }
+    if (b) {
+      // 首屏仍加载一次；广播若在首拉期间到达，同样记 dirty 并串行补拉。
+      void refresh(true)
       offChange = b.onChanged(() => {
-        void reload()
-        /* 设置页也可能改了组件偏好（置顶/视图）——顺带重读，两边不漂 */
-        void call<WidgetSettingsView>('widget.settings').then(v => {
-          if (v) { setView(v); setThemePref((v.theme as ThemePref) ?? 'system') }
+        dirty = true
+        if (isHidden() || refreshing) return
+        // 恢复补拉等待中继续合并；普通可见变化保持原有即时刷新。
+        if (refreshTimer !== null) scheduleRefresh()
+        else queueMicrotask(() => {
+          // 同一轮开合的文档事件可能后到；开始查询前再次核对可见性。
+          if (active && !isHidden() && !refreshing && dirty) void refresh()
         })
       })
       offTheme = b.onTheme(pref => setThemePref(pref as ThemePref))
     }
+    const onVis = (): void => {
+      if (isHidden()) cancelScheduled()
+      else onRestored()
+    }
+    document.addEventListener('visibilitychange', onVis)
     const pending = timers.current
     const info = infoTimer.current
     return () => {
+      active = false
+      cancelScheduled()
+      document.removeEventListener('visibilitychange', onVis)
       offChange?.()
       offTheme?.()
       for (const tm of pending.values()) clearTimeout(tm)
       if (info) clearTimeout(info)
     }
-  }, [reload])
+  }, [applyBusinessDay])
 
   /* 主题：偏好 + 系统深浅 → data-theme */
   useEffect(() => {
     applyTheme(resolveTheme(themePref, systemDark))
   }, [themePref, systemDark])
 
-  /* 跨日：到下一个 +08:00 子夜就换「今天」。还停在旧「今天」的选中日
-   * 与月份游标跟着前移；手动挑过别的日子就保持不动（r2-N1）。 */
+  /* 跨日：到下一个 +08:00 子夜就换「今天」。隐藏/休眠让这个回调迟到或
+   * 漏跑也不怕——恢复可见时 onRestored 会无查询校准一次（r1-I2）。 */
   useEffect(() => {
     const tm = setTimeout(() => {
-      const next = businessToday()
-      if (followToday.current) {
-        setSelDay(next)
-        setCursor(monthOf(next))
-      }
-      setT(next)
+      applyBusinessDay(businessToday())
     }, msToNextBusinessDay(Date.now()))
     return () => clearTimeout(tm)
-  }, [t])
+  }, [t, applyBusinessDay])
 
   /* 窄宽度：<360 → .narrow。jsdom 没有 ResizeObserver 时退回一次性量宽。 */
   useEffect(() => {
