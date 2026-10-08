@@ -4,16 +4,17 @@ import {readFileSync} from 'node:fs'
 import path from 'node:path'
 import {createHash} from 'node:crypto'
 import {runInNewContext} from 'node:vm'
+import {pathToFileURL} from 'node:url'
 import * as control from '../../build/capture-p2e-control.mjs'
 const c=control as any
-const template=path.resolve(import.meta.dirname,'../../../agent-tmp/p2e/recheck7/next-r7-template')
+const template=path.resolve(import.meta.dirname,'fixtures/p2e-r7')
 const sha=createHash('sha256').update('fixture').digest('hex')
 test('E-r11-R10RI3 两份模板共享模块导入在Windows Node中有效，仅导入纯控制模块',async()=>{
  for(const name of ['postcheck-r7.mjs','supervise-once-r7.mjs']){
   const source=readFileSync(path.join(template,name),'utf8')
   const specifier=source.match(/import \{[^}]*parsePowerShellRows[^}]*\} from '([^']+)'/)?.[1]
   assert.ok(specifier)
-  const module=await import(specifier)
+  const module=await import(new URL(specifier, pathToFileURL(path.join(template,name))).href)
   assert.deepEqual(module.parsePowerShellRows('{"ProcessId":1}'),[{ProcessId:1}])
  }
 })
