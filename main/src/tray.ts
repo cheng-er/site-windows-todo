@@ -19,7 +19,6 @@ import { join } from 'node:path'
 import { app, Menu, nativeImage, nativeTheme, Tray, type BrowserWindow, type NativeImage } from 'electron'
 import { TRAY_ICON_PNG_BASE64, type TrayIconState, type TrayTaskbar } from './tray-icons.ts'
 import type { Db } from '@core/db.ts'
-import { inDayTodo, type DayItem } from '@core/domain/day-pools.ts'
 import { todayKey } from '@core/domain/date.ts'
 import type { SyncStatus } from './sync-scheduler.ts'
 import type { RemoteStatus } from '@core/remote/server.ts'
@@ -298,14 +297,7 @@ export class AppTray {
 
   #counts(): { today: number; overdue: number } {
     try {
-      const t = todayKey(Date.now())
-      const rows = this.#deps.db.all<DayItem>(
-        `SELECT canonical_type AS type, canonical_status AS status,
-                my_day_date AS myDayDate, due_at AS dueAt FROM items`)
-      return {
-        today: rows.filter(item => inDayTodo(item, t, t)).length,
-        overdue: rows.filter(item => inDayTodo(item, t, t) && !!item.dueAt && item.dueAt < t).length,
-      }
+      return dayPoolCounts(this.#deps.db, todayKey(Date.now()))
     } catch {
       // 托盘读不到数不该让托盘消失
       return { today: 0, overdue: 0 }
@@ -314,6 +306,27 @@ export class AppTray {
 }
 
 const trim = (s: string): string => (s.length > 48 ? s.slice(0, 47) + '…' : s)
+
+/**
+ * 托盘状态行的两个数：「今天」与「已逾期」。
+ *
+ * 口径与 `inDayTodo(item, t, t)` 逐条一致（core/src/domain/day-pools.ts，我的一天 / 托盘 / 早上汇总共用）：
+ *   · 不是记录（WORK_NOTE），不是已完成（DONE）；
+ *   · 安排日是今天，或截止不晚于今天；
+ *   · 不按归属筛选；
+ *   · 逾期 = 上面的事项里截止早于今天的。
+ * 空串截止与 NULL 截止一样不算（JS 里 `!!''` 为假），所以写成 `due_at <> ''`。
+ * 整表不再读进 JS 对象，只回两个数。等价性由 main/test/tray-counts-sql.test.ts 钉住。
+ */
+export function dayPoolCounts(db: Db, t: string): { today: number; overdue: number } {
+  const row = db.get<{ today: number; overdue: number }>(
+    `SELECT COUNT(*) AS today,
+            COUNT(CASE WHEN due_at <> '' AND due_at < ?1 THEN 1 END) AS overdue
+       FROM items
+      WHERE canonical_type <> 'WORK_NOTE' AND canonical_status <> 'DONE'
+        AND (my_day_date = ?1 OR (due_at <> '' AND due_at <= ?1))`, t)
+  return { today: Number(row?.today ?? 0), overdue: Number(row?.overdue ?? 0) }
+}
 
 /* ── 任务栏深浅 ──────────────────────────────────────────────────
  *

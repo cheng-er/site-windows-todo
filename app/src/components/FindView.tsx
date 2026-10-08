@@ -9,10 +9,10 @@
  * 高亮用 React 文本节点拼 <mark>，不走 innerHTML，查询词直接渲也不
  * 存在注入面。 */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { effectiveTypesForSide, typesForSide } from '@core/domain/item-types.ts'
 import { TYPE_OPTION } from '../lib/type-options'
-import { useQuery } from '@tanstack/react-query'
+import { hashKey, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import type { AppClient } from '@core/client.ts'
 import type {
   CanonicalType, SearchField, SearchHit, SearchParams, SearchResult, SearchSince,
@@ -63,6 +63,13 @@ const SINCE_CHOICES: [SearchSince, string][] = [
   ['all', '全部时间'], ['7d', '近 7 天'], ['30d', '近 30 天'],
 ]
 
+/** 搜索缓存的值：结果，外加查这份结果时的数据版本（stamp）。缓存键只看查询条件，版本记在这里。 */
+type SearchCache = { result: SearchResult; stamp: number }
+
+/* 按缓存条目的固定 queryKey 对象记录尝试版本，成功、失败都算。
+   跨词、跨 QueryClient 互不干扰，卸载后仍保留；条目回收时随之释放。 */
+const attemptedStamps = new WeakMap<QueryKey, number>()
+
 export function FindView({
   client, items, stamp, query, domain, onDomain,
   selectedId, pendingIds, onSelect, onNavigate, onToggle, onMenu,
@@ -103,18 +110,41 @@ export function FindView({
     since, includeDone: incDone,
   }
 
+  /* 缓存键只由查询条件组成（审计 I5）：数据版本不进键，而是记在缓存的值里（stamp）。
+     staleTime 按版本判新旧：这份缓存查出来时的版本与现在一致才算新鲜，否则算过期。
+     于是挂载、换词、切回旧词时，由 React Query 自己发起一次查询，同一版本只查一次。
+     QueryClient 是模块级的，缓存跨找回页的开合一直在，离开期间的数据变化靠这一条兜住。 */
+  const queryKey = ['items.search', q, domain, effType, since, incDone]
+  const keyHash = hashKey(queryKey)
+  const queryCache = useQueryClient().getQueryCache()
   const r = useQuery({
-    queryKey: ['items.search', q, domain, effType, since, incDone, stamp],
-    queryFn: async (): Promise<SearchResult> => {
-      if (remote) return searchItemList(items, params, t)
-      return client.request<SearchResult>('items.search', params)
+    queryKey,
+    queryFn: async ({ queryKey: cacheKey }): Promise<SearchCache> => {
+      const at = stamp   // 发起查询时的数据版本
+      attemptedStamps.set(cacheKey, at)
+      if (remote) return { result: searchItemList(items, params, t), stamp: at }
+      return { result: await client.request<SearchResult>('items.search', params), stamp: at }
     },
     enabled: q.length > 0,
-    staleTime: Infinity,
+    retry: false,
+    staleTime: cached => (cached.state.data?.stamp === stamp ? Infinity : 0),
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     placeholderData: prev => prev,
   })
-  const result: SearchResult = r.data ?? { hits: [], otherCount: 0 }
+  /* 统一追赶条件：当前键空闲、真实缓存不是当前版本、当前键尚未尝试当前版本。
+     直接读 Query 状态，避免把上一词占位数据或 observer 的乐观在途状态当成当前缓存。
+     挂载/换词的自动查询已在 queryFn 记账，无需另设「换词跳过」分支。
+     在途结束（成功或失败）后重新判断，连续变化只补最新版本，同版失败不循环。
+     observer 不因单独的 staleTime 变化发请求，因此挂载中仍需要此 effect。 */
+  const { data, isFetching, isError, refetch } = r
+  useEffect(() => {
+    const current = queryCache.get<SearchCache>(keyHash)
+    if (!q || !current || current.state.fetchStatus !== 'idle') return
+    if (current.state.data?.stamp === stamp || attemptedStamps.get(current.queryKey) === stamp) return
+    void refetch({ cancelRefetch: false })
+  }, [queryCache, keyHash, stamp, data, isFetching, isError, refetch, q])
+  const result: SearchResult = data?.result ?? { hits: [], otherCount: 0 }
   const groups = FIELD_GROUP
     .map(g => ({ ...g, hits: result.hits.filter(h => h.field === g.f) }))
     .filter(g => g.hits.length > 0)
