@@ -67,7 +67,7 @@ describe('通知收掉组件内部弹层', () => {
     const note = screen.getByPlaceholderText('添加备注') as HTMLTextAreaElement
     act(() => note.focus())
     fireEvent.change(note, { target: { value: '还没保存的备注' } })
-    fireEvent.click(screen.getByRole('button', { name: /截止/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^截止日\d/ }))
     expect(screen.getByRole('dialog')).toBeTruthy()
     act(() => noticeCb!(id))
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -115,7 +115,7 @@ describe('通知收掉组件内部弹层', () => {
     const note = screen.getByPlaceholderText('添加备注') as HTMLTextAreaElement
     act(() => note.focus())
     fireEvent.change(note, { target: { value: '还没保存的备注' } })
-    fireEvent.click(screen.getByRole('button', { name: /截止/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^截止日\d/ }))
     expect(screen.getByRole('dialog')).toBeTruthy()
     act(() => noticeCb!('no-such-item'))
     await screen.findByText('这条事项已不在列表中（可能已删除）')

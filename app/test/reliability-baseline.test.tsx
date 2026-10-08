@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { Item } from '../src/types'
 import { ItemRow } from '../src/components/ItemRow'
@@ -85,7 +85,7 @@ describe('P0/P1 renderer 回归基线（任务 A）', () => {
         onOpenPhoto={vi.fn()}
       />,
     )
-    expect(screen.getByText('历史附件，仅有引用，未找到原文件')).toBeInTheDocument()
+    expect(screen.getByText('旧版照片，原文件不在这台电脑上')).toBeInTheDocument()
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
 
@@ -119,20 +119,20 @@ describe('P0/P1 renderer 回归基线（任务 A）', () => {
     test('同步未开启 → 离线，不给重试按钮', async () => {
       failWith(503, { status: 'offline', message: '同步未开启，未联网下载照片' })
       renderViewer()
-      expect(await screen.findByText('同步未开启，未联网下载照片')).toBeInTheDocument()
+      expect(await screen.findByText('同步未开启，无法下载照片')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: /重试/ })).not.toBeInTheDocument()
     })
 
     test('云盘没配好 → 未配置，与离线区分开（HTTP 码相同，靠 status 分）', async () => {
       failWith(503, { status: 'unconfigured', message: '同步配置不完整，未联网下载照片' })
       renderViewer()
-      expect(await screen.findByText('同步配置不完整，未联网下载照片')).toBeInTheDocument()
+      expect(await screen.findByText('云盘账号未填写完整，无法下载照片')).toBeInTheDocument()
     })
 
     test('格式不支持 → 不给重试（重试也不会变好）', async () => {
       failWith(415, { status: 'unsupported', message: '照片不是受支持的 JPEG、PNG 或 WebP' })
       renderViewer()
-      expect(await screen.findByText('照片不是受支持的 JPEG、PNG 或 WebP')).toBeInTheDocument()
+      expect(await screen.findByText('照片格式不受支持')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: /重试/ })).not.toBeInTheDocument()
     })
 
@@ -171,7 +171,7 @@ describe('P0/P1 renderer 回归基线（任务 A）', () => {
       render(<SettingsView {...settingsProps()} syncStatus={{
         running: false, lastSummary: '', lastOutcome: 'SUCCESS', lastAtMs: 0, stuck: null,
       }} />)
-      expect(screen.queryByRole('button', { name: '放弃并重发' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '重新发送' })).not.toBeInTheDocument()
       expect(screen.getByText('当前没有卡住的批次')).toBeInTheDocument()
     })
 
@@ -180,8 +180,8 @@ describe('P0/P1 renderer 回归基线（任务 A）', () => {
         running: false, lastSummary: '部分成功', lastOutcome: 'PARTIAL', lastAtMs: 0,
         stuck: { sinceMs: 73 * 3_600_000, puts: 41, backlog: 37 },
       }} />)
-      expect(screen.getByRole('button', { name: '放弃并重发' })).toBeEnabled()
-      expect(screen.getByText(/手机已经 73 小时没有确认收到，37 条改动堆着发不出去/))
+      expect(screen.getByRole('button', { name: '重新发送' })).toBeEnabled()
+      expect(screen.getByText(/手机端已 73 小时没有确认，已重发 41 次；后面还有 37 条改动等待发送/))
         .toBeInTheDocument()
     })
 
@@ -190,34 +190,39 @@ describe('P0/P1 renderer 回归基线（任务 A）', () => {
         running: false, lastSummary: '部分成功', lastOutcome: 'PARTIAL', lastAtMs: 0,
         stuck: { sinceMs: 73 * 3_600_000, puts: 41, backlog: 37, backlogTrusted: false },
       }} />)
-      expect(screen.getByText(/积压条数暂时算不准/)).toBeInTheDocument()
+      expect(screen.getByText(/暂时算不准/)).toBeInTheDocument()
       expect(screen.queryByText(/37 条/)).not.toBeInTheDocument()
     })
 
     test('二次确认取消则什么都不做', () => {
-      vi.stubGlobal('confirm', vi.fn().mockReturnValue(false))
       const props = settingsProps()
       render(<SettingsView {...props} syncStatus={{
         running: false, lastSummary: '', lastOutcome: 'PARTIAL', lastAtMs: 0,
         stuck: { sinceMs: 73 * 3_600_000, puts: 41, backlog: 37 },
       }} />)
-      fireEvent.click(screen.getByRole('button', { name: '放弃并重发' }))
+      fireEvent.click(screen.getByRole('button', { name: '重新发送' }))
+      const dialog = screen.getByRole('alertdialog', { name: '重新发送这批改动？' })
+      expect(props.onAbandonPendingDelivery).not.toHaveBeenCalled()
+      fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
       expect(props.onAbandonPendingDelivery).not.toHaveBeenCalled()
     })
 
     test('确认后才调用，且确认文案必须写明可能重复收到', () => {
-      const confirmMock = vi.fn().mockReturnValue(true)
-      vi.stubGlobal('confirm', confirmMock)
       const props = settingsProps()
       render(<SettingsView {...props} syncStatus={{
         running: false, lastSummary: '', lastOutcome: 'PARTIAL', lastAtMs: 0,
         stuck: { sinceMs: 73 * 3_600_000, puts: 41, backlog: 37 },
       }} />)
-      fireEvent.click(screen.getByRole('button', { name: '放弃并重发' }))
+      fireEvent.click(screen.getByRole('button', { name: '重新发送' }))
+      const dialog = screen.getByRole('alertdialog', { name: '重新发送这批改动？' })
+      expect(props.onAbandonPendingDelivery).not.toHaveBeenCalled()
+      const text = dialog.textContent ?? ''
+      fireEvent.click(within(dialog).getByRole('button', { name: '重新发送' }))
       expect(props.onAbandonPendingDelivery).toHaveBeenCalledTimes(1)
-      const text = String(confirmMock.mock.calls[0]![0])
-      expect(text).toContain('它会再收一次')
-      expect(text).toContain('事件不会丢失')
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      expect(text).toContain('会再收到一次')
+      expect(text).toContain('改动不会丢失')
       /* 不许出现「安全」「一键修复」这类抹平代价的措辞。 */
       expect(text).not.toMatch(/安全|一键修复|无副作用/)
     })

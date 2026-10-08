@@ -196,7 +196,7 @@ describe('录制', () => {
     r.svc.start()
     const res = r.svc.record({ accelerator: 'Ctrl+Alt+N' }) as { ok: boolean; message: string }
     expect(res.ok).toBe(false)
-    expect(res.message).toBe('Ctrl+Alt+N 已被本软件的“快速添加”占用，换一个')
+    expect(res.message).toBe('Ctrl+Alt+N 已被本软件的「快速添加」占用，换一个')
     expect([...r.keys.ours.keys()]).toEqual(['Ctrl+Alt+Space'])
   })
 

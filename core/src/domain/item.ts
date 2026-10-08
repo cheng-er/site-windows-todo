@@ -238,7 +238,7 @@ export function setPlanDate(item: Item, date: string | null, env: Env): ItemChan
   }
   return {
     patch,
-    timeline: { action: 'note', content: next === undefined ? '改为不安排' : `安排日改为 ${next}` },
+    timeline: { action: 'note', content: next === undefined ? '取消哪天做' : `哪天做改为 ${next}` },
     outbox,
   }
 }

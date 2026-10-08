@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import type { AppClient } from '@core/client.ts'
-import { ClientError } from '@core/client.ts'
+import { rpcErrorText } from './errors'
 
 export interface RemoteStatusView {
   running: boolean
@@ -67,7 +67,7 @@ export function useRemoteUi(client: AppClient, toast: (m: string) => void): Remo
           toast(s.lastError ? `远程没能启动：${s.lastError}` : '远程没能启动（是不是没设口令？）')
         }
       })
-      .catch((e: unknown) => toast(e instanceof ClientError ? e.message : '保存远程设置失败'))
+      .catch((e: unknown) => toast(rpcErrorText(e, '保存远程设置失败')))
   }, [client, toast])
 
   return { status, configure }

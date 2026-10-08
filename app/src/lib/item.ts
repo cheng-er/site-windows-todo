@@ -114,7 +114,7 @@ export function reminderDay(item: Item): string | null {
 export function planDatePatch(item: Item, date: string | undefined): Item {
   const next: Partial<Item> = { myDayDate: date, updatedAtMs: Date.now(),
     remindAt: reminderForPlan(item.remindAt, item.myDayDate, date) }
-  return { ...item, ...next, timeline: push(item, 'note', date ? `安排日改为 ${date}` : '改为不安排') }
+  return { ...item, ...next, timeline: push(item, 'note', date ? `哪天做改为 ${date}` : '取消哪天做') }
 }
 
 

@@ -188,8 +188,8 @@ export class PhotoCacheService {
     }
 
     const state = this.#state()
-    if (!state.enabled) return { ref, status: 'offline', message: '同步未开启，未联网下载照片' }
-    if (!state.configured) return { ref, status: 'unconfigured', message: '同步配置不完整，未联网下载照片' }
+    if (!state.enabled) return { ref, status: 'offline', message: '同步未开启，无法下载照片' }
+    if (!state.configured) return { ref, status: 'unconfigured', message: '云盘账号未填写完整，无法下载照片' }
     if (!this.#source) return { ref, status: 'unconfigured', message: '照片下载源未接入' }
 
     await this.#acquire()
@@ -255,9 +255,11 @@ export class PhotoCacheService {
     } catch (e) {
       if (handle) { try { await handle.close() } catch { /* 清理继续 */ } }
       if (e instanceof PhotoCacheFailure) return this.#unsupported(ref, e.code, e.message)
+      /* 原文只进日志：系统错误串（ENOENT、fetch failed 之类）不上界面（I5） */
+      console.warn('照片缓存下载失败：', e)
       return {
         ref, status: 'retry', code: 'PHOTO_CACHE_FAILED',
-        message: `照片下载失败，可重试：${errorMessage(e)}`,
+        message: '照片下载失败，可重试',
       }
     } finally {
       if (partialCreated && this.#directoryInside(dirname(path))) await remove(partial)
@@ -355,5 +357,3 @@ function mimeForRef(ref: string): string {
 async function remove(path: string): Promise<void> {
   try { await unlink(path) } catch { /* partial 本来就可能不存在 */ }
 }
-
-const errorMessage = (e: unknown): string => e instanceof Error ? e.message : String(e)

@@ -28,6 +28,8 @@ export interface UiPrefs {
   /** `today` 只读不写：旧文件里读得出，由 resolveNav 落到「我的一天」 */
   view?: 'myday' | 'today' | 'plan' | 'all' | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'
   indexCollapsed?: boolean
+  /** 「开始使用」卡片点过「知道了」，不再显示（1.4.3 B 批）。 */
+  startCardDismissed?: boolean
   /** 当前看着哪一边。没存过 = 工程。 */
   domain?: 'work' | 'daily' | 'all'
 }
@@ -82,6 +84,7 @@ function sanitizePrefs(raw: unknown): UiPrefs {
   const assist = parseAssistPrefs(src['assist'], today())
   if (assist) out.assist = assist
   if (typeof src['indexCollapsed'] === 'boolean') out.indexCollapsed = src['indexCollapsed']
+  if (typeof src['startCardDismissed'] === 'boolean') out.startCardDismissed = src['startCardDismissed']
   return out
 }
 
@@ -102,12 +105,15 @@ export function saveUiPrefs(patch: UiPrefs, fail: (message: string) => void): vo
     try {
       const env = await window.api!.request('app.setUiState', clean)
       if (!env.ok) {
-        if (!failWarned) { failWarned = true; fail(env.message || '界面偏好没能保存') }
+        /* 界面只给一句人话（A53）；校验细节留在日志里 */
+        console.warn('ui 偏好未保存：', env.code, env.message)
+        if (!failWarned) { failWarned = true; fail('设置没能保存，请重试。') }
         return
       }
       failWarned = false
-    } catch {
-      if (!failWarned) { failWarned = true; fail('界面偏好没能保存') }
+    } catch (e) {
+      console.warn('ui 偏好保存异常：', e)
+      if (!failWarned) { failWarned = true; fail('设置没能保存，请重试。') }
     }
   })()
 }

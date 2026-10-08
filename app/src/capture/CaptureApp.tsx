@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createClient, ClientError } from '@core/client.ts'
+import { createClient } from '@core/client.ts'
 import { typesForSide } from '@core/domain/item-types.ts'
 import type { AiSettingsView } from '@core/service/ai-gateway.ts'
 import type { Item } from '@core/types.ts'
@@ -26,6 +26,7 @@ import { AskPanel } from './ask/AskPanel'
 import type { AskHandle } from './ask/useAsk'
 import { captureShotAvailable, useCaptureShot } from './shot'
 import { createIpcTransport, hasBridge, onCaptureShow, openCaptureItem, reportCaptureHeight } from '../lib/ipc-transport'
+import { rpcErrorText } from '../lib/errors'
 import logoUrl from '../assets/eclipse-ring-32.svg'
 import { applyTheme, resolveTheme, useSystemDark, type ThemePref } from '../lib/theme'
 import { loadUiPrefs } from '../lib/ui-prefs'
@@ -302,7 +303,7 @@ export default function CaptureApp() {
       /* 提交取消了防抖；失败后状态没变，effect 不会重跑，立即补存最新草稿（r3 F3）。 */
       persistNow(stateRef.current)
       setBusy(false)
-      setError(`没保存上：${e instanceof ClientError ? e.message : '出错了'}。草稿还在，可以再保存一次`)
+      setError(`保存失败：${rpcErrorText(e).replace(/[。.!！]+$/, '')}。内容已保留，可以再试一次。`)
       return
     }
     /* 返工 r2（F1）：清空**不再等提示走完**。main 已在建事项的同一个事务里删了暂存；
@@ -330,9 +331,9 @@ export default function CaptureApp() {
     try {
       const result = await client.mutate<{ undone: number; skipped: { itemId: string }[]; alreadyUndone?: boolean }>('ai.undo', { opId: undoOp })
       const skipped = new Set(result.skipped.map(r => r.itemId)).size
-      setUndoMessage(result.alreadyUndone ? '这次已经撤回了' : `撤回了 ${result.undone} 条${skipped ? `，${skipped} 条已经被改过，没动` : ''}`)
+      setUndoMessage(result.alreadyUndone ? '已经撤销过了' : `已撤销 ${result.undone} 条${skipped ? `，${skipped} 条已经被改过，没动` : ''}`)
       if (result.undone > 0 || result.alreadyUndone) setUndoOp(null)
-    } catch (e) { setUndoMessage(`没撤回：${e instanceof ClientError ? e.message : '出错了'}`) }
+    } catch (e) { setUndoMessage(`撤销失败：${rpcErrorText(e, '出错了')}`) }
     finally { setUndoBusy(false); donePhase.current = 'result'; holdDone(1500) }
   }
   useEffect(() => () => { if (doneTimer.current !== null) window.clearTimeout(doneTimer.current) }, [])
@@ -449,7 +450,7 @@ export default function CaptureApp() {
           ))}
         </span>
         {s.side === 'all' && <span className="qc-auto">按内容判断</span>}
-        <span className="r"><kbd>Esc</kbd>{shot.reading ? '取消' : mode === 'ask' ? (asking ? '取消' : '收起') : inDraft && done === null ? '返回修改' : '收起，字留着'}</span>
+        <span className="r"><kbd>Esc</kbd>{shot.reading ? '取消' : mode === 'ask' ? (asking ? '取消' : '收起') : inDraft && done === null ? '返回修改' : '收起（保留内容）'}</span>
       </div>
 
       <textarea ref={inputRef} className="qc-in" aria-label={mode === 'ask' ? '问 AI' : '记一件事'}
@@ -501,7 +502,7 @@ export default function CaptureApp() {
             <Icon name={s.ai ? 'sparkF' : 'pencil'} className={s.ai ? 'spark-filled' : undefined} size="xs" />
             <span>{multi ? `识别出 ${s.rows.length} 条` : s.ai ? 'AI 识别结果' : '识别结果'}</span>
             {s.ai && <span className="qc-ai-label">AI 识别</span>}
-            <span className="r" role={ai.status ? 'status' : undefined}>{ai.status || (multi ? '默认全部勾选，不要的取消勾选' : '拿不准的标黄，照样能保存')}</span>
+            <span className="r" role={ai.status ? 'status' : undefined}>{ai.status || (multi ? '默认全部勾选，不要的取消勾选' : '不确定的地方已标黄，可以直接保存')}</span>
           </div>
 
           {!multi && s.rows[0] && (
@@ -553,7 +554,7 @@ export default function CaptureApp() {
           <Icon name="check" size="s" /><span>{undoMessage ?? `已记下 ${done} 条`}</span>
           {undoOp && <button type="button" className="qc-undo" disabled={undoBusy} onClick={() => void undo()}
             onMouseEnter={() => { undoHover.current = true; if (donePhase.current === 'saved') pauseDone() }} onMouseLeave={() => { undoHover.current = false; resumeUndo() }}
-            onFocus={() => { undoFocus.current = true; if (donePhase.current === 'saved') pauseDone() }} onBlur={() => { undoFocus.current = false; resumeUndo() }}>撤回</button>}
+            onFocus={() => { undoFocus.current = true; if (donePhase.current === 'saved') pauseDone() }} onBlur={() => { undoFocus.current = false; resumeUndo() }}>撤销</button>}
         </div>
       )}
       {client && <AskPanel clientFor={clientFor} side={s.side} visible={mode === 'ask'} hideInput

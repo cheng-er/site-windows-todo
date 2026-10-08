@@ -195,8 +195,8 @@ describe('侧栏：每个页面', () => {
       expect(sideCtx().getByRole('button', { name: /^全部/ })).toHaveAttribute('aria-current', 'true')
     }],
     ['统计', () => expect(h1()).toHaveTextContent('统计')],
-    ['找回', () => {
-      expect(h1()).toHaveTextContent('找回')
+    ['搜索', () => {
+      expect(h1()).toHaveTextContent('搜索')
       expect(screen.getByRole('textbox', { name: '搜索事项' })).toBeInTheDocument()
     }],
     ['设置', () => {
@@ -224,7 +224,7 @@ describe('侧栏：每个页面', () => {
   test('没有上下文内容的页面那段不渲染，留白把底栏顶下去', async () => {
     await ready()
     /* 我的一天现在有上下文（月历+日志），不在这份名单里 */
-    for (const name of ['日历', '统计', '找回']) {
+    for (const name of ['日历', '统计', '搜索']) {
       fireEvent.click(railBtn(name))
       await waitFor(() => expect(railBtn(name)).toHaveAttribute('aria-current', 'page'))
       expect(document.querySelector('.side-ctx')).toBeNull()
@@ -242,7 +242,7 @@ describe('侧栏上下文：全部事项的每一项', () => {
     ['待办', '待办', 'WORK_TASK'],
     ['问题', '问题', 'SITE_ISSUE'],
     ['记录', '记录', 'WORK_NOTE'],
-    ['计划内', '计划内', 'plan'],
+    ['有截止', '有截止', 'plan'],
   ] as const)('点「%s」：标题换成「%s」、带 aria-current、记进偏好', async (label, title, view) => {
     await ready({ page: 'all', view: label === '全部' ? 'WORK_TASK' : 'all' })
     fireEvent.click(idx().getByRole('button', { name: new RegExp(`^${label}`) }))
@@ -312,7 +312,7 @@ describe('旧的界面偏好落到新页面', () => {
     ['SITE_ISSUE', '问题'],
     ['WORK_TASK', '待办'],
     ['WORK_NOTE', '记录'],
-    ['plan', '计划内'],
+    ['plan', '有截止'],
     ['all', '全部'],
   ] as const)('旧的「列表 + %s」→ 全部事项下的「%s」', async (view, label) => {
     await ready({ page: 'list', view })
@@ -345,11 +345,11 @@ describe('旧的界面偏好落到新页面', () => {
 })
 
 describe('Ctrl+F', () => {
-  test('跳到「找回」并把焦点放进搜索框', async () => {
+  test('跳到「搜索」并把焦点放进搜索框', async () => {
     await ready({ page: 'stats' })
     fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true })
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '搜索事项' })))
-    expect(railBtn('找回')).toHaveAttribute('aria-current', 'page')
+    expect(railBtn('搜索')).toHaveAttribute('aria-current', 'page')
   })
 
   test('找回的范围是全部事项：搜得到不在「我的一天」里的事项', async () => {

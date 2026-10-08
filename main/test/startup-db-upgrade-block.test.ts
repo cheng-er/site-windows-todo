@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { openDb } from '../../core/src/db.ts'
-import { openAppDb, SchemaVersionError } from '../../core/src/open-app-db.ts'
+import { openAppDb, NotAppDatabaseError, SchemaVersionError } from '../../core/src/open-app-db.ts'
 import { V2_SCHEMA } from '../../core/test/v1-db.ts'
 import { readDatabaseUpgradeBlock, readStartupDatabaseUpgradeBlock, writeDatabaseUpgradeBlock } from '../src/db-upgrade-block.ts'
 
@@ -54,7 +54,7 @@ test.each(['损坏', '匹配哈希'])('r2 v2 + %s标记仍阻止，原库和标�
   if (kind === '损坏') writeFileSync(marker, '{}')
   else matchingMarker(path, 2)
   const bytes = readFileSync(path), markerBytes = readFileSync(marker), readBlock = vi.fn(readDatabaseUpgradeBlock)
-  expect(readStartupDatabaseUpgradeBlock(path, readBlock)).toMatchObject({ message: expect.stringContaining('请从备份恢复或联系开发者') })
+  expect(readStartupDatabaseUpgradeBlock(path, readBlock)).toMatchObject({ message: expect.stringContaining('请从备份恢复，或打开诊断报告查看详情') })
   expect(readBlock).toHaveBeenCalledExactlyOnceWith(path)
   expect(readFileSync(path)).toEqual(bytes)
   expect(readFileSync(marker)).toEqual(markerBytes)
@@ -72,18 +72,20 @@ test('r2 无 data.db：不读坏标记、不创建探针文件，openAppDb 照�
   finally { opened.db.close() }
 })
 
-test('r2 没有 items 表的新库跳过损坏标记，照常初始化', () => {
+test('r2 外部有表库缺 items 时跳过损坏标记；身份闸拒开、文件不变', () => {
   const { path, marker } = fixture()
   const empty = openDb(path)
+  empty.exec('CREATE TABLE external(id TEXT)')
   empty.close()
   writeFileSync(marker, '{broken')
   const readBlock = vi.fn(readDatabaseUpgradeBlock), bytes = readFileSync(path)
   expect(readStartupDatabaseUpgradeBlock(path, readBlock)).toBeUndefined()
   expect(readBlock).not.toHaveBeenCalled()
   expect(readFileSync(path)).toEqual(bytes)
-  const opened = openAppDb(path, initSql)
-  try { expect(opened.fresh).toBe(true) }
-  finally { opened.db.close() }
+  /* r4：只要有任何表，缺必需表仍拒开；零表库另由备份恢复回归覆盖。 */
+  expect(() => openAppDb(path, initSql)).toThrow(NotAppDatabaseError)
+  expect(readFileSync(path)).toEqual(bytes)
+  expect(readdirSync(join(path, '..')).filter(f => /-(wal|shm|journal)$/.test(f))).toEqual([])
 })
 
 test('r2 比本版新的库跳过标记，仍由 openAppDb 报版本错误', () => {

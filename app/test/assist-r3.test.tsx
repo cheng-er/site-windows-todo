@@ -29,8 +29,14 @@ function deferred<T>() {
 const clientWith = (request: AppClient['request']): AppClient => ({
   request, mutate: vi.fn(), subscribe: () => () => {}, invalidate: vi.fn(),
 })
+/* 四象限空态不显示体检行（E04）：要体检盒出现得有一条未完成事项 */
+const quadItem: Item = {
+  id: 'q1', type: 'WORK_TASK', status: 'OPEN', text: '事项', businessDate: DAY, domain: 'work',
+  createdBy: 'pc', createdAtMs: 1, updatedAtMs: 1, statusUpdatedAtMs: 1,
+  photos: [], tags: [], timeline: [],
+}
 const quadProps = (client: AppClient) => ({
-  items: [], domain: 'work' as const, selectedId: null, pendingIds: new Set<string>(), client,
+  items: [quadItem], domain: 'work' as const, selectedId: null, pendingIds: new Set<string>(), client,
   onSelect: vi.fn(), onNavigate: vi.fn(), onToggle: vi.fn(), onMenu: vi.fn(),
   onPriority: vi.fn(), onPlan: vi.fn(), toast: vi.fn(),
 })

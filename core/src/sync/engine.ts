@@ -470,32 +470,22 @@ export function stuckFrom(r: SyncReport): StuckDelivery {
 
 /** 给人看的一行摘要。日志与设置页都用它。 */
 export function summarize(r: SyncReport): string {
-  const dur = r.endedMs - r.startedMs
-  const head = r.dryRun ? '[dry-run] ' : ''
-  /* 有待确认批次时**必须能读出卡了多久**。
-   * 原先「等一轮」和「卡三周」这两行字一模一样，谁也看不出后者出了事。
-   * 三个数缺一不可：重投次数说明重试了多少轮，小时数说明拖了多久，
-   * 积压条数说明代价有多大——只给其中一个都判断不了要不要动手。 */
+  if (r.errors.length) console.warn('同步原始诊断：', r.errors)
   const tail = (r.pendingDeliveryId === null ? '' :
-    ` ｜ 等待手机确认 ${r.pendingDeliveryId}`
-    + `（重投 ${r.pendingPuts} 次 · 已卡 ${Math.floor(r.pendingAgeMs / 3_600_000)} 小时`
-    + (r.backlogTrusted
-      ? ` · 后面积压 ${r.backlogCount} 条）`
-      : ' · 积压条数暂时算不准）'))
-    + (r.gatedCount ? ` ｜ 另有 ${r.gatedCount} 条改动受门控，保留待恢复` : '')
-  if (r.outcome === 'SKIPPED') return `${head}跳过：${r.errors[0] ?? '无事可做'}${tail}`
-  if (r.outcome === 'FAILURE') return `${head}失败：${r.errors[0] ?? '未知'}${tail}`
-
-  const i = r.ingest
-  const d = r.downlink
+    ` ｜ 等待手机确认（已重发 ${r.pendingPuts} 次 · 已等待 ${Math.floor(r.pendingAgeMs / 3_600_000)} 小时`
+    + (r.backlogTrusted ? ` · 后面还有 ${r.backlogCount} 条改动等待发送）` : ' · 积压条数暂时算不准）'))
+    + (r.gatedCount ? ` ｜ ${r.gatedCount} 条改动暂缓发送` : '')
+  if (r.outcome === 'SKIPPED') return `本次没有同步，请检查同步设置。${tail}`
+  if (r.outcome === 'FAILURE') return `同步没有完成，请重试。${tail}`
+  const i = r.ingest, d = r.downlink
   const parts = [
-    i ? `摄取 新增${i.inserted}/更新${i.updated}/跳过${i.skipped}` : '',
-    i && i.tombstoned ? `删除${i.tombstoned}` : '',
-    i && i.malformed.length ? `畸形${i.malformed.length}` : '',
-    d ? `下行${d.envelope.events.length}条${r.pushed ? '已发' : '未发'}` : '',
-    d && d.mergedRowIds.length ? `合并${d.mergedRowIds.length}` : '',
+    i ? `收到新增 ${i.inserted} 条、更新 ${i.updated} 条、跳过 ${i.skipped} 条` : '',
+    i?.tombstoned ? `删除 ${i.tombstoned} 条` : '',
+    i?.malformed.length ? `${i.malformed.length} 条未能处理` : '',
+    d ? `${d.envelope.events.length} 条改动${r.pushed ? '已发送' : '尚未发送'}` : '',
   ].filter(Boolean)
-  return `${head}${r.outcome === 'PARTIAL' ? '部分成功' : '成功'}（${dur}ms）：${parts.join(' · ')}${tail}`
+  const head = r.outcome === 'PARTIAL' ? '部分同步完成' : r.dryRun ? '检查完成' : '同步完成'
+  return `${head}${parts.length ? `：${parts.join('；')}` : ''}${tail}`
 }
 
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e))

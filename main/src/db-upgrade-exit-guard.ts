@@ -10,6 +10,8 @@ export function createUpgradeExitGuard(notify: (message: string) => void, now = 
   const canForceQuit = () => !forced && running > 0 && now() - startedAt > UPGRADE_FORCE_EXIT_MS
   return {
     canForceQuit,
+    /* 「重新启动」要拒在升级进行中——与拦截关闭同一道口子。 */
+    isRunning: () => running > 0,
     async run<T>(action: () => Promise<T>): Promise<T> {
       if (running === 0) startedAt = now()
       running++
@@ -29,4 +31,15 @@ export function createUpgradeExitGuard(notify: (message: string) => void, now = 
       return true
     },
   }
+}
+
+/** 「重新启动」的门面实现：升级进行中必须拒（与拦截关闭同一道闸）；
+ *  其余时候 relaunch + quit。返回形状给 IPC 壳层翻成响应。 */
+export function upgradeAwareRelaunch(
+  guard: { isRunning(): boolean }, relaunch: () => void, quit: () => void,
+): { relaunched: boolean } {
+  if (guard.isRunning()) return { relaunched: false }
+  relaunch()
+  quit()
+  return { relaunched: true }
 }

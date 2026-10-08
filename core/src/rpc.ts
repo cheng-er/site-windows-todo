@@ -474,7 +474,7 @@ export const METHODS: Record<string, MethodDef> = {
     run: (svc) => svc.items.delays(),
   },
 
-  /* 找回页搜索（P1 批次 5）。时间线是本地审计数据，所以 local-only——
+  /* 搜索页搜索（P1 批次 5）。时间线是本地审计数据，所以 local-only——
    * 远程列表搜索照旧走 `items.list({search})`，那条一个参数都没动。 */
   'items.search': {
     permission: 'local-only',
@@ -1113,12 +1113,24 @@ const isThenable = (v: unknown): v is PromiseLike<unknown> =>
 
 /** 领域异常 → 稳定错误码。**未知异常一律 INTERNAL，原文只进日志。** */
 function toRpcError(e: unknown): RpcError {
-  if (e instanceof RpcError) return e
+  if (e instanceof RpcError) {
+    if (e.code === 'INTERNAL') {
+      console.error('rpc: INTERNAL 原始异常：', e)
+      return new RpcError('INTERNAL', '内部错误')
+    }
+    return e
+  }
   if (e instanceof DomainError) {
     const known: RpcErrorCode[] = ['NOT_FOUND', 'NOT_CLOSABLE', 'NO_CHANGE', 'BAD_FIELD', 'FORBIDDEN', 'INTERNAL']
     const code = known.includes(e.code as RpcErrorCode) ? (e.code as RpcErrorCode) : 'INTERNAL'
+    if (code === 'INTERNAL') {
+      console.error('rpc: INTERNAL 原始异常：', e)
+      return new RpcError('INTERNAL', '内部错误')
+    }
     return new RpcError(code, e.message)
   }
-  // 这里刻意不带 e.message：SQLite 的报错会把表名、列名甚至 SQL 原文带出去
+  // 这里刻意不带 e.message：SQLite 的报错会把表名、列名甚至 SQL 原文带出去。
+  // 原文不能丢——进日志（r1-I5），界面只见泛化句。
+  console.error('rpc: 未分类异常已泛化为 INTERNAL：', e)
   return new RpcError('INTERNAL', '内部错误')
 }

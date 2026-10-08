@@ -92,10 +92,10 @@ test('新记遵守工程、日常、全部归属；缺省归工程', async () =>
   await waitFor(() => expect(ids(newSection()!)).toEqual(['work', 'daily', 'default']))
 })
 
-test('加入今天复用安排日写入，即时从新记进入要做；不改截止日', async () => {
+test('加到今天复用安排日写入，即时从新记进入要做；不改截止日', async () => {
   await mount([item('mobile-task', { dueAt: '2026-10-10' })])
-  expect(screen.queryByText('这一天没排事')).toBeNull()
-  fireEvent.click(within(row('mobile-task')).getByRole('button', { name: '加入今天' }))
+  expect(screen.queryByText('这一天没有安排')).toBeNull()
+  fireEvent.click(within(row('mobile-task')).getByRole('button', { name: '加到今天' }))
   await waitFor(() => expect(ids(todo())).toEqual(['mobile-task']))
   expect(newSection()).toBeNull()
   await waitFor(() => expect(planWrites).toEqual([{ id: 'mobile-task', date: DAY }]))
@@ -103,21 +103,21 @@ test('加入今天复用安排日写入，即时从新记进入要做；不改�
   expect(stored[0].dueAt).toBe('2026-10-10')
 })
 
-test('都加入只写当前归属的新记条目，排除已有安排/闭环/记录', async () => {
+test('都加到今天只写当前归属的新记条目，排除已有安排/闭环/记录', async () => {
   await mount([item('first'), item('second'), item('daily', { domain: 'daily' }),
     item('planned', { myDayDate: DAY }), item('done', { status: 'DONE' }), item('note', { type: 'WORK_NOTE' })])
-  fireEvent.click(screen.getByRole('button', { name: '都加入', exact: true }))
+  fireEvent.click(screen.getByRole('button', { name: '都加到今天', exact: true }))
   await waitFor(() => expect(newSection()).toBeNull())
   await waitFor(() => expect(planWrites).toEqual([{ id: 'first', date: DAY }, { id: 'second', date: DAY }]))
   expect(ids(todo())).toEqual(['first', 'second', 'planned'])
 })
 
-test('看过去的日子不列今天新记，也没有加入这天入口', async () => {
+test('看过去的日子不列今天新记，也没有加到这天入口', async () => {
   await mount(['first', 'second'].map(id => item(id, { createdAtMs: Date.parse('2026-10-01T12:00:00+08:00') })))
   expect(newSection()).toBeNull()
   goDay(1)
   expect(newSection('这天新记')).toBeNull()
-  expect(screen.queryByRole('button', { name: '加入这天' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '加到这天' })).toBeNull()
   expect(planWrites).toEqual([])
 })
 
@@ -136,8 +136,8 @@ test('空新记不渲染整节；原要做空状态保留', async () => {
   await mount([item('done', { status: 'DONE' })])
   expect(newSection()).toBeNull()
   expect(screen.queryByRole('heading', { name: /新记/ })).toBeNull()
-  expect(screen.queryByRole('button', { name: '都加入' })).toBeNull()
-  expect(screen.getByText('这一天没排事')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '都加到今天' })).toBeNull()
+  expect(screen.getByText('今天还没有安排')).toBeInTheDocument()
 })
 
 test('新记位于便签之后、要做之前，按创建时间排列；方向键顺序与屏幕相同', async () => {
@@ -164,7 +164,7 @@ test('新记进入详情对账范围，打开和加入后详情不会被反手�
   await waitFor(() => expect(screen.getByLabelText('标题')).toHaveValue('detail-task'))
   await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
   expect(document.querySelector('.detailpane')).toBeTruthy()
-  fireEvent.click(within(row('detail-task')).getByRole('button', { name: '加入今天' }))
+  fireEvent.click(within(row('detail-task')).getByRole('button', { name: '加到今天' }))
   await waitFor(() => expect(ids(todo())).toEqual(['detail-task']))
   expect(screen.getByLabelText('标题')).toHaveValue('detail-task')
 })
@@ -175,7 +175,7 @@ test('Shift 区间和全选覆盖新记与要做；页头及输入框不被行�
   act(() => input.focus())
   fireEvent.keyDown(input, { key: 'ArrowDown' })
   expect(input).toHaveFocus()
-  const all = screen.getByRole('button', { name: '都加入', exact: true })
+  const all = screen.getByRole('button', { name: '都加到今天', exact: true })
   act(() => all.focus())
   fireEvent.keyDown(all, { key: 'ArrowDown' })
   expect(all).toHaveFocus()
@@ -188,11 +188,11 @@ test('Shift 区间和全选覆盖新记与要做；页头及输入框不被行�
   expect(document.querySelectorAll('.listpane-myday .row.checked')).toHaveLength(3)
 })
 
-test('安排日写入失败时回滚，新记保留且显示失败，不伪装成已加入', async () => {
+test('改哪天做失败时回滚，新记保留且显示失败，不伪装成已加入', async () => {
   await mount([item('failure-task')])
   failPlan = true
-  fireEvent.click(within(row('failure-task')).getByRole('button', { name: '加入今天' }))
-  await screen.findByText(/测试安排日写入失败/)
+  fireEvent.click(within(row('failure-task')).getByRole('button', { name: '加到今天' }))
+  await screen.findByText('操作没有完成，请重试。')
   await waitFor(() => expect(ids(newSection()!)).toEqual(['failure-task']))
   expect(ids(todo())).toEqual([])
   expect(stored[0].myDayDate).toBeUndefined()

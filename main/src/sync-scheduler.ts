@@ -151,7 +151,7 @@ export class SyncScheduler {
     const s = loadSettings(this.#deps.db)
 
     if (!isConfigured(s)) {
-      this.#status.lastSummary = s.enabled ? '同步已开启，但云盘配置不完整' : '同步未开启'
+      this.#status.lastSummary = s.enabled ? '云盘账号未填写完整' : '同步未开启'
       this.#status.lastOutcome = 'SKIPPED'
       this.#emit()
       return null
@@ -219,11 +219,11 @@ export class SyncScheduler {
     } catch (e) {
       /* 引擎自己不抛（它把失败收进 report），走到这里说明是更外层的问题，
        * 比如配置里 baseUrl 根本不是个 URL。**同样不能让应用崩。** */
-      this.#status.lastSummary = `同步出错：${e instanceof Error ? e.message : String(e)}`
+      this.#status.lastSummary = '同步没有完成，请重试。'
       this.#status.lastOutcome = 'FAILURE'
       this.#status.lastAtMs = Date.now()
       this.#status.consecutiveFailures++
-      console.error(this.#status.lastSummary)
+      console.error('同步失败原始诊断：', e)
       return null
     } finally {
       this.#status.running = false
@@ -282,8 +282,8 @@ export class SyncScheduler {
     )
 
     this.#status.stuck = null
-    this.#status.lastSummary =
-      `已放弃待确认批次 ${pending.deliveryId}，${pending.rowIds.length} 条事件将以新编号重发`
+    /* 界面只给人话（A61）；批次号留在上面的日志里 */
+    this.#status.lastSummary = `已重新发送 ${pending.rowIds.length} 条改动。`
     this.#emit()
     return { abandoned: true, deliveryId: pending.deliveryId, events: pending.rowIds.length }
   }

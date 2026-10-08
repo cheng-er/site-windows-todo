@@ -179,8 +179,8 @@ describe('四象限', () => {
     expect(document.body.textContent).not.toContain('做完了的')
     expect(document.body.textContent).not.toContain('今天的记录')
     expect(document.body.textContent).not.toContain('日常的事')
-    /* 未完成计数 = 可关闭 && 非 DONE（工程归属下） */
-    expect(document.querySelector('.cnt')!.textContent).toContain('未完成 8 件')
+    /* 未完成计数（条）= 可关闭 && 非 DONE（工程归属下） */
+    expect(document.querySelector('.cnt')!.textContent).toContain('未完成 8 条')
   })
 
   test('视图切换写回偏好；月历视图渲染', async () => {
@@ -495,9 +495,9 @@ describe('月历点日列表', () => {
     const rows = [...list.querySelectorAll('.r .t')].map(el => el.textContent)
     expect(rows).toEqual(dayList(items.filter(it => it.domain !== 'daily'), tomorrow, T).map(it => it.text))
     expect(rows).toContain('明天截止的普通事')
-    /* 标题分两段：b = 「M月D日 周X(· 今天)」，i = 件数（渲染稿分色） */
+    /* 标题分两段：b = 「M月D日 周X(· 今天)」，i = 条数（渲染稿分色） */
     expect(document.querySelector('.dlh b')!.textContent).toMatch(/\d+月\d+日 周./)
-    expect(document.querySelector('.dlh i')!.textContent).toMatch(/\d+ 件/)
+    expect(document.querySelector('.dlh i')!.textContent).toMatch(/\d+ 条/)
   })
 
   test('窄宽度：省去年份、收起「打开主窗口」与归属切换', async () => {

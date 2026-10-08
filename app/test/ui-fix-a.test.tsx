@@ -298,7 +298,7 @@ describe('15-1 批量栏：v4 浅色浮条，对准主区中线、不进索引�
     render(<div className="sheet"><BatchBar {...props} kinds={{ task: 2, issue: 0 }} onStatus={onStatus} onPriority={onPriority} /></div>)
     const bar = screen.getByRole('toolbar', { name: '批量操作' })
     const names = [...bar.querySelectorAll('button')].map(b => b.getAttribute('aria-label') ?? b.textContent)
-    expect(names).toEqual(['加到今天', '完成', '改状态', '优先级', '存为模板', '删除', '取消选择'])
+    expect(names).toEqual(['都加到今天', '完成', '改状态', '优先级', '存为模板', '删除', '取消选择'])
     fireEvent.click(within(bar).getByRole('button', { name: '完成' }))
     expect(onStatus).toHaveBeenLastCalledWith('DONE')
     fireEvent.click(within(bar).getByRole('button', { name: '优先级' }))
@@ -379,7 +379,7 @@ describe('15-1 批量栏：v4 浅色浮条，对准主区中线、不进索引�
     const onClear = vi.fn()
     render(<div className="sheet"><BatchBar {...props} onClear={onClear} kinds={{ task: 1, issue: 1 }} /></div>)
     const bar = screen.getByRole('toolbar', { name: '批量操作' })
-    for (const name of ['加到今天', '完成 / 闭环', '优先级', '存为模板', '删除', '取消选择']) {
+    for (const name of ['都加到今天', '完成 / 闭环', '优先级', '存为模板', '删除', '取消选择']) {
       const b = within(bar).getByRole('button', { name })
       expect(b).toHaveAttribute('title', name)
     }

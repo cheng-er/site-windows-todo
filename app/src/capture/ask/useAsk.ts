@@ -9,10 +9,13 @@ export type AskClientFactory = (signal?: AbortSignal) => AppClient
 export type AskViewResult = AskResult & { itemsGone?: boolean }
 export const askFailureText = (raw?: string): string => {
   const s = (raw ?? '').trim()
-  if (s.includes('识别请求编号不合格') || s.includes('问答请求编号不合格')) return '问答请求编号不合格'
+  /* 内部校验直出的通用句原样给用户（A54）；取消句保留 */
+  if (s === '操作没有完成，请重试。') return s
   if (s === '识别已取消' || s === '问答已取消') return '问答已取消'
+  /* 旧的「问答/识别请求编号不合格」这类内部校验串也不该漏到界面（A54） */
+  if (/编号不合格|参数不对|method 无效|拒绝/.test(s)) return '操作没有完成，请重试。'
   const { text } = humanizeProbeError(raw)
-  return text === '测试失败' ? '出错了' : text
+  return text === '测试失败' ? '操作没有完成，请重试。' : text
 }
 export interface AskHandle {
   edit: (value: string) => void

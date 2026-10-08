@@ -176,7 +176,7 @@ describe('归属切换', () => {
     expect(calls).not.toContain('items.setDomain')
   })
 
-  test('找回页也吃归属：日常下搜不到工程的事', async () => {
+  test('搜索页也吃归属：日常下搜不到工程的事', async () => {
     await ready()
     fireEvent.click(within(seg()).getByRole('button', { name: /^日常/ }))
     fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true })
@@ -186,7 +186,7 @@ describe('归属切换', () => {
     await screen.findByText((_, el) =>
       el?.classList.contains('t') === true && el.textContent === '买打印纸和墨盒')
     fireEvent.change(box, { target: { value: '回弹' } })
-    await screen.findByText('没有命中')
+    await screen.findByText('没有找到「回弹」')
   })
 })
 
@@ -442,7 +442,7 @@ describe('改安排日', () => {
     fireEvent.click(row, { ctrlKey: true })
     await waitFor(() => expect(document.querySelector('.batchbar')).toBeTruthy())
     fireEvent.click(within(document.querySelector('.batchbar') as HTMLElement)
-      .getByRole('button', { name: '加到今天' }))
+      .getByRole('button', { name: '都加到今天' }))
     /* 阶段 B：批量加到今天走同一条 requestPlanDate 闸门——这条没截止，直接 setPlanDate */
     await waitFor(() => expect(calls).toContain('items.setPlanDate'))
     const items = await transport.send('items.list', {}) as Item[]

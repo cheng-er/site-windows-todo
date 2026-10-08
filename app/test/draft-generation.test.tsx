@@ -188,7 +188,7 @@ describe('整页', () => {
     await waitFor(() => expect(gates).toHaveLength(2))
     await act(async () => gates[0].ok())
     await act(async () => gates[1].fail('SECOND_WRITE_FAILED'))
-    await screen.findByText('SECOND_WRITE_FAILED')
+    await screen.findByText('操作没有完成，请重试。')
     await waitFor(() => expect((screen.getByLabelText('标题') as HTMLTextAreaElement).value).toBe('后提交的标题 必须留下'))
   })
 
@@ -202,7 +202,7 @@ describe('整页', () => {
     act(() => note().blur())
     expect(gates).toHaveLength(1)
     await act(async () => gates[0].fail('NOTE_WRITE_FAILED'))
-    await screen.findByText('NOTE_WRITE_FAILED')
+    await screen.findByText('操作没有完成，请重试。')
     await waitFor(() => expect(note().value).toBe('在路上的备注 必须留下'))
   })
 
@@ -216,7 +216,7 @@ describe('整页', () => {
     act(() => title().blur())
     expect(gates).toHaveLength(1)
     await act(async () => gates[0].fail('PENDING_BLUR_FAILURE'))
-    await screen.findByText('PENDING_BLUR_FAILURE')
+    await screen.findByText('操作没有完成，请重试。')
     await waitFor(() => expect(title().value).toBe('在路上的标题 必须留下'))
   })
 
@@ -229,7 +229,7 @@ describe('整页', () => {
     fireEvent.click(screen.getByRole('button', { name: '关闭详情' }))
     await waitFor(() => expect(gates).toHaveLength(1))
     await act(async () => gates[0].fail('UNMOUNT_FAILURE'))
-    await screen.findByText('UNMOUNT_FAILURE')
+    await screen.findByText('操作没有完成，请重试。')
     fireEvent.click(document.querySelector(`.row[data-item-id="${id}"]`)!)
     expect((screen.getByLabelText('标题') as HTMLTextAreaElement).value).toBe('关详情前的草稿 必须留下')
   })

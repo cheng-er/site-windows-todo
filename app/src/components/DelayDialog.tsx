@@ -73,7 +73,7 @@ export function DelayDialog({
         <h3>往后挪截止日{queueRest > 0 && <small className="num">（还有 {queueRest} 条要写）</small>}</h3>
         <p className="sub">
           「{item.text.length > 24 ? `${item.text.slice(0, 24)}…` : item.text}」原定 {md(fromDue)} 截止。
-          挪了就算一次延期，会写进延期记录。
+          挪了就算一次延期，会写进延期记录。延期记录只存在这台电脑上。
         </p>
 
         <div className="fl"><b>1　为什么往后挪</b><span>先写原因，才能选日期</span></div>

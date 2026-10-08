@@ -56,6 +56,8 @@ export interface UiPrefs {
   /** 读出来时可能是旧值 `today`；写入只收还在的视图 */
   view?: UiView
   indexCollapsed?: boolean
+  /** 「开始使用」卡片点过「知道了」，不再显示。 */
+  startCardDismissed?: boolean
   /** 当天体检的忽略和隐藏状态；只在本机持久化。 */
   checkup?: CheckupPrefs
   /** 页边 AI 助手的当日缓存（结果、采纳顺序、忽略）；只在本机持久化，按天失效。 */
@@ -126,6 +128,12 @@ export function parsePrefsPatch(raw: unknown): UiPrefs {
     }
     out.indexCollapsed = src['indexCollapsed']
   }
+  if ('startCardDismissed' in src) {
+    if (typeof src['startCardDismissed'] !== 'boolean') {
+      throw new RpcError('BAD_PARAMS', 'startCardDismissed 只认 true / false')
+    }
+    out.startCardDismissed = src['startCardDismissed']
+  }
   if ('checkup' in src) {
     const checkup = parseCheckupPrefs(src['checkup'])
     if (!checkup) throw new RpcError('BAD_PARAMS', 'checkup 必须含有效业务日、忽略列表和隐藏状态')
@@ -180,6 +188,7 @@ export function sanitizeState(raw: unknown): UiState {
       st.prefs.view = prefs['view'] as UiView
     }
     if (typeof prefs['indexCollapsed'] === 'boolean') st.prefs.indexCollapsed = prefs['indexCollapsed']
+    if (typeof prefs['startCardDismissed'] === 'boolean') st.prefs.startCardDismissed = prefs['startCardDismissed']
     const checkup = parseCheckupPrefs(prefs['checkup'])
     if (checkup) st.prefs.checkup = checkup
     const assist = parseAssistPrefs(prefs['assist'])

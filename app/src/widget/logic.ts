@@ -121,7 +121,7 @@ export function dayChips(it: Item, day: string, t: string): RowChip[] {
     chips.push({ kind: 'due', icon: 'due', text: '截止', hot: it.dueAt <= t })
   }
   if (closable(it.type) && it.myDayDate === day) {
-    chips.push({ kind: 'plan', icon: 'sun', text: '安排' })
+    chips.push({ kind: 'plan', icon: 'sun', text: '哪天做' })
   }
   const rday = reminderDay(it)
   const hm = hmOf(it.remindAt)

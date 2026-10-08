@@ -168,7 +168,7 @@ describe('什么时候算延期', () => {
   test('清空截止日 → 弹窗第 2 步只显示「不设截止日」', async () => {
     await mydayReady()
     const detail = await openDetail(JIYAO)
-    await pickDue(detail, /^不设截止，/)
+    await pickDue(detail, /^不设截止日，/)
     const d = await waitFor(() => dlg())
     expect(d.textContent).toContain('不设截止日')
     await fillDelay({ reason: '图纸变更' })

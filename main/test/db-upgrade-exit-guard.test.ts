@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
-import { createUpgradeExitGuard } from '../src/db-upgrade-exit-guard.ts'
+import { createUpgradeExitGuard, upgradeAwareRelaunch } from '../src/db-upgrade-exit-guard.ts'
 import { upgradeAndRelaunch } from '../src/db-upgrade.ts'
 import type { DatabaseUpgradeResult } from '../../core/src/db-upgrade-result.ts'
 
@@ -46,4 +46,22 @@ test('S1 升级自己安排的 relaunch→quit 在完成后放行', async () => 
   callbacks[0]!()
   expect(order).toEqual(['relaunch', 'quit'])
   expect(quitEvent.preventDefault).not.toHaveBeenCalled()
+})
+
+test('重新启动：升级进行中拒绝（不 relaunch 不 quit），其余时候 relaunch→quit', async () => {
+  const guard = createUpgradeExitGuard(vi.fn())
+  const relaunch = vi.fn(), quit = vi.fn()
+  /* 空闲时：正常重启路径 */
+  expect(upgradeAwareRelaunch(guard, relaunch, quit)).toEqual({ relaunched: true })
+  expect(relaunch).toHaveBeenCalledTimes(1)
+  expect(quit).toHaveBeenCalledTimes(1)
+  /* 升级进行中：必须拒，两个回调都不得再碰 */
+  let finish!: () => void
+  const pending = guard.run(() => new Promise<void>(resolve => { finish = resolve }))
+  expect(upgradeAwareRelaunch(guard, relaunch, quit)).toEqual({ relaunched: false })
+  expect(relaunch).toHaveBeenCalledTimes(1)
+  expect(quit).toHaveBeenCalledTimes(1)
+  finish(); await pending
+  /* 升级结束恢复可重启 */
+  expect(upgradeAwareRelaunch(guard, relaunch, quit)).toEqual({ relaunched: true })
 })

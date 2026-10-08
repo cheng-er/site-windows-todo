@@ -1,7 +1,7 @@
 /* 设置 → AI（P2 线 A）
  *
- * 结构照 v3 稿那一屏：说明＋总开关 → 接了哪几家 → 添加一家 →
- * 各用途用哪个模型 → 能发出去的内容 → 固定说明。
+ * 结构照 v3 稿那一屏：说明＋总开关 → AI 服务列表 → 添加服务 →
+ * 各用途用哪个模型 → 可发送给 AI 的内容 → 固定说明。
  * 样式一律用 v4 令牌和设置页已有组件；紫色（--ai）只给这节的小徽章和导航图标。
  *
  * key 不出主进程：这里只见 hasKey / 末 4 位 / 「解不开」标记，
@@ -19,6 +19,7 @@ import { PRESETS } from '@core/ai/presets.ts'
 import type { ApiFormat, Capability, ModelRef, Purpose } from '@core/ai/types.ts'
 import type { AiConfigurePatch, AiProviderView, AiSettingsView } from '@core/service/ai-gateway.ts'
 import { humanizeProbeError, splitModels } from '../lib/ai-fail'
+import { rpcErrorText } from '../lib/errors'
 import { Row, Toggle } from './settings-ui'
 import { ConfirmDialog, Popover } from './Popover'
 import { Icon } from './icons'
@@ -31,15 +32,15 @@ const initials = (name: string): string => {
   return caps.length > 0 ? caps.slice(0, 2) : [...name].slice(0, 1).join('')
 }
 
-/* 模型结论行：失败时人话在前、原文（已打码）缩成灰字跟在后面 */
+/* 模型结论行只展示分类中文，原始诊断由文案助手记日志。 */
 const capText = (cap: Capability | undefined): ReactNode => {
   if (!cap) return '还没测试'
   if (!cap.ok) {
     const h = humanizeProbeError(cap.error)
-    return <>{h.text}{h.raw && <span className="ai-raw">{h.raw}</span>}</>
+    return h.text
   }
   const ms = cap.latencyMs === null ? '' : ` · ${(cap.latencyMs / 1000).toFixed(1)} 秒`
-  return `正常 · ${cap.structured ? '能' : '不能'}按固定格式输出 · ${cap.vision ? '能' : '不能'}看图${ms}`
+  return `正常 · ${cap.structured ? '能' : '不能'}按固定格式输出 · ${cap.vision ? '支持识图' : '不支持识图'}${ms}`
 }
 
 /* ── Pick：软件里没有原生 <select> 的先例，统一按钮 + Popover + picker-list。
@@ -138,7 +139,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
     let alive = true
     void client.request<AiSettingsView>('ai.settings')
       .then(v => { if (alive) setView(v) })
-      .catch(() => { /* 拿不到就按「只在本机窗口可调」显示 */ })
+      .catch(() => { /* 拿不到就按「只在这台电脑上可调」显示 */ })
     return () => { alive = false }
   }, [client])
 
@@ -146,7 +147,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
     if (!client) return Promise.resolve(false)
     return client.mutate<AiSettingsView>('ai.configure', patch)
       .then(v => { setView(v); setMsg(null); return true })
-      .catch(e => { setMsg(e instanceof ClientError ? e.message : '没能保存'); return false })
+      .catch(e => { if (!(e instanceof ClientError)) console.warn('ai.configure：', e); setMsg(rpcErrorText(e, '没能保存')); return false })
   }
 
   const applyCap = (providerId: string, model: string, cap: Capability): void =>
@@ -176,7 +177,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
         if (probeGen.current !== gen) return
         /* m-1：探测期间这家被删了——结果丢弃、不再探测下一个，也不报错给用户 */
         if (!viewRef.current?.providers.some(x => x.id === p.id)) return
-        if (err) setMsg(err instanceof ClientError ? err.message : '测试没能跑完')
+        if (err) { if (!(err instanceof ClientError)) console.warn('ai.probe：', err); setMsg(rpcErrorText(err, '测试没能跑完')) }
         if (cap) applyCap(p.id, model, cap)
       }
     } finally {
@@ -187,8 +188,8 @@ export function AiSection({ client }: { client: AppClient | null }) {
 
   const removeProvider = (p: AiProviderView): void => {
     setConfirming({
-      title: `删掉「${p.name}」？`,
-      body: '它的 key 和测试记录会一起删掉；用它做用途的地方会清空。',
+      title: `删除「${p.name}」？`,
+      body: '该服务的密钥和测试记录会一并删除，使用它的用途将变为未选择。',
       confirmText: '删除',
       run: () => {
         if (editing === p.id) setEditing(null)
@@ -276,7 +277,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
     /* 已选的模型不在可选项里（比如探测说不能看图）：挂出来标明白，别让它悄悄空着 */
     const missing = route && !list.some(o => o.providerId === route.providerId && o.model === route.model)
     if (visionOnly && list.length === 0 && !route) {
-      return <span className="set-value set-muted">没有能看图的模型</span>
+      return <span className="set-value set-muted">没有支持识图的模型</span>
     }
     /* m-4：「没测过」和「测过不能看图」是两回事，分开写；
      * r2-2：测过但失败是第三回事，标「上次测试没通过」，不装没测过 */
@@ -284,7 +285,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
       const cap = view?.providers.find(p => p.id === r.providerId)?.capabilities[r.model]
       const why = !visionOnly || !cap ? '还没测试'
         : !cap.ok ? '上次测试没通过'
-        : '但探测说不能看图'
+        : '测试显示不支持识图'
       return `${providerName(r.providerId)} · ${r.model}（已选，${why}）`
     }
     const opts = [
@@ -295,7 +296,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
     return (
       <Pick options={opts} selKey={route ? routeKey(route) : ''} placeholder="（不选）"
         disabled={!view || !view.enabled} width={280} alignEnd
-        ariaLabel={purpose === 'fast' ? '快的用途模型' : purpose === 'deep' ? '深的用途模型' : '看图的用途模型'}
+        ariaLabel={purpose === 'fast' ? '快速用途的模型' : purpose === 'deep' ? '深入用途的模型' : '识图用途的模型'}
         onPick={k => setRoute(purpose, k)} />
     )
   }
@@ -311,24 +312,24 @@ export function AiSection({ client }: { client: AppClient | null }) {
     <section className="set-group" id="set-ai">
       <h2>AI</h2>
       <div className="set-callout ai-note">
-        <p>AI 用来识别随手记、排今天先做什么、体检四象限、回答问题。不填 key 就完全不外发，这些功能退回规则版。</p>
-        <p>key 加密存在这台电脑上，不同步。AI 能改什么：只出草稿和建议，写库一律要你点确认，AI 引起的改动可以按一次整批撤回。<b>这一条固定，不能改。</b></p>
+        <p>AI 用于随手记识别、安排今天的先后顺序、四象限体检和回答问题。未添加 AI 服务时，不会向外发送任何内容，这些功能改用内置规则。</p>
+        <p>密钥加密保存在这台电脑上，不同步。AI 只提供草稿和建议，写入前都需要你确认；AI 带来的改动可以整批撤销。此规则不可更改。</p>
       </div>
       <div className="set-card">
         {!client ? (
-          <Row label="AI 设置"><span className="set-value set-muted">只在本机窗口可调</span></Row>
+          <Row label="AI 设置"><span className="set-value set-muted">只在这台电脑上可调</span></Row>
         ) : !view ? (
           <Row label="AI 设置"><span className="set-value set-muted">正在读取…</span></Row>
         ) : (
           <Fragment>
-            <Row label="用 AI" hint="关掉后所有 AI 功能退回规则版，一个请求都不发">
+            <Row label="用 AI" hint="关闭后不发送任何请求，相关功能改用内置规则">
               <Toggle on={view.enabled} label="用 AI"
                 onChange={v => configure({ enabled: v })} />
             </Row>
 
-            {/* ── 接了哪几家 ── */}
+            {/* ── AI 服务 ── */}
             {view.providers.length === 0 && (
-              <Row label="接了哪几家"><span className="set-value set-muted">还没接 —— 从下面添一家</span></Row>
+              <Row label="AI 服务"><span className="set-value set-muted">尚未添加，可在下方添加</span></Row>
             )}
             {view.providers.map(p => (
               <Fragment key={p.id}>
@@ -340,12 +341,12 @@ export function AiSection({ client }: { client: AppClient | null }) {
                     </div>
                     <div className="set-hint">
                       {p.hasKey
-                        ? `key 已填${p.keyTail ? ` …${p.keyTail}` : ''}`
+                        ? `密钥已保存${p.keyTail ? `（尾号 ${p.keyTail}）` : ''}`
                         : p.keyUndecryptable
                           ? view.encryptionAvailable === false
-                            ? '⚠ 存过 key，解不开了 —— 原因看下面的黄字提示'
-                            : '⚠ 存过 key，但这台机器解不开了 —— 点「编辑」重填一次'
-                          : '还没填 key'}
+                            ? '密钥无法读取，原因见下方提示'
+                            : '密钥无法读取，请点「编辑」重新填写'
+                          : '未填写密钥'}
                     </div>
                     <div className="ai-models">
                       {p.models.length === 0 && (
@@ -373,7 +374,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
                       {/* m-1：探测进行中这家不许编辑/删除，防止删了还把结果写回来 */}
                       <button className="btn" disabled={(!view.enabled && editing !== p.id) || probing?.id === p.id}
                         onClick={() => editing === p.id ? setEditing(null) : startEdit(p)}>
-                        {editing === p.id ? '收起来' : '编辑'}
+                        {editing === p.id ? '收起' : '编辑'}
                       </button>
                       <button className="btn danger" disabled={!view.enabled || probing?.id === p.id}
                         onClick={() => removeProvider(p)}>删除</button>
@@ -399,12 +400,12 @@ export function AiSection({ client }: { client: AppClient | null }) {
                         <span className="ai-fld-note">多个模型用空格或逗号分开</span>
                       </span>
                     </label>
-                    <label className="ai-fld">key
+                    <label className="ai-fld">密钥
                       <input className="set-input" type="password" value={editKey} disabled={!view.enabled}
                         onChange={e => setEditKey(e.target.value)}
-                        placeholder={p.hasKey ? '已保存（留空则不改）'
-                          : p.keyUndecryptable ? '请重新输入（旧的解不开了）'
-                          : view.encryptionAvailable === false ? '看上面的黄字提示' : '填了才加密存下'} />
+                        placeholder={p.hasKey ? '已保存，留空则不修改'
+                          : p.keyUndecryptable ? '原密钥无法读取，请重新输入'
+                          : view.encryptionAvailable === false ? '暂时无法保存，见上方提示' : '填写后加密保存'} />
                     </label>
                     <div className="ai-form-actions">
                       {/* r2-1：这家正在探测时表单只读——保存会把测试中的旧模型名单写回去 */}
@@ -412,14 +413,14 @@ export function AiSection({ client }: { client: AppClient | null }) {
                         onClick={() => submitEdit(p)}>保存</button>
                       {p.hasKey && (
                         <button className="btn" disabled={!view.enabled || probing?.id === p.id} onClick={() => setConfirming({
-                          title: `清掉「${p.name}」的 key？`,
-                          body: '清掉后这家不能再用，重新填一个才能恢复。',
-                          confirmText: '清掉 key',
+                          title: `清除「${p.name}」的密钥？`,
+                          body: '清除后该服务不可用，重新填写即可恢复。',
+                          confirmText: '清除密钥',
                           run: () => void configure({ setKey: { id: p.id, value: '' } }).then(ok => {
                             /* 按钮随 hasKey 消失——焦点回「保存」（r2-5） */
                             if (ok) requestAnimationFrame(() => saveBtnRef.current?.focus())
                           }),
-                        })}>清掉 key</button>
+                        })}>清除密钥</button>
                       )}
                       <button className="btn" onClick={() => setEditing(null)}>取消</button>
                     </div>
@@ -429,13 +430,13 @@ export function AiSection({ client }: { client: AppClient | null }) {
             ))}
             {view.encryptionAvailable === false && (
               <div className="set-callout warn" role="alert">
-                这台电脑的系统加密用不了，key 存不住 —— 填了也不会落盘。
+                这台电脑无法加密保存密钥，填写后不会被保存。
               </div>
             )}
 
-            {/* ── 添加一家 ── */}
-            <Row label="添加一家" hint="预设或自定义；key 是密码框，加密存在本机">
-              <button className="btn" ref={addAnchorRef} disabled={!view.enabled && !adding} onClick={openAdd}>{adding ? '收起来' : '添加一家'}</button>
+            {/* ── 添加服务 ── */}
+            <Row label="添加服务" hint="选择预设或自定义；密钥加密保存在这台电脑上">
+              <button className="btn" ref={addAnchorRef} disabled={!view.enabled && !adding} onClick={openAdd}>{adding ? '收起' : '添加服务'}</button>
             </Row>
             {adding && (
               <div className="set-edit ai-form">
@@ -460,10 +461,10 @@ export function AiSection({ client }: { client: AppClient | null }) {
                     <span className="ai-fld-note">多个模型用空格或逗号分开</span>
                   </span>
                 </label>
-                <label className="ai-fld">key
+                <label className="ai-fld">密钥
                   <input className="set-input" type="password" value={addKey} disabled={!view.enabled}
                     onChange={e => setAddKey(e.target.value)}
-                    placeholder={view.encryptionAvailable === false ? '看上面的黄字提示' : '填了才加密存下'} />
+                    placeholder={view.encryptionAvailable === false ? '暂时无法保存，见上方提示' : '填写后加密保存'} />
                 </label>
                 <div className="ai-form-actions">
                   <button className="btn" disabled={!view.enabled || !addName.trim()} onClick={submitAdd}>添加</button>
@@ -473,12 +474,12 @@ export function AiSection({ client }: { client: AppClient | null }) {
             )}
 
             {/* ── 各用途用哪个模型 ── */}
-            <Row label="快的" hint="随手记识别、四象限体检">{routeSelect('fast')}</Row>
-            <Row label="深的" hint="问 AI、日报、早上排序">{routeSelect('deep')}</Row>
-            <Row label="看图的" hint="截图识别；只列探测过能看图的模型">{routeSelect('vision', true)}</Row>
+            <Row label="快速" hint="随手记识别、四象限体检">{routeSelect('fast')}</Row>
+            <Row label="深入" hint="问 AI、日报、早上排序">{routeSelect('deep')}</Row>
+            <Row label="识图" hint="截图识别；只列测试过支持识图的模型">{routeSelect('vision', true)}</Row>
 
-            {/* ── 能发出去的内容 ── */}
-            <Row label="能发出去的内容" hint="AI 提问时随提示词一起发的字段">
+            {/* ── 可发送给 AI 的内容 ── */}
+            <Row label="可发送给 AI 的内容" hint="提问时会随问题一起发送的字段">
               <span className="ai-scope">
                 {SCOPES.map(([k, label]) => (
                   <span className="ai-scope-item" key={k}>

@@ -63,7 +63,7 @@ describe('b3 设置对话框', () => {
     expect(dialog()).toHaveAttribute('aria-modal', 'true')
     expect(dialog()).toHaveAccessibleName('常规')
     expect(dialog()).toHaveAttribute('data-section', 'general')
-    const names = ['常规', '随手记', '桌面组件', '提醒与系统', 'AI', '与手机同步', '用手机浏览器打开', '备份与导出', '常用清单', '运行状态']
+    const names = ['常规', '随手记', '桌面组件', '提醒与系统', 'AI', '与手机同步', '用手机浏览器打开', '备份与导出', '模板', '运行状态']
     const buttons = within(nav()).getAllByRole('button')
     expect(buttons.map(b => b.textContent)).toEqual(names)
     expect(buttons.every(b => b.querySelector('svg.i.s')?.getAttribute('aria-hidden') === 'true')).toBe(true)
@@ -234,7 +234,7 @@ describe('b3 设置对话框', () => {
     const host = render(<Host settings={settings} />)
     open()
     pick('与手机同步')
-    expect(within(dialog()).getByRole('button', { name: '检查同步（不发送改动）' })).toBeEnabled()
+    expect(within(dialog()).getByRole('button', { name: '检查连接' })).toBeEnabled()
     const password = document.querySelector<HTMLInputElement>('#set-sync input[type="password"]')!
     fireEvent.change(password, { target: { value: 'draft-password' } })
     pick('常规')
@@ -242,7 +242,7 @@ describe('b3 设置对话框', () => {
     pick('与手机同步')
     expect(document.querySelector('#set-sync input[type="password"]')).toBe(password)
     expect(password).toHaveValue('draft-password')
-    expect(within(dialog()).getByRole('button', { name: '检查同步（不发送改动）' })).toBeDisabled()
+    expect(within(dialog()).getByRole('button', { name: '检查连接' })).toBeDisabled()
   })
 
   test('录快捷键时 Esc 只取消录制、旧快捷键不变，再按 Esc 关设置并还焦点', async () => {

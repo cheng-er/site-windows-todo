@@ -3,7 +3,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { describeOpenFailure } from '../src/startup-failure.ts'
-import { SchemaVersionError } from '@core/open-app-db.ts'
+import { NotAppDatabaseError, SchemaVersionError } from '@core/open-app-db.ts'
 import { installIpc, trustWindow } from '../src/ipc.ts'
 
 test('schema 版本错误映射出 migration；其他错误不给', () => {
@@ -119,7 +119,7 @@ test('I1 持久标记生效的启动拒开态，IPC 也拒绝升级', async () =
   const upgradeDatabase = vi.fn()
   installIpc({ rpc: null, startup: {
     status: () => ({ ok: false, migration: { found: 2, expected: 3, commands: [] },
-      upgradeBlocked: { message: '请从备份恢复或联系开发者', schemaVersion: 2, backupPaths: ['v1.db'], reportPath: 'failed.log' } }),
+      upgradeBlocked: { message: '请从备份恢复，或打开诊断报告查看详情', schemaVersion: 2, backupPaths: ['v1.db'], reportPath: 'failed.log' } }),
     upgradeDatabase,
   } as never, uiState: {} as never, devUrl: undefined, windows: () => [] })
   const { event } = trusted()
@@ -146,6 +146,82 @@ test.each([false, true])('B2 强退 IPC 只认可信拒开窗口、超过阈值�
   expect(await handlers.get('app:rpc')!(event as never, { method: 'app.forceQuitUpgrade' } as never))
     .toMatchObject({ ok: false, code: 'UPGRADE_EXIT_UNAVAILABLE' })
   expect(forceQuitUpgrade).not.toHaveBeenCalled()
+})
+
+/* ── T10：R4 按原始错误细分 损坏 / 被占用 / 不是闪记数据 / 通用 ── */
+
+const sqliteErr = (errcode: number): Error & { errcode: number } =>
+  Object.assign(new Error(`sqlite error ${errcode}`), { errcode })
+
+test.each([
+  { e: sqliteErr(11), kind: 'corrupt', detail: 'SQLITE_CORRUPT' },
+  { e: sqliteErr(11 + 512), kind: 'corrupt', detail: 'SQLITE_CORRUPT' },   // 扩展码只取主码
+  { e: sqliteErr(26), kind: 'notadb', detail: 'SQLITE_NOTADB' },
+  { e: sqliteErr(5), kind: 'busy', detail: 'SQLITE_BUSY' },
+  { e: sqliteErr(6), kind: 'busy', detail: 'SQLITE_LOCKED' },
+  { e: new NotAppDatabaseError('x.db'), kind: 'notadb', detail: 'NOT_APP_DATABASE' },
+  { e: Object.assign(new Error('x'), { code: 'EBUSY' }), kind: 'busy', detail: 'EBUSY' },
+  { e: Object.assign(new Error('x'), { code: 'EPERM' }), kind: 'busy', detail: 'EPERM' },
+  { e: new Error('file is not a database'), kind: 'notadb', detail: 'SQLITE_NOTADB' },
+  { e: new Error('database disk image is malformed'), kind: 'corrupt', detail: 'SQLITE_CORRUPT' },
+  { e: sqliteErr(10), kind: 'generic', detail: 'SQLITE_IOERR' },
+  { e: new Error('disk full'), kind: 'generic', detail: undefined },
+  { e: '别的什么', kind: 'generic', detail: undefined },
+])('打开失败分类：$e → $kind', ({ e, kind, detail }) => {
+  const d = describeOpenFailure(e)
+  expect(d.kind).toBe(kind)
+  expect(d.detail).toBe(detail)
+  expect(d.migration).toBeUndefined()
+})
+
+test('分类不干扰版本拒开：SchemaVersionError 仍走 migration 路径', () => {
+  const d = describeOpenFailure(new SchemaVersionError('x', 2, 3, 'v', []))
+  expect(d.migration).toMatchObject({ found: 2 })
+  expect(d.kind).toBeUndefined()
+})
+
+/* ── T9：打开备份目录 / 打开升级报告 / 重新启动 ── */
+
+test.each(['app.openBackupDirectory', 'app.openUpgradeReport'])('%s 只认可信窗口，且不调业务 RPC', async method => {
+  const openBackupDirectory = vi.fn(async () => ({ opened: true }))
+  const openUpgradeReport = vi.fn(async () => ({ opened: true }))
+  const dispatch = vi.fn()
+  installIpc({ rpc: { dispatch } as never, startup: {
+    status: () => ({}), openBackupDirectory, openUpgradeReport,
+  } as never, uiState: {} as never, devUrl: undefined, windows: () => [] })
+  const { event } = trusted()
+  const invoke = handlers.get('app:rpc')!
+  expect(await invoke({ sender: { id: 991 }, senderFrame: { url: 'file:///evil' } } as never,
+    { method } as never)).toMatchObject({ ok: false, code: 'FORBIDDEN' })
+  expect(await invoke(event as never, { method } as never)).toMatchObject({ ok: true, value: { opened: true } })
+  expect(dispatch).not.toHaveBeenCalled()
+})
+
+test('打开升级报告：报告不存在时返回 opened:false，界面据此藏按钮', async () => {
+  installIpc({ rpc: null, startup: {
+    status: () => ({}), openUpgradeReport: vi.fn(async () => ({ opened: false })),
+  } as never, uiState: {} as never, devUrl: undefined, windows: () => [] })
+  const { event } = trusted()
+  expect(await handlers.get('app:rpc')!(event as never, { method: 'app.openUpgradeReport' } as never))
+    .toMatchObject({ ok: true, value: { opened: false } })
+})
+
+test('app.relaunch：升级进行中拒绝重启；其他时候走 relaunch；不可信窗口被拒', async () => {
+  const relaunch = vi.fn(async () => ({ relaunched: true }))
+  installIpc({ rpc: null, startup: { status: () => ({}), relaunch } as never,
+    uiState: {} as never, devUrl: undefined, windows: () => [] })
+  const { event } = trusted()
+  const invoke = handlers.get('app:rpc')!
+  expect(await invoke({ sender: { id: 992 }, senderFrame: { url: 'file:///evil' } } as never,
+    { method: 'app.relaunch' } as never)).toMatchObject({ ok: false, code: 'FORBIDDEN' })
+  expect(relaunch).not.toHaveBeenCalled()
+  expect(await invoke(event as never, { method: 'app.relaunch' } as never))
+    .toMatchObject({ ok: true, value: { relaunched: true } })
+  expect(relaunch).toHaveBeenCalledTimes(1)
+  /* 升级中：门面回 relaunched:false，壳层翻成 UPGRADE_RUNNING */
+  relaunch.mockResolvedValueOnce({ relaunched: false })
+  expect(await invoke(event as never, { method: 'app.relaunch' } as never))
+    .toMatchObject({ ok: false, code: 'UPGRADE_RUNNING' })
 })
 
 test.each([false, true])('r1-I1 强退可用状态查询只认可信拒开窗口，不执行退出（ready=%s）', async ready => {

@@ -12,7 +12,7 @@
  * 没配好/还没问回来时，体检盒和基线逐字一致。
  * AI 建议点了才写——信封、toast、撤销全走 `aiWrite`，
  * 对不上现状的建议在渲染前就丢掉（`liveSug`）。
- * 事项集合变了**不自动重发**（D-4），出「重新排」等用户点。
+ * 事项集合变了**不自动重发**（D-4），出「重新检查」等用户点。
  * 「不用」/「今天不再显示」记内存，按天过期，不落盘。 */
 
 import { memo, useEffect, useMemo, useState } from 'react'
@@ -40,7 +40,7 @@ import type { MenuAt } from './ItemRow'
 
 const CELL_META = {
   1: { name: '重要且紧急', hint: '先做' },
-  2: { name: '重要，不紧急', hint: '排上日子' },
+  2: { name: '重要，不紧急', hint: '设哪天做' },
   3: { name: '紧急，不重要', hint: '集中处理' },
   4: { name: '不重要，不紧急', hint: '有空再做' },
 } as const
@@ -126,7 +126,7 @@ const QuadRow = memo(function QuadRow({
             ? <button type="button" className="b sm" onClick={e => { e.stopPropagation(); onPriority(it.id, 'normal') }} title="移到下面一格">↓ 不重要</button>
             : <button type="button" className="b sm" onClick={e => { e.stopPropagation(); onPriority(it.id, 'high') }} title="移到上面一格">↑ 重要</button>}
           {!isInMyDay(it, t) && (
-            <button type="button" className="b sm" onClick={e => { e.stopPropagation(); onPlan(it.id, t) }} title="加进我的一天">☀ 今天</button>
+            <button type="button" className="b sm" onClick={e => { e.stopPropagation(); onPlan(it.id, t) }} title="加到今天">☀ 今天</button>
           )}
         </span>
         <button type="button" className="row-menu" tabIndex={-1}
@@ -186,7 +186,7 @@ export function QuadView({
 
   /* ── AI 体检（P2 线 D1，返工 r1）
    * 先问 `assist.available`：没回包/没配好 → `aiOn` false，AI 区一个像素都不画（D-2）。
-   * 点开体检盒才发；同一天同一归属只发一次，集合变了出「重新排」（D-4）。
+   * 点开体检盒才发；同一天同一归属只发一次，集合变了出「重新检查」（D-4）。
    * 渲染前的现状校验在 `liveSug`——缓存落盘之后事项可能已变。 */
   const avail = useAiAvail(client)
   useAssistVersion()
@@ -256,16 +256,16 @@ export function QuadView({
         onDragOver={e => e.preventDefault()}
         onDrop={drop(q)}
       >
-        <h3>{CELL_META[q].name}<small>{CELL_META[q].hint}</small><span className="r num">{list.length} 件</span></h3>
+        <h3>{CELL_META[q].name}<small>{CELL_META[q].hint}</small><span className="r num">{list.length} 条</span></h3>
         {q === 1 && list.length > QUAD_WARN_LIMIT && (
-          <div className="qw">同时盯 {list.length} 件太多了。挑一两件往下拖成不重要，或者跟相关的人商量往后排。</div>
+          <div className="qw">重要且紧急的事项超过 {QUAD_WARN_LIMIT} 条。可以把一两件拖到「不重要」，或与相关人员商量延后。</div>
         )}
         <div className="qc-list">
           {list.length ? list.map(it => <QuadRow key={it.id} item={it} day={t} viewDay={viewDay} domain={domain}
             selected={selectedId === it.id} pending={pendingIds.has(it.id)}
             marked={marked.has(it.id)} aiMarked={aiMarked.has(it.id)}
             onSelect={onSelect} onNavigate={onNavigate} onToggle={onToggle} onMenu={onMenu}
-            onPriority={onPriority} onPlan={onPlan} onDrag={setDragId} />) : <div className="qc-empty">没有</div>}
+            onPriority={onPriority} onPlan={onPlan} onDrag={setDragId} />) : <div className="qc-empty" /> }
         </div>
       </section>
     )
@@ -276,12 +276,12 @@ export function QuadView({
       <span className={`dot${c.kind !== 'over5' ? ' warn' : ''}`} aria-hidden="true" />
       <span className="t">{c.text}<small>{c.sub}</small></span>
       {c.kind === 'overdue' && c.itemId && (
-        <button type="button" className="b sm" onClick={() => onPlan(c.itemId!, t)}>加进今天</button>
+        <button type="button" className="b sm" onClick={() => onPlan(c.itemId!, t)}>加到今天</button>
       )}
       {c.kind === 'unplanned' && c.itemId && (
         <button type="button" className="b sm"
           onClick={e => setPlanPick({ id: c.itemId!, at: e.currentTarget })}>
-          排个日子
+          设哪天做
         </button>
       )}
       {c.itemId && (
@@ -310,7 +310,7 @@ export function QuadView({
     )
   }
 
-  /* 「重新排」（D-4）/失败重试：force 绕过「已尝试」锁，用户点了才算。 */
+  /* 「重新检查」（D-4）/失败重试：force 绕过「已尝试」锁，用户点了才算。 */
   const rerun = () => {
     if (!client) return
     void requestQuadCheckup(client, t, domain, quadIds, true)
@@ -320,8 +320,19 @@ export function QuadView({
   const collapsedText = findings.length > 0
     ? `体检：有 ${findings.length} 处可以调整${aiOn && aiSugs.length ? `；AI 有 ${aiSugs.length} 条建议` : ''}`
     : aiOn && aiSugs.length > 0 ? `体检：AI 有 ${aiSugs.length} 条建议`
-    : aiOn ? '体检：没发现要调整的 · 让 AI 看看'
+    : aiOn ? '体检：没有需要调整的 · 让 AI 看看'
     : null
+
+  /* 无未完成（含首次使用）：不画四格、不显示体检行，只留一句说明（E04） */
+  if (items.length === 0) {
+    return (
+      <article className="quad-view" tabIndex={-1}>
+        <div className="empty-state">
+          <strong>没有未完成的事项</strong>添加待办后，会按截止日和优先级分到四个格子里。
+        </div>
+      </article>
+    )
+  }
 
   return (
     <article className="quad-view" tabIndex={-1}>
@@ -329,7 +340,7 @@ export function QuadView({
       <p className="lede">紧急看截止日（今明两天或已逾期），重要看优先级。格子之间只能上下拖——改的是重要不重要，不动日期。</p>
 
       {!hidden && (collapsedText === null ? (
-        <p className="chk-line chk-zero">体检：没发现要调整的</p>
+        <p className="chk-line chk-zero">体检：没有需要调整的</p>
       ) : !chkOpen ? (
         <button type="button" className="chk-line" onClick={() => setChkOpen(true)}>
           <span>{collapsedText}</span><span className="sp">看体检 ▾</span>
@@ -354,14 +365,14 @@ export function QuadView({
               <div className="chk-sec ai">
                 <h4 className="chk-h"><Icon name="spark" size="xs" />AI 建议{aiSugs.length > 0 ? ` · ${aiSugs.length}` : ''}</h4>
                 {aiState.kind === 'failed' ? (
-                  <p className="chk-off">AI 没用上：{humanizeProbeError(aiState.error).text}
-                    {'　'}<button type="button" className="lk" onClick={rerun}>重新排</button></p>
+                  <p className="chk-off">AI 暂不可用：{humanizeProbeError(aiState.error).text}
+                    {'　'}<button type="button" className="lk" onClick={rerun}>重试</button></p>
                 ) : aiState.kind === 'ready' ? (
                   <>
-                    {/* 集合变了不自动重发（D-4）：挂一条「重新排」，点了才再发 */}
+                    {/* 集合变了不自动重发（D-4）：挂一条「重新检查」，点了才再发 */}
                     {aiState.stale && (
                       <p className="chk-off">这一组事项变了。
-                        <button type="button" className="lk" onClick={rerun}>重新排</button></p>
+                        <button type="button" className="lk" onClick={rerun}>重新检查</button></p>
                     )}
                     {aiSugs.length === 0
                       ? <p className="chk-off">AI 没发现要调整的</p>

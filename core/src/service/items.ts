@@ -322,7 +322,7 @@ export class ItemService {
     return this.#apply(id, (item, env) => delay(item, args, env))
   }
 
-  /** 找回页搜索（P1 批次 5）。local-only 的宽口径：标题/步骤/备注/标签/时间线
+  /** 搜索页搜索（P1 批次 5）。local-only 的宽口径：标题/步骤/备注/标签/时间线
    *  五处，命中位置与片段由 `service/search.ts` 算。和 `list({search})`
    *  互不相干——那条的旧口径一个字没动。 */
   search(p: SearchParams): SearchResult {

@@ -61,6 +61,9 @@ const expectDaily = () => {
 
 test('DNI-R1-4 工程临时问题筛选切日常不隐藏事项或显示问题标签，切回恢复', async () => {
   render(<App />); await flush()
+  /* 空列表（含载入中）不显示「筛选」（B 批空态）：先等条目出来 */
+  await act(async () => { for (let i = 0; i < 20 && rows().length === 0; i++) await vi.advanceTimersByTimeAsync(10) })
+  expect(rows().length).toBeGreaterThan(0)
   choose('问题'); await flush()
   const issueIds = rows().map(e => e.getAttribute('data-item-id'))
   expect(issueIds.length).toBeGreaterThan(0)
@@ -114,12 +117,12 @@ test('DNI-R1-7 日常编辑其他条件不顺带丢失隐藏的原问题类型',
   expect(labels()).toEqual(['问题', '跟进中'])
 })
 
-test('DNI-R1-8 索引和找回选项顺序遵循公共规则，找回切边保留原条件', async () => {
+test('DNI-R1-8 索引和搜索选项顺序遵循公共规则，搜索切边保留原条件', async () => {
   render(<App />); await flush()
   /* v4：索引并进侧栏 .side-ctx，选项类名 .ni 不变 */
   const index = document.querySelector<HTMLElement>('.side-ctx')!
   expect([...index.querySelectorAll('.ni .label')].slice(0, 4).map(e => e.textContent)).toEqual(['全部', '待办', '问题', '记录'])
-  fireEvent.click(within(screen.getByRole('navigation', { name: '页面' })).getByRole('button', { name: '找回' })); await flush()
+  fireEvent.click(within(screen.getByRole('navigation', { name: '页面' })).getByRole('button', { name: '搜索' })); await flush()
   const types = () => document.querySelector<HTMLElement>('.find-filters .r2')!
   expect([...types().querySelectorAll('button')].map(e => e.textContent)).toEqual(['全部', '待办', '问题', '记录'])
   fireEvent.click(within(types()).getByRole('button', { name: '问题' }))

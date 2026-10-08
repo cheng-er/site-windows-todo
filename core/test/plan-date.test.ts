@@ -70,7 +70,7 @@ describe('items.setPlanDate：安排日是普通日期，不是开关', () => {
     const after = itemOf(h.rpc.dispatch('items.setPlanDate', { id, date: '2026-10-01' }))
     const last = after.timeline.at(-1)!
     assert.equal(last.action, 'note')
-    assert.match(last.content, /安排日改为 2026-10-01/)
+    assert.match(last.content, /哪天做改为 2026-10-01/)
   })
 })
 

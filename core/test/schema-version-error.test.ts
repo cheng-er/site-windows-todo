@@ -12,7 +12,7 @@ import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDb } from '../src/db.ts'
-import { openAppDb, SchemaVersionError, EXPECTED_SCHEMA_VERSION } from '../src/open-app-db.ts'
+import { openAppDb, NotAppDatabaseError, SchemaVersionError, EXPECTED_SCHEMA_VERSION } from '../src/open-app-db.ts'
 
 const scratch = (): string => mkdtempSync(join(tmpdir(), 'gj-schemaerr-'))
 const cleanup = (dir: string): void => {
@@ -84,16 +84,16 @@ describe('SchemaVersionError：三种版本各自给出正确命令', () => {
     } finally { cleanup(dir) }
   })
 
-  test('meta 里没有 schema_version（视为 0）→ 同样类型化、无命令', () => {
+  test('meta 里没有 schema_version → 缺合法版本标记，归「不是本应用的库」', () => {
     const dir = scratch()
     try {
       const path = join(dir, 'data.db')
       const db = openDb(path)
       db.exec('CREATE TABLE items(id TEXT PRIMARY KEY); CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)')
       db.close()
-      const e = refused(path)
-      assert.equal(e.found, 0)
-      assert.deepEqual(e.commands, [])
+      /* r1-I3：items+meta 都在但版本标记缺失，不再是「版本 0」，直接 notadb */
+      assert.throws(() => openAppDb(path, 'SELECT 1'),
+        (e: unknown) => e instanceof NotAppDatabaseError)
     } finally { cleanup(dir) }
   })
 })

@@ -386,7 +386,7 @@ export default function WidgetApp() {
   }, [t])
 
   if (!view) {
-    return <div className="wdg" ref={rootRef}><div className="boot">{widgetBridge() ? '加载中…' : '这个页面要在桌面组件窗里打开'}</div></div>
+    return <div className="wdg" ref={rootRef}><div className="boot">{widgetBridge() ? '加载中…' : '请从桌面组件打开此页面。'}</div></div>
   }
 
   const domSel: DomainSel = (view.domain ?? 'work') as DomainSel
@@ -433,7 +433,7 @@ export default function WidgetApp() {
             </button>
           ))}
         </div>
-        {view.view === 'quad' && <span className="cnt num">未完成 {unfinished} 件</span>}
+        {view.view === 'quad' && <span className="cnt num">未完成 {unfinished} 条</span>}
       </div>
 
       {/* 四象限 */}
@@ -477,7 +477,7 @@ export default function WidgetApp() {
             ))}
           </div>
           <div className="dl">
-            <div className="dlh"><b>{dayListTitle(selDay, t)}</b><i>{dayItems.length} 件</i></div>
+            <div className="dlh"><b>{dayListTitle(selDay, t)}</b><i>{dayItems.length} 条</i></div>
             <div className="dll">
               {dayItems.length === 0
                 ? <div className="empty">没有</div>

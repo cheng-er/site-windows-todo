@@ -22,17 +22,17 @@ export interface AssistSug extends AssistPick {
 }
 
 /** 集合签名（返工 r2 / M-9）：不落完整 id 列表，只记「条数 + 排序后 id 串的哈希」。
- *  只用来判断「集合变没变」——变了出「重新排」。500 条以上照常能存。 */
+ *  只用来判断「集合变没变」——变了出「重新检查」。500 条以上照常能存。 */
 export interface SetSig {
   n: number
   h: string
 }
 
-/** 「我的一天」旁注的当日缓存。sig 是当时发出去依据的待办集合，变了就该「重新排」。 */
+/** 「我的一天」旁注的当日缓存。sig 是当时发出去依据的待办集合，变了就该「重新检查」。 */
 export interface MyDayAssistCache {
   day: string
   domain: 'work' | 'daily' | 'all'
-  /** 发请求时今天待办的集合签名，「重新排」的依据。 */
+  /** 发请求时今天待办的集合签名，「重新检查」的依据。 */
   sig: SetSig
   first: AssistPick[]
   addToday: AssistPick[]

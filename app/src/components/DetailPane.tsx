@@ -229,10 +229,14 @@ function delayWhen(atMs: number): string {
 
 /** 操作记录里 delay 条目的人话——content 是结构化 JSON，不原样摆。 */
 function timelineText(action: string, content: string): string {
+  if (action === 'note') {
+    if (/^安排日改为 \d{4}-\d{2}-\d{2}$/.test(content)) return content.replace(/^安排日改为 /, '哪天做改为 ')
+    if (content === '改为不安排') return '取消哪天做'
+  }
   if (action !== 'delay') return content
   const r = delayOf(content)
   if (!r) return '延期'
-  return `延期：截止 ${md(r.fromDue)} → ${r.toDue ? md(r.toDue) : '不设截止'}`
+  return `延期：截止日 ${md(r.fromDue)} → ${r.toDue ? md(r.toDue) : '不设截止日'}`
 }
 
 /** 详情主体：标题、细线属性行、无框小节、底栏。 */
@@ -262,7 +266,7 @@ function DetailItem({
   const completionRef = useRef<CompletionHandle>(null)
 
   /* 两个文本框走本地草稿，失焦（或整个详情卸载）才提交。理由见 useDraft 的注释。
-   * 存档键 `id:字段`：A 的失败草稿绝不会写进 B，关详情再开还能找回。 */
+   * 存档键 `id:字段`：A 的失败草稿绝不会写进 B，关详情再开还能找到。 */
   const title = useDraft(item.text, `${item.id}:text`, drafts,
     v => onPatch({ text: v }, '修改标题'))
   const note = useDraft(item.note ?? '', `${item.id}:note`, drafts,
@@ -388,7 +392,7 @@ function DetailItem({
                 </span>
               </div>
               <div className="pr">
-                <Icon name="warn" size="s" /><span className="k">严重度</span>
+                <Icon name="warn" size="s" /><span className="k" title="仅保存在电脑端">严重度</span>
                 <span className="v segment">
                   {(['high', 'mid', 'low'] as Severity[]).map(s => (
                     <button key={s} aria-pressed={item.severity === s}
@@ -419,7 +423,7 @@ function DetailItem({
                 </span><button type="button" className="b sm" onClick={alignException}>{exception === 'off-plan' ? '对齐到这天' : `就定在 ${md(rp.date)}`}</button></div>}
               </div>
               {item.dueAt && <button className={`pr${picker?.kind === 'due' ? ' open' : ''}`} onClick={open('due')} aria-haspopup="dialog" aria-expanded={picker?.kind === 'due'}>
-                <Icon name="due" size="s" /><span className="k">截止</span>
+                <Icon name="due" size="s" /><span className="k">截止日</span>
                 <span className={`v${earlier || item.dueAt <= today() ? ' red' : ''}`}>{dueLabel(item.dueAt)}{earlier && <span className="date-earlier">早于哪天做</span>}</span>
               </button>}
             </>
@@ -427,7 +431,7 @@ function DetailItem({
 
           {isNote && (
             <div className="pr">
-              <Icon name="cal" size="s" /><span className="k">日期</span>
+              <Icon name="cal" size="s" /><span className="k">记录日期</span>
               <span className="v num">{dayLabel(item.businessDate)}</span>
             </div>
           )}
@@ -519,7 +523,7 @@ function DetailItem({
             <h4>延期记录<small className="num">{delays.length} 次</small></h4>
             {delays.map(d => (
               <div className="dly" key={d.atMs}>
-                <b>截止 {md(d.rec.fromDue)} → {d.rec.toDue ? md(d.rec.toDue) : '不设截止'}</b>
+                <b>截止日 {md(d.rec.fromDue)} → {d.rec.toDue ? md(d.rec.toDue) : '不设截止日'}</b>
                 <span>{d.rec.reason}{d.rec.reason && d.rec.note ? '：' : ''}{d.rec.note}</span>
                 <span />
                 <span className="dly-at num">{delayWhen(d.atMs)}</span>
@@ -546,8 +550,8 @@ function DetailItem({
 
       <div className="detail-foot">
         <span className="detail-meta num">
-          {!isNote && <span>记于 {dayLabel(item.businessDate)}</span>}
-          <span>创建于 {stamp(item.createdAtMs)}</span>
+          {isNote && <span>记录日期 {dayLabel(item.businessDate)}</span>}
+          {!isNote && <span>创建于 {stamp(item.createdAtMs)}</span>}
         </span>
         {(title.pending || note.pending) && <span className="draft-pending">有未保存的修改</span>}
         {/* v3 .dp-foot：红色文字按钮（修复单 1-4、14-4） */}
@@ -572,7 +576,7 @@ function DetailItem({
       {confirming && (
         <ConfirmDialog
           title="删除这一条？"
-          body="删除不可撤销，会同时从手机端移除。闭环则随时可以撤销——如果只是做完了，用圆圈就行。"
+          body="删除后无法撤销，手机端也会同步删除。如果只是做完了，标记完成即可，之后随时可以撤销。"
           onConfirm={() => { setConfirming(false); onDelete() }}
           onCancel={() => setConfirming(false)}
         />

@@ -1,3 +1,5 @@
+import { syncStatusText } from '@core/sync/status-text.ts'
+import { ConfirmDialog } from './Popover'
 import { showDangerSettings } from '../lib/dev-flags'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Row, Toggle } from './settings-ui'
@@ -152,6 +154,7 @@ export function SettingsView({
   const locked = sync?.dryRunLocked ?? false
   const lockReason = sync?.dryRunLockReason ?? (locked ? 'soak' : 'none')
   const stuck = syncStatus?.stuck ?? null
+  const [resendConfirm, setResendConfirm] = useState(false)
   const setSyncOn = (v: boolean): void => onSyncConfigure({ enabled: v })
   const [pwd, setPwd] = useState('')
   /* 远程的开关与状态**全部来自 main**（`remote` 这个 prop），
@@ -218,13 +221,17 @@ export function SettingsView({
 
   /** 云盘那一行的结论。折叠起来时只显示这句。 */
   const cloudSummary = !syncOn
-    ? '同步没开'
+    ? '同步未开启'
     : sync?.hasPassword
       ? `已配置 · ${sync.user || '未填账号'}`
-      : '还没填账号密码'
+      : '云盘账号未填写完整'
 
   const groups = (
     <>
+      {resendConfirm && stuck && <ConfirmDialog title="重新发送这批改动？" confirmText="重新发送"
+        body={`手机端已 ${Math.floor(stuck.sinceMs / 3_600_000)} 小时没有确认收到。重新发送后，如果手机其实已经收到，会再收到一次；改动不会丢失。${stuck.backlogTrusted === true && stuck.backlog > 0 ? `后面还有 ${stuck.backlog} 条改动在等待。` : ''}`}
+        onCancel={() => setResendConfirm(false)} onConfirm={() => { setResendConfirm(false); onAbandonPendingDelivery?.() }} />}
+
         <section className="set-group" id="set-general">
           <h2>常规</h2>
           <h3 className="set-sub">外观</h3>
@@ -243,7 +250,7 @@ export function SettingsView({
         <section className="set-group" id="set-sync">
           <h2>与手机同步</h2>
           <div className="set-card">
-          <Row label="与手机同步" hint="通过 123 云盘中转，两边各自读写自己的那份文件">
+          <Row label="与手机同步" hint="通过 123 云盘与手机交换改动">
             <Toggle on={syncOn} onChange={setSyncOn} label="与手机同步" />
           </Row>
 
@@ -267,15 +274,15 @@ export function SettingsView({
               <input className="set-input" defaultValue={sync?.user ?? ''} placeholder="云盘账号"
                 disabled={!syncOn} onBlur={e => onSyncConfigure({ user: e.target.value })} />
             </Row>
-            <Row label="密码"
+            <Row label="密码" danger={sync?.encryptionAvailable === false || sync?.passwordUndecryptable === true}
               hint={sync?.encryptionAvailable === false
-                ? '⚠ 这台电脑的系统加密用不了，密码存不住，每次开应用都要重输'
+                ? '这台电脑无法加密保存密码，每次启动都需要重新输入。'
                 : sync?.passwordUndecryptable
-                  ? '⚠ 存过密码但这台机器解不开了（换过用户／拷过库）—— 重输一次即可'
-                  : '加密后存在本机，不会明文写进数据库'}>
+                  ? '已保存的密码无法读取（可能更换过 Windows 用户或复制过数据），请重新输入。'
+                  : '加密后存在这台电脑上，不会明文写进数据库'}>
               <input className="set-input" type="password" value={pwd} disabled={!syncOn}
-                placeholder={sync?.hasPassword ? '已保存（留空则不改）'
-                  : sync?.passwordUndecryptable ? '请重新输入（旧的解不开了）' : '云盘密码'}
+                placeholder={sync?.hasPassword ? '已保存，留空则不修改'
+                  : sync?.passwordUndecryptable ? '原密码无法读取，请重新输入' : '云盘密码'}
                 onChange={e => setPwd(e.target.value)}
                 onBlur={() => { if (pwd) { onSyncConfigure({ password: pwd }); setPwd('') } }} />
             </Row>
@@ -283,14 +290,14 @@ export function SettingsView({
 
           {/* 原来叫「只试跑，不写云盘」——那是实现者的说法。
               使用者要知道的只有一件事：改动会不会真的发到手机上。 */}
-          <Row label="暂不向手机发送改动"
+          <Row label="暂不向手机发送改动" danger={lockReason !== null || dryRunOnly}
             hint={lockReason === 'soak'
-              ? '这是 --soak 导入的浸泡库，写云盘会与老版双发，写闸已锁死'
+              ? '当前数据仅用于验证，已禁止向手机发送改动。'
               : lockReason === 'no-cutover'
-                ? '还没把旧版的数据导进来，所以现在只会检查连接、不会真发给手机。按《切换手册》B.2 导入之后这个开关才能关'
+                ? '尚未导入旧版数据。现在只检查连接，不会把改动发到手机。导入后才能关闭此开关。'
                 : dryRunOnly
-                  ? '⚠ 开着的时候，你在这台电脑上的改动不会发给手机。旧版还在用的话必须保持开启'
-                  : '⚠ 已关闭 —— 改动会真的发给手机。确认旧版电脑端已经停用'}>
+                  ? '打开时，这台电脑上的改动不会发到手机。旧版电脑端仍在使用时请保持打开。'
+                  : '已关闭，改动会发到手机。请确认旧版电脑端已停用。'}>
             {/* 锁死时禁用。**留着能点但点了没反应是最糟的**——
                 用户会以为自己关掉了，然后去等一个永远不会发生的同步。 */}
             <Toggle on={dryRunOnly} disabled={locked}
@@ -298,29 +305,17 @@ export function SettingsView({
               label="暂不向手机发送改动" />
           </Row>
 
-          <Row label="强制使用旧协议 1.1" hint="归属和安排日保留在本机；新版待确认改动会暂停，关闭后重新协商">
-            <Toggle on={sync?.forceLegacy11 ?? false} disabled={!sync || syncStatus?.running === true}
-              onChange={v => onSyncConfigure({ forceLegacy11: v })} label="强制使用旧协议 1.1" />
-          </Row>
           {syncStatus?.protocol && <>
-            {/* 协商状态只在同步开着且配置齐全时才有意义；没开/没配时整行不显示
-             * （不写「未协商」——曾协商过的会话再关掉，「未协商」反而是假话）。
-             * 暂停批次、没采用/冲突记录是真实持久状态，不受这个开关影响。 */}
-            {!!syncStatus.syncConfigured && (
-            <Row label="同步协议" hint={syncStatus.protocol.pausedCount ? `已暂停 ${syncStatus.protocol.pausedCount} 批，等待恢复新版协议` : undefined}>
-              <span className="set-value">{syncStatus.protocol.pausedCount ? '已暂停'
-                : (syncStatus.protocol.forceLegacy11 ?? sync?.forceLegacy11) ? '旧协议 1.1' : syncStatus.protocol.protocolState === 'ACTIVE' ? '新版协议 2.0'
-                : syncStatus.protocol.protocolState === 'INACTIVE' ? '等待对端升级'
-                : '正在协商'}</span>
-            </Row>)}
-            {!!syncStatus.gatedCount && <Row label="门控保留的改动" hint="最近一轮因协议、能力、暂停或旧日期而保留；恢复条件满足后再发送，不计入后方可发积压">
-              <span className="set-value">{syncStatus.gatedCount} 条待恢复</span>
+            {/* 协商状态与协议版本挪进「运行状态 › 出问题时看这里」（T7）；
+                同步页只留异常提示：暂缓/暂停的改动、没采用、冲突、卡住。 */}
+            {!!syncStatus.gatedCount && <Row label="暂缓发送的改动" hint="手机端暂时无法接收，条件满足后自动发送。">
+              <span className="set-value">{syncStatus.gatedCount} 条</span>
             </Row>}
             {syncStatus.protocol.paused?.map(p => <Row key={p.deliveryId} label="暂停的改动"
-              hint={p.reason === 'FORCED_LEGACY_1_1' ? '已强制旧协议，关闭开关后重新协商'
-                : p.reason === 'LOCAL_CAPABILITY_CHANGED' ? '本机同步能力变动，等待重新协商'
-                  : p.reason === 'USER_ABANDONED_DELIVERY' ? '已人工暂停，等待重新协商'
-                    : '对端同步能力变动，等待重新协商'}><span className="set-value">{p.events} 条未完成</span></Row>)}
+              hint={p.reason === 'FORCED_LEGACY_1_1' ? '兼容模式已打开，关闭后自动恢复'
+                : p.reason === 'LOCAL_CAPABILITY_CHANGED' ? '电脑端同步设置有变化，正在重新连接'
+                  : p.reason === 'USER_ABANDONED_DELIVERY' ? '已手动暂停，正在重新连接'
+                    : '手机端版本有变化，正在重新连接'}><span className="set-value">{p.events} 条未发送</span></Row>)}
             {shown.length >= 2 && (
               <Row label="未处理的提示">
                 <button className="btn" onClick={() => {
@@ -351,11 +346,11 @@ export function SettingsView({
 
           <Row label="现在同步一次" labelRef={syncNowRef}
             hint={dryRunOnly
-              ? '上面那个开关开着，所以两个按钮都只检查、不发送 —— 「立即同步」已禁用，免得你以为发出去了'
-              : '「检查同步」只读不写，用来确认账号和云盘配置可用'}>
+              ? '上方开关打开时只能检查连接，「立即同步」不可用。'
+              : '「检查连接」只读不写，用来确认账号和云盘配置可用'}>
             <span className="set-actions">
               <button className="btn" disabled={!syncOn || syncStatus?.running === true}
-                onClick={() => onSyncNow(true)}>检查同步（不发送改动）</button>
+                onClick={() => onSyncNow(true)}>检查连接</button>
               {/* **写闸开着时禁用而不是让它悄悄降级成试跑。**
                   按下去看到「成功」却什么都没写上去，比按不动糟得多。 */}
               <button className="btn" disabled={!syncOn || dryRunOnly || syncStatus?.running === true}
@@ -369,28 +364,14 @@ export function SettingsView({
               在 99% 的日子里都是噪声，而真卡住时托盘和同步状态都会同时报——
               找不到的风险其实由那两处兜住了。 */}
           {stuck && (
-            <Row label="⚠ 有改动卡在半路" danger
-              hint={`手机已经 ${Math.floor(stuck.sinceMs / 3_600_000)} 小时没有确认收到，`
-                + `${formatBacklog(stuck)}（同一批重发了 ${stuck.puts} 次）`}>
+            <Row label="有改动未送达" danger
+              hint={`手机端已 ${Math.floor(stuck.sinceMs / 3_600_000)} 小时没有确认，已重发 ${stuck.puts} 次；`
+                + formatBacklog(stuck)}>
               <button
                 className="btn danger"
                 disabled={syncStatus?.running === true}
-                onClick={() => {
-                  /* 二次确认必须把后果说出来。**不写「安全」「一键修复」**——
-                     它确实有代价：手机可能重复收到这一批。 */
-                  const backlogLine = stuck.backlogTrusted === false
-                    ? '积压条数暂时算不准。'
-                    : `后面积压了 ${stuck.backlog} 条改动。`
-                  const ok = window.confirm(
-                    `将放弃当前待确认批次，并用新编号重新发送。\n\n`
-                    + `手机端已 ${Math.floor(stuck.sinceMs / 3_600_000)} 小时没有确认，`
-                    + `${backlogLine}\n\n`
-                    + `如果手机其实已经收到过这一批，它会再收一次。\n`
-                    + `事件不会丢失。要继续吗？`,
-                  )
-                  if (ok) onAbandonPendingDelivery?.()
-                }}
-              >放弃并重发</button>
+                onClick={() => setResendConfirm(true)}
+              >重新发送</button>
             </Row>
           )}
           </div>
@@ -402,10 +383,10 @@ export function SettingsView({
           <div className="set-card">
           <Row label="立即备份" hint="每天也会自动备一份，保留最近 14 份">
             <button className="btn" disabled={!backup || backup.running} onClick={onBackup}>
-              {backup?.running ? '备份中…' : '备份一次'}
+              {backup?.running ? '正在备份…' : '备份一次'}
             </button>
           </Row>
-          <Row label="备份放在哪" hint="自动和手动分开存。覆盖恢复不由本应用执行">
+          <Row label="备份放在哪" hint="自动备份和手动备份分开保存。需要恢复时，请先退出闪记，再用备份文件替换数据文件。">
             <button className="btn" onClick={onOpenBackupDirectory}>打开备份目录</button>
           </Row>
           <Row label="导出" hint="CSV 给 Excel 做台账 · Markdown 给人看 · JSON 是事项快照（不含历史和同步记录，完整备份请用「备份」）">
@@ -421,10 +402,10 @@ export function SettingsView({
 
         {/* ── 模板 ────────────────────────────────────────── */}
         <section className="set-group" id="set-templates">
-          <h2>常用清单</h2>
+          <h2>模板</h2>
           <div className="set-card">
-          <Row label="存好的清单模板"
-            hint="在列表里多选几条 →「存为模板」。以后一键按今天的日期建出来">
+          <Row label="已存的模板"
+            hint="在列表中多选几条后点「存为模板」，之后可按今天的日期一次建好。">
             <span className="set-value">
               {templates.length === 0 ? '还没有模板' : `${templates.length} 个`}
             </span>
@@ -446,9 +427,9 @@ export function SettingsView({
              * reminder 为 null（远程页/还没拉回来）时整节禁用——
              * 不留「点了没反应」的假开关。 ── */}
         <section className="set-group" id="set-remind">
-          <h2>提醒</h2>
+          <h2>提醒与系统</h2>
           <div className="set-callout">
-            这些设置只存在这台电脑上，不同步到手机；手机和电脑的提醒各响各的。
+            以下设置只对这台电脑生效。手机端的提醒需要在手机上单独设置。
           </div>
           <div className="set-card">
           <Row label="没理会时再响"
@@ -465,9 +446,9 @@ export function SettingsView({
                   onBlur={e => onReminderConfigure?.({ renotifyMax: Number(e.target.value) })} />
                 次
               </span>
-            ) : <span className="set-value set-muted">只在本机窗口可调</span>}
+            ) : <span className="set-value set-muted">只在这台电脑上可调</span>}
           </Row>
-          <Row label="“稍后”的选项" hint="提醒卡片上按 1～5 选；改完立即生效">
+          <Row label="「稍后」选项" hint="提醒卡片上按 1～5 选；改完立即生效">
             {reminder ? (
               <span className="set-actions">
                 <span className="set-chips">
@@ -476,10 +457,10 @@ export function SettingsView({
                   ))}
                 </span>
                 <button className="btn" onClick={() => setEditSnooze(v => !v)}>
-                  {editSnooze ? '收起来' : '改'}
+                  {editSnooze ? '收起' : '改'}
                 </button>
               </span>
-            ) : <span className="set-value set-muted">只在本机窗口可调</span>}
+            ) : <span className="set-value set-muted">只在这台电脑上可调</span>}
           </Row>
           {editSnooze && reminder && (
             <div className="set-edit">
@@ -513,13 +494,13 @@ export function SettingsView({
                 <Toggle on={reminder.morningOn} label="早上汇总"
                   onChange={v => onReminderConfigure?.({ morningOn: v })} />
               </>
-            ) : <span className="set-value set-muted">只在本机窗口可调</span>}
+            ) : <span className="set-value set-muted">只在这台电脑上可调</span>}
           </Row>
           <Row label="系统通知" hint="弹提醒卡片的同时发一条 Windows 通知；点通知会把卡片叫到最前。关了它只弹卡片">
             {reminder
               ? <Toggle on={reminder.osNotify} label="系统通知"
                   onChange={v => onReminderConfigure?.({ osNotify: v })} />
-              : <span className="set-value set-muted">只在本机窗口可调</span>}
+              : <span className="set-value set-muted">只在这台电脑上可调</span>}
           </Row>
           <Row label="点 ✕ 会收进托盘，从托盘菜单退出" />
           <Row label="开机自动启动：请在 Windows 设置 › 启动应用里设置" />
@@ -537,12 +518,12 @@ export function SettingsView({
           </Row>
 
           <Fold summary={<>访问设置与状态　<span className="set-muted">
-            {remote?.running ? `开着 · ${remote.sessions.length} 个设备连着` : '未开启'}
+            {remote?.running ? `开着 · ${remote.sessions.length} 个设备连着` : '远程访问未开启'}
           </span></>}>
             <div className="set-callout">
-              走自签证书的 HTTPS，浏览器第一次会报「不安全」，点继续即可；
-              <b>之后再报警就说明证书变了</b>，那才是要留意的信号。
-              云盘账号密码、导出到磁盘、这个开关本身，远程都碰不到。
+              使用加密连接。首次打开时浏览器会提示「不安全」，选择继续即可；
+              如果之后再次出现此提示，说明证书已变化，请先确认原因。
+              云盘账号、导出和此开关无法通过远程修改。
             </div>
             <Row label="访问口令" hint="和云盘密码是两回事，这个只用来验证访问者">
               <span className="set-actions">
@@ -564,7 +545,7 @@ export function SettingsView({
                 {remote?.running && remote.urls.length > 0
                   ? remote.urls.map(u => <code className="path" key={u}>{u}</code>)
                   : <span className="set-muted">
-                      {remote?.lastError || '未开启 —— 没有监听任何端口'}
+                      {remote?.lastError ? '远程访问未能开启，请重试。' : '远程访问未开启'}
                     </span>}
               </span>
             </Row>
@@ -579,15 +560,15 @@ export function SettingsView({
                       : remote.sessions.map(x => `${x.peer}（${sinceText(x.sinceMs)}）`).join('、')}
                   </span>
                 </Row>
-                <Row label="最近一次访问">
+                <Row label="最近一次访问" danger={remote.failedLogins > 0}>
                   <span className="set-value">
                     {remote.lastAccessMs ? sinceText(remote.lastAccessMs) : '还没有过'}
                     {remote.failedLogins > 0 && (
-                      <b>　⚠ 最近 {remote.failedLogins} 次登录失败</b>
+                      <b>　最近 {remote.failedLogins} 次登录失败</b>
                     )}
                   </span>
                 </Row>
-                <Row label="证书指纹" hint="想核对可以对，不核对也行 —— 真正起作用的是「证书变了会重新报警」">
+                <Row label="证书指纹" hint="可用于核对所连接的是不是这台电脑。">
                   <code className="path wrap">
                     {remote.fingerprint || '（未生成）'}
                   </code>
@@ -608,11 +589,11 @@ export function SettingsView({
           </div>
           <div className="set-card">
           <Fold open summary={<>出问题时看这里　<span className="set-muted">
-            {syncStatus?.running ? '同步中…' : (syncStatus?.lastSummary || '尚未同步')}
+            {syncStatus?.running ? '正在同步…' : (syncStatusText(syncStatus) || '尚未同步')}
           </span></>}>
             <Row label="上次同步">
               <span className="set-value">
-                {syncStatus?.running ? '同步中…' : (syncStatus?.lastSummary || '尚未同步')}
+                {syncStatus?.running ? '正在同步…' : (syncStatusText(syncStatus) || '尚未同步')}
               </span>
             </Row>
             {!stuck && (
@@ -644,9 +625,29 @@ export function SettingsView({
             </Row>
             {backup?.lastError && (
               <Row label="最近备份错误" danger>
-                <span className="set-value">{backup.lastError}</span>
+                <span className="set-value">{'备份没有完成，请重试。'}</span>
               </Row>
             )}
+          </Fold>
+          {/* T7：协议开关和状态单独收进「了解更多」，默认收起；
+              同步页只留异常提示。写入、同步中禁用的行为不变。 */}
+          <Fold summary={<>了解更多　<span className="set-muted">同步协议与连接细节</span></>}>
+            {/* 协商状态只在同步开着且配置齐全时才有意义；没开/没配时整行不显示。 */}
+            {syncStatus?.protocol && !!syncStatus.syncConfigured && (
+              <Row label="手机端连接"
+                hint={syncStatus.protocol.pausedCount ? `${syncStatus.protocol.pausedCount} 批改动已暂停发送` : undefined}>
+                <span className="set-value">{syncStatus.protocol.pausedCount ? '已暂停发送'
+                  : (syncStatus.protocol.forceLegacy11 ?? sync?.forceLegacy11) ? '兼容模式'
+                  : syncStatus.protocol.protocolState === 'ACTIVE' ? '正常'
+                  : syncStatus.protocol.protocolState === 'INACTIVE' ? '等待手机端升级'
+                  : '正在连接手机端'}</span>
+              </Row>
+            )}
+            <Row label="兼容旧版手机端"
+              hint="手机端未升级时打开。打开后，归属和「哪天做」只保存在电脑上，部分改动暂停发送，关闭后自动恢复。">
+              <Toggle on={sync?.forceLegacy11 ?? false} disabled={!sync || syncStatus?.running === true}
+                onChange={v => onSyncConfigure({ forceLegacy11: v })} label="兼容旧版手机端" />
+            </Row>
           </Fold>
           </div>
         </section>
@@ -735,7 +736,7 @@ function useShortcutRecorder<V extends { accelerator: string | null; status: str
             setRecording(false)
             setMsg({ ok: true, text: `已换成 ${combo}，立即生效` })
           } else {
-            setMsg({ ok: false, text: r.message ?? `${combo} 没注册上，换一个` })
+            setMsg({ ok: false, text: `${combo} 没注册上，换一个` })
           }
         })
         .catch(() => setMsg({ ok: false, text: '没录上，再试一次' }))
@@ -770,7 +771,7 @@ function useShortcutRecorder<V extends { accelerator: string | null; status: str
       if (MOD_OF[e.key] && !e.ctrlKey && !e.altKey && !e.shiftKey) {
         const seen = CAPTURE_MOD_ORDER.filter(m => mods.has(m))
         if (!sawKey && (mods.has('Ctrl') || mods.has('Alt'))) {
-          setMsg({ ok: false, text: `只收到了 ${seen.join('+')}：如果你还按了别的键，这个组合多半已被别的软件占用，换一个` })
+          setMsg({ ok: false, text: `只检测到 ${seen.join('+')}。这个组合可能已被其他软件占用，请换一个。` })
         }
         mods = new Set()
         sawKey = false
@@ -813,7 +814,7 @@ function ShortcutRow({ view, recording, onToggle }: {
         {recording ? '取消' : '重新录制'}
       </button>
     </>
-  ) : <span className="set-value set-muted">只在本机窗口可调</span>
+  ) : <span className="set-value set-muted">只在这台电脑上可调</span>
 }
 
 function ShortcutMsg({ msg }: { msg: { ok: boolean; text: string } | null }) {
@@ -844,7 +845,7 @@ function CaptureSection({ client }: { client: AppClient | null }) {
     let alive = true
     void client.request<CaptureSettingsView>('capture.settings')
       .then(v => { if (alive) setView(v) })
-      .catch(() => { /* 拿不到就显示「只在本机窗口可调」 */ })
+      .catch(() => { /* 拿不到就显示「只在这台电脑上可调」 */ })
     return () => { alive = false }
   }, [client])
 
@@ -876,7 +877,7 @@ function CaptureSection({ client }: { client: AppClient | null }) {
               <button key={o.v} aria-pressed={view.defaultSide === o.v} onClick={() => configure(o.v)}>{o.label}</button>
             ))}
           </span>
-        ) : <span className="set-value set-muted">只在本机窗口可调</span>}
+        ) : <span className="set-value set-muted">只在这台电脑上可调</span>}
       </Row>
       </div>
     </section>
@@ -908,7 +909,7 @@ function WidgetSection({ client }: { client: AppClient | null }) {
     const load = (): void => {
       void client.request<WidgetSettingsViewLite>('widget.settings')
         .then(v => { if (alive) setView(v) })
-        .catch(() => { /* 拿不到就显示「只在本机窗口可调」 */ })
+        .catch(() => { /* 拿不到就显示「只在这台电脑上可调」 */ })
     }
     load()
     /* 组件被托盘/快捷键/✕ 开合、图钉切置顶，主进程都会广播 change——
@@ -941,12 +942,12 @@ function WidgetSection({ client }: { client: AppClient | null }) {
       <Row label="显示桌面组件" hint="四象限/月历小窗；关掉了托盘菜单也能再叫出来">
         {client && view ? (
           <Toggle on={view.open} onChange={on => configure({ open: on })} label="显示桌面组件" />
-        ) : <span className="set-value set-muted">只在本机窗口可调</span>}
+        ) : <span className="set-value set-muted">只在这台电脑上可调</span>}
       </Row>
       <Row label="总在最前" hint="置顶时盖在别的窗口上面；组件上的图钉是同一个开关">
         {client && view ? (
           <Toggle on={view.pinned} onChange={on => configure({ pinned: on })} label="总在最前" />
-        ) : <span className="set-value set-muted">只在本机窗口可调</span>}
+        ) : <span className="set-value set-muted">只在这台电脑上可调</span>}
       </Row>
       </div>
     </section>

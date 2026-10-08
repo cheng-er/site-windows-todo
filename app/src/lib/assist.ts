@@ -16,7 +16,7 @@
  *   2. **发起**：`assist.myDayFirst` / `assist.quadCheckup`，
  *      两条都是 local-only + read（不发 `mutate`，不会触发全量重拉）。
  *      我的一天每天自动发一次（待办 ≥3 件），四象限点开体检盒才发；
- *      集合变了都不自动重发，出「重新排」等用户点。
+ *      集合变了都不自动重发，出「重新检查」等用户点。
  *
  *   3. **AI 写**：每条建议点了才算。信封 `__ai:{opId,provider,model}`，
  *      点一次一个新 opId；toast 带「撤销」调 `ai.undo`。
@@ -30,6 +30,7 @@ import type {
   AssistPrefs, AssistSug, MyDayAssistCache, QuadAssistCache, SetSig,
 } from '@core/domain/assist-prefs.ts'
 import type { MyDayFirstResult, QuadCheckupResult } from '@core/service/assist.ts'
+import { batchFailureText, rpcErrorText } from './errors'
 import { saveUiPrefs } from './ui-prefs'
 import { today } from './date'
 import type { DomainSel } from './item'
@@ -332,7 +333,7 @@ export type QuadAssistState =
   | { kind: 'none' }
   | { kind: 'loading' }
   | { kind: 'failed'; error: string }
-  /** 槽命中当天该归属；ids 和发出时不一样 = stale，等用户点「重新排」（D-4） */
+  /** 槽命中当天该归属；ids 和发出时不一样 = stale，等用户点「重新检查」（D-4） */
   | { kind: 'ready'; cache: QuadAssistCache; stale: boolean }
 
 export function quadAssistState(day: string, domain: DomainSel, ids: readonly string[]): QuadAssistState {
@@ -347,7 +348,7 @@ export function quadAssistState(day: string, domain: DomainSel, ids: readonly st
   return { kind: 'none' }
 }
 
-/** 点开体检盒时发一次；`force` 是「重新排」专用——集合变了只走它（D-4）。
+/** 点开体检盒时发一次；`force` 是「重新检查」专用——集合变了只走它（D-4）。
  *  回包同样带「发出日 + 代次」验证（R1-I2）。 */
 export async function requestQuadCheckup(
   client: AppClient, day: string, domain: DomainSel, ids: readonly string[], force = false,
@@ -402,21 +403,21 @@ interface BatchLike { done?: string[]; failed?: { id: string; code: string }[] }
 async function undoAiOp(client: AppClient, opId: string, toast: ToastFn): Promise<void> {
   try {
     const r = await client.mutate<AiUndoResult>('ai.undo', { opId })
-    if (r.alreadyUndone) toast('已经撤过了')
+    if (r.alreadyUndone) toast('已经撤销过了')
     else if (r.undone > 0 && r.skipped.length > 0) {
       /* 部分成功要说清两头：撤了几处、几处因为被改过没动（D-6） */
-      toast(`撤了 ${r.undone} 处；${r.skipped.length} 处已经被改过，没动`)
+      toast(`已撤销 ${r.undone} 处；${r.skipped.length} 处已经被改过，没动`)
     }
     else if (r.skipped.length > 0) toast('已经被改过，没动')
     else if (r.undone > 0) toast('已撤销')
-    else toast('没有要撤的')
+    else toast('没有可撤销的改动')
   } catch (e) {
-    toast(e instanceof ClientError ? e.message : '撤销没能完成')
+    toast(rpcErrorText(e, '撤销没能完成'))
   }
 }
 
 /** 一次点击 = 一个新 opId。method/args 由调用点给死，这里不猜语义：
- *  · 加进今天   → items.batch  { ids: [id], op: 'myDay' }
+ *  · 加到今天   → items.batch  { ids: [id], op: 'myDay' }
  *  · 标为重要   → items.patch  { id, priority }
  *  · 安排到某天 → items.setPlanDate { id, date }（日期不能早于今天，服务层拒） */
 export async function aiWrite(
@@ -436,7 +437,7 @@ export async function aiWrite(
       __ai: { opId, provider: attr.provider, model: attr.model },
     })
   } catch (e) {
-    toast(e instanceof ClientError ? e.message : `${label}没能完成`)
+    toast(rpcErrorText(e, `${label}没能完成`))
     return false
   }
   /* items.batch 逐条报失败（M-2）：有人没动成不装成功；
@@ -444,7 +445,7 @@ export async function aiWrite(
   const real = (r?.failed ?? []).filter(f => f.code !== 'NO_CHANGE')
   if (real.length) {
     const n = r?.done?.length ?? 0
-    toast(`${label}：${n} 条已处理，${real.length} 条没动（${real[0]!.code}）`,
+    toast(`${label}：${n} 条已处理，${real.length} 条未处理：${batchFailureText(real[0]!.code)}`,
       n > 0 ? { sub: '按 AI 建议', undo: () => { void undoAiOp(client, opId, toast) } } : undefined)
     return n > 0
   }

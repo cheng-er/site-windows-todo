@@ -10,8 +10,8 @@ const WEEK = ['周一', '周二', '周三', '周四', '周五', '周六', '周�
 const MAX_CHIPS = 3
 
 /** 日历月视图（v3 .calh / .cg / .cw / .cd / .ce，修复单 15-2）。
- *  问题/待办按截止日落格，记录按业务日落格——没有截止的待办不出现在日历里，
- *  这跟「计划内」那个智能列表是同一条规则，免得两处口径不一致。
+ *  问题/待办按截止日落格，记录按记录日期落格——没有截止的待办不出现在日历里，
+ *  这跟「有截止」那个智能列表是同一条规则，免得两处口径不一致。
  *
  *  版式照 v3：标题右边是图标箭头和一个小的「今天」胶囊；星期表头在网格里、靠左、写「周一」；
  *  格子 126px 高，周末格子着色，月外的日子只把日期变淡；条目是圆点加文字，逾期只有圆点变红。 */
@@ -67,8 +67,11 @@ export function CalendarView({
       {/* 页头搬进标题栏带（v4 S2）：标题 + 「本月 N 条」副标题；月份与翻月工具留在内容区 */}
       <TbSlot>
         <h1 className="tb-title">日历</h1>
-        <span className="tb-sub">本月 {total} 条 · 问题与待办按截止日，记录按业务日</span>
+        <span className="tb-sub">本月 {total} 条 · 问题和待办按截止日显示，记录按记录日期显示</span>
       </TbSlot>
+      {total === 0 && (
+        <p className="rsum cal-empty">本月没有事项{items.length === 0 ? '。设了截止日的问题和待办、以及记录，会按日期显示在这里。' : ''}</p>
+      )}
       <div className="calh">
         <h2 className="num">{cursor.slice(0, 4)} 年 {Number(cursor.slice(5, 7))} 月</h2>
         <span className="nv">

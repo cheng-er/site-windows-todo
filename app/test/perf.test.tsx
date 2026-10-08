@@ -87,7 +87,7 @@ describe('大列表性能与动效边界', () => {
       <ListPane view="WORK_TASK" title="待办" items={[openItem, doneItem]} query="" filter={{}} tags={[]} selectedId={null} pendingIds={new Set()} loading={false} selecting={false} checkedIds={new Set()} onSelect={vi.fn()} onNavigate={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} onFilter={vi.fn()} onSaveFilter={vi.fn()} onToggleSelecting={vi.fn()} onSetSelecting={vi.fn()} onCheck={vi.fn()} onCheckAll={vi.fn()} onOpenPhoto={vi.fn()} onMenu={vi.fn()} onBatchStatus={vi.fn()} onBatchPriority={vi.fn()} onBatchMyDay={vi.fn()} onBatchDelete={vi.fn()} onBatchSaveTemplate={vi.fn()} quickAddNonce={0} />,
     )
     // 未闭环应在分组中，已闭环应在折叠按钮后（默认折叠不显示）
-    expect(container.textContent).toContain('已闭环 1')
+    expect(container.textContent).toContain('已完成 1')
     expect(container.querySelectorAll('[data-item-id="open1"]').length).toBe(1)
     expect(container.querySelectorAll('[data-item-id="done1"]').length).toBe(0)
   })

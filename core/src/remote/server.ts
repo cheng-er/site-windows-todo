@@ -212,7 +212,11 @@ export class RemoteServer {
       if (this.#current !== instance || instance.phase === 'stopping') return
       /* 端口被占是最常见的一种。**要说出来**——
        * 静默失败的话设置页显示「已开启」而实际没在听。 */
-      this.#lastError = e.message
+      /* 原文进日志，界面只拿到人话（I5）：EADDRINUSE 这类系统串不直接上屏 */
+      this.#lastError = (e as NodeJS.ErrnoException).code === 'EADDRINUSE'
+        ? `端口 ${instance.port} 被别的程序占用`
+        : '服务没能启动'
+      console.warn('remote: 监听失败：', e)
       void this.stop()
     }
     server.on('error', onError)

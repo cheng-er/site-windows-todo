@@ -94,7 +94,7 @@ export class TemplateService {
    *
    * **不做「全成功或全失败」**：建到第三条时坏了，前两条留着比全撤了好——
    * 用户看到「建了 2 条，第 3 条失败」能自己补，全撤了他得从头再来一遍。
-   * 失败的原因照原样回去。
+   * 逐条失败只返回标题和通用提示；异常原文与 INTERNAL 一样写日志。
    */
   apply(id: string, creator: TemplateCreator, domain: 'work' | 'daily' | 'all' = 'work'): { created: string[]; failed: string[] } {
     const t = this.list().find(x => x.id === id)
@@ -110,7 +110,8 @@ export class TemplateService {
           return item.id
         }))
       } catch (e) {
-        failed.push(`${r.text}：${e instanceof Error ? e.message : String(e)}`)
+        console.error('templates.apply: INTERNAL 原始异常：', e)
+        failed.push(`${r.text}：操作没有完成，请重试。`)
       }
     }
     return { created, failed }

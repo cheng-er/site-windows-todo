@@ -133,7 +133,7 @@ describe('v4 polish 11：模板归属与安排', () => {
       },
     }, 'daily')
     assert.equal(result.created.length, 1)
-    assert.deepEqual(result.failed, ['失败条：测试归属写失败'])
+    assert.deepEqual(result.failed, ['失败条：操作没有完成，请重试。'])
     assert.deepEqual(h.svc.list().map(it => [it.text, it.domain]), [['成功条', 'daily']])
     /* 新建先出 create（当时还是工程）；改日常再出 domain。失败条整笔回滚，两张表都只有成功条。 */
     assert.deepEqual(h.db.all<{ event: string }>('SELECT event FROM sync_outbox ORDER BY id').map(r => r.event), ['create', 'domain'])

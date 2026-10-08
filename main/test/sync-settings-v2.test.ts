@@ -21,7 +21,7 @@ test('L2 在途协议切换返回稳定 RPC 错误和可读原因，不吞成内
   METHODS['__test.protocolSwitch']={permission:'local-only',kind:'read',parse:()=>({}),
     run:()=>assertProtocolSwitchAllowed(DEFAULT_SETTINGS,{forceLegacy11:true},true)}
   try {
-    expect(()=>h.rpc.dispatch('__test.protocolSwitch',{})).toThrowError(expect.objectContaining({code:'NO_CHANGE',message:'同步正在进行，结束后才能切换协议'}))
+    expect(()=>h.rpc.dispatch('__test.protocolSwitch',{})).toThrowError(expect.objectContaining({code:'NO_CHANGE',message:'正在同步，请稍后再切换。'}))
     expect(()=>h.rpc.dispatch('__test.protocolSwitch',{})).toThrowError(RpcError)
   } finally {delete METHODS['__test.protocolSwitch'];h.db.close()}
 })

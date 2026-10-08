@@ -11,7 +11,7 @@ import { captureFailureReason } from './fail'
 import { draftKey, fromDraft, retype, newBatchId, type CaptureState } from './logic'
 
 const failureNotice = (reason?: string): string => {
-  return `AI 没用上：${captureFailureReason(reason)}，按规则识别`
+  return `AI 暂不可用：${captureFailureReason(reason)}。已按内置规则识别`
 }
 
 /** 凭据占位仅判断可用性，不用于请求。 */

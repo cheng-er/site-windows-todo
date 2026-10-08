@@ -223,7 +223,7 @@ describe('一轮同步', () => {
     dav.files.set(path(UPLINK_FILE), uplinkJson([anItem()]))
     const r = await runSync({ db: h.db, dav: client(), nowMs: () => NOW, makeDeliveryId: seqDeliveryId() })
     const s = summarize(r)
-    assert.ok(s.includes('成功') && s.includes('摄取'), s)
+    assert.ok(s.includes('完成') && s.includes('收到新增'), s)
   })
 })
 
@@ -352,7 +352,7 @@ describe('P4-2 v2 运行时状态机与故障注入（内存假远端）', () =>
       h.svc.create({type:'WORK_TASK',text:'真积压'})
       const old=await h.run()
       assert.equal(old.backlogCount,1);assert.equal(old.gatedCount,2)
-      assert.match(summarize(old),/另有 2 条改动受门控/)
+      assert.match(summarize(old),/2 条改动暂缓发送/)
       const outbox=canonical(h.db.all('SELECT * FROM sync_outbox'))
       configureForceLegacy(h.db,false)
       saveSession(h.db,{state:'ACTIVE',offerId:'session-test',offered:['domain_v1','my_day_date_v1'],features:['domain_v1','my_day_date_v1'],revoked:[]})

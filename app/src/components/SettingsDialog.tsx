@@ -16,7 +16,7 @@ const SETTINGS_SECTIONS: { key: SettingsSection; label: string; icon: IconName; 
   { key: 'sync', label: '与手机同步', icon: 'phone' },
   { key: 'remote', label: '用手机浏览器打开', icon: 'wifi' },
   { key: 'backup', label: '备份与导出', icon: 'cloud' },
-  { key: 'templates', label: '常用清单', icon: 'all' },
+  { key: 'templates', label: '模板', icon: 'all' },
   { key: 'status', label: '运行状态', icon: 'folder' },
   { key: 'danger', label: '危险操作', icon: 'warn', cls: 'danger' },
 ]

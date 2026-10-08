@@ -3,7 +3,7 @@
  * 钉住的行为（任务单 §3.2）：
  *   · 搜五处：标题 / 步骤 / 备注 / 标签 / 时间线，命中按位置分组，带出命中的那句
  *   · 命中的字包 <mark>
- *   · 筛选：类型（待办/问题/记录）、近 7 天 / 近 30 天、包括做完的
+ *   · 筛选：类型（待办/问题/记录）、近 7 天 / 近 30 天、包括已完成
  *   · 另一边归属有命中时给提示，点「过去看」切过去
  *   · 行上保留操作：圆圈完成、⋯菜单（加到今天/改日…）、点开详情
  *   · 接口走 items.search（mock transport 与真库同一套语义），不改 items.list
@@ -51,7 +51,7 @@ const searchInput = () => screen.getByRole('textbox', { name: '搜索事项' }) 
 
 async function goFind(q = '') {
   await ready()
-  fireEvent.click(screen.getByRole('button', { name: '找回' }))
+  fireEvent.click(screen.getByRole('button', { name: '搜索' }))
   const input = await screen.findByRole('textbox', { name: '搜索事项' })
   if (q) {
     fireEvent.change(input, { target: { value: q } })
@@ -66,7 +66,7 @@ const hitTexts = () => hits().map(h => h.querySelector('.t')!.textContent)
 const groups = () => [...document.querySelectorAll<HTMLElement>('.hg')].map(h => h.textContent)
 const findCalls = () => calls.filter(c => c.method === 'items.search')
 
-describe('找回页·搜索扩展', () => {
+describe('搜索页·搜索扩展', () => {
   test('接口走 items.search，不动 items.list', async () => {
     await goFind('回弹')
     await waitFor(() => expect(findCalls().length).toBeGreaterThan(0))
@@ -121,7 +121,7 @@ describe('找回页·搜索扩展', () => {
       id: it.id, trigger: 'due', toDue: addDays(today(), 9),
       reason: null, note: '监理要求补充材料',
     })
-    fireEvent.click(screen.getByRole('button', { name: '找回' }))
+    fireEvent.click(screen.getByRole('button', { name: '搜索' }))
     const input = await screen.findByRole('textbox', { name: '搜索事项' })
 
     /* 延期 JSON 里只有 note 这个语义字段命中，结构字段不误中 */
@@ -137,21 +137,23 @@ describe('找回页·搜索扩展', () => {
     await waitFor(() => expect(groups()).toEqual([expect.stringContaining('时间线里')]))
   })
 
-  test('筛选：类型 chips 和「包括做完的」', async () => {
+  test('筛选：类型 chips 和「包括已完成」', async () => {
     await goFind('回弹')
     const frm = document.querySelector('.find-filters') as HTMLElement
-    /* 类型=问题 → 回弹那条是待办，没有命中 */
+    /* 类型=问题 → 回弹那条是待办，没有命中；无结果态必须带当前查询词和完整提示句 */
     fireEvent.click(within(frm).getByRole('button', { name: '问题' }))
-    await waitFor(() => expect(screen.getByText('没有命中')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('没有找到「回弹」')).toBeTruthy())
+    expect(screen.getByText(/试试其他关键字，或打开「包括已完成」/)).toBeTruthy()
     /* 类型=待办 → 回来 */
     fireEvent.click(within(frm).getByRole('button', { name: '待办' }))
     await waitFor(() => expect(hits().length).toBeGreaterThan(0))
     fireEvent.click(within(frm).getByRole('button', { name: '全部' }))
 
-    /* 「安全教育台账补签」是 DONE——默认搜不到，开了「包括做完的」才出现 */
+    /* 「安全教育台账补签」是 DONE——默认搜不到，开了「包括已完成」才出现 */
     fireEvent.change(searchInput(), { target: { value: '台账' } })
-    await waitFor(() => expect(screen.getByText('没有命中')).toBeTruthy())
-    fireEvent.click(screen.getByRole('switch', { name: '包括做完的' }))
+    await waitFor(() => expect(screen.getByText('没有找到「台账」')).toBeTruthy())
+    expect(screen.getByText(/试试其他关键字，或打开「包括已完成」/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('switch', { name: '包括已完成' }))
     await waitFor(() => expect(hitTexts()).toContain('安全教育台账补签'))
   })
 
@@ -188,7 +190,8 @@ describe('找回页·搜索扩展', () => {
     const h = hits().find(x => x.querySelector('.t')!.textContent === '补测 B 区 3 层混凝土回弹')!
     /* 这条事项有标题＋步骤两个命中；完成后（默认不含做完的）两条都该走 */
     fireEvent.click(within(h).getByRole('button', { name: /标记完成/ }))
-    await waitFor(() => expect(screen.getByText('没有命中')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('没有找到「回弹」')).toBeTruthy())
+    expect(screen.getByText(/试试其他关键字，或打开「包括已完成」/)).toBeTruthy()
     expect(hitTexts()).not.toContain('补测 B 区 3 层混凝土回弹')
   })
 
@@ -210,7 +213,8 @@ describe('找回页·搜索扩展', () => {
     expect(within(typeChips()).getByRole('button', { name: '问题' })).toBeTruthy()
     /* 选中「问题」——工程里搜不到打印纸 → 没有命中 */
     fireEvent.click(within(typeChips()).getByRole('button', { name: '问题' }))
-    await waitFor(() => expect(screen.getByText('没有命中')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('没有找到「打印纸」')).toBeTruthy())
+    expect(screen.getByText(/试试其他关键字，或打开「包括已完成」/)).toBeTruthy()
     /* seg 切日常：「问题」入口消失；残留的选择按「全部」生效——命中不能静默清零 */
     fireEvent.click(screen.getByRole('button', { name: '日常' }))
     await waitFor(() => expect(within(typeChips()).queryByRole('button', { name: '问题' })).toBeNull())

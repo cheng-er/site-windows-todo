@@ -141,7 +141,7 @@ describe('非通知原因让选中项离开结果集：对账关详情后的焦�
   })
 
   test.each([
-    ['图标栏找回按钮', () => navItem('找回')],
+    ['图标栏搜索按钮', () => navItem('搜索')],
     ['筛选按钮', () => screen.getByRole('button', { name: '筛选', exact: true })],
   ] as const)('(b) 焦点在详情之外的%s：不接手，焦点留在原处', async (_name, target) => {
     await ready()
@@ -177,7 +177,7 @@ describe('非通知原因让选中项离开结果集：对账关详情后的焦�
     expect(document.activeElement).toBe(document.querySelector('.listpane-rows'))
 
     /* 详情卸载时照常交稿（草稿机制没被绕开），这一笔被后端拒掉 */
-    await screen.findByText(/P1_TEST_PATCH_DENIED/)
+    await screen.findByText('操作没有完成，请重试。')
     expect(patchCalls).toBe(1)
     expect((await transport.send('items.list', {}) as Item[]).find(i => i.id === id)!.text).toBe(original)
 
@@ -223,6 +223,6 @@ describe('非通知原因让选中项离开结果集：对账关详情后的焦�
     await waitFor(() => expect(document.querySelector('.detailpane')).toBeNull())
     await twoFrames()
 
-    expect(document.activeElement).not.toBe(navItem('找回'))
+    expect(document.activeElement).not.toBe(navItem('搜索'))
   })
 })

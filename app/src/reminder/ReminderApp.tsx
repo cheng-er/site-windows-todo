@@ -287,7 +287,7 @@ function DueCard({ view, act, focused, guarded, moving, setMoving, cancelMove, m
       )}
       {!moving && <div className="rc-f">
         {focused
-          ? <>按数字键选“稍后”；没理会 {view.everyMin} 分钟后再响，最多 {view.maxTimes} 次</>
+          ? <>按数字键选择「稍后」时间；没理会 {view.everyMin} 分钟后再响，最多 {view.maxTimes} 次</>
           : <span className="focus-hint">点一下卡片，就能用数字键</span>}
         <button className="link" disabled={guarded} onClick={() => act('open')}>
           <Icon name="open" size="xs" />在主窗口打开

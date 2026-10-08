@@ -176,7 +176,7 @@ export class CaptureService {
     if (why) return { ok: false, message: why, settings: this.settings() }
     if (accel === this.#active) return { ok: true, settings: this.settings() }
     if (this.#d.ownedElsewhere?.(accel)) {
-      return { ok: false, message: `${accel} 已被本软件的“快速添加”占用，换一个`, settings: this.settings() }
+      return { ok: false, message: `${accel} 已被本软件的「快速添加」占用，换一个`, settings: this.settings() }
     }
     if (!this.#d.register(accel, this.#onPress)) {
       return { ok: false, message: `${accel} 已被别的软件占用，换一个`, settings: this.settings() }

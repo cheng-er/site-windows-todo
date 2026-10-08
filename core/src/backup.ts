@@ -147,6 +147,7 @@ export class BackupService {
     } catch (error) {
       this.#unlinkIfExists(partialPath)
       this.#removeSidecars(partialPath)
+      console.error('备份失败原始诊断：', error)
       const message = error instanceof Error ? error.message : String(error)
       try {
         const stored = this.#readStored()

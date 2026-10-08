@@ -64,10 +64,10 @@ test('2bM1 识别和问答同时在途，取消一个不影响另一个', async 
   await Promise.all([recognize, ask])
 })
 
-test('2bM2 编号不合格按方法区分', async () => {
+test('2bM2 编号不合格统一回通用错误（A54）', async () => {
   const s = setup()
-  await expect(s.run(undefined, 'ask.run')).resolves.toMatchObject({ ok: false, code: 'BAD_PARAMS', message: '问答请求编号不合格' })
-  await expect(s.run(undefined, 'capture.recognize')).resolves.toMatchObject({ ok: false, code: 'BAD_PARAMS', message: '识别请求编号不合格' })
+  await expect(s.run(undefined, 'ask.run')).resolves.toMatchObject({ ok: false, code: 'BAD_PARAMS', message: '操作没有完成，请重试。' })
+  await expect(s.run(undefined, 'capture.recognize')).resolves.toMatchObject({ ok: false, code: 'BAD_PARAMS', message: '操作没有完成，请重试。' })
 })
 
 test('2bM3 打开事项走主窗守卫，非法 id 不唤起', () => {
