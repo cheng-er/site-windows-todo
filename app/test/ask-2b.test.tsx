@@ -195,8 +195,8 @@ test('2bU7 问模式和问答进行中没有截图按钮', async () => {
 })
 
 test('2bU8 问答失败提示按方法区分', () => {
-  expect(askFailureText('识别请求编号不合格')).toBe('问答请求编号不合格')
-  expect(askFailureText('问答请求编号不合格')).toBe('问答请求编号不合格')
+  expect(askFailureText('识别请求编号不合格')).toBe('操作没有完成，请重试。')
+  expect(askFailureText('问答请求编号不合格')).toBe('操作没有完成，请重试。')
   expect(askFailureText('识别已取消')).toBe('问答已取消')
   expect(askFailureText('识别请求编号不合格')).not.toContain('识别请求编号不合格')
 })
@@ -207,7 +207,7 @@ test('2bU9 界面上的问答失败不出现识别用语', async () => {
   await act(async () => { fireEvent.keyDown(askBox(), { key: 'Enter' }) })
   await flush()
   const alert = screen.getByRole('alert')
-  expect(alert).toHaveTextContent('问答请求编号不合格')
+  expect(alert).toHaveTextContent('操作没有完成，请重试。')
   expect(alert).not.toHaveTextContent('识别请求编号不合格')
 })
 

@@ -7,6 +7,7 @@ import { businessDateTimeParts } from '@core/domain/date.ts'
 import { md, today } from '../lib/date'
 import { Icon, type IconName } from './icons'
 import logoUrl from '../assets/eclipse-ring-32.svg'
+import { syncStatusText } from '@core/sync/status-text.ts'
 
 /* 侧栏（v4 §5.1 S1）：v3 的「图标栏 + 索引栏」并成一根 240px 的侧栏。
  *
@@ -34,9 +35,9 @@ type SyncState = 'ok' | 'run' | 'fail' | 'warn' | 'off'
 function syncRow(sync: SyncSettingsView | null, status: SyncStatusView | null):
   { state: SyncState; icon: IconName; text: string } | null {
   if (sync === null) return null                    // 远程浏览器拿不到 → 不渲染这一行
-  if (!sync.enabled) return { state: 'off', icon: 'sync', text: '同步没开' }
+  if (!sync.enabled) return { state: 'off', icon: 'sync', text: '同步未开启' }
   if (status?.running) return { state: 'run', icon: 'sync', text: '正在同步…' }
-  if (status?.stuck) return { state: 'warn', icon: 'warn', text: '有改动卡在半路' }
+  if (status?.stuck) return { state: 'warn', icon: 'warn', text: '有改动未送达' }
   const when = status && status.lastAtMs > 0
     ? (() => {
         const p = businessDateTimeParts(status.lastAtMs)
@@ -48,7 +49,7 @@ function syncRow(sync: SyncSettingsView | null, status: SyncStatusView | null):
   if (sync.dryRunOnly) return { state: 'warn', icon: 'warn', text: '暂不向手机发送改动' }
   if (status?.lastOutcome === 'SUCCESS') return { state: 'ok', icon: 'sync', text: `已同步${when ? ` · ${when}` : ''}` }
   if (status?.lastOutcome === 'PARTIAL') return { state: 'warn', icon: 'sync', text: `部分同步${when ? ` · ${when}` : ''}` }
-  return { state: 'off', icon: 'sync', text: '还没同步过' }
+  return { state: 'off', icon: 'sync', text: '尚未同步' }
 }
 
 export function Sidebar({
@@ -72,7 +73,7 @@ export function Sidebar({
   onOpenSettings: () => void
 }) {
   const row = syncRow(sync, syncStatus)
-  const tip = syncStatus?.lastSummary || row?.text || ''
+  const tip = syncStatusText(syncStatus) || row?.text || ''
   return (
     <nav className="side" aria-label="页面">
       <div className="side-tb">

@@ -119,6 +119,24 @@ describe('错误不泄漏内部信息', () => {
       return true
     })
   })
+
+  test('未分类异常的原文写进日志，不只留一句内部错误（r1-I5）', () => {
+    const h = makeHarness()
+    const id = h.seed()
+    h.db.exec('DROP TABLE sync_outbox')
+    const logged: unknown[] = []
+    const orig = console.error
+    console.error = (...args: unknown[]) => { logged.push(args) }
+    try {
+      assert.throws(() => h.rpc.dispatch('items.toggleDone', { id }))
+    } finally {
+      console.error = orig
+    }
+    assert.ok(
+      logged.some(args => args.some(a => a instanceof Error && /sync_outbox/i.test(a.message))),
+      '原始异常必须出现在日志里，否则排查无从谈起',
+    )
+  })
 })
 
 describe('requestId 防重', () => {

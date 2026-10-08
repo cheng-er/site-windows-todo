@@ -22,10 +22,12 @@ export function PhotoImage({
 }) {
   const historical = isHistoricalReference(refPath)
   const initial = historical
-    ? { status: 'offline' as PhotoViewStatus, message: '历史附件，仅有引用，未找到原文件' }
+    ? { status: 'offline' as PhotoViewStatus, message: '旧版照片，原文件不在这台电脑上' }
     : isUnsupportedReference(refPath)
-      ? { status: 'unsupported' as PhotoViewStatus, message: '照片路径不符合契约格式，无法显示' }
+      /* A41：界面只说结论，契约细节进日志 */
+      ? { status: 'unsupported' as PhotoViewStatus, message: '无法显示这张照片' }
       : { status: 'loading' as PhotoViewStatus, message: '' }
+  if (initial.status === 'unsupported') console.warn('照片路径不符合契约格式：', refPath)
   const [view, setView] = useState<{ status: PhotoViewStatus; message: string }>(initial)
   const [attempt, setAttempt] = useState(0)
   /* 同一次加载里 onError 可能连着触发多次（换 src、重挂载）。
@@ -153,25 +155,27 @@ async function readFailure(res: Response): Promise<PhotoFailureBody> {
  * 两者都是 503）；HTTP 码则在失败体拿不到或不是 JSON 时仍然能给出正确的大类。
  */
 function mapFailure(httpStatus: number, body: PhotoFailureBody): { status: PhotoViewStatus; message: string } {
-  const message = body.message?.trim()
+  if (body.message) console.warn('照片失败原始诊断：', body)
   switch (body.status) {
     case 'offline':
-      return { status: 'offline', message: message ?? '同步未开启，未联网下载照片' }
+      return { status: 'offline', message: '同步未开启，无法下载照片' }
     case 'unconfigured':
-      return { status: 'unconfigured', message: message ?? '同步配置不完整，未联网下载照片' }
+      return { status: 'unconfigured', message: '云盘账号未填写完整，无法下载照片' }
     case 'missing':
-      return { status: 'missing', message: message ?? '云端没有找到照片原文件' }
+      return { status: 'missing', message: '云端没有找到照片原文件' }
     case 'unsupported':
-      return { status: 'unsupported', message: message ?? '照片格式不受支持' }
+      return { status: 'unsupported', message: '照片格式不受支持' }
     case 'retry':
-      return { status: 'retry', message: message ?? '照片下载失败' }
+      return { status: 'retry', message: '照片下载失败' }
     default:
       break
   }
-  if (httpStatus === 404) return { status: 'missing', message: message ?? '云端没有找到照片原文件' }
-  if (httpStatus === 415) return { status: 'unsupported', message: message ?? '照片格式不受支持' }
-  if (httpStatus === 403) return { status: 'unsupported', message: message ?? '照片路径不被允许' }
-  return { status: 'retry', message: message ?? `照片暂不可用（${httpStatus}）` }
+  if (httpStatus === 404) return { status: 'missing', message: '云端没有找到照片原文件' }
+  if (httpStatus === 415) return { status: 'unsupported', message: '照片格式不受支持' }
+  if (httpStatus === 403) return { status: 'unsupported', message: '照片路径不被允许' }
+  /* A43：HTTP 码不进界面文字，进日志 */
+  if (httpStatus >= 400) console.warn(`照片加载失败（HTTP ${httpStatus}）`, body)
+  return { status: 'retry', message: '照片暂不可用' }
 }
 
 function photoUrl(refPath: string): string {

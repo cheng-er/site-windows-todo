@@ -45,10 +45,11 @@ function runCli(args: string[], env: NodeJS.ProcessEnv = process.env): { status:
   return { status: r.status, out: `${r.stdout}\n${r.stderr}` }
 }
 
-/** 新建一个 v2 库（当前 001-init.sql），放两条数据。 */
+/** 直接用冻结 schema 合成 v2 库；当前应用入口只允许发布 v3。 */
 function makeV2Db(path: string, version = '2'): void {
-  const r = openAppDb(path, V2_SCHEMA)
+  const r = { db: openDb(path) }
   try {
+    r.db.exec(V2_SCHEMA)
     r.db.run(
       `INSERT INTO items (id, canonical_type, canonical_status, text, business_date, created_at_ms, updated_at_ms, status_updated_at_ms, domain)
        VALUES ('a', 'WORK_TASK', 'OPEN', '日常一条', '2026-09-28', 1, 1, 1, 'daily'),

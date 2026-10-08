@@ -20,6 +20,7 @@ import { TemplateService } from '@core/service/templates.ts'
 import { Rpc } from '@core/rpc.ts'
 import { runBackupCheck, runSelfCheck, type SelfCheckReport } from '@core/selfcheck.ts'
 import { broadcastChange, installIpc, trustWindow, type StartupStatusView } from './ipc.ts'
+import { selectUpgradeReport, openUpgradeReport } from './upgrade-report.ts'
 import { UiStateStore, defaultUiState, planWindow } from './ui-state.ts'
 import { installWindowReveal, persistWindowBounds } from './window-restore.ts'
 import { focusItem, startReminders } from './reminder-scheduler.ts'
@@ -47,7 +48,7 @@ import { describeOpenFailure, type StartupMigrationView } from './startup-failur
 import { canUpgradeDatabase } from './db-upgrade.ts'
 import { createBundledDatabaseUpgrade } from './bundled-db-upgrade.ts'
 import { readStartupDatabaseUpgradeBlock } from './db-upgrade-block.ts'
-import { createUpgradeExitGuard } from './db-upgrade-exit-guard.ts'
+import { createUpgradeExitGuard, upgradeAwareRelaunch } from './db-upgrade-exit-guard.ts'
 import { installUpgradeCloseGuard, openWithUpgradeBlock, wireDatabaseUpgrade } from './db-upgrade-wiring.ts'
 import type { DatabaseUpgradeBlock } from '../../core/src/db-upgrade-result.ts'
 // 无窗口打包验证可调用同一入口；IPC 从不接受数据库路径。
@@ -136,6 +137,8 @@ function main(): void {
     const dbPath = bootResult.ok ? bootResult.boot.dbPath : bootResult.failure.dbPath
     let sessionBlock = bootResult.ok ? undefined : bootResult.failure.upgradeBlocked
     const upgradeBlock = () => sessionBlock ?? readStartupDatabaseUpgradeBlock(dbPath)
+    const upgradeReportPath = (): string | undefined =>
+      selectUpgradeReport(app.getPath('userData'), upgradeBlock()?.reportPath ?? undefined)
     const runUpgrade = createBundledDatabaseUpgrade(dbPath,
       () => !bootResult.ok && canUpgradeDatabase({ ok: false, migration: bootResult.failure.migration, upgradeBlocked: upgradeBlock() }),
     )
@@ -171,6 +174,9 @@ function main(): void {
                 summary: bootResult.failure.summary,
                 dbPath: bootResult.failure.dbPath,
                 reportPath: bootResult.failure.reportPath,
+                failureKind: bootResult.failure.kind,
+                failureDetail: bootResult.failure.detail,
+                upgradeReportPath: upgradeReportPath(),
                 migration: bootResult.failure.migration,
                 upgradeBlocked: upgradeBlock(),
               },
@@ -178,6 +184,19 @@ function main(): void {
           openStartupReport: () => openPath(
             bootResult.ok ? join(app.getPath('userData'), 'startup-check.json') : bootResult.failure.reportPath,
           ),
+          /* 「打开备份目录」：平时是 `<userData>\备份`；目录还没建出来时退回 userData。 */
+          openBackupDirectory: () => {
+            const dir = join(app.getPath('userData'), '备份')
+            return openPath(existsSync(dir) ? dir : app.getPath('userData'))
+          },
+          /* 「打开升级报告」：报告文件不存在就没有可开的，按钮本不该出现。 */
+          openUpgradeReport: () => {
+            const path = upgradeReportPath()
+            return openUpgradeReport(app.getPath('userData'), path, openPath)
+          },
+          /* 「重新启动」：升级进行中拒掉（与关闭拦截同一道闸，防升级中途换库）。 */
+          relaunch: () => upgradeAwareRelaunch(upgradeExitGuard,
+            () => app.relaunch(), () => { quitting = true; app.quit() }),
           /* 页面不传文字：写哪段命令由这里说了算，剪贴板通道就是最小的面。 */
           copyMigrationCommand: () => {
             if (upgradeBlock()) return { copied: false }
@@ -378,6 +397,10 @@ interface StartupFailure {
   dbPath: string
   reportPath: string
   rawError: string
+  /** R4 细分：损坏 / 被占用 / 不是闪记数据 / 通用（describeOpenFailure 给出）。 */
+  kind?: 'corrupt' | 'busy' | 'notadb' | 'generic'
+  /** 底部小字的原始码（SQLITE_CORRUPT 等）。 */
+  detail?: string
   /** schema 版本拒开才有：拒开页按它渲染迁移说明和命令块。 */
   migration?: StartupMigrationView
   upgradeBlocked?: DatabaseUpgradeBlock
@@ -637,7 +660,7 @@ function openDatabase(): BootResult {
       capture: {
         settings: () => captureSvc?.settings() ?? { accelerator: null, status: 'all-taken', defaultSide: 'follow' },
         configure: (patch) => captureSvc?.configure(patch) ?? null,
-        record: (input) => captureSvc?.record(input) ?? { ok: false, message: '随手记还没启动' },
+        record: (input) => captureSvc?.record(input) ?? { ok: false, message: '数据未能打开，请在主窗口查看。' },
         state: () => captureSvc?.state() ?? null,
         saveState: (input) => captureSvc?.saveState(input) ?? { ok: true },
         hide: () => captureSvc?.hide() ?? { ok: true },
@@ -651,7 +674,7 @@ function openDatabase(): BootResult {
           theme: uiState?.state.prefs.theme ?? 'system',
         },
         configure: (patch) => widgetSvc?.configure(patch) ?? null,
-        record: (input) => widgetSvc?.record(input) ?? { ok: false, message: '桌面组件还没启动' },
+        record: (input) => widgetSvc?.record(input) ?? { ok: false, message: '数据未能打开，请在主窗口查看。' },
       },
     }, revision => {
       broadcastChange(BrowserWindow.getAllWindows(), revision)

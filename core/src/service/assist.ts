@@ -37,7 +37,7 @@ export interface AssistParams {
 
 export interface AssistFail {
   ok: false
-  /** 'not-configured'：界面当作没有 AI；'failed'：显示灰行「AI 没用上」。 */
+  /** 'not-configured'：界面当作没有 AI；'failed'：显示灰行「AI 暂不可用」。 */
   reason: 'not-configured' | 'failed'
   /** 已打码的原始说明，给界面转人话。 */
   error?: string

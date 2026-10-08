@@ -20,7 +20,7 @@ contextBridge.exposeInMainWorld('widget', {
   /** 白名单内的 RPC；返回值是信封 {ok,value|code,message}，不 throw。 */
   call: (method: unknown, params?: unknown, requestId?: unknown): Promise<unknown> => {
     if (typeof method !== 'string' || method.length === 0 || method.length > 128) {
-      return Promise.resolve({ ok: false, code: 'BAD_PARAMS', message: 'method 无效' })
+      return Promise.resolve({ ok: false, code: 'BAD_PARAMS', message: '操作没有完成，请重试。' })
     }
     return ipcRenderer.invoke(CALL_CHANNEL, { method, params, requestId })
   },

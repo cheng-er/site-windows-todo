@@ -28,7 +28,7 @@ export const QUAD_WARN_LIMIT = 5
 
 /** 三条规则，按任务单 §3.1 措辞：
  *  1. 「重要且紧急」超过 5 件——一条总提示，没有操作
- *  2. 逾期、还没排进今天——「加进今天」（只改哪天做）
+ *  2. 逾期、还没排进今天——「加到今天」（只改哪天做）
  *  3. 重要不紧急、7 天内截止、还没安排日——「排个日子」 */
 export function quadCheckup(items: Item[], t = today()): CheckupItem[] {
   const out: CheckupItem[] = []
@@ -36,8 +36,8 @@ export function quadCheckup(items: Item[], t = today()): CheckupItem[] {
   if (q1 > QUAD_WARN_LIMIT) {
     out.push({
       key: 'q1-over', kind: 'over5',
-      text: `重要且紧急 ${q1} 件，超过 ${QUAD_WARN_LIMIT} 件`,
-      sub: '同时盯这么多件，容易哪件都没盯住。挑一两件往下拖成不重要，或者跟相关的人商量往后排。',
+      text: `重要且紧急的事项超过 ${QUAD_WARN_LIMIT} 条（现有 ${q1} 条）`,
+      sub: '可以把一两件拖到「不重要」，或与相关人员商量延后。',
     })
   }
   for (const it of items) {
@@ -55,7 +55,7 @@ export function quadCheckup(items: Item[], t = today()): CheckupItem[] {
       out.push({
         key: `up:${it.id}`, kind: 'unplanned', itemId: it.id,
         text: `「${it.text}」${md(it.dueAt)} 截止，还没安排哪天做`,
-        sub: '重要不紧急的事最容易拖到变紧急，建议先排个日子。',
+        sub: '重要不紧急的事最容易拖到变紧急，建议先设哪天做。',
       })
     }
   }

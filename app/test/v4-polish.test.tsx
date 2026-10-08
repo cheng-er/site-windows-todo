@@ -132,7 +132,7 @@ test('d111 S3 旧 plan 延期在真实详情中照常显示；新改日不生成
   h.db.run("INSERT INTO timeline (item_id, at_ms, action, content, event_id) VALUES (?, ?, 'delay', ?, 'legacy-plan')", id, NOW, content)
   prefs.page = 'all'; prefs.view = 'all'; await mount()
   fireEvent.click(row(id)); await flush()
-  expect(document.querySelector('.dly')).toHaveTextContent('截止 9/28 → 10/9')
+  expect(document.querySelector('.dly')).toHaveTextContent('截止日 9/28 → 10/9')
   expect(document.querySelector('.dly')).toHaveTextContent('天气：暴雨停工')
   menu(id); fireEvent.click(screen.getByRole('menuitem', { name: '改日…' })); await flush()
   fireEvent.click(screen.getByRole('button', { name: /^明天，/ })); await flush()
@@ -203,7 +203,7 @@ test('5 混选加到今天跳过记录并报实际数量；全记录时按钮禁
   const task = seed('待办'); const note = seed('记录', { type: 'WORK_NOTE' })
   prefs.page = 'all'; prefs.view = 'all'; await mount()
   fireEvent.click(row(note), { ctrlKey: true }); await flush()
-  const button = () => within(screen.getByRole('toolbar', { name: '批量操作' })).getByRole('button', { name: '加到今天' })
+  const button = () => within(screen.getByRole('toolbar', { name: '批量操作' })).getByRole('button', { name: '都加到今天' })
   expect(button()).toBeDisabled(); button().click(); await flush()
   expect(calls.filter(c => c.method === 'items.setPlanDate')).toHaveLength(0)
   fireEvent.click(row(task)); await flush(); expect(button()).toBeEnabled()
@@ -212,20 +212,19 @@ test('5 混选加到今天跳过记录并报实际数量；全记录时按钮禁
   expect(document.querySelector('.toast-stack')).toHaveTextContent('已加 1 条，记录不参与安排')
 })
 
-test('6 待办记于在底部与创建时间一起；记录日期仍在属性原位', async () => {
+test('6 待办创建时间在底部；记录日期仍在属性原位', async () => {
   const task = seed('待办'); const note = seed('记录', { type: 'WORK_NOTE' })
   prefs.page = 'all'; prefs.view = 'all'; await mount()
   fireEvent.click(row(task)); await flush()
-  expect(document.querySelector('.detail-foot .detail-meta')).toHaveTextContent('记于')
   expect(document.querySelector('.detail-foot .detail-meta')).toHaveTextContent('创建于')
-  expect(within(document.querySelector<HTMLElement>('.detailpane')!).queryByText('日期', { exact: true })).toBeNull()
+  expect(within(document.querySelector<HTMLElement>('.detailpane')!).queryByText('记录日期', { exact: true })).toBeNull()
   fireEvent.click(row(note)); await flush()
-  expect(within(document.querySelector<HTMLElement>('.detailpane')!).getByText('日期', { exact: true }).closest('.pr')).toBeTruthy()
-  expect(document.querySelector('.detail-foot')).not.toHaveTextContent('记于')
+  expect(within(document.querySelector<HTMLElement>('.detailpane')!).getByText('记录日期', { exact: true }).closest('.pr')).toBeTruthy()
+  expect(document.querySelector('.detail-foot')).not.toHaveTextContent('创建于')
 })
 
-test('7 找回标签命中与摘要一致；不相关词无命中', async () => {
-  seed('无关键字的标题', { tags: ['验收标记'] }); await mount(); await page('找回')
+test('7 搜索标签命中与摘要一致；不相关词无命中', async () => {
+  seed('无关键字的标题', { tags: ['验收标记'] }); await mount(); await page('搜索')
   fireEvent.change(screen.getByRole('textbox', { name: '搜索事项' }), { target: { value: '验收标记' } }); await flush()
   expect(document.querySelector('.rsum')).toHaveTextContent('标题、步骤、备注、标签、时间线都搜了')
   expect(screen.getByText('无关键字的标题')).toBeInTheDocument()
@@ -269,7 +268,7 @@ test('11 当前归属传到模板 RPC，待办自然进入今天新记且不设�
   const template = h.templates.save({ name: '日常模板', rows: [{ type: 'WORK_TASK', text: '模板待办' }] })
   prefs.domain = 'daily'; await mount()
   fireEvent.click(screen.getByRole('button', { name: '设置', exact: true })); await flush()
-  fireEvent.click(screen.getByRole('button', { name: '常用清单', exact: true })); await flush()
+  fireEvent.click(screen.getByRole('button', { name: '模板', exact: true })); await flush()
   fireEvent.click(screen.getByRole('button', { name: '建 1 条' })); await flush()
   expect(calls.find(c => c.method === 'templates.apply')!.params).toEqual({ id: template.id, domain: 'daily' })
   fireEvent.click(screen.getByRole('button', { name: '关闭设置' })); await flush()
@@ -304,7 +303,7 @@ test.each(['原日', '第三日', '取消提醒', '截止失败'])('A-I2 部分�
   const pick = (day: string) => fireEvent.click(document.querySelector(`[data-day="${day}"]`)!)
   pick('2026-10-04'); fireEvent.click(screen.getByRole('radio', { name: '14:00' }))
   if (retry === '截止失败') {
-    fireEvent.click(within(screen.getByRole('dialog', { name: '哪天做' })).getByRole('button', { name: /^截止10\/9/ })); pick('2026-10-08')
+    fireEvent.click(within(screen.getByRole('dialog', { name: '哪天做' })).getByRole('button', { name: /^截止日10\/9/ })); pick('2026-10-08')
   }
   failNextField = retry === '截止失败' ? 'dueAt' : 'remindAt'
   fireEvent.click(screen.getByRole('button', { name: '完成', exact: true })); await flush()
@@ -326,7 +325,7 @@ test('A-I2 反例：未失败时截止延期取消仅放弃截止，计划和提
   prefs.page = 'all'; prefs.view = 'all'; await mount(); menu(id)
   fireEvent.click(screen.getByRole('menuitem', { name: '改日…' })); await flush()
   fireEvent.click(document.querySelector('[data-day="2026-10-04"]')!); fireEvent.click(screen.getByRole('radio', { name: '14:00' }))
-  fireEvent.click(within(screen.getByRole('dialog', { name: '哪天做' })).getByRole('button', { name: /^截止10\/9/ })); fireEvent.click(document.querySelector('[data-day="2026-10-10"]')!)
+  fireEvent.click(within(screen.getByRole('dialog', { name: '哪天做' })).getByRole('button', { name: /^截止日10\/9/ })); fireEvent.click(document.querySelector('[data-day="2026-10-10"]')!)
   fireEvent.click(screen.getByRole('button', { name: '完成', exact: true })); await flush()
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '取消' })); await flush()
   expect(h.svc.get(id).myDayDate).toBe('2026-10-04'); expect(h.svc.get(id).dueAt).toBe('2026-10-09')
@@ -382,7 +381,7 @@ test.each([1, 3])('A-G4 看 10/%i 后切四象限，右键按今天，切回保�
   fireEvent.contextMenu(document.querySelector(`.qrow[data-item-id="${id}"]`)!, { clientX: 400, clientY: 250 })
   fireEvent.click(screen.getByRole('menuitem', { name: '移出今天' })); await flush()
   expect(h.svc.get(id).myDayDate).toBeUndefined()
-  fireEvent.click(screen.getByRole('button', { name: '清单', exact: true })); await flush()
+  fireEvent.click(screen.getByRole('button', { name: '列表', exact: true })); await flush()
   expect(document.querySelector('.mg .d[aria-pressed="true"]')).toHaveTextContent(String(viewed))
 })
 
@@ -420,6 +419,8 @@ test.each([
 })
 
 test('Fable N2 全部做完且无提醒时只显示完成导语', async () => {
+  /* 空库算首次使用（导语只问候）；先有一条今天完成的才算「都做完了」 */
+  seed('已完成', { status: 'DONE', myDayDate: DAY })
   await mount()
   expect(document.querySelector('.lede')?.textContent).toBe('早上好。今天的事都做完了。')
 })
@@ -475,7 +476,7 @@ test.each(['确定', '取消'] as const)('R-N2 截止冲突走延期时%s：仅�
   prefs.page = 'all'; prefs.view = 'all'; await mount(); menu(id)
   fireEvent.click(screen.getByRole('menuitem', { name: '改日…' })); await flush()
   await externalChange(id, '截止')
-  fireEvent.click(datePanel().getByRole('button', { name: /^截止10\/9/ })); fireEvent.click(document.querySelector('[data-day="2026-10-10"]')!)
+  fireEvent.click(datePanel().getByRole('button', { name: /^截止日10\/9/ })); fireEvent.click(document.querySelector('[data-day="2026-10-10"]')!)
   fireEvent.click(within(screen.getByRole('dialog', { name: '截止日' })).getByRole('button', { name: '完成', exact: true })); await flush()
   expect(h.svc.get(id).dueAt).toBe('2026-10-08')
   expect(document.querySelector('.toast-stack')).not.toHaveTextContent('已按你这次的修改保存')
@@ -496,7 +497,7 @@ test.each(['计划', '提醒', '截止'] as const)('R-N2 两边都改%s时按面
   await externalChange(id, field)
   if (field === '计划') fireEvent.click(document.querySelector('[data-day="2026-10-04"]')!)
   if (field === '提醒') { fireEvent.change(datePanel().getByRole('textbox'), { target: { value: '20:00' } }); fireEvent.blur(datePanel().getByRole('textbox')) }
-  if (field === '截止') { fireEvent.click(datePanel().getByRole('button', { name: /^截止10\/9/ })); fireEvent.click(document.querySelector('[data-day="2026-10-07"]')!) }
+  if (field === '截止') { fireEvent.click(datePanel().getByRole('button', { name: /^截止日10\/9/ })); fireEvent.click(document.querySelector('[data-day="2026-10-07"]')!) }
   fireEvent.click(screen.getByRole('button', { name: '完成', exact: true })); await flush()
   expect(screen.queryByRole('dialog', { name: '哪天做' })).toBeNull()
   const saved = h.svc.get(id)
@@ -523,7 +524,7 @@ test('Fable N4 截止写失败且查询未刷新时立即重试，不重复已�
   prefs.page = 'all'; prefs.view = 'all'; await mount(); menu(id)
   fireEvent.click(screen.getByRole('menuitem', { name: '改日…' })); await flush()
   fireEvent.click(screen.getByRole('radio', { name: '14:00' }))
-  fireEvent.click(datePanel().getByRole('button', { name: /^截止10\/9/ })); fireEvent.click(document.querySelector('[data-day="2026-10-08"]')!)
+  fireEvent.click(datePanel().getByRole('button', { name: /^截止日10\/9/ })); fireEvent.click(document.querySelector('[data-day="2026-10-08"]')!)
   const request = window.api!.request
   const oldList = await request('items.list', {})
   expect(oldList.ok).toBe(true)

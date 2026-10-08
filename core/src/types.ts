@@ -104,7 +104,7 @@ export interface Item {
   priority?: Priority
   tags: string[]
   // ── 同步 v2：归属、安排日各有独立版本与出箱事件 ──
-  /** 安排日：同步 v2 用 my_day 事件下行；加进今天的标记次日自动失效 */
+  /** 安排日：同步 v2 用 my_day 事件下行；加到今天的标记次日自动失效 */
   myDayDate?: string
   /** 归属：工程 / 日常。创建和修改遵循领域规则，按独立版本同步。 */
   domain: ItemDomain
@@ -183,7 +183,7 @@ export interface SavedFilter {
 /** 批量操作。**只有这四种**——它们对应界面上那四个按钮，不做通用批量。 */
 export type BatchOp = 'status' | 'priority' | 'myDay' | 'delete'
 
-/* ── 找回页搜索（P1 批次 5）───────────────────────────────────
+/* ── 搜索页搜索（P1 批次 5）───────────────────────────────────
  * `items.search` 的参数与返回。这条是 local-only：时间线是本地审计数据，
  * 不该从远程（阶段 4 浏览器）翻得到。
  * 口径和 `items.list({search})` 无关——那条只搜标题/备注/标签，

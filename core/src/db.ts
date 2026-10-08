@@ -46,6 +46,8 @@ export interface OpenOptions {
   immutable?: boolean
   /** 锁等待毫秒数。默认 5000。immutable 连接根本不上锁，这项没意义。 */
   busyTimeoutMs?: number
+  /** 在任何文件写入 PRAGMA 前核对最终工作连接；抛错会直接关连接。 */
+  beforeWrite?: (db: Db) => void
 }
 
 export function openDb(path: string, opts: OpenOptions = {}): Db {
@@ -56,23 +58,6 @@ export function openDb(path: string, opts: OpenOptions = {}): Db {
   const readOnly = (opts.readonly ?? false) || (opts.immutable ?? false)
   const target = opts.immutable ? `${pathToFileURL(path).href}?mode=ro&immutable=1` : path
   const raw = new DatabaseSync(target, { open: true, readOnly })
-
-  /* ── 每次开连接都要重设的 PRAGMA ──────────────────────────────
-   * foreign_keys 是**连接级**的，不写进文件。schema 里那句
-   * `PRAGMA foreign_keys = ON` 只对建库那一次的连接生效。
-   * 忘了这一条，外键约束会在生产里悄无声息地不起作用。
-   * journal_mode 相反，是写进文件的；这里重设一次只是保险。 */
-  try {
-    raw.exec(`PRAGMA busy_timeout = ${Math.max(0, opts.busyTimeoutMs ?? 5000)}`)
-    if (!readOnly) {
-      raw.exec('PRAGMA journal_mode = WAL')
-      raw.exec('PRAGMA synchronous = NORMAL')
-    }
-    raw.exec('PRAGMA foreign_keys = ON')
-  } catch (error) {
-    raw.close()
-    throw error
-  }
 
   let txDepth = 0
 
@@ -121,6 +106,24 @@ export function openDb(path: string, opts: OpenOptions = {}): Db {
     close() {
       raw.close()
     },
+  }
+
+  /* ── 每次开连接都要重设的 PRAGMA ──────────────────────────────
+   * foreign_keys 是**连接级**的，不写进文件。schema 里那句
+   * `PRAGMA foreign_keys = ON` 只对建库那一次的连接生效。
+   * 忘了这一条，外键约束会在生产里悄无声息地不起作用。
+   * journal_mode 相反，是写进文件的；这里重设一次只是保险。 */
+  try {
+    if (!readOnly) opts.beforeWrite?.(db)
+    raw.exec(`PRAGMA busy_timeout = ${Math.max(0, opts.busyTimeoutMs ?? 5000)}`)
+    if (!readOnly) {
+      raw.exec('PRAGMA journal_mode = WAL')
+      raw.exec('PRAGMA synchronous = NORMAL')
+    }
+    raw.exec('PRAGMA foreign_keys = ON')
+  } catch (error) {
+    raw.close()
+    throw error
   }
 
   return db

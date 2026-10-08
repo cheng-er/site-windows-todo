@@ -73,7 +73,7 @@ const PW_KEY = 'sync_password_enc'
 /** 快照在途时禁止改变协议，保留可直接向用户显示的 RPC 原因。 */
 export function assertProtocolSwitchAllowed(current:SyncSettings,patch:Record<string,unknown>,running:boolean):void {
   if(typeof patch['forceLegacy11']==='boolean'&&patch['forceLegacy11']!==current.forceLegacy11&&running)
-    throw new RpcError('NO_CHANGE','同步正在进行，结束后才能切换协议')
+    throw new RpcError('NO_CHANGE','正在同步，请稍后再切换。')
 }
 
 /** 库里存着的配置，**不加写闸**。给冒烟还原用——视图值永远是 true 的库，用视图还原会把存着的 false 盖掉。 */

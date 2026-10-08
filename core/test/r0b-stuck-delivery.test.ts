@@ -141,7 +141,7 @@ describe('R0-b · T4 回归', () => {
     assert.notEqual(short, long, '卡 1 分钟和卡 500 小时不能是同一行字')
     assert.match(long, /500 小时/)
     assert.match(long, /37 条/)
-    assert.match(long, /重投 3 次/)   // 建库 1 轮 ＋ 上面 2 轮
+    assert.match(long, /已重发 3 次/)   // 建库 1 轮 ＋ 上面 2 轮
   })
 
   test('④ 阈值跨越：两侧各断言一次，且 backlog 与报告一致', async () => {
@@ -373,7 +373,7 @@ describe('F2 · 已了结 delivery_id 小环', () => {
     dav.files.set(path(UPLINK_FILE), uplinkAcked(d1))
     const stale = await round(h, T0 + 240_000)
     assert.equal(stale.outcome, 'SUCCESS')
-    assert.ok(!summarize(stale).includes('部分成功'), summarize(stale))
+    assert.ok(!summarize(stale).includes('部分同步完成'), summarize(stale))
     assert.ok(!stale.errors.some(e => e.includes('手机 ACK')), stale.errors.join('｜'))
   })
 

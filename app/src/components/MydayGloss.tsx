@@ -5,7 +5,7 @@
  *   · `fold`：放不下时，页头导语下面一条收起的小条，点开才看。
  *
  * 自动发送只在这里碰：`state === 'none'` 且待办 ≥3 件 → 发一次。
- * 其余路径（集合变了要「重新排」、失败重试）都是用户点了才发，
+ * 其余路径（集合变了要「重新检查」、失败重试）都是用户点了才发，
  * 不轮询、不随数据变化触发。
  *
  * 返工 r1 / I-2：**确认 `assist.available` 之前一个字都不画**——
@@ -34,7 +34,7 @@ export interface MydayGlossProps {
   todoIds: readonly string[]
   /** 归属池（标题查找 + 已完成过滤），含没排进今天的项 */
   items: readonly Item[]
-  /** 「加进今天」：App 侧包好的 aiWrite（信封 + toast + 撤销） */
+  /** 「加到今天」：App 侧包好的 aiWrite（信封 + toast + 撤销） */
   onAddToday: (pick: AssistPick, attr: { provider: string; model: string }) => void
   toast: (text: string) => void
 }
@@ -62,8 +62,8 @@ function Body({
     return (
       <div className="gloss">
         <h4><Icon name="spark" size="xs" />AI 旁注</h4>
-        <p className="ai-fail">AI 没用上：{h.text}</p>
-        <div className="ga"><button type="button" className="lk" onClick={onRetry}>重新排</button></div>
+        <p className="ai-fail">AI 暂不可用：{h.text}</p>
+        <div className="ga"><button type="button" className="lk" onClick={onRetry}>重试</button></div>
       </div>
     )
   }
@@ -76,7 +76,7 @@ function Body({
     )
   }
   if (!cache) return null
-  /* 渲染前再对一遍现状：做完的、已排进今天的不再显示（集合变了该「重新排」） */
+  /* 渲染前再对一遍现状：做完的、已排进今天的不再显示（集合变了该「重新检查」） */
   const first = cache.first.filter(p => {
     const it = itemsById.get(p.id)
     return it && it.status !== 'DONE'
@@ -117,7 +117,7 @@ function Body({
                   <span className="gt" title={t} tabIndex={0}>「{t}」</span>
                   <span className="rs">{p.reason}</span>
                 </p>
-                <div className="ga"><button type="button" className="lk" aria-label={`加进今天：${t}`} onClick={() => onAddToday(p)}>加进今天</button></div>
+                <div className="ga"><button type="button" className="lk" aria-label={`加到今天：${t}`} onClick={() => onAddToday(p)}>加到今天</button></div>
               </div>
             )
           })}
@@ -130,7 +130,7 @@ function Body({
         {first.length > 0 && !hasOrder && <button type="button" className="lk" onClick={onAdopt}>采纳顺序</button>}
         {hasOrder && <button type="button" className="lk" onClick={onClearOrder}>取消标记</button>}
         <button type="button" className="lk m" onClick={onDismiss}>知道了</button>
-        {stale && <button type="button" className="lk m" onClick={onRetry}>重新排</button>}
+        {stale && <button type="button" className="lk m" onClick={onRetry}>重新检查</button>}
       </div>
       <p className="by">{cache.provider} · {cache.model}</p>
     </div>
@@ -152,7 +152,7 @@ export function MydayGloss({
   const pending = assistPending('myday', day, domain)
 
   /* 自动发：每天每槽第一见、待办 ≥3、AI 确认可用、还没发过。
-   * 失败/没配好都记在模块里，同一天同一槽不会再自动发——想再试只有「重新排」。 */
+   * 失败/没配好都记在模块里，同一天同一槽不会再自动发——想再试只有「重新检查」。 */
   useEffect(() => {
     if (!client || !aiOn || state.kind !== 'none' || todoIds.length < 3) return
     void requestMydayFirst(client, day, domain, todoIds)
@@ -196,9 +196,9 @@ export function MydayGloss({
     const it = itemsById.get(p.id)
     return it && it.status !== 'DONE'
   }).length : 0
-  const stripText = state.kind === 'failed' ? 'AI 旁注 · 没用上'
+  const stripText = state.kind === 'failed' ? 'AI 旁注 · 暂不可用'
     : pending && !cache ? 'AI 旁注 · 正在看…'
-    : firstN > 0 ? `AI 旁注 · 先做这 ${firstN} 件` : 'AI 旁注'
+    : firstN > 0 ? `AI 旁注 · 先做这 ${firstN} 条` : 'AI 旁注'
   return (
     <div className="gloss-fold-wrap">
       <button type="button" className="gloss-fold" aria-expanded={foldOpen}

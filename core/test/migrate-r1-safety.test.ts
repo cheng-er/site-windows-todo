@@ -87,7 +87,8 @@ async function commitThenCrash(path: string, sql: string, params: (string | numb
 }
 
 function makeV2Db(path: string): void {
-  const r = openAppDb(path, V2_SCHEMA)
+  const r = { db: openDb(path) }
+  r.db.exec(V2_SCHEMA)
   r.db.run(
     `INSERT INTO items (id, canonical_type, canonical_status, text, business_date, created_at_ms, updated_at_ms, status_updated_at_ms)
      VALUES ('a', 'WORK_TASK', 'OPEN', '一条', '2026-09-28', 1, 1, 1)`,
@@ -165,9 +166,23 @@ describe('D1 · 残留的已提交 WAL：打开前就拒绝，文件一个字节
       makeV1Db(path)
       await commitThenCrash(path, 'UPDATE items SET note = ? WHERE id = ?', ['WAL 里已提交的修改', V1_IDS.note])
 
-      /* 新版程序遇到 v1 会拒开，但拒开前会正常关闭连接——关闭时 SQLite 把 WAL 并回。 */
+      /* 新版程序遇到 v1 会拒开。r1-I4：拒开全程只读/immutable，不并回 WAL——
+       * 崩溃留下的 -wal/-shm 原样保留，但主库字节不许动、也不许新增文件。
+       * （旧行为是可写打开、关闭时把 WAL 并回主库——那等于改了被拒的库。） */
+      const mainBytesBefore = readFileSync(path)
+      const beforeSet = readdirSync(dir).toSorted()
       assert.throws(() => openAppDb(path, V2_SCHEMA), /schema 版本是 1/)
-      assert.deepEqual(readdirSync(dir), ['data.db'], '正常关闭后伴随文件应当消失')
+      assert.deepEqual(readFileSync(path), mainBytesBefore, '被拒的库主文件字节不许变')
+      assert.deepEqual(readdirSync(dir).toSorted(), beforeSet, '拒开不许新增伴随文件')
+
+      /* WAL 没并回时迁移器同样拒开（不碰带伴随文件的库）。
+       * 正常路径是「还能打开它的版本启动一次再正常退出」——用可写连接开关一次模拟。 */
+      const refused = runCli([path, '--dry-run'])
+      assert.equal(refused.status, EXIT.REFUSED, refused.out)
+      const merge = openDb(path)
+      merge.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+      merge.close()
+      assert.deepEqual(readdirSync(dir).toSorted(), ['data.db'], '正常关闭后伴随文件并回')
 
       const dry = runCli([path, '--dry-run'])
       assert.equal(dry.status, EXIT.OK, dry.out)

@@ -58,7 +58,7 @@ export function createReminderWindow(
 
   /* 卡片窗也是「我们的窗口」——它的 reminders.* RPC 要走 ipc.ts 的信任校验。
    * URL 校验同一条：dev 认 vite 源，打包态认 file://。 */
-  trustWindow(win)
+  trustWindow(win, 'reminder')
 
   win.webContents.on('did-finish-load', () => { handlers.onLoad() })
   win.on('closed', () => { handlers.onClosed() })

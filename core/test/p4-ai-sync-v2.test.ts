@@ -196,7 +196,7 @@ describe('P2 写库走同步 v2', () => {
     assert.equal(payloads(h, 'status')[0]!.status_updated_at_ms, item.statusUpdatedAtMs)
   })
 
-  test('问答加进今天：my_day 出箱、抬版本、标 handled', t => {
+  test('问答加到今天：my_day 出箱、抬版本、标 handled', t => {
     const h = use(t)
     h.clock.setDay('2026-02-02')
     const id = h.seed({ myDayDate: '2026-02-01' })
@@ -214,7 +214,7 @@ describe('P2 写库走同步 v2', () => {
     assert.equal(handled(h, id, 'my_day_date'), 1)
   })
 
-  test('问答撤销加进今天：撤回再发 my_day，版本高于撤回前', t => {
+  test('问答撤销加到今天：撤回再发 my_day，版本高于撤回前', t => {
     const h = use(t)
     h.clock.setDay('2026-02-02')
     const id = h.seed()

@@ -132,7 +132,7 @@ export function openCaptureItem(id: string): void {
 
 export function createIpcTransport(signal?: AbortSignal): Transport {
   const api = window.api
-  if (!api) throw new Error('没有 contextBridge —— 这不是在 Electron 里跑')
+  if (!api) throw new Error('闪记没有正常启动，请重新打开。')
 
   return {
     async send(method, params, requestId) {

@@ -49,18 +49,18 @@ const v3Cmd = `npm run db:migrate:v3 -- "${DB}" "${DB}.before-v3.db"`
 test('schema 2 拒开：主按钮、备份说明；失败才显示原因、备份、报告和手动命令', async () => {
   mountApi(migrationStatus({ found: 2, expected: 3, commands: [v3Cmd] }))
   const { container } = render(<App />)
-  await screen.findByText(/数据库是旧版本/)
-  expect(screen.getByText('每一步都会先备份；某一步失败时，那一步不会改动数据。')).toBeInTheDocument()
+  await screen.findByText('需要升级数据')
+  expect(screen.getByText('这份数据来自旧版闪记。升级时每一步都会先备份，某一步失败时那一步不会改动数据。')).toBeInTheDocument()
   expect(container.querySelector('.startup-cmd')).toBeNull()
   expect(screen.queryByRole('button', { name: '复制命令' })).toBeNull()
   expect(calls).not.toContain('app.upgradeDatabase')
   fireEvent.click(screen.getByRole('button', { name: '备份并升级' }))
   await screen.findByText(failure.message)
-  for (const path of failure.backupPaths) expect(screen.getByText(`备份位置：${path}`)).toBeInTheDocument()
-  expect(screen.getByText(`迁移报告：${failure.reportPath}`)).toBeInTheDocument()
-  const details = container.querySelector('details')!
-  expect(details.open).toBe(false)
-  fireEvent.click(screen.getByText('手动升级（开发者）'))
+  for (const path of failure.backupPaths) expect(screen.getByText(path)).toBeInTheDocument()
+  expect(screen.getByText(failure.reportPath)).toBeInTheDocument()
+  /* 详细信息默认收起；手动升级入口在信息区里，二次展开 */
+  expect(screen.getByRole('button', { name: /详细信息/ })).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(screen.getByRole('button', { name: /手动升级/ }))
   expect(screen.getByText('完全退出闪记（包括托盘图标）。')).toBeInTheDocument()
   expect(screen.getByText(/项目目录/)).toBeInTheDocument()
   /* 完整命令出现在可选中的等宽块里 */
@@ -70,8 +70,8 @@ test('schema 2 拒开：主按钮、备份说明；失败才显示原因、备�
   /* 复制按钮调主进程窄通道 */
   fireEvent.click(screen.getByRole('button', { name: '复制命令' }))
   await waitFor(() => expect(calls).toContain('app.copyMigrationCommand'))
-  /* 原有三个动作照旧 */
-  for (const name of ['打开数据目录', '打开诊断报告', '退出应用'])
+  /* 失败后按钮：重试、打开升级报告、退出 */
+  for (const name of ['重试', '打开升级报告', '退出'])
     expect(screen.getByRole('button', { name })).toBeInTheDocument()
 })
 
@@ -85,10 +85,10 @@ test('schema 1 拒开：失败后的开发者折叠区保留三条完整命令',
     ],
   }))
   const { container } = render(<App />)
-  await screen.findByText(/数据库是旧版本/)
+  await screen.findByText('需要升级数据')
   expect(container.querySelector('.startup-cmd')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '备份并升级' }))
-  await screen.findByText('手动升级（开发者）')
+  fireEvent.click(await screen.findByRole('button', { name: /手动升级/ }))
   const cmd = container.querySelector('.startup-cmd')!
   expect(cmd.textContent).toContain(`npm run db:migrate -- "${DB}" --dry-run`)
   expect(cmd.textContent).toContain(`npm run db:migrate -- "${DB}"`)
@@ -103,24 +103,29 @@ test('点击后禁用且连点只请求一次；成功显示完成并保持禁�
   const button = await screen.findByRole('button', { name: '备份并升级' })
   fireEvent.click(button)
   fireEvent.click(button)
-  expect(screen.getByRole('button', { name: '正在备份并升级…' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: '退出应用' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '正在升级…' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '退出' })).toBeDisabled()
   expect(upgrade).toHaveBeenCalledTimes(1)
   done({ ...failure, ok: true, schemaVersion: 3, completedVersion: 3, failedStep: null, message: '升级完成，正在重新打开…' })
-  expect(await screen.findByRole('button', { name: '升级完成，正在重新打开…' })).toBeDisabled()
-  expect(screen.queryByText('手动升级（开发者）')).toBeNull()
+  /* 成功后卡片换成完成态：标题+实况说明，无升级按钮，等待重启 */
+  expect(await screen.findByRole('heading', { name: '升级完成' })).toBeInTheDocument()
+  expect(screen.getByText('升级完成，正在重新打开…')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '备份并升级' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /手动升级/ })).toBeNull()
 })
 
-test('升级失败后可再次点击；未拿到结果也如实显示错误和手动区', async () => {
-  const upgrade = vi.fn().mockRejectedValueOnce(new Error('IPC disconnected')).mockResolvedValue(failure)
+test('升级请求没拿到结果时按 R5-i 显示不可确认态，不提供重试', async () => {
+  const upgrade = vi.fn().mockRejectedValueOnce(new Error('IPC disconnected'))
   mountApi(migrationStatus({ found: 2, expected: 3, commands: [v3Cmd] }), upgrade)
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: '备份并升级' }))
-  await screen.findByText(/无法取得升级结果/)
-  expect(screen.getByText('手动升级（开发者）')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '备份并升级' }))
-  await screen.findByText(failure.message)
-  expect(upgrade).toHaveBeenCalledTimes(2)
+  expect(await screen.findByRole('heading', { name: '无法确认升级结果' })).toBeInTheDocument()
+  expect(screen.getByText('请退出后重新打开闪记，确认当前状态。')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '备份并升级' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /手动升级/ })).toBeNull()
+  expect(screen.getByRole('button', { name: '退出' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '打开数据目录' })).toBeInTheDocument()
+  expect(upgrade).toHaveBeenCalledTimes(1)
 })
 
 test('R11 同一帧两次调用实际点击处理器，只发送一次升级请求', async () => {
@@ -138,17 +143,19 @@ test('R11 同一帧两次调用实际点击处理器，只发送一次升级请�
   await screen.findByText(failure.message)
 })
 
-const recovery = { message: '上次升级已提交但未通过核验，已停止继续升级。请从备份恢复或联系开发者。',
+const recovery = { message: '上次升级已提交但未通过核验，已停止继续升级。请从备份恢复，或打开诊断报告查看详情。',
   schemaVersion: 2, backupPaths: [failureV1.backupPaths[0]!], reportPath: failure.reportPath }
 test('I1 重启后的阻止态只显示恢复信息，没有升级按钮或开发者引导', async () => {
   mountApi({ ...migrationStatus({ found: 2, expected: 3, commands: [v3Cmd] }), upgradeBlocked: recovery })
-  const { container } = render(<App />)
+  render(<App />)
   await screen.findByText(recovery.message)
-  expect(screen.getByText(`备份位置：${recovery.backupPaths[0]}`)).toBeInTheDocument()
-  expect(screen.getByText(`迁移报告：${recovery.reportPath}`)).toBeInTheDocument()
-  expect(screen.getByText(/诊断报告：/)).toBeInTheDocument()
+  expect(screen.getByText(recovery.backupPaths[0])).toBeInTheDocument()
+  /* r1-I2：标记里的 reportPath 未核验——详情不显示、按钮不出现 */
+  expect(screen.queryByText(recovery.reportPath)).toBeNull()
+  expect(screen.queryByRole('button', { name: '打开升级报告' })).toBeNull()
+  expect(screen.getByText('诊断报告')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '备份并升级' })).toBeNull()
-  expect(container.querySelector('details')).toBeNull()
+  expect(screen.queryByRole('button', { name: /手动升级/ })).toBeNull()
   expect(screen.queryByText(/只需执行最后一条命令/)).toBeNull()
   expect(calls).not.toContain('app.upgradeDatabase')
 })
@@ -157,12 +164,12 @@ test('I1 本次返回不可重试结果后隐藏按钮和手动升级，保留 v
   mountApi(migrationStatus({ found: 1, expected: 3, commands: [v3Cmd] }), async () => ({
     ...failureV1, failedStep: '1→2', completedVersion: 1, blocked: recovery,
   }))
-  const { container } = render(<App />)
+  render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: '备份并升级' }))
   await screen.findByText(recovery.message)
   expect(screen.queryByRole('button', { name: '备份并升级' })).toBeNull()
-  expect(container.querySelector('details')).toBeNull()
-  expect(screen.getByText(`备份位置：${recovery.backupPaths[0]}`)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /手动升级/ })).toBeNull()
+  expect(screen.getByText(recovery.backupPaths[0])).toBeInTheDocument()
 })
 
 test('S1 关闭或退出被拦时，拒开页显示升级稍候提示', async () => {
@@ -180,7 +187,10 @@ test('S4 库已是本版的成功结果显示原文，等待同一重启', async
   }))
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: '备份并升级' }))
-  expect(await screen.findByRole('button', { name: '数据库已是本版，正在重新打开…' })).toBeDisabled()
+  /* 成功态：标题换「升级完成」，实况原文照常在说明行，等同一重启 */
+  expect(await screen.findByRole('heading', { name: '升级完成' })).toBeInTheDocument()
+  expect(screen.getByText('数据库已是本版，正在重新打开…')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '备份并升级' })).toBeNull()
 })
 
 test('比本版新：说明换版本原因，没有命令块也没有复制按钮', async () => {
@@ -195,7 +205,7 @@ test('比本版新：说明换版本原因，没有命令块也没有复制按�
 test.each([{ found: 0 }, { found: Number.NaN }])('r1-M2：版本读不出（found=$found）仍是通用文案，不许说「比本版新」', async ({ found }) => {
   mountApi(migrationStatus({ found, expected: 3, commands: [] }))
   const { container } = render(<App />)
-  await screen.findByText('无法打开本地数据库，业务功能已停用；请保留当前数据并查看诊断报告。')
+  await screen.findByText('数据文件无法打开')
   expect(screen.queryByText(/比本版程序新|更新版本/)).toBeNull()
   expect(container.querySelector('.startup-cmd')).toBeNull()
 })
@@ -207,10 +217,10 @@ test('普通打开失败：仍是通用文案，没有命令块和复制按钮',
     dbPath: DB, reportPath: 'D:\\u\\startup-check.json',
   })
   const { container } = render(<App />)
-  await screen.findByText('无法打开本地数据库，业务功能已停用；请保留当前数据并查看诊断报告。')
+  await screen.findByText('数据文件无法打开')
   expect(container.querySelector('.startup-cmd')).toBeNull()
   expect(screen.queryByRole('button', { name: '复制命令' })).toBeNull()
-  expect(screen.queryByText(/数据库是旧版本/)).toBeNull()
+  expect(screen.queryByText('需要升级数据')).toBeNull()
   expect(screen.queryByRole('button', { name: '备份并升级' })).toBeNull()
 })
 
@@ -227,7 +237,7 @@ test.each([3600000, -3600000])('r1-I1 页面以实际后端门槛为准，墙钟
   const button = await screen.findByRole('button', { name: '备份并升级' })
   vi.useFakeTimers()
   fireEvent.click(button)
-  expect(screen.getByRole('button', { name: '退出应用' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '退出' })).toBeDisabled()
   vi.setSystemTime(Date.now() + jump)
   await act(async () => vi.advanceTimersByTime(10 * 60 * 1000 + 1))
   expect(screen.queryByRole('button', { name: '强制退出' })).toBeNull()
@@ -250,15 +260,16 @@ test('r1-I2 页面显示真实 v2→v3 后最终报告 ENOSPC：已提交、没�
     { encoding: 'utf8', timeout: 30000, windowsHide: true }))
   mountApi(migrationStatus({ found: 2, expected: 3, commands: [v3Cmd] }),
     async () => probe.result)
-  const { container } = render(<App />)
+  render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: '备份并升级' }))
-  await waitFor(() => expect(container.querySelector('.startup-upgrade-message')).toHaveTextContent(
-    '数据库已升级到第 3 版，但升级报告没能写完；没有自动重启，请退出后重新打开闪记。'))
-  expect(container.querySelector('.startup-upgrade-message')).not.toHaveTextContent('正在重新打开')
+  /* 报告没写完：卡片换成对应状态，如实说明已升级但报告没保存、没有自动重启 */
+  expect(await screen.findByRole('heading', { name: '升级报告没有写完' })).toBeInTheDocument()
+  expect(screen.getByText(/升级已完成，但报告没能保存。没有自动重启/)).toBeInTheDocument()
+  expect(screen.getByText(/升级已完成，但报告没能保存。没有自动重启/)).not.toHaveTextContent('正在重新打开')
   expect(probe.database).toEqual({ version: 3, text: '保留事项' })
   expect(probe.relaunch).toBe(0)
   expect(probe.quit).toBe(0)
-  expect(screen.getByRole('button', { name: '退出应用' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: '退出' })).toBeEnabled()
 })
 
 test('B2 10 分钟内结束或成功等待重启，不出现强制退出', async () => {
@@ -279,12 +290,14 @@ test('r1-I1 超时后才成功，撤下强退按钮，等待自动重启', async
   fireEvent.click(await screen.findByRole('button', { name: '备份并升级' }))
   await screen.findByRole('button', { name: '强制退出' })
   await act(async () => { finish({ ...failure, ok: true, message: '升级完成，正在重新打开…' }) })
-  expect(screen.getByRole('button', { name: '升级完成，正在重新打开…' })).toBeDisabled()
+  /* 成功态换成「升级完成」卡片，强退按钮撤下，等待自动重启 */
+  expect(await screen.findByRole('heading', { name: '升级完成' })).toBeInTheDocument()
+  expect(screen.getByText('升级完成，正在重新打开…')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '强制退出' })).toBeNull()
 })
 
 test.each([
-  ['本次升级已提交但未通过核验，已停止继续升级。请从备份恢复或联系开发者。', 2],
+  ['本次升级已提交但未通过核验，已停止继续升级。请从备份恢复，或打开诊断报告查看详情。', 2],
   ['本次升级已提交，但后续处理出现异常，已停止继续升级。请保留数据和报告，重新打开闪记确认当前版本。', 3],
 ])('B3 当前会话阻止文案及结果第一行如实显示：%s', async (message, version) => {
   const first = `升级未完成，数据库当前为第 ${version} 版。`

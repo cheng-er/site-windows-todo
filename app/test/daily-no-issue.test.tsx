@@ -119,14 +119,15 @@ test('DNI-9 主窗口日常索引、筛选、新建与快速新建均不能建�
   /* v4：索引并进侧栏 .side-ctx */
   const index = within(document.querySelector<HTMLElement>('.side-ctx')!)
   expect(index.queryByRole('button', { name: /^问题/ })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '筛选' }))
-  expect(screen.queryByRole('button', { name: '问题' })).toBeNull()
-  fireEvent.keyDown(document.body, { key: 'Escape' })
+  /* 空列表不显示「筛选」（B 批空态）：先造一条日常事项再开筛选面板 */
   await act(async () => { quick?.() }); await flush()
   const add = document.querySelector<HTMLInputElement>('.composer input')!
   expect(add).toBe(document.activeElement)
   fireEvent.change(add, { target: { value: '修理家里漏水' } })
   fireEvent.keyDown(add, { key: 'Enter' }); await flush()
+  fireEvent.click(screen.getByRole('button', { name: '筛选' }))
+  expect(screen.queryByRole('button', { name: '问题' })).toBeNull()
+  fireEvent.keyDown(document.body, { key: 'Escape' })
   const create = calls.find(c => c.method === 'items.create')!
   expect(create.params).toMatchObject({ type: 'WORK_TASK', text: '修理家里漏水' })
 })

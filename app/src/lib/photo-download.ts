@@ -26,7 +26,8 @@ export async function downloadRemotePhotos(
       setTimeout(() => URL.revokeObjectURL(url), 1000)
       out.push({ index, ok: true, filename })
     } catch (e) {
-      out.push({ index, ok: false, message: e instanceof Error ? e.message : '照片下载失败' })
+      console.error('照片下载 INTERNAL 原始异常：', e)
+      out.push({ index, ok: false, message: '操作没有完成，请重试。' })
     }
   }
   return out

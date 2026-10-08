@@ -963,7 +963,9 @@ describe('启动、运行和停止交错', () => {
       assert.ok(address && typeof address === 'object')
       await srv.start(address.port)
       assert.equal(srv.status.running, false)
-      assert.match(srv.status.lastError, /EADDRINUSE/)
+      /* I5：原文进日志，状态字段只留中文人话，不带 EADDRINUSE 这类系统串 */
+      assert.match(srv.status.lastError, /被别的程序占用/)
+      assert.doesNotMatch(srv.status.lastError, /EADDRINUSE/)
       assert.ok(servers.every(server => !server.listening))
       assert.equal(srv.status.sessions.length, 0)
       await srv.start(0)

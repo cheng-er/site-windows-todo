@@ -44,7 +44,7 @@ export function resolveTarget(config: AiConfig, ref: ModelRef): Target | string 
   if (!adapter) return `${provider.name} 的请求格式不认识`
   if (!provider.baseUrl?.trim()) return `${provider.name} 没有填地址`
   const apiKey = provider.apiKey?.trim() ?? ''
-  if (!apiKey && !isLocalHost(provider.baseUrl)) return `${provider.name} 没有填 key`
+  if (!apiKey && !isLocalHost(provider.baseUrl)) return `${provider.name} 没有填密钥`
   const model = ref.model?.trim()
   if (!model) return `${provider.name} 没有填模型名`
   return { provider, model, apiKey, adapter }

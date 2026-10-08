@@ -70,11 +70,11 @@ describe('I1 换页滚动归零', () => {
     fireEvent.click(screen.getByRole('button', { name: '我的一天' }))
     await waitFor(() => expect(document.querySelector('.app-shell')).toHaveClass('page-myday'))
     expect(mainwrap.scrollTop).toBe(0)
-    /* 同页换视图（全部 → 计划内）也归零 */
+    /* 同页换视图（全部 → 有截止）也归零 */
     fireEvent.click(screen.getByRole('button', { name: '全部事项' }))
     await waitFor(() => expect(document.querySelector('.app-shell')).toHaveClass('page-all'))
     mainwrap.scrollTop = 200
-    fireEvent.click(screen.getByRole('button', { name: /计划内/ }))
+    fireEvent.click(screen.getByRole('button', { name: /有截止/ }))
     expect(mainwrap.scrollTop).toBe(0)
   })
 })
@@ -214,13 +214,13 @@ describe('m13 空分组不渲染标题', () => {
     expect(screen.getByText('操作记录')).toBeTruthy()
   })
 
-  test('侧栏没有日志 → 不出现「日志」小节标题；有了才出现', () => {
+  test('侧栏没有记录 → 不出现「记录」小节标题；有了才出现', () => {
     const { rerender } = render(
       <MydayIndex day="2026-09-30" marked={new Set()} journal={[]} onDay={noop} />)
-    expect(screen.queryByText('日志')).toBeNull()
+    expect(screen.queryByText('记录')).toBeNull()
     rerender(<MydayIndex day="2026-09-30" marked={new Set()}
       journal={[{ day: '2026-09-30', titles: ['一条记录'] }]} onDay={noop} />)
-    expect(screen.getByText('日志')).toBeTruthy()
+    expect(screen.getByText('记录')).toBeTruthy()
   })
 })
 

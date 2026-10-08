@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import './styles/tokens.css'
 import './styles/app.css'
@@ -15,9 +15,8 @@ import { closable } from './types'
 import { setToday, today as todayKey } from './lib/date'
 import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
 import type { DatabaseUpgradeBlock, DatabaseUpgradeResult } from '@core/db-upgrade-result.ts'
-import { ClientError } from '@core/client.ts'
 import { typesForSide } from '@core/domain/item-types.ts'
-import { delayOf, doneWord, inDayTodo, inDayCarried, inDayDone, isInMyDay, myDaySort, reminderDay, type DelayRecord, type DomainSel } from './lib/item'
+import { delayOf, doneWord, inDayTodo, inDayCarried, inDayDone, isInMyDay, myDaySort, reminderDay, DOMAIN_LABEL, type DelayRecord, type DomainSel } from './lib/item'
 import { filterForSide, isEmptyFilter, matches, type Filter } from './lib/filter'
 import { type Scenario } from './mock/data'
 import { type NetMode } from './lib/mock-transport'
@@ -33,6 +32,7 @@ import { useSyncUi } from './lib/sync-ui'
 import { useRemoteUi } from './lib/remote-ui'
 import { checkSession, isRemotePage } from './lib/http-transport'
 import { restoreCheckupPrefs } from './lib/quad'
+import { rpcErrorText } from './lib/errors'
 import {
   adoptMydayOrder, aiWrite, mydayGlossState, mydayGlossVisible, mydayOrderIds,
   restoreAssistPrefs, useAiAvail, useAssistVersion, type ToastFn,
@@ -54,6 +54,7 @@ import { QuadView } from './components/QuadView'
 import { FindView } from './components/FindView'
 import { StatsView } from './components/StatsView'
 import { SettingsDialog, type SettingsSection } from './components/SettingsDialog'
+import { StartCard } from './components/StartCard'
 import { useSettingsShortcut } from './lib/use-settings-shortcut'
 import { ListPane } from './components/ListPane'
 import { MydayGloss } from './components/MydayGloss'
@@ -72,6 +73,7 @@ import { DatePanel } from './components/pickers'
 import { DelayDialog, type DelayRequest } from './components/DelayDialog'
 import { PhotoViewer } from './components/PhotoViewer'
 import { SystemShapes } from './components/SystemShapes'
+import logoUrl from './assets/eclipse-ring-32.svg'
 
 /* DevPanel 与系统形态稿**只在开发模式加载**（`01-架构` §5.4）。
  *
@@ -98,6 +100,12 @@ type StartupStatus = {
   summary: string
   dbPath: string
   reportPath: string
+  /** R4 细分：损坏 / 被占用 / 不是闪记数据 / 通用。 */
+  failureKind?: 'corrupt' | 'busy' | 'notadb' | 'generic'
+  /** 底部小字的原始码（SQLITE_CORRUPT 等）。 */
+  failureDetail?: string
+  /** 存在的升级报告路径；没有就不显示「打开升级报告」。 */
+  upgradeReportPath?: string
   /** schema 版本拒开才有：专门说明 + 迁移命令。其他打开失败没有。 */
   migration?: { found: number; expected: number; commands: string[] }
   upgradeBlocked?: DatabaseUpgradeBlock
@@ -196,7 +204,7 @@ function StartupGate() {
   }, [bypass])
 
   /* v4 §5.5：系统标题栏隐藏后，启动页顶部 40px 也要能拖窗口（.solo-tb） */
-  if (status === null) return <div className="app startup-loading"><div className="solo-tb" />正在检查本地数据…</div>
+  if (status === null) return <div className="app startup-loading"><div className="solo-tb" />正在打开数据…</div>
   if (!status.ok) return <StartupFailureScreen status={status} />
   return (
     <QueryClientProvider client={queryClient}>
@@ -205,12 +213,200 @@ function StartupGate() {
   )
 }
 
+/* ── 拒开页视图解析（4.3 各状态）────────────────────────────
+ * 页面只画「标题 + 一句说明 + 按钮 + 底栏错误代码 + 可折叠详细信息」，
+ * 状态判断全部收进 refusalView()，好让测试不点按钮也能验状态。 */
+
+type RefusalAction =
+  | 'upgrade'        // 备份并升级 / 重试 / 正在升级…
+  | 'backupDir'      // 打开备份目录
+  | 'upgradeReport'  // 打开升级报告
+  | 'dataDir'        // 打开数据目录
+  | 'report'         // 打开诊断报告
+  | 'relaunch'       // 重新启动
+  | 'wait'           // 继续等待（仅收起耗时提示）
+  | 'forceQuit'      // 强制退出
+  | 'quit'           // 退出
+
+interface RefusalView {
+  /** 卡片大标题——说发生了什么，不含英文代码。 */
+  title: string
+  /** 一句说明：数据动没动、下一步做什么。 */
+  lede: string
+  /** 底栏「错误代码」前的补充小字（如「数据版本 2，需要 3」）。 */
+  codeExtra?: string
+  actions: RefusalAction[]
+  /** 有没有要展示的「详细信息」——没有内容时底栏也不出开关。 */
+  hasDetail: boolean
+}
+
+/** 升级结果 → 卡片换成的状态（R5-d/e/f/g/h 与 R7 本次态）。
+ *  文案的事实全部以 result.message 为准——那里写的是迁移服务核出来的实况。 */
+function upgradeOutcome(result: DatabaseUpgradeResult): 'blocked' | 'sidecar' | 'report-failed' | 'not-started' | 'unverifiable' | 'incomplete' | 'done' {
+  if (result.ok) return 'done'
+  if (result.blocked) return 'blocked'
+  const msg = result.message
+  if (msg.includes('伴随文件') || msg.includes('临时文件')) return 'sidecar'
+  if (msg.includes('报告没能写完') || msg.includes('报告写入失败')) return 'report-failed'
+  if (msg.startsWith('没有开始升级')) return 'not-started'
+  if (result.schemaVersion === null) return 'unverifiable'
+  return 'incomplete'
+}
+
+/** 数据状态只由版本、步骤和固定服务状态生成；原始 message 留在诊断详情。 */
+function upgradeStateText(result: DatabaseUpgradeResult, status: StartupStatus): string {
+  if (result.ok) return '升级完成，正在重新打开…'
+  if (result.blocked?.schemaVersion != null) return `升级未完成，数据库当前为第 ${result.blocked.schemaVersion} 版。`
+  if (upgradeOutcome(result) === 'not-started') return '没有开始升级，数据未改动。请确认当前数据版本后再试。'
+  if (result.schemaVersion === null) return '当前版本无法复核，请保留数据并查看报告。'
+  if (result.failedStep === '2→3' && result.schemaVersion === 2) {
+    return status.migration?.found === 1 && result.completedVersion === 2
+      ? '已升到第 2 版，第 2→3 步失败；库仍为第 2 版，可用命令或再次点按钮继续。'
+      : '升级未完成，数据库仍为第 2 版，数据未改动；可再次点按钮重试。'
+  }
+  return `升级未完成，数据库当前为第 ${result.schemaVersion} 版。`
+}
+
+function refusalView(
+  status: StartupStatus,
+  blocked: DatabaseUpgradeBlock | undefined,
+  result: DatabaseUpgradeResult | null,
+  busy: boolean,
+  forceAsk: boolean,
+  fetchFailed: boolean,
+): { view: RefusalView; outcome: ReturnType<typeof upgradeOutcome> | null } {
+  const migration = status.migration
+  const oldSchema = migration?.found === 1 || migration?.found === 2
+  /* 「打开升级报告」按钮只信主进程核验过的路径：blocked.reportPath 是标记里
+   * 读出的原始值，没经过 userData 白名单，只能进详细信息，不能驱动按钮。 */
+  const reportPath = result?.reportPath ?? status.upgradeReportPath ?? null
+
+  /* 升级流程进行中的三个样子：等待 / 耗时较长（>10min 可强制退出）/ 完成待重启 */
+  if (result?.ok) {
+    return { outcome: 'done', view: {
+      title: '升级完成', lede: upgradeStateText(result, status),
+      actions: [], hasDetail: result.backupPaths.length > 0,
+    } }
+  }
+  if (busy && forceAsk) {
+    return { outcome: null, view: {
+      title: '升级耗时较长',
+      lede: '可以继续等待，也可以强制退出：未提交的升级步骤会回滚，已完成的步骤会保留；备份可能尚未完整，请核对后再恢复。重新打开闪记可确认当前版本并再试。',
+      actions: ['wait', 'forceQuit'], hasDetail: true,
+    } }
+  }
+  if (busy) {
+    return { outcome: null, view: {
+      title: '正在升级数据', lede: '正在备份并升级，请不要关闭闪记。',
+      actions: ['upgrade', 'quit'], hasDetail: true,
+    } }
+  }
+
+  /* R5-i：请求没走到结果层，无法判断升级是否发生 */
+  if (fetchFailed) {
+    return { outcome: null, view: {
+      title: '无法确认升级结果',
+      lede: '请退出后重新打开闪记，确认当前状态。',
+      actions: ['quit', 'dataDir'], hasDetail: false,
+    } }
+  }
+
+  /* 升级被阻止（启动即拦 / 本次升级后被拦） */
+  if (blocked) {
+    const unreadable = blocked.schemaVersion === null
+    const session = !!result?.blocked
+    return { outcome: 'blocked', view: {
+      title: unreadable ? '无法确认上次升级的状态' : '升级已停止',
+      lede: unreadable
+        ? '为了安全，闪记已停止升级。请从备份恢复，或打开诊断报告查看情况。'
+        : `${session ? '本次' : '上次'}升级没有通过检查。为了避免进一步改动，闪记已停止升级。请从备份恢复。`,
+      actions: unreadable ? ['dataDir', 'report', 'quit'] : ['backupDir', ...(reportPath ? ['upgradeReport' as const] : []), 'quit'],
+      hasDetail: true,
+    } }
+  }
+
+  /* 本次升级后的失败结果（R5-d/e/f/g/h） */
+  if (result) {
+    const outcome = upgradeOutcome(result)
+    switch (outcome) {
+      case 'sidecar': return { outcome, view: {
+        title: '请先完全退出闪记',
+        lede: '数据文件旁边有未合并的临时文件，通常说明闪记或旧版程序还在运行。请从托盘退出所有闪记，重新打开后再升级。闪记不会删除这些文件。',
+        actions: ['quit', 'dataDir'], hasDetail: true } }
+      case 'report-failed': return { outcome, view: {
+        title: '升级报告没有写完',
+        lede: `${result.completedVersion === 3 || result.message.includes('已升级到') || result.message.includes('已是') ? '升级已完成' : '升级未完成'}，但报告没能保存。没有自动重启，请退出后重新打开闪记，确认当前状态。`,
+        actions: ['quit'], hasDetail: true } }
+      case 'not-started': return { outcome, view: {
+        title: '升级没有开始', lede: upgradeStateText(result, status),
+        actions: ['upgrade', 'report', 'quit'], codeExtra: undefined, hasDetail: true } }
+      case 'unverifiable': return { outcome, view: {
+        title: '无法确认数据当前版本', lede: '请不要再次升级。保留数据，并打开升级报告查看情况。',
+        actions: [...(reportPath ? ['upgradeReport' as const] : []), 'dataDir', 'quit'], hasDetail: true } }
+      default: return { outcome, view: {
+        title: '升级没有完成', lede: upgradeStateText(result, status),
+        actions: ['upgrade', ...(reportPath ? ['upgradeReport' as const] : []), 'quit'], hasDetail: true } }
+    }
+  }
+
+  /* 版本拒开 */
+  if (oldSchema) {
+    return { outcome: null, view: {
+      title: '需要升级数据',
+      lede: '这份数据来自旧版闪记。升级时每一步都会先备份，某一步失败时那一步不会改动数据。',
+      codeExtra: `数据版本 ${migration.found}，需要 ${migration.expected}`,
+      actions: ['upgrade', 'dataDir', 'quit'], hasDetail: true } }
+  }
+  if (migration && migration.found > migration.expected) {
+    return { outcome: null, view: {
+      title: '需要更新闪记',
+      lede: '这份数据由更新版本的闪记创建，当前版本无法打开。数据没有改动，请安装最新版闪记后再打开。',
+      codeExtra: `数据版本 ${migration.found}，当前支持 ${migration.expected}`,
+      actions: ['quit', 'dataDir'], hasDetail: true } }
+  }
+
+  /* R4 细分 + 通用 + R3（启动状态本身没取到） */
+  if (status.code === 'PRELOAD_UNAVAILABLE') {
+    return { outcome: null, view: {
+      title: '闪记没有正常启动',
+      lede: '界面组件未能加载，数据未受影响。请从托盘退出闪记后重新打开。',
+      actions: [], hasDetail: false } }
+  }
+  if (!status.dbPath) {
+    return { outcome: null, view: {
+      title: '无法读取启动状态',
+      lede: '数据未受影响。请退出后重新打开闪记；如果反复出现，请打开诊断报告。',
+      actions: ['relaunch', 'report', 'quit'], hasDetail: false } }
+  }
+  switch (status.failureKind) {
+    case 'corrupt': return { outcome: null, view: {
+      title: '数据文件已损坏', lede: '闪记没有修改这份数据。请从最近的备份恢复。',
+      actions: ['backupDir', 'report', 'quit'], hasDetail: true } }
+    case 'busy': return { outcome: null, view: {
+      title: '数据文件正被其他程序使用',
+      lede: '可能有另一个闪记或旧版程序在运行。请先关闭它们，再重新打开闪记。',
+      actions: ['relaunch', 'quit'], hasDetail: true } }
+    case 'notadb': return { outcome: null, view: {
+      title: '这不是闪记的数据文件',
+      lede: '数据目录里的 data.db 不是闪记创建的，闪记没有修改它。',
+      actions: ['dataDir', 'quit'], hasDetail: true } }
+    default: return { outcome: null, view: {
+      title: '数据文件无法打开',
+      lede: '闪记没有修改这份数据。可以从最近的备份恢复，或打开诊断报告查看情况。',
+      actions: ['backupDir', 'report', 'quit'], hasDetail: true } }
+  }
+}
+
 function StartupFailureScreen({ status }: { status: StartupStatus }) {
   const [message, setMessage] = useState('')
   const [upgradeResult, setUpgradeResult] = useState<DatabaseUpgradeResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [attempted, setAttempted] = useState(false)
   const [forceAvailable, setForceAvailable] = useState(false)
+  const [waitDismissed, setWaitDismissed] = useState(false)
+  const [detailOpen, setDetailOpen] = useState(false)
+  const [manualOpen, setManualOpen] = useState(false)
+  const [fetchFailed, setFetchFailed] = useState(false)
   useEffect(() => {
     if (!busy || upgradeResult?.ok) return
     let cancelled = false
@@ -235,18 +431,21 @@ function StartupFailureScreen({ status }: { status: StartupStatus }) {
     busyRef.current = true
     setBusy(true)
     setForceAvailable(false)
+    setWaitDismissed(false)
     setAttempted(true)
     setMessage('')
     setUpgradeResult(null)
+    setFetchFailed(false)
     try {
       const response = await window.api.request('app.upgradeDatabase', undefined)
       if (response.ok) {
         const result = response.value as DatabaseUpgradeResult
+        console.warn('升级结果原始诊断：', result.message)
         setUpgradeResult(result)
         if (result.ok) return // 重启期间继续禁用，显示完成状态。
-      } else setMessage(response.message)
+      } else setMessage(rpcErrorText(response))
     } catch {
-      setMessage('无法取得升级结果，请查看迁移报告并重新打开闪记确认当前版本。')
+      setFetchFailed(true)
     }
     busyRef.current = false
     setForceAvailable(false)
@@ -254,69 +453,120 @@ function StartupFailureScreen({ status }: { status: StartupStatus }) {
   }
   const call = async (method: string, okText = '已发送请求') => {
     if (!window.api) return
-    const result = await window.api.request(method, {})
+    let result
+    try { result = await window.api.request(method, {}) }
+    catch (error) { setMessage(rpcErrorText(error)); return }
     /* 复制通道就算路由成功也可能回报 copied:false（状态过期没有命令可写）——
      * 那句「已复制」不能是假话。 */
     if (result.ok && result.value && typeof result.value === 'object' && 'copied' in result.value && !(result.value as { copied: boolean }).copied) {
       setMessage('没有可复制的命令')
       return
     }
-    setMessage(result.ok ? okText : result.message)
+    if (result.ok && result.value && typeof result.value === 'object' && 'opened' in result.value && !(result.value as { opened: boolean }).opened) {
+      setMessage('没能打开，请从数据目录里找')
+      return
+    }
+    setMessage(result.ok ? okText : rpcErrorText(result))
   }
+
+  const blocked = upgradeResult?.blocked ?? status.upgradeBlocked
+  const forceAsk = busy && !upgradeResult && forceAvailable && !waitDismissed
+  const { view } = refusalView(status, blocked, upgradeResult, busy, forceAsk, fetchFailed)
   const migration = status.migration
   const oldSchema = migration?.found === 1 || migration?.found === 2
-  const blocked = upgradeResult?.blocked ?? status.upgradeBlocked
-  const upgradeView = blocked ?? upgradeResult
-  const canForceExit = busy && !upgradeResult && forceAvailable
+  const reportPath = upgradeResult?.reportPath ?? status.upgradeReportPath ?? null
+  const backupPaths = blocked?.backupPaths ?? upgradeResult?.backupPaths ?? []
+  /* 「手动升级（高级）」沿用现行出现条件：尝试过升级、当前没在升级、有迁移命令、没被阻止。 */
+  const manualEntry = !!oldSchema && !blocked && attempted && !busy && (migration?.commands.length ?? 0) > 0
+
+  const ACTION_LABEL: Record<RefusalAction, string> = {
+    upgrade: upgradeResult?.ok ? '升级完成，正在重新打开…'
+      : busy ? '正在升级…'
+      : upgradeResult && !upgradeResult.ok ? '重试' : '备份并升级',
+    backupDir: '打开备份目录', upgradeReport: '打开升级报告', dataDir: '打开数据目录',
+    report: '打开诊断报告', relaunch: '重新启动', wait: '继续等待',
+    forceQuit: '强制退出', quit: '退出',
+  }
+  const run: Record<RefusalAction, () => void> = {
+    upgrade: () => void upgrade(),
+    backupDir: () => void call('app.openBackupDirectory'),
+    upgradeReport: () => void call('app.openUpgradeReport'),
+    dataDir: () => void call('app.openDataDirectory'),
+    report: () => void call('app.openStartupReport'),
+    relaunch: () => void call('app.relaunch', '正在重新启动…'),
+    wait: () => setWaitDismissed(true),
+    forceQuit: () => void call('app.forceQuitUpgrade'),
+    quit: () => void call('app.quit'),
+  }
+
   return (
     <div className="app startup-failure" role="alert">
-      <div className="solo-tb" />
-      <div className="startup-card">
-        <div className="startup-code">{status.code}</div>
-        <h1>无法打开闪记</h1>
-        {blocked ? null : migration && (oldSchema || migration.found > migration.expected) ? (
-          oldSchema ? (
-            <>
-              <p>数据库是旧版本（第 {migration.found} 版，本版需要第 {migration.expected} 版）。</p>
-              <p>每一步都会先备份；某一步失败时，那一步不会改动数据。</p>
-            </>
-          ) : (
-            <p>数据库是第 {migration.found} 版，比本版程序（第 {migration.expected} 版）新，本版打不开。数据没有被改动，请换用更新版本的程序打开。</p>
-          )
-        ) : <p>{status.summary}</p>}
-        {status.dbPath && <p className="startup-path">数据文件：{status.dbPath}</p>}
-        {status.reportPath && <p className="startup-path">诊断报告：{status.reportPath}</p>}
-        {upgradeView && <>
-          <p className="startup-upgrade-message" aria-live="polite">{upgradeView.message}</p>
-          {upgradeResult?.blocked && <p>{upgradeResult.message.split(/\r?\n/)[0]}</p>}
-          {upgradeView.backupPaths.map(path => <p key={path} className="startup-path">备份位置：{path}</p>)}
-          {upgradeView.reportPath && <p className="startup-path">迁移报告：{upgradeView.reportPath}</p>}
-        </>}
-        {canForceExit && <p>升级似乎卡住了。强制退出后，未提交的升级步骤会回滚，已完成的步骤会保留；备份可能尚未完整，请核对后再恢复。重新打开闪记可确认当前版本并再试。</p>}
-        {/* 全站胶囊按钮（打磨 G11）。顺序、Tab 次序照旧，只换外观 */}
+      <div className="solo-tb">
+        <img className="logo" src={logoUrl} width={18} height={18} alt="" draggable={false} />
+        <b>闪记</b>
+      </div>
+      <div className={`startup-card rf${detailOpen ? ' rf-open' : ''}`}>
+        <h1>{view.title}</h1>
+        <p className="rf-lede">{view.lede}</p>
+        {/* 本次升级返回的结果第一行是实况（已提交/未通过核验等），在阻止态下也如实显示；
+            换行后面的原始原因留在「详细信息」里。 */}
+        {blocked && upgradeResult && !upgradeResult.ok && upgradeResult.message && (
+          <p className="rf-lede">{upgradeStateText(upgradeResult, status)}</p>
+        )}
         <div className="startup-actions">
-          {oldSchema && !blocked && <button className="b pri lg" disabled={busy} onClick={() => void upgrade()}>
-            {upgradeResult?.ok ? upgradeResult.message : busy ? '正在备份并升级…' : '备份并升级'}
-          </button>}
-          <button className="b lg" onClick={() => void call('app.openDataDirectory')}>打开数据目录</button>
-          <button className="b lg" onClick={() => void call('app.openStartupReport')}>打开诊断报告</button>
-          {canForceExit && <button className="b ghost lg" onClick={() => void call('app.forceQuitUpgrade')}>强制退出</button>}
-          <button className="b ghost lg" disabled={busy} onClick={() => void call('app.quit')}>退出应用</button>
+          {view.actions.map((a, i) => (
+            <button key={a} type="button"
+              className={`b lg${i === 0 ? ' pri' : ''}${a === 'quit' || a === 'forceQuit' ? ' ghost' : ''}`}
+              disabled={a === 'upgrade' ? busy || upgradeResult?.ok === true : a === 'quit' ? busy : undefined}
+              onClick={run[a]}>
+              {ACTION_LABEL[a]}
+            </button>
+          ))}
         </div>
-        {oldSchema && !blocked && attempted && !busy && migration.commands.length > 0 && <details className="startup-manual">
-          <summary>手动升级（开发者）</summary>
-          <ol className="startup-steps">
-            <li>完全退出闪记（包括托盘图标）。</li>
-            <li>在项目目录{migration.commands.length > 1 ? '依次' : ''}运行迁移命令：
-              <span className="startup-cmdrow">
-                <code className="startup-cmd">{migration.commands.join('\n')}</code>
-                <button className="b lg" onClick={() => void call('app.copyMigrationCommand', '已复制命令')}>复制命令</button>
-              </span>
-            </li>
-            <li>再打开闪记。若已升到第 2 版，只需执行最后一条命令；备份路径须为全新路径。</li>
-          </ol>
-        </details>}
         {message && <div className="startup-message" role="status">{message}</div>}
+        <div className="rf-foot">
+          <span className="rf-code">
+            {view.codeExtra && <>{view.codeExtra} · </>}错误代码 <code>{status.code}</code>
+            {status.failureDetail && <> · <code>{status.failureDetail}</code></>}
+          </span>
+          {view.hasDetail && (
+            <button type="button" className="rf-more" aria-expanded={detailOpen}
+              onClick={() => setDetailOpen(o => !o)}>
+              详细信息<Icon name="chevD" size="xs" />
+            </button>
+          )}
+        </div>
+        {view.hasDetail && (
+          <div className="rf-detail">
+            <dl className="rf-dl">
+              {status.dbPath && <><dt>数据文件</dt><dd>{status.dbPath}</dd></>}
+              {status.reportPath && <><dt>诊断报告</dt><dd>{status.reportPath}</dd></>}
+              {backupPaths.map(path => <Fragment key={path}><dt>备份位置</dt><dd>{path}</dd></Fragment>)}
+              {reportPath && <><dt>升级报告</dt><dd>{reportPath}</dd></>}
+              {blocked?.message && <><dt>原因</dt><dd>{blocked.message}</dd></>}
+              {upgradeResult?.message && upgradeResult.message !== upgradeStateText(upgradeResult, status)
+                && <><dt>诊断信息</dt><dd>{upgradeResult.message}</dd></>}
+            </dl>
+            {manualEntry && (
+              <button type="button" className="rf-manual" aria-expanded={manualOpen}
+                onClick={() => setManualOpen(o => !o)}>
+                手动升级（高级）<small>不经过界面，自己用命令迁移</small><Icon name="chevD" size="xs" />
+              </button>
+            )}
+            {manualEntry && manualOpen && (
+              <ol className="startup-steps">
+                <li>完全退出闪记（包括托盘图标）。</li>
+                <li>在项目目录{migration!.commands.length > 1 ? '依次' : ''}运行迁移命令：
+                  <span className="startup-cmdrow">
+                    <code className="startup-cmd">{migration!.commands.join('\n')}</code>
+                    <button type="button" className="b sm" onClick={() => void call('app.copyMigrationCommand', '已复制命令')}>复制命令</button>
+                  </span>
+                </li>
+                <li>再打开闪记。若已升到第 2 版，只需执行最后一条命令；备份路径须为全新路径。</li>
+              </ol>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )
@@ -358,6 +608,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
   const [indexCollapsed, setIndexCollapsed] = useState(initialUi.prefs.indexCollapsed ?? false)
+  /* 「开始使用」卡片的关闭态：存 ui-prefs，点过「知道了」就不再出现（5.3）。 */
+  const [startCardDismissed, setStartCardDismissed] = useState(initialUi.prefs.startCardDismissed ?? false)
   /* v4：量 `.work`（侧栏右边那一整段，含详情），不量 `.mainwrap`——
    * 详情停靠后 mainwrap 会变窄，量它会让 inline/drawer 来回翻（§5.4）。 */
   const [workWidth, setWorkWidth] = useState(0)
@@ -451,7 +703,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const runBackup = () => {
     void backend.client!.mutate<{ ok: boolean; error?: string }>('backup.run')
       .then(r => {
-        toast(r.ok ? '备份已生成' : `备份失败：${r.error ?? '原因见设置页状态'}`)
+        if (!r.ok) console.warn('备份失败原始诊断：', r.error)
+        toast(r.ok ? '备份已生成' : '备份没有完成，请重试。')
       })
       .catch(() => toast('备份失败，请查看设置页状态'))
       /* 成功要刷新「上次备份」，失败要刷新出 `lastError`——两条路都得刷。 */
@@ -477,12 +730,17 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const reminderSettingsQ = useReminderSettings(
     backend.client!, backend.kind === 'ipc' && settingsOpen)
 
-  /* 归属池：我的一天/全部/日历/统计/找回都从它出（任务单 §3.3）。
+  /* 归属池：我的一天/全部/日历/统计/搜索都从它出（任务单 §3.3）。
    * `all` 是「两边一起看」；问题只能是工程，日常下天然没有它。
    * 放在 handle* 之前——新建、改安排日都要拿它。 */
   const domItems = useMemo(
     () => (domain === 'all' ? items : items.filter(it => (it.domain ?? 'work') === domain)),
     [items, domain])
+  /* 首次使用（T12）：全库没有任何事项才算——所有归属、含已完成、不分类型。
+   * 列表还在载入时不动用这个判定，免得首帧闪一下新手空态。 */
+  const firstUse = !loading && items.length === 0
+  /* 当前归属为空：全库有东西、这一边没有——空态给切换入口，不说「没有事项」 */
+  const domainEmpty = !firstUse && domain !== 'all' && domItems.length === 0
   const myDay = myDaySel ?? todayOverride
   /* I1：.mainwrap 是所有页共用的滚动容器——换页/换视图时把滚动位置归零，
    * 不然上一页滚到哪儿，新页面就停在哪儿。useLayoutEffect 保证绘制前完成，
@@ -547,11 +805,15 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     }
     const p = next === null ? null : businessDateTimeParts(next)
     const summary = daySummaryParts(k, overdue, p ? [`${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`] : [])
-    if (open.length === 0) return `${hello}。今天的事都做完了。${summary.reminders ? `${summary.reminders}。` : ''}`
+    const tail = summary.reminders ? `${summary.reminders}。` : ''
+    /* 5.2 导语分三态：首次使用只问候；今天没排事明说；都有做完的才说「都做完了」 */
+    if (items.length === 0) return `${hello}。`
+    if (open.length === 0 && mydayDone.length === 0) return `${hello}。今天还没有安排。${tail}`
+    if (open.length === 0) return `${hello}。今天的事都做完了。${tail}`
     return <>{hello}。还剩 {open.length} 件，{summary.deadlines ? <em>{summary.deadlines}</em> : null}
       {summary.reminders && <>{summary.deadlines ? '；' : ''}{summary.reminders}</>}
       {!summary.deadlines && !summary.reminders && summary.text}。</>
-  }, [domItems, myDay, todayOverride, mydayTodo])
+  }, [domItems, items, myDay, todayOverride, mydayTodo, mydayDone])
 
   /* 归属切换上的小字：该归属今天还剩几件没做（只有我的一天页显示） */
   const mydayRemain = useMemo(() => {
@@ -591,19 +853,20 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const onReminderConfigure = useCallback((patch: Record<string, unknown>) => {
     void backend.client!.mutate<ReminderSettingsView>('reminders.configure', patch)
       .then(v => qc.setQueryData(REMINDER_SETTINGS_KEY, v))
-      .catch(e => toast(e instanceof ClientError ? e.message : '提醒设置没能保存'))
+      .catch(e => toast(rpcErrorText(e, '提醒设置没能保存')))
   }, [backend.client, qc, toast])
 
   /* 界面偏好落盘：防抖合并，写失败也要让用户知道「没记住」而不是假记住。
    * 启动值不写回；旧 quad 页例外，需要一次回写规范化后的页面和视图。 */
-  const persistedRef = useRef({ theme, page: initialUi.prefs.page === 'quad' ? 'quad' : page, view, indexCollapsed, domain, mydayView })
+  const persistedRef = useRef({ theme, page: initialUi.prefs.page === 'quad' ? 'quad' : page, view, indexCollapsed, domain, mydayView, startCardDismissed })
   useEffect(() => {
     const prev = persistedRef.current
     if (prev.theme === theme && prev.page === page && prev.view === view
-      && prev.indexCollapsed === indexCollapsed && prev.domain === domain && prev.mydayView === mydayView) return
-    persistedRef.current = { theme, page, view, indexCollapsed, domain, mydayView }
-    saveUiPrefs({ theme, page, view, indexCollapsed, domain, mydayView }, toast)
-  }, [theme, page, view, indexCollapsed, domain, mydayView, toast])
+      && prev.indexCollapsed === indexCollapsed && prev.domain === domain && prev.mydayView === mydayView
+      && prev.startCardDismissed === startCardDismissed) return
+    persistedRef.current = { theme, page, view, indexCollapsed, domain, mydayView, startCardDismissed }
+    saveUiPrefs({ theme, page, view, indexCollapsed, domain, mydayView, startCardDismissed }, toast)
+  }, [theme, page, view, indexCollapsed, domain, mydayView, startCardDismissed, toast])
 
   /* 日常归属下问题不出现：停在「问题」视图时切归属，一并挪到「全部」，
    * 不然那页只剩一个空壳入口还被藏着。 */
@@ -705,7 +968,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     return () => document.removeEventListener('keydown', onKey)
   }, [selecting, selectedId, closeDetail])
 
-  /* Ctrl/⌘+F → 找回页并把光标放进搜索框。全局可用，不抢输入框的正字。
+  /* Ctrl/⌘+F → 搜索页并把光标放进搜索框。全局可用，不抢输入框的正字。
    * **模态开着时让位**：弹层/菜单/查看器在 esc-stack 里挂了号，
    * 这时全局抢焦点会把「框内搜索/菜单键盘流」打断。 */
   useEffect(() => {
@@ -858,7 +1121,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   useEffect(() => {
     if (itemsQuery.isError) {
       const e = itemsQuery.error
-      toast(e instanceof Error ? `载入失败：${e.message}` : '载入失败')
+      toast(rpcErrorText(e, '载入失败'))
     }
     // toast 每次 render 都是新函数，不进依赖表，否则每帧都弹
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -875,7 +1138,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     let pool: Item[]
 
     if (page === 'find' || isQuad) {
-      /* 找回页的命中走 items.search（FindView 自管），四象限视图直接分格——
+      /* 搜索页的命中走 items.search（FindView 自管），四象限视图直接分格——
        * 都不经 visible。给归属池兜底，对账范围由 detailScope 定。 */
       pool = domItems
     } else if (page === 'myday') {
@@ -901,7 +1164,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       const editing = domItems.filter(it => it.id === dateEditorId)
       return [...visible, ...mydayNew, ...mydayCarried, ...mydayDone, ...mydayLogs, ...editing]
     }
-    /* 找回页命中可能来自任何字段（含已做完的）、日历行完成即出格——
+    /* 搜索页命中可能来自任何字段（含已做完的）、日历行完成即出格——
      * 对账范围都给归属池，别把开着详情的事项反手关掉。 */
     if (page === 'calendar' || page === 'find') return domItems
     return visible
@@ -1138,7 +1401,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const handleAiAddToday = useCallback((pick: AssistPick, attr: { provider: string; model: string }) => {
     const it = items.find(i => i.id === pick.id)
     if (!it || !glossClient) return
-    void aiWrite(glossClient, attr, 'items.batch', { ids: [pick.id], op: 'myDay' }, '加进今天', it.text, toast)
+    void aiWrite(glossClient, attr, 'items.batch', { ids: [pick.id], op: 'myDay' }, '加到今天', it.text, toast)
   }, [items, glossClient, toast])
 
   const glossProps = {
@@ -1196,10 +1459,10 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         toast={toast} />}
       {page === 'stats' && <StatsView items={domItems} domain={domain} delays={delays} />}
       {page === 'find' && (
-        /* v4 S2：「找回」标题和说明进标题栏带；内容区只剩搜索框 */
+        /* v4 S2：「搜索」标题和说明进标题栏带；内容区只剩搜索框 */
         <TbSlot>
-          <h1 className="tb-title">找回</h1>
-          <span className="tb-sub">全部事项 · 搜索</span>
+          <h1 className="tb-title">搜索</h1>
+          <span className="tb-sub">全部事项</span>
         </TbSlot>
       )}
       {page === 'find' && <div className="find-head">
@@ -1213,6 +1476,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         </label></div>}
       {page === 'find' && <FindView
         client={backend.client!} items={items} stamp={itemsQuery.dataUpdatedAt}
+        firstUse={firstUse}
         query={deferredQuery} domain={domain} onDomain={setDomain}
         selectedId={selectedId} pendingIds={pendingIds}
         onSelect={handleSelect} onNavigate={handleNavigate}
@@ -1227,6 +1491,21 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           day: myDay,
           isToday: myDay === todayOverride,
           lede: mydayLede,
+          firstUse,
+          /* 「开始使用」卡片：首次使用且没点过「知道了」时挂上去（5.3）。
+           * 快捷键由卡片自己读 capture.settings / widget.settings。 */
+          onboard: firstUse && !startCardDismissed ? (
+            <StartCard
+              client={backend.kind === 'ipc' ? backend.client : null}
+              onOpenCaptureSettings={() => { setSettingsSection('capture'); openSettings() }}
+              onOpenSync={openSyncSettings}
+              onOpenWidget={() => {
+                void backend.client?.mutate('widget.configure', { open: true })
+                  .catch(() => toast('桌面组件没能打开'))
+              }}
+              onDismiss={() => setStartCardDismissed(true)}
+            />
+          ) : null,
           carried: mydayCarried,
           newItems: mydayNew,
           onAddNew: handleAddNew,
@@ -1283,6 +1562,11 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           setChecked(new Set())
         }}
         quickAddNonce={quickAddNonce}
+        domainEmpty={page === 'all' && !savedId && domainEmpty ? {
+          text: `${DOMAIN_LABEL[domain]}这边还没有事项`,
+          action: `去「${DOMAIN_LABEL[domain === 'work' ? 'daily' : 'work']}」看看`,
+          onSwitch: () => setDomain(domain === 'work' ? 'daily' : 'work'),
+        } : null}
       />}
             </div>
             {/* AI 旁注的右栏形态：sheet 旁边的窄栏；放不下时走 myday.aiNote 的折叠条 */}
@@ -1379,7 +1663,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       {confirmingBatch && (
         <ConfirmDialog
           title={`删除选中的 ${checkedIds.size} 条？`}
-          body="删除不可撤销，会同时从手机端移除。只是做完了的话用批量闭环，那个随时能撤销。"
+          body="删除后无法撤销，手机端也会同步删除。如果只是做完了，用「完成 / 闭环」即可，之后随时可以撤销。"
           confirmText={`删除 ${checkedIds.size} 条`}
           onConfirm={() => { setConfirmingBatch(false); act.batch(checkedList, 'delete'); setChecked(new Set()) }}
           onCancel={() => setConfirmingBatch(false)}
@@ -1389,7 +1673,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       {confirmingItem && (
         <ConfirmDialog
           title="删除这一条？"
-          body="删除不可撤销，会同时从手机端移除。闭环则随时可以撤销——如果只是做完了，点左边的方框就行。"
+          body="删除后无法撤销，手机端也会同步删除。如果只是做完了，标记完成即可，之后随时可以撤销。"
           onConfirm={() => { setConfirmingItem(null); act.remove([confirmingItem]); setSelectedId(cur => cur === confirmingItem ? null : cur) }}
           onCancel={() => setConfirmingItem(null)}
         />

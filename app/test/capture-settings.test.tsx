@@ -110,7 +110,7 @@ describe('唤起快捷键', () => {
     await mount()
     await startRecording()
     await down('KeyN', { ctrlKey: true, shiftKey: true }, 'N')
-    expect(within(section()).getByRole('alert')).toHaveTextContent('Ctrl+Shift+N 已被别的软件占用，换一个')
+    expect(within(section()).getByRole('alert')).toHaveTextContent('Ctrl+Shift+N 没注册上，换一个')
     expect(keys()).toBe('Ctrl+Alt+Space')
     expect(within(section()).getByText('请按下新的组合键…（Esc 取消）')).toBeInTheDocument()
     await down('KeyK', { ctrlKey: true, altKey: true }, 'k')
@@ -143,7 +143,7 @@ describe('唤起快捷键', () => {
     await down('AltLeft', { ctrlKey: true, altKey: true }, 'Alt')
     await up('Space', { ctrlKey: true, altKey: true }, ' ')
     expect(records()).toEqual(['Ctrl+Alt+Space'])
-    expect(within(section()).getByRole('alert')).toHaveTextContent('Ctrl+Alt+Space 已被别的软件占用，换一个')
+    expect(within(section()).getByRole('alert')).toHaveTextContent('Ctrl+Alt+Space 没注册上，换一个')
   })
 
   test('按下、松开都收不到（被别的软件的系统热键整个吞掉）→ 只见修饰键起落，当场提示多半被占用', async () => {
@@ -155,7 +155,7 @@ describe('唤起快捷键', () => {
     await up('ControlLeft', {}, 'Control')
     expect(records()).toEqual([])
     expect(within(section()).getByRole('alert'))
-      .toHaveTextContent('只收到了 Ctrl+Alt：如果你还按了别的键，这个组合多半已被别的软件占用，换一个')
+      .toHaveTextContent('只检测到 Ctrl+Alt。这个组合可能已被其他软件占用，请换一个。')
     expect(within(section()).getByText('请按下新的组合键…（Esc 取消）')).toBeInTheDocument()
   })
 
@@ -179,7 +179,7 @@ describe('唤起快捷键', () => {
     await up('AltLeft', { ctrlKey: true }, 'Alt')
     await up('ControlLeft', {}, 'Control')
     expect(records()).toEqual(['Ctrl+Alt+Y'])
-    expect(within(section()).getByRole('alert')).toHaveTextContent('Ctrl+Alt+Y 已被别的软件占用，换一个')
+    expect(within(section()).getByRole('alert')).toHaveTextContent('Ctrl+Alt+Y 没注册上，换一个')
   })
 
   test('按下时已认过的，松开不重复发', async () => {
@@ -212,7 +212,7 @@ describe('没有本机通道（远程页）', () => {
   test('整节只读说明，不给假开关', async () => {
     render(<SettingsView {...props()} />)
     await act(async () => {})
-    expect(within(section()).getAllByText('只在本机窗口可调').length).toBeGreaterThan(0)
+    expect(within(section()).getAllByText('只在这台电脑上可调').length).toBeGreaterThan(0)
     expect(within(section()).queryByRole('button', { name: '重新录制' })).toBeNull()
   })
 })

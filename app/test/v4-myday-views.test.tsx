@@ -61,20 +61,20 @@ async function mount(initial: UiPrefs = {}) {
 
 const switcher = () => within(screen.getByRole('group', { name: '我的一天视图' }))
 const quad = () => fireEvent.click(switcher().getByRole('button', { name: '四象限' }))
-const list = () => fireEvent.click(switcher().getByRole('button', { name: '清单' }))
+const list = () => fireEvent.click(switcher().getByRole('button', { name: '列表' }))
 const goDay = (day: number) => fireEvent.click([...document.querySelectorAll<HTMLButtonElement>('.mg .d:not(.o)')].find(e => e.textContent === String(day))!)
 
-test('侧栏依次为我的一天、全部事项、日历、统计、找回；设置仍在底部', async () => {
+test('侧栏依次为我的一天、全部事项、日历、统计、搜索；设置仍在底部', async () => {
   await mount()
   expect([...document.querySelectorAll('.side-nav button')].map(e => e.getAttribute('aria-label')))
-    .toEqual(['我的一天', '全部事项', '日历', '统计', '找回'])
+    .toEqual(['我的一天', '全部事项', '日历', '统计', '搜索'])
   expect(within(document.querySelector('.side-foot') as HTMLElement).getByRole('button', { name: '设置' })).toBeTruthy()
   expect(document.querySelector('.side-nav [aria-label="四象限"]')).toBeNull()
 })
 
-test('分段切换始终在我的一天，清单保留新记/要做/记录，四象限列全部未完成且遵守归属', async () => {
+test('分段切换始终在我的一天，列表保留新记/要做/记录，四象限列全部未完成且遵守归属', async () => {
   await mount()
-  expect(switcher().getByRole('button', { name: '清单' })).toHaveAttribute('aria-pressed', 'true')
+  expect(switcher().getByRole('button', { name: '列表' })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByRole('listbox', { name: '今天新记' })).toHaveTextContent('手机新记')
   expect(screen.getByRole('listbox', { name: '我的一天' })).toHaveTextContent('今天安排')
   expect(document.querySelector('.logs')).toHaveTextContent('今天的记录')
@@ -99,14 +99,14 @@ test('分段切换始终在我的一天，清单保留新记/要做/记录，四
   expect(document.querySelector('.quad-view')).toHaveTextContent('日常待办')
   expect(document.querySelector('.quad-view')).not.toHaveTextContent('今天安排')
   expect(document.querySelector('.tb-sub')).toHaveTextContent('全部未完成 · 1 条')
-  switcher().getByRole('button', { name: '清单' }).focus()
+  switcher().getByRole('button', { name: '列表' }).focus()
   list()
-  expect(switcher().getByRole('button', { name: '清单' })).toHaveFocus()
+  expect(switcher().getByRole('button', { name: '列表' })).toHaveFocus()
   expect(document.querySelector('.listpane-myday')).toBeTruthy()
   expect(document.querySelector('.tb-sub')).toHaveTextContent('第 40 周')
 })
 
-test('安排明天、截止下周的待办不在今天清单，在四象限的不紧急格；到期仍在紧急格', async () => {
+test('安排明天、截止下周的待办不在今天列表，在四象限的不紧急格；到期仍在紧急格', async () => {
   await mount()
   expect(document.querySelector('.listpane-myday')).not.toHaveTextContent('未来安排')
   quad()
@@ -142,7 +142,7 @@ test('旧偏好 quad 迁移成我的一天四象限，并回写新偏好', async
   await waitFor(() => expect(writes.at(-1)).toMatchObject({ page: 'myday', mydayView: 'quad' }))
 })
 
-test.each(['month', 'journal'] as const)('四象限点侧栏 %s 的日期会切清单并跳到该日；切回四象限不显示回到今天', async source => {
+test.each(['month', 'journal'] as const)('四象限点侧栏 %s 的日期会切列表并跳到该日；切回四象限不显示回到今天', async source => {
   await mount()
   quad()
   if (source === 'month') goDay(5)
@@ -184,7 +184,7 @@ test('现有汇总卡、条目提醒定位及快捷添加入口保持原目的�
   await waitFor(() => expect(screen.getByRole('textbox', { name: '添加待办' })).toHaveFocus())
 })
 
-test('合并后四象限的详情宽度门槛保持 600px；清单仍是 420px', () => {
+test('合并后四象限的详情宽度门槛保持 600px；列表仍是 420px', () => {
   expect(detailLayout(804, 'myday', true, 'quad')).toBe('drawer')
   expect(detailLayout(804, 'myday', true, 'list')).toBe('inline')
   expect(detailLayout(1200, 'myday', false, 'quad')).toBe('inline')

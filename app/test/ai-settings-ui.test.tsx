@@ -1,7 +1,7 @@
 /* 设置页「AI」一节（P2 线 A）
  *
  * 守的是任务单 §4：分节结构、预设列表（DeepSeek 第一）、看图下拉只列
- * 探测过能看图的模型、照片没有开关、key 是密码框、视图里没有明文 key、
+ * 探测过支持识图的模型、照片没有开关、key 是密码框、视图里没有明文 key、
  * 「测试一下」逐模型探测、可取消、进度看得见、删除要确认。
  * stub client 只回视图——key 明文从一开始就不出主进程。
  */
@@ -142,8 +142,8 @@ describe('分节与说明', () => {
     view.enabled = false
     await mount()
     expect(within(section()).getByRole('heading', { name: 'AI' })).toBeInTheDocument()
-    expect(section().textContent).toContain('不填 key 就完全不外发')
-    expect(section().textContent).toContain('整批撤回')
+    expect(section().textContent).toContain('未添加 AI 服务时，不会向外发送任何内容')
+    expect(section().textContent).toContain('整批撤销')
     expect(within(section()).getByRole('switch', { name: '用 AI' })).toHaveAttribute('aria-checked', 'false')
   })
 
@@ -159,19 +159,19 @@ describe('分节与说明', () => {
   test('远程页（没有本机通道）：只读说明，不给假开关', async () => {
     render(<SettingsView {...props()} />)
     await act(async () => {})
-    expect(within(section()).getByText('只在本机窗口可调')).toBeInTheDocument()
+    expect(within(section()).getByText('只在这台电脑上可调')).toBeInTheDocument()
     expect(within(section()).queryByRole('switch')).toBeNull()
   })
 })
 
 describe('接了哪几家', () => {
-  test('服务商行：名称、格式、key 末 4 位、没测过的模型写「还没测试」', async () => {
+  test('服务商行：名称、格式、密钥末 4 位、没测过的模型写「还没测试」', async () => {
     withProvider()
     await mount()
     const s = section()
     expect(s.textContent).toContain('DeepSeek')
     expect(s.textContent).toContain('OpenAI 兼容')
-    expect(s.textContent).toContain('key 已填 …1234')
+    expect(s.textContent).toContain('密钥已保存（尾号 1234）')
     expect(s.textContent).toContain('deepseek-flash')
     expect(s.textContent).toContain('还没测试')
     /* key 明文从头到尾没出过主进程 —— 视图对象里就没有 */
@@ -184,11 +184,11 @@ describe('接了哪几家', () => {
     view.providers[0]!.keyTail = null
     view.providers[0]!.keyUndecryptable = true
     await mount()
-    expect(section().textContent).toContain('解不开了')
+    expect(section().textContent).toContain('无法读取')
   })
 
   /* m-7：删除走应用自己的 ConfirmDialog，不是 window.confirm */
-  test('删服务商要确认：它的 key 和测试记录一起删', async () => {
+  test('删服务商要确认：它的密钥和测试记录一起删', async () => {
     withProvider()
     await mount()
     const nativeConfirm = vi.spyOn(window, 'confirm')
@@ -209,16 +209,16 @@ describe('接了哪几家', () => {
       .toEqual([{ removeProvider: 'deepseek' }])
   })
 
-  /* m-7：清掉 key 也要先确认——清掉后只能重新输入 */
-  test('清掉 key 也要确认', async () => {
+  /* m-7：清除密钥 也要先确认——清掉后只能重新输入 */
+  test('清除密钥 也要确认', async () => {
     withProvider()
     await mount()
     await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: '编辑' })) })
-    await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: '清掉 key' })) })
+    await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: '清除密钥' })) })
     const dlg = document.querySelector('.dlg.confirm') as HTMLElement
     expect(dlg).not.toBeNull()
     await act(async () => {
-      fireEvent.click(within(dlg).getByRole('button', { name: '清掉 key' }))
+      fireEvent.click(within(dlg).getByRole('button', { name: '清除密钥' }))
     })
     expect(calls.filter(c => c.method === 'ai.configure').map(c => c.params))
       .toEqual([{ setKey: { id: 'deepseek', value: '' } }])
@@ -236,22 +236,22 @@ describe('接了哪几家', () => {
   })
 
   /* m-10：加密暂时不可用时，「解不开」提示指向警示，不误导去重填 */
-  test('系统加密用不了时，解不开的提示指向警示、不叫重填', async () => {
+  test('系统无法加密保存密钥时，解不开的提示指向警示、不叫重填', async () => {
     withProvider()
     const p = view.providers[0]!
     p.hasKey = false; p.keyTail = null; p.keyUndecryptable = true
     view.encryptionAvailable = false
     await mount()
     const hint = section().textContent!
-    expect(hint).toContain('加密用不了')
+    expect(hint).toContain('无法加密保存密钥')
     expect(hint).not.toContain('重填')
   })
 })
 
-describe('添加一家', () => {
+describe('添加服务', () => {
   /* 打开添加表单 + 点开预设 Pick 弹层 */
   const openAdd = async (): Promise<void> => {
-    await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: '添加一家' })) })
+    await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: '添加服务' })) })
   }
   const presetButton = (): HTMLElement =>
     within(section()).getAllByRole('button').find(b => b.classList.contains('ai-pick'))!
@@ -288,7 +288,7 @@ describe('添加一家', () => {
     expect(document.activeElement).toBe(btn)
   })
 
-  test('key 输入框是密码框', async () => {
+  test('密钥输入框是密码框', async () => {
     await mount()
     await openAdd()
     const pwd = section().querySelectorAll('input[type="password"]')
@@ -352,7 +352,7 @@ describe('添加一家', () => {
   })
 })
 
-describe('各用途用哪个模型', () => {
+describe('各用途的模型', () => {
   const withCaps = (): void => {
     withProvider()
     view.providers[0]!.models = ['m-vis', 'm-text']
@@ -369,10 +369,10 @@ describe('各用途用哪个模型', () => {
     })
   }
 
-  test('看图的只列探测过能看图的模型', async () => {
+  test('识图的只列探测过支持识图的模型', async () => {
     withCaps()
     await mount()
-    const vision = within(section()).getByRole('button', { name: '看图的用途模型' })
+    const vision = within(section()).getByRole('button', { name: '识图用途的模型' })
     await act(async () => { fireEvent.click(vision) })
     const items = [...document.querySelectorAll('.popover .picker-list button')].map(b => b.textContent)
     expect(items).toEqual(['（不选）✓', 'DeepSeek · m-vis'])
@@ -380,44 +380,44 @@ describe('各用途用哪个模型', () => {
     expect(document.querySelector('[role="listbox"]')).toBeNull()
   })
 
-  /* m-4：已选但不在可选项里的两种写法——没测过 ≠ 测过不能看图 */
-  test('已选的模型没测过：标「还没测试」，不是「不能看图」', async () => {
+  /* m-4：已选但不在可选项里的两种写法——没测过 ≠ 测过不支持识图 */
+  test('已选的模型没测过：标「还没测试」，不是「不支持识图」', async () => {
     withProvider()
     view.routes.vision = { providerId: 'deepseek', model: 'deepseek-flash' }
     await mount()
     await act(async () => {
-      fireEvent.click(within(section()).getByRole('button', { name: '看图的用途模型' }))
+      fireEvent.click(within(section()).getByRole('button', { name: '识图用途的模型' }))
     })
     const items = [...document.querySelectorAll('.popover .picker-list button')].map(b => b.textContent)
     expect(items[1]).toBe('DeepSeek · deepseek-flash（已选，还没测试）✓')
   })
 
-  test('已选的模型测过不能看图：标「探测说不能看图」', async () => {
+  test('已选的模型测过不支持识图：标「测试显示不支持识图」', async () => {
     withProvider()
     view.providers[0]!.capabilities = { 'deepseek-flash': CAP({ vision: false }) }
     view.routes.vision = { providerId: 'deepseek', model: 'deepseek-flash' }
     await mount()
     await act(async () => {
-      fireEvent.click(within(section()).getByRole('button', { name: '看图的用途模型' }))
+      fireEvent.click(within(section()).getByRole('button', { name: '识图用途的模型' }))
     })
     const items = [...document.querySelectorAll('.popover .picker-list button')].map(b => b.textContent)
-    expect(items[1]).toBe('DeepSeek · deepseek-flash（已选，但探测说不能看图）✓')
+    expect(items[1]).toBe('DeepSeek · deepseek-flash（已选，测试显示不支持识图）✓')
   })
 
-  test('一个能看图的都没有 → 写「没有能看图的模型」，不给空弹层', async () => {
+  test('一个支持识图的都没有 → 写「没有支持识图的模型」，不给空弹层', async () => {
     withProvider()
     view.providers[0]!.capabilities = { 'deepseek-flash': CAP({ vision: false }) }
     await mount()
-    expect(section().textContent).toContain('没有能看图的模型')
-    expect(within(section()).queryByRole('button', { name: '看图的用途模型' })).toBeNull()
+    expect(section().textContent).toContain('没有支持识图的模型')
+    expect(within(section()).queryByRole('button', { name: '识图用途的模型' })).toBeNull()
   })
 
   test('选快的用途 → routes patch；清空 → null', async () => {
     withCaps()
     await mount()
     /* m-8：三个路由按钮都有 aria-label，读屏不靠当前值猜 */
-    const fast = within(section()).getByRole('button', { name: '快的用途模型' })
-    expect(within(section()).getByRole('button', { name: '深的用途模型' })).toBeInTheDocument()
+    const fast = within(section()).getByRole('button', { name: '快速用途的模型' })
+    expect(within(section()).getByRole('button', { name: '深入用途的模型' })).toBeInTheDocument()
     await act(async () => { fireEvent.click(fast) })
     await pickOption('DeepSeek · m-text')
     expect(calls.filter(c => c.method === 'ai.configure').map(c => c.params))
@@ -446,7 +446,7 @@ describe('能发出去的内容', () => {
 })
 
 describe('测试一下', () => {
-  test('逐个模型探测，结论就地更新；失败写人话 + 灰字原文', async () => {
+  test('逐个模型探测，结论就地更新；失败只写人话，原文进日志', async () => {
     withProvider()
     view.providers[0]!.models = ['m1', 'm2']
     probeQueue = [
@@ -463,11 +463,12 @@ describe('测试一下', () => {
       { providerId: 'deepseek', model: 'm2' },
     ])
     const s = section().textContent!
-    expect(s).toContain('能看图')
+    expect(s).toContain('支持识图')
     expect(s).toContain('连不上：地址不对或网络没通')
-    /* 原始技术信息还在，缩成灰字跟着 */
+    /* 原始技术信息只留日志，界面不保留灰字出口 */
     const raw = section().querySelector('.ai-raw')
-    expect(raw?.textContent).toBe('网络错误：fetch failed / ECONNREFUSED')
+    expect(raw).toBeNull()
+    expect(section().textContent).not.toContain('ECONNREFUSED')
   })
 
   /* I-1：代次号取消——点「取消」立刻解除忙碌，不等挂着的探测回来 */
@@ -524,29 +525,29 @@ describe('测试一下', () => {
 
 describe('失败文案映射（humanizeProbeError）', () => {
   const h = humanizeProbeError
-  test('按类别出人话，原文留作灰字', () => {
-    expect(h('网络错误：fetch failed / ECONNREFUSED')).toEqual({ text: '连不上：地址不对或网络没通', raw: '网络错误：fetch failed / ECONNREFUSED' })
-    expect(h('网络错误：getaddrinfo ENOTFOUND api.x.com')).toEqual({ text: '连不上：地址不对或网络没通', raw: '网络错误：getaddrinfo ENOTFOUND api.x.com' })
-    expect(h('请求超时（30000ms）')).toEqual({ text: '超时：等了 30 秒没回应', raw: '请求超时（30000ms）' })
-    expect(h('请求超时（6000ms）')).toEqual({ text: '超时：等了 6 秒没回应', raw: '请求超时（6000ms）' })
-    expect(h('HTTP 401：{"error":"invalid key"}')).toEqual({ text: 'key 不对或没权限', raw: 'HTTP 401：{"error":"invalid key"}' })
-    expect(h('HTTP 403：forbidden')).toEqual({ text: 'key 不对或没权限', raw: 'HTTP 403：forbidden' })
-    expect(h('HTTP 404：Not Found')).toEqual({ text: '地址或模型名不对', raw: 'HTTP 404：Not Found' })
-    expect(h('HTTP 429：rate limit')).toEqual({ text: '请求太频繁或额度用完', raw: 'HTTP 429：rate limit' })
-    expect(h('HTTP 500：internal error')).toEqual({ text: '服务报错（HTTP 500）', raw: 'HTTP 500：internal error' })
+  test('按类别出人话，原文只进日志', () => {
+    expect(h('网络错误：fetch failed / ECONNREFUSED')).toEqual({ text: '连不上：地址不对或网络没通', raw: null })
+    expect(h('网络错误：getaddrinfo ENOTFOUND api.x.com')).toEqual({ text: '连不上：地址不对或网络没通', raw: null })
+    expect(h('请求超时（30000ms）')).toEqual({ text: '超时：等了 30 秒没回应', raw: null })
+    expect(h('请求超时（6000ms）')).toEqual({ text: '超时：等了 6 秒没回应', raw: null })
+    expect(h('HTTP 401：{"error":"invalid key"}')).toEqual({ text: '密钥无效或没有权限', raw: null })
+    expect(h('HTTP 403：forbidden')).toEqual({ text: '密钥无效或没有权限', raw: null })
+    expect(h('HTTP 404：Not Found')).toEqual({ text: '地址或模型名不对', raw: null })
+    expect(h('HTTP 429：rate limit')).toEqual({ text: '请求太频繁或额度用完', raw: null })
+    expect(h('HTTP 500：internal error')).toEqual({ text: '服务报错（HTTP 500）', raw: null })
     /* m-3：响应格式认不出 / 流式事件格式不对 → 回复格式不对；
      * HTTP 200 不是报错，4xx/5xx 才算「服务报错」 */
-    expect(h('HTTP 200：响应格式认不出：<html>…</html>')).toEqual({ text: '回复格式不对', raw: 'HTTP 200：响应格式认不出：<html>…</html>' })
-    expect(h('HTTP 200：流式事件格式不对：oops')).toEqual({ text: '回复格式不对', raw: 'HTTP 200：流式事件格式不对：oops' })
-    expect(h('HTTP 400：响应格式认不出：xyz')).toEqual({ text: '回复格式不对', raw: 'HTTP 400：响应格式认不出：xyz' })
-    expect(h('回的结构不合格')).toEqual({ text: '回复格式不对', raw: '回的结构不合格' })
+    expect(h('HTTP 200：响应格式认不出：<html>…</html>')).toEqual({ text: '回复格式不对', raw: null })
+    expect(h('HTTP 200：流式事件格式不对：oops')).toEqual({ text: '回复格式不对', raw: null })
+    expect(h('HTTP 400：响应格式认不出：xyz')).toEqual({ text: '回复格式不对', raw: null })
+    expect(h('回的结构不合格')).toEqual({ text: '回复格式不对', raw: null })
   })
-  test('配置类问题本身是人话，直接用原文、不再出灰字', () => {
-    expect(h('DeepSeek 没有填 key')).toEqual({ text: 'DeepSeek 没有填 key', raw: null })
-    expect(h('找不到服务商 abc')).toEqual({ text: '找不到服务商 abc', raw: null })
+  test('配置类问题显示固定中文，不透传原文', () => {
+    expect(h('DeepSeek 没有填密钥')).toEqual({ text: 'AI 服务配置不完整，请检查设置。', raw: null })
+    expect(h('找不到服务商 abc')).toEqual({ text: 'AI 服务配置不完整，请检查设置。', raw: null })
   })
   test('认不出来的兜底', () => {
-    expect(h('已取消')).toEqual({ text: '测试失败', raw: '已取消' })
+    expect(h('已取消')).toEqual({ text: '测试失败', raw: null })
     expect(h(undefined)).toEqual({ text: '测试失败', raw: null })
     expect(h('')).toEqual({ text: '测试失败', raw: null })
   })
@@ -554,22 +555,22 @@ describe('失败文案映射（humanizeProbeError）', () => {
 
 /* ── 复核 r2（P2 线 D1 顺手修的线 A 遗留）───────────────────── */
 describe('复核 r2', () => {
-  /* r2-1：这家正在测试时，编辑表单里的「保存」「清掉 key」禁用——
+  /* r2-1：这家正在测试时，编辑表单里的「保存」「清除密钥」禁用——
    * 不然测试中途改模型名/清 key，回来的结论和表单对不上 */
-  test('r2-1：探测进行中，编辑表单的「保存」「清掉 key」禁用', async () => {
+  test('r2-1：探测进行中，编辑表单的「保存」「清除密钥」禁用', async () => {
     withProvider()
     const d1 = deferred<void>()
     probeQueue = [{ cap: CAP(), wait: d1.p }]
     await mount()
     await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: '编辑' })) })
     const save = within(section()).getByRole('button', { name: '保存' })
-    const clear = within(section()).getByRole('button', { name: '清掉 key' })
+    const clear = within(section()).getByRole('button', { name: '清除密钥' })
     expect(save).toBeEnabled()
     expect(clear).toBeEnabled()
     fireEvent.click(within(section()).getByRole('button', { name: '测试一下' }))
     await act(async () => {})
     expect(within(section()).getByRole('button', { name: '保存' })).toBeDisabled()
-    expect(within(section()).getByRole('button', { name: '清掉 key' })).toBeDisabled()
+    expect(within(section()).getByRole('button', { name: '清除密钥' })).toBeDisabled()
     await act(async () => { d1.res(); await d1.p })
     await act(async () => {})
     expect(within(section()).getByRole('button', { name: '保存' })).toBeEnabled()
@@ -584,7 +585,7 @@ describe('复核 r2', () => {
     view.routes.vision = { providerId: 'deepseek', model: 'deepseek-flash' }
     await mount()
     await act(async () => {
-      fireEvent.click(within(section()).getByRole('button', { name: '看图的用途模型' }))
+      fireEvent.click(within(section()).getByRole('button', { name: '识图用途的模型' }))
     })
     const items = [...document.querySelectorAll('.popover .picker-list button')].map(b => b.textContent)
     expect(items[1]).toBe('DeepSeek · deepseek-flash（已选，上次测试没通过）✓')
@@ -615,7 +616,7 @@ describe('复核 r2', () => {
     await act(async () => { d2.res(); await d2.p })
     await act(async () => {})
     expect(section().textContent).not.toContain('正在测试')
-    expect(section().textContent).toContain('不能看图')
+    expect(section().textContent).toContain('不支持识图')
     expect(calls.filter(c => c.method === 'ai.probe')).toHaveLength(2)
   })
 
@@ -633,31 +634,31 @@ describe('复核 r2', () => {
     await act(async () => {
       fireEvent.click(within(section()).getByRole('button', { name: '测试一下' }))
     })
-    expect(section().textContent).toContain('不能看图')
+    expect(section().textContent).toContain('不支持识图')
     /* 旧探测迟到：行上的新结论不动，也没有残留忙碌 */
     await act(async () => { d1.res(); await d1.p })
     await act(async () => {})
-    expect(section().textContent).toContain('不能看图')
+    expect(section().textContent).toContain('不支持识图')
     expect(section().textContent).not.toContain('正在测试')
   })
 
   /* r2-4：预设选择器得有名字 */
   test('r2-4：「预设」按钮有 aria-label', async () => {
     await mount()
-    await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: '添加一家' })) })
+    await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: '添加服务' })) })
     const btn = within(section()).getAllByRole('button').find(b => b.classList.contains('ai-pick'))!
     expect(btn).toHaveAttribute('aria-label', '预设')
   })
 
-  /* r2-5：确认删除后焦点回「添加一家」，不掉回 body */
-  test('r2-5：删掉服务商后，焦点落回「添加一家」按钮', async () => {
+  /* r2-5：确认删除后焦点回「添加服务」，不掉回 body */
+  test('r2-5：删除服务商后，焦点落回「添加服务」按钮', async () => {
     withProvider()
     view.providers.push({
       id: 'other', presetId: null, name: '别家', format: 'openai', baseUrl: 'x',
       models: ['n1'], hasKey: false, keyTail: null, keyUndecryptable: false, capabilities: {},
     })
     await mount()
-    const addBtn = within(section()).getByRole('button', { name: '添加一家' })
+    const addBtn = within(section()).getByRole('button', { name: '添加服务' })
     const row = [...section().querySelectorAll('.ai-prov')].find(r => r.textContent!.includes('DeepSeek'))! as HTMLElement
     await act(async () => { fireEvent.click(within(row).getByRole('button', { name: '删除' })) })
     await act(async () => {
@@ -696,7 +697,7 @@ describe('复核 r2', () => {
 describe('总开关关闭（m12）', () => {
   test('关掉后：服务商操作、添加、路由下拉、内容开关全部 disabled', async () => {
     withProvider()
-    /* 给个能看图的探测结论——不然「看图的」渲染成静态文本，没有可断言的按钮 */
+    /* 给个支持识图的探测结论——不然「看图的」渲染成静态文本，没有可断言的按钮 */
     view.providers[0]!.capabilities = { 'deepseek-flash': CAP({ vision: true }) }
     view.enabled = false
     await mount()
@@ -705,10 +706,10 @@ describe('总开关关闭（m12）', () => {
     expect(s.getByRole('button', { name: '测试一下' })).toBeDisabled()
     expect(s.getByRole('button', { name: '编辑' })).toBeDisabled()
     expect(s.getByRole('button', { name: '删除' })).toBeDisabled()
-    /* 添加一家 */
-    expect(s.getByRole('button', { name: '添加一家' })).toBeDisabled()
+    /* 添加服务 */
+    expect(s.getByRole('button', { name: '添加服务' })).toBeDisabled()
     /* 三个路由下拉 */
-    for (const name of ['快的用途模型', '深的用途模型', '看图的用途模型']) {
+    for (const name of ['快速用途的模型', '深入用途的模型', '识图用途的模型']) {
       expect(s.getByRole('button', { name })).toBeDisabled()
     }
     /* 能发出去的内容四个子开关 */
@@ -723,7 +724,7 @@ describe('总开关关闭（m12）', () => {
     view.enabled = false
     await mount()
     fireEvent.click(within(section()).getByRole('switch', { name: '备注' }))
-    fireEvent.click(within(section()).getByRole('button', { name: '添加一家' }))
+    fireEvent.click(within(section()).getByRole('button', { name: '添加服务' }))
     expect(calls.filter(c => c.method === 'ai.configure')).toHaveLength(0)
     expect(section().querySelector('.ai-form')).toBeNull()
   })
@@ -732,10 +733,10 @@ describe('总开关关闭（m12）', () => {
     withProvider()
     await mount()
     const s = within(section())
-    expect(s.getByRole('button', { name: '添加一家' })).toBeEnabled()
+    expect(s.getByRole('button', { name: '添加服务' })).toBeEnabled()
     expect(s.getByRole('button', { name: '编辑' })).toBeEnabled()
     expect(s.getByRole('switch', { name: '备注' })).toBeEnabled()
-    expect(s.getByRole('button', { name: '快的用途模型' })).toBeEnabled()
+    expect(s.getByRole('button', { name: '快速用途的模型' })).toBeEnabled()
   })
 })
 

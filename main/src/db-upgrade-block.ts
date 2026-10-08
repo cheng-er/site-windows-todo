@@ -5,7 +5,7 @@ import type { DatabaseUpgradeBlock, DatabaseUpgradeResult } from '../../core/src
 import { openDb } from '../../core/src/db.ts'
 import { EXPECTED_SCHEMA_VERSION } from '../../core/src/open-app-db.ts'
 
-const RECOVERY = '请从备份恢复或联系开发者。'
+const RECOVERY = '请从备份恢复，或打开诊断报告查看详情。'
 export const UPGRADE_BLOCK_MESSAGE = `上次升级已提交，但核验或后续处理未完成，已停止继续升级。${RECOVERY}`
 const markerName = /^db-upgrade-blocked(?:-[\w-]+)?\.json$/i
 interface BlockMarker {

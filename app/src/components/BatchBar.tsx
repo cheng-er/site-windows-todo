@@ -97,7 +97,7 @@ export function BatchBar({
       style={left === null ? undefined : { left }}>
       <b className="batch-count num">已选 {count} 条</b>
 
-      <button type="button" onClick={onMyDay} disabled={noTasks} aria-label="加到今天" title="加到今天"><Icon name="sun" size="s" /><span className="lb">加到今天</span></button>
+      <button type="button" onClick={onMyDay} disabled={noTasks} aria-label="都加到今天" title="都加到今天"><Icon name="sun" size="s" /><span className="lb">都加到今天</span></button>
 
       <span className="bbar-split">
         <button type="button" disabled={noTasks} onClick={() => onStatus(allDone ? 'OPEN' : 'DONE')}

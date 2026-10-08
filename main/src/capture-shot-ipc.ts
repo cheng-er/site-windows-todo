@@ -43,8 +43,8 @@ export class CaptureShotIpc {
   }
   async start(event:ShotEvent,requestId:unknown):Promise<CaptureShotResult> {
     const id=this.#senderId(event)
-    if(id===null||!this.#trusted(event,this.#owners.get(id)))return{ok:false,reason:'forbidden',message:'拒绝'}
-    if(!requestIdOk(requestId))return{ok:false,reason:'bad-params',message:'参数不对'}
+    if(id===null||!this.#trusted(event,this.#owners.get(id)))return{ok:false,reason:'forbidden',message:'操作没有完成，请重试。'}
+    if(!requestIdOk(requestId))return{ok:false,reason:'bad-params',message:'操作没有完成，请重试。'}
     try{return await this.#actions.start(id,requestId)}catch{this.#debug.stage('callback-error',id);return {ok:false,reason:'capture-failed',message:CAPTURE_FAILED_MESSAGE}}
   }
   cancel(event:ShotEvent,requestId:unknown):void {

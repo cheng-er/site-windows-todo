@@ -144,14 +144,14 @@ export function createDatabaseUpgrade(dbPath: string, options: UpgradeOptions): 
           : `升级未完成，数据库当前为第 ${result.schemaVersion} 版。`
       result.message = `${state}\n${reason}`
       if (v1VerifyFailed || (result.completedVersion !== null && result.schemaVersion !== null && result.completedVersion < result.schemaVersion)) {
-        result.message += '\n请从备份恢复或联系开发者。'
+        result.message += '\n请从备份恢复，或打开诊断报告查看详情。'
         result.blocked = { message: v1VerifyFailed
-          ? '本次升级已提交但未通过核验，已停止继续升级。请从备份恢复或联系开发者。'
-          : '本次升级已提交，但后续处理出现异常，已停止继续升级。请保留数据和报告，重新打开闪记确认当前版本，必要时从备份恢复或联系开发者。', schemaVersion: result.schemaVersion,
+          ? '本次升级已提交但未通过核验，已停止继续升级。请从备份恢复，或打开诊断报告查看详情。'
+          : '本次升级已提交，但后续处理出现异常，已停止继续升级。请保留数据和报告，重新打开闪记确认当前版本，必要时从备份恢复。', schemaVersion: result.schemaVersion,
           backupPaths: [...result.backupPaths], reportPath: result.reportPath }
         try { writeDatabaseUpgradeBlock(dbPath, result, v1BackupPath) }
         catch (writeError) {
-          result.message += `\n持久阻止标记写入失败：${errorText(writeError)}；请保留现场并联系开发者。`
+          result.message += `\n持久阻止标记写入失败：${errorText(writeError)}；请保留数据和报告，重新打开闪记确认当前版本。`
           result.blocked.message = result.message
         }
       }

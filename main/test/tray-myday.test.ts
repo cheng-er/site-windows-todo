@@ -47,24 +47,28 @@ function add(id: string, plan: string | null, due: string | null, status = 'OPEN
   db.run('INSERT INTO items(id,canonical_type,canonical_status,text,business_date,created_at_ms,updated_at_ms,status_updated_at_ms,domain,due_at,my_day_date) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
     id, type, status, id, '2026-09-30', 1, 1, 1, domain, due, plan)
 }
+test('同步FAILURE摘要不把错误原文放进托盘', () => {
+  tray.create()
+  tray.updateSync({running:false,lastSummary:'INTERNAL ENGLISH RAW SQLITE_DIAGNOSTIC_143B',lastOutcome:'FAILURE',lastAtMs:0,consecutiveFailures:1,nextAtMs:0})
+  expect(h.labels().join(' ')).not.toContain('SQLITE_DIAGNOSTIC_143B')
+})
 describe('G-2 托盘今天', () => {
-  test('L3 强制旧协议无暂停时托盘显示 1.1；M2 门控数独立于可发积压',()=>{
+  test('L3 强制旧协议无暂停时托盘只显示异常行；M2 门控数独立于可发积压',()=>{
     configureForceLegacy(db,true)
     tray.create();tray.updateSync({running:false,lastSummary:'',lastOutcome:'SUCCESS',lastAtMs:0,consecutiveFailures:0,nextAtMs:0,
       dryRunOnly:true,stuck:null,gatedCount:2,syncConfigured:true,protocol:visibleV2(db)})
-    expect(h.labels()).toContain('旧协议 1.1')
-    expect(h.labels()).not.toContain('等待对端升级')
-    expect(h.labels()).toContain('2 条改动受门控，保留待恢复')
+    expect(h.labels()).toContain('等待手机端升级')
+    expect(h.labels()).toContain('2 条改动暂缓发送')
   })
   test('同步没开/没配置时托盘不显示协商状态；配置齐全才显示',()=>{
     const base={running:false,lastSummary:'',lastOutcome:'NEVER' as const,lastAtMs:0,consecutiveFailures:0,nextAtMs:0,
       dryRunOnly:true,stuck:null}
     tray.create()
     tray.updateSync({...base,syncConfigured:false,protocol:visibleV2(db)})
-    expect(h.labels()).not.toContain('等待对端升级')
-    expect(h.labels()).not.toContain('正在协商')
+    expect(h.labels()).not.toContain('等待手机端升级')
+    expect(h.labels()).not.toContain('正在连接手机端')
     tray.updateSync({...base,syncConfigured:true,protocol:visibleV2(db)})
-    expect(h.labels()).toContain('等待对端升级')
+    expect(h.labels()).toContain('等待手机端升级')
   })
   test('今天跨归属：安排今天或截止不晚于今天；排除记录、闭环和非到期旧安排', () => {
     add('work-plan', '2026-09-30', null)

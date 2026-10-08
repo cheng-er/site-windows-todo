@@ -1,3 +1,4 @@
+import { syncStatusText } from '@core/sync/status-text.ts'
 /* 托盘 —— 照 `app/src/components/SystemShapes.tsx` 的形态稿实现
  *
  * 形态稿定下的几条，逐条落地：
@@ -190,27 +191,26 @@ export class AppTray {
             click: () => this.#deps.syncNow(),
           }
         : {
-            label: s?.running ? '同步中…' : (s?.dryRunOnly ? '试跑一次（不写云盘）' : '立即同步'),
+            label: s?.running ? '正在同步…' : (s?.dryRunOnly ? '检查连接' : '立即同步'),
             enabled: !s?.running,
             click: () => this.#deps.syncNow(),
           },
-      { label: s?.lastSummary ? trim(s.lastSummary) : '尚未同步', enabled: false },
+      { label: syncStatusText(s) ? trim(syncStatusText(s)) : '尚未同步', enabled: false },
       ...(s?.protocol ? [
-        /* 协商状态只在同步真的开着且配置齐全时才有意义——
-         * 没开/没配时会话根本不会协商，「等待对端升级」就成了谎话。
+        /* 协议状态只在异常时显示一行（A58）：等手机端升级、或是有改动被暂停。
+         * 正常（新版协议在跑）不写——托盘菜单只放可操作或需要注意的信息。
          * 与设置页同一个开关字段（SyncStatus.syncConfigured），两处口径一致。 */
-        ...(s.syncConfigured ? [{ label: s.protocol.pausedCount ? `已暂停 ${s.protocol.pausedCount} 批`
-          : s.protocol.forceLegacy11 ? '旧协议 1.1'
-          : s.protocol.protocolState === 'ACTIVE' ? '同步协议 2.0'
-          : s.protocol.protocolState === 'INACTIVE' ? '等待对端升级' : '正在协商', enabled: false }] : []),
+        ...(s.syncConfigured && (s.protocol.pausedCount > 0 || s.protocol.protocolState === 'INACTIVE')
+          ? [{ label: s.protocol.pausedCount ? `已暂停发送 ${s.protocol.pausedCount} 批` : '等待手机端升级', enabled: false }]
+          : []),
         ...(s.protocol.rejections.length ? [{ label: `${s.protocol.rejections.length} 条没采用，请在设置查看原因`, enabled: false }] : []),
       ] : []),
-      ...(s?.gatedCount ? [{label:`${s.gatedCount} 条改动受门控，保留待恢复`,enabled:false}] : []),
+      ...(s?.gatedCount ? [{label:`${s.gatedCount} 条改动暂缓发送`,enabled:false}] : []),
       /* **写闸开着的时候必须在托盘上说出来。**
        * 并行期整整 N 天里，同步看起来在正常跑、摘要也是「成功」，
        * 唯独没有往云盘写过一个字节。不显式标一行，
        * 到时候会有人以为手机端早就收到了。 */
-      ...(s?.dryRunOnly ? [{ label: '⚠ 只试跑，不写云盘', enabled: false } as const] : []),
+      ...(s?.dryRunOnly ? [{ label: '暂不向手机发送改动', enabled: false } as const] : []),
 
       /* **卡住必须在托盘上说出来**（R0-b）。
        * 与写闸那条同理：同步每轮都「部分成功」，PUT 也都成功，
@@ -222,8 +222,8 @@ export class AppTray {
               /* 积压数不可信时**不许在这里画出那个 0**。托盘是看得最多的那一面，
                * 设置页改了口而托盘照旧撒谎，比两边都不说更糟。 */
               + (s.stuck.backlogTrusted === false
-                ? ' · 积压条数暂时算不准'
-                : ` · ${s.stuck.backlog} 条发不出去`),
+                ? ' · 等待发送的条数暂时算不准'
+                : ` · ${s.stuck.backlog} 条等待发送`),
             enabled: false,
           } as const]
         : []),
@@ -237,8 +237,8 @@ export class AppTray {
             { type: 'separator' } as const,
             {
               label: remote.sessions.length > 0
-                ? `🌐 远程开着 · ${remote.sessions.length} 个会话`
-                : '🌐 远程开着 · 无人连接',
+                ? `远程开着 · ${remote.sessions.length} 个会话`
+                : '远程开着 · 无人连接',
               enabled: false,
             } as const,
             ...(remote.failedLogins > 0
@@ -252,7 +252,7 @@ export class AppTray {
         ? [
             { type: 'separator' } as const,
             {
-              label: `⏰ 看没回应的提醒（${this.#unanswered}）`,
+              label: `看没回应的提醒（${this.#unanswered}）`,
               click: () => this.#deps.openUnanswered?.(),
             } as const,
           ]

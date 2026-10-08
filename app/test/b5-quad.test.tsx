@@ -1,11 +1,11 @@
 /* P1 批次 5 · 四象限视图
  *
  * 钉住的行为（任务单 §3.1）：
- *   · 侧栏顺序：我的一天 / 全部事项 / 日历 / 统计 / 找回；四象限是我的一天的视图
+ *   · 侧栏顺序：我的一天 / 全部事项 / 日历 / 统计 / 搜索；四象限是我的一天的视图
  *   · 分格：重要=高优先级，紧急=截止日≤明天（逾期也算），口径与「我的一天」同一份
  *   · 只能上下拖（改优先级）；左右拖落下去只弹提示、不动数据
  *   · 行上保留操作：完成 / ☀ 今天 / ⋯菜单；逾期的「今天」只改哪天做
- *   · 体检：逾期没排进今天 → 「加进今天」；条目可「不用」忽略、整栏可「今天不再显示」
+ *   · 体检：逾期没排进今天 → 「加到今天」；条目可「不用」忽略、整栏可「今天不再显示」
  *   · 「我的一天」标题栏有「清单 / 四象限」分段切换
  */
 import { readFileSync } from 'node:fs'
@@ -155,11 +155,11 @@ describe('四象限视图', () => {
     expect(body).toContain('quadrant(')
   })
 
-  test('侧栏导航顺序：我的一天、全部事项、日历、统计、找回；四象限在页内切换', async () => {
+  test('侧栏导航顺序：我的一天、全部事项、日历、统计、搜索；四象限在页内切换', async () => {
     await ready()
     const labels = [...document.querySelectorAll<HTMLElement>('.side-nav .sn')]
       .map(b => b.getAttribute('aria-label'))
-    expect(labels).toEqual(['我的一天', '全部事项', '日历', '统计', '找回'])
+    expect(labels).toEqual(['我的一天', '全部事项', '日历', '统计', '搜索'])
   })
 
   test('「我的一天」标题栏分段切换四象限，仍在我的一天页', async () => {
@@ -235,7 +235,7 @@ describe('四象限视图', () => {
     const box = document.querySelector('.chk-box') as HTMLElement
     expect(within(box).getByText(/「三层脚手架连墙件缺失，东侧 2 处」逾期 3 天/)).toBeTruthy()
     const row = [...box.querySelectorAll<HTMLElement>('.chk-row')].find(r => r.textContent!.includes('三层脚手架连墙件'))!
-    fireEvent.click(within(row).getByRole('button', { name: '加进今天' }))
+    fireEvent.click(within(row).getByRole('button', { name: '加到今天' }))
     await waitFor(() => expect(box.textContent).not.toContain('三层脚手架连墙件缺失'))
     expect(screen.queryByRole('alertdialog')).toBeNull()
     const other = [...box.querySelectorAll<HTMLElement>('.chk-row')].find(r => r.textContent!.includes('塔吊维保'))!
@@ -243,7 +243,7 @@ describe('四象限视图', () => {
     await waitFor(() => expect(document.querySelector('.chk-box')?.textContent ?? '').not.toContain('塔吊维保'))
   })
 
-  test('体检：高优未排期事项在页面出「排个日子」，统一弹窗实际写计划', async () => {
+  test('体检：高优未排期事项在页面出「设哪天做」，统一弹窗实际写计划', async () => {
     resetCheckupMemory()
     await ready()
     const it = await itemByText('催甲方确认外墙涂料样板')
@@ -251,7 +251,7 @@ describe('四象限视图', () => {
     fireEvent.click(screen.getByRole('button', { name: '四象限' }))
     fireEvent.click(await screen.findByRole('button', { name: /体检：有 3 处可以调整/ }))
     const row = [...document.querySelectorAll<HTMLElement>('.chk-row')].find(r => r.textContent!.includes(it.text))!
-    fireEvent.click(within(row).getByRole('button', { name: '排个日子' }))
+    fireEvent.click(within(row).getByRole('button', { name: '设哪天做' }))
     fireEvent.click(screen.getByRole('button', { name: /^明天，/ }))
     await waitFor(async () => expect((await itemByText(it.text)).myDayDate).toBe(addDays(today(), 1)))
     expect((await itemByText(it.text)).dueAt).toBe(addDays(today(), 3))
@@ -521,10 +521,10 @@ describe('四象限视图', () => {
     const it = await itemByText('每周安全巡检')
     await transport.send('items.patch', { id: it.id, priority: 'high', dueAt: today() })
     await waitFor(() => expect(cell(1).querySelector('.qw')?.textContent)
-      .toContain('同时盯 6 件太多了'))
+      .toContain('重要且紧急的事项超过 5 条'))
     expect(document.querySelector('.chk-line')!.textContent).toContain('体检：有')
     fireEvent.click(document.querySelector('.chk-line')!)
-    await waitFor(() => expect(screen.getByText(/重要且紧急 6 件，超过 5 件/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/重要且紧急的事项超过 5 条（现有 6 条）/)).toBeTruthy())
   })
 
   test('切到日常归属：四象限只列日常事项，工程/记录/完成项都不进（终验 T1·DOM）', async () => {

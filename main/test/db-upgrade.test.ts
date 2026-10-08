@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createDatabaseUpgrade, canUpgradeDatabase, upgradeAndRelaunch } from '../src/db-upgrade.ts'
 import { openDb } from '../../core/src/db.ts'
-import { openAppDb } from '../../core/src/open-app-db.ts'
+import { openAppDb, SchemaVersionError } from '../../core/src/open-app-db.ts'
 import { makeV1Db, V2_SCHEMA } from '../../core/test/v1-db.ts'
 import { V1_ITEM_COLUMNS } from '../../core/migrate/v1-to-v2.ts'
 import { readDatabaseUpgradeBlock, writeDatabaseUpgradeBlock } from '../src/db-upgrade-block.ts'
@@ -64,6 +64,22 @@ test.each([1, 2] as const)('v%s 一键升级到 v3：备份和每条业务行均
   const opened = openAppDb(path, '')
   expect(opened.schemaVersion).toBe(3)
   opened.db.close()
+})
+
+test('r3 M1 冻结v2正常关闭→启动拒开found=2→目录及SHA不变→升级v3保留备份', async () => {
+  const { dir, path } = fixture(2), before = inspect(path, [...V1_ITEM_COLUMNS, 'domain'])
+  const names = readdirSync(dir), hash = createHash('sha256').update(readFileSync(path)).digest('hex')
+  expect(names).toHaveLength(1)
+  expect(() => openAppDb(path, '').db.close()).toThrow(SchemaVersionError)
+  try { openAppDb(path, '').db.close() } catch (error) { expect(error).toMatchObject({ found: 2 }) }
+  expect(createHash('sha256').update(readFileSync(path)).digest('hex')).toBe(hash)
+  expect(readdirSync(dir)).toEqual(names)
+  const result = await createDatabaseUpgrade(path, { canUpgrade: () => true })()
+  expect(result).toMatchObject({ ok: true, schemaVersion: 3, completedVersion: 3 })
+  expect(result.backupPaths).toHaveLength(1)
+  expect(existsSync(result.backupPaths[0]!)).toBe(true)
+  expect(inspect(result.backupPaths[0]!, [...V1_ITEM_COLUMNS, 'domain'])).toEqual(before)
+  expect(inspect(path, [...V1_ITEM_COLUMNS, 'domain'])).toEqual({ version: 3, rows: before.rows })
 })
 
 test('备份名冲突：换时间戳新名，已有备份字节不变', async () => {
@@ -172,7 +188,7 @@ test('第一步提交后对拍异常不能宣称原库仍为 v1，也不能继�
   const restarted = createDatabaseUpgrade(path, { canUpgrade: () => true, migrateV2 })
   const blocked = await restarted()
   expect(blocked.ok).toBe(false)
-  expect(blocked.message).toContain('请从备份恢复或联系开发者')
+  expect(blocked.message).toContain('请从备份恢复，或打开诊断报告查看详情')
   expect(blocked.backupPaths).toContain(result.backupPaths[0])
   expect(blocked.reportPath).toBe(result.reportPath)
   expect(migrateV2).not.toHaveBeenCalled()
@@ -188,7 +204,7 @@ test('损坏的持久标记阻止新实例升级，不改数据、不删除标�
   const before = files(dir)
   const result = await createDatabaseUpgrade(path, { canUpgrade: () => true, migrateV2 })()
   expect(result.ok).toBe(false)
-  expect(result.message).toContain('请从备份恢复或联系开发者')
+  expect(result.message).toContain('请从备份恢复，或打开诊断报告查看详情')
   expect(migrateV2).not.toHaveBeenCalled()
   expect(files(dir)).toEqual(before)
 })
@@ -226,7 +242,7 @@ test('I1 v1 返回 verify-failed，即使版本没有前进也不可重试', asy
 test.each(['{}', '{"dbSha256":false}', '[]'])('I1 JSON 可读但标记格式损坏也阻止（%s）', text => {
   const { dir, path } = fixture(2)
   writeFileSync(join(dir, 'db-upgrade-blocked.json'), text)
-  expect(readDatabaseUpgradeBlock(path)?.message).toContain('请从备份恢复或联系开发者')
+  expect(readDatabaseUpgradeBlock(path)?.message).toContain('请从备份恢复，或打开诊断报告查看详情')
 })
 
 test('S5 检查失败明确未开始，不调用任何迁移', async () => {

@@ -115,7 +115,7 @@ test('C15 r1 规则有安排日、AI 漏了：保留规则及规则原有拿不�
   const x = setup(t, { drafts: [aiDraft({ original: text, planDate: null })], duplicates: [] })
   const d = (await x.run(text)).drafts[0]
   assert.equal(d.planDate, '2026-10-06'); assert.equal(d.planDateUnsure, true)
-  assert.equal(d.planDateReason, '“过两天”没说哪天，先按后天')
+  assert.equal(d.planDateReason, '「过两天」没说哪天，先按后天')
 })
 test('C16 r1 规则没有安排日、AI 有：合法值采用并标黄，非法值仍拒绝', async t => {
   const text = '2026-10-08联系监理'
@@ -133,7 +133,7 @@ test('C17 r2 后天由规则兜住，第二日期截止采用 AI 并标黄', asy
   assert.equal(d.planDate, '2026-10-06'); assert.equal(d.due, '2026-10-09')
   assert.deepEqual(d.remind, { date: '2026-10-06', time: '09:00' }); assert.equal(d.dueUnsure, true)
   assert.equal(d.dueReason, '规则没认出来，按 AI 的，核对一下')
-  assert.equal(d.remindReason, '“上午”没说几点，先按 9:00')
+  assert.equal(d.remindReason, '「上午」没说几点，先按 9:00')
 })
 test('C18 r1 规则明确提醒：AI 给错或漏给都保留规则日期与钟点', async t => {
   const text = '明天下午三点联系监理'

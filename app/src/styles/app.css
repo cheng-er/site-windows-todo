@@ -64,6 +64,53 @@ ul { list-style: none; }
 .startup-upgrade-message { white-space: pre-wrap; overflow-wrap: anywhere; }
 .startup-manual { margin-top: 20px; color: var(--ink2); font-size: 13px; }
 .startup-manual summary { cursor: pointer; }
+
+/* 只给读屏看的文字（统计表 caption 等） */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ── 拒开页统一版式（1.4.3 B 批，渲染稿 copy-b/mock/拒开页.html）──
+ * 只用现有令牌，不新增色值。卡片外壳沿用 .startup-card；内部换成
+ * 「标题 + 一句说明 + 按钮 + 底栏错误代码 + 可折叠详细信息」。 */
+
+/* 顶部拖动带里补上应用名（与侧栏顶 .side-tb 同款），让人知道是哪个程序打不开。
+ * 位置与高度沿用 v3.css 的绝对定位 .solo-tb，这里只管内部排布。 */
+.solo-tb .logo { width: 18px; height: 18px; flex: none; }
+.solo-tb b { font: 600 var(--fs-sm)/1 var(--sans); color: var(--ink); letter-spacing: .02em; }
+
+.startup-card.rf { padding: 28px 28px 0; }
+.startup-card.rf h1 { margin: 0 0 8px; }
+.startup-card.rf .rf-lede { font-size: var(--fs-base); line-height: 1.6; color: var(--ink2);
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.startup-card.rf .startup-actions { margin-top: 22px; }
+
+/* 底栏：左边错误代码小字，右边「详细信息」开关；一条细线和正文隔开 */
+.rf-foot { display: flex; align-items: center; gap: 12px; margin: 24px -28px 0;
+  padding: 0 16px 0 28px; height: 44px; border-top: 1px solid var(--rule); }
+.rf-code { min-width: 0; font-size: var(--fs-xs); color: var(--ink3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.rf-code code { font: 11px/1 var(--mono); letter-spacing: .02em; }
+.rf-more { margin-left: auto; height: 28px; display: inline-flex; align-items: center; gap: 4px;
+  padding: 0 8px; border-radius: var(--r-sm); font-size: var(--fs-xs); color: var(--ink2); }
+.rf-more:hover { background: var(--hover); color: var(--ink); }
+.rf-more svg.i { transition: transform var(--t-base); }
+.rf-more[aria-expanded="true"] svg.i { transform: rotate(180deg); }
+
+/* 详细信息：路径成对排列，等宽字、可选中；R5 多一个「手动升级（高级）」入口 */
+.rf-detail { display: none; margin: 0 -28px; padding: 4px 28px 22px; }
+.rf-open .rf-detail { display: block; }
+.rf-dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px;
+  padding: 12px 14px; border-radius: var(--r-sm); background: var(--canvas); border: 1px solid var(--rule); }
+.rf-dl dt { font-size: var(--fs-xs); line-height: 18px; color: var(--ink3); white-space: nowrap; }
+.rf-dl dd { font: 12px/18px var(--mono); color: var(--ink2); overflow-wrap: anywhere; user-select: text; }
+.rf-manual { width: 100%; margin-top: 10px; height: 34px; display: flex; align-items: center; gap: 8px;
+  padding: 0 10px 0 14px; border-radius: var(--r-sm); border: 1px solid var(--rule);
+  font-size: var(--fs-sm); color: var(--ink2); text-align: left; }
+.rf-manual:hover { background: var(--hover); color: var(--ink); }
+.rf-manual small { font-size: var(--fs-xs); color: var(--ink3); }
+.rf-manual svg.i { margin-left: auto; color: var(--ink3); transition: transform var(--t-base); }
+.rf-manual[aria-expanded="true"] svg.i { transform: rotate(180deg); }
+.rf-detail .startup-steps { margin-top: 10px; }
 /* 远程登录页的样式在 v3.css 末尾「打磨」一节 */
 
 /* ============================================================

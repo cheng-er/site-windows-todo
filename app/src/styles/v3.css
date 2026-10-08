@@ -168,7 +168,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .side-collapsed .side-sync .label { display: none; }
 
 /* 启动页（检查中 / 打不开）顶部 40px 拖动带（§6.4：窗口顶部要有地方按住拖） */
-.solo-tb { position: absolute; left: 0; right: 0; top: 0; height: var(--tb-h); -webkit-app-region: drag; }
+.solo-tb { position: absolute; left: 0; right: 0; top: 0; height: var(--tb-h); -webkit-app-region: drag; display: flex; align-items: center; gap: 8px; padding-left: 14px; user-select: none; }
 /* §6.4：盖到标题栏带上的浮层一律 no-drag，否则点击被当成拖窗口 */
 .toast-stack { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 50; display: flex; flex-direction: column; gap: 8px; align-items: center; -webkit-app-region: no-drag; }
 .popover-backdrop { position: fixed; inset: 0; z-index: 40; -webkit-app-region: no-drag; }
@@ -369,6 +369,21 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 /* 归属切换挪进侧栏（.side-dom，外壳段）；「回到今天 / 清单与四象限切换」进 .tb-tools。 */
 
 /* v4-opt ②：我的一天；S9 细线框分组。 */
+/* 「开始使用」上手提示卡：沿用 .sticky 的细线框分组（渲染稿 S9），不另起卡片风格 */
+.sheet .onboard { margin-top: 20px; padding: 0 14px 4px; border: 1px solid var(--rule); border-radius: var(--r-md); }
+.sheet .onboard h4 { display: flex; align-items: center; gap: 6px; height: 40px; font: 600 13px/1 var(--sans); color: var(--ink); }
+.sheet .onboard h4 .tbb { margin-left: auto; margin-right: -6px; font-weight: 400; }
+.sheet .ob-row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 0; border-top: 1px solid var(--rule); }
+.sheet .ob-ic { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: var(--r-sm); background: var(--chip); color: var(--ink2); }
+.sheet .ob-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.sheet .ob-tx b { font: 600 var(--fs-base)/1.4 var(--sans); color: var(--ink); }
+.sheet .ob-tx span { font-size: var(--fs-sm); line-height: 1.5; color: var(--ink2); }
+.sheet .ob-tx kbd { margin: 0 2px; vertical-align: 1px; font-variant-numeric: tabular-nums; }
+.sheet .ob-row .b { flex: none; }
+.sheet .onboard + .newl { margin-top: 12px; }
+/* 我的一天的空态：渲染稿把上下留白收窄，下面接「开始使用」卡或添加框 */
+.sheet .listpane-myday .empty-state { padding: 56px 0 8px; }
+
 .sheet .sticky { margin-top: 16px; padding: 0 12px 6px; border-radius: var(--r-md); background: transparent; color: var(--ink); border: 1px solid var(--rule); }
 .sheet .sticky h4 { display: flex; align-items: center; gap: 6px; height: 36px; font: 600 13px/1 var(--sans); color: var(--ink); }
 .sheet .sticky h4 > svg.i { color: var(--amber); }

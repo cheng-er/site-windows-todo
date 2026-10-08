@@ -84,9 +84,9 @@ export function FilterPopover({
       )}
 
       <div className="filter-group">
-        <div className="filter-label">截止</div>
+        <div className="filter-label">截止日</div>
         <div className="segment">
-          {([['has', '有截止'], ['none', '无截止'], ['overdue', '已逾期']] as const).map(([k, label]) => (
+          {([['has', '有截止日'], ['none', '无截止日'], ['overdue', '已逾期']] as const).map(([k, label]) => (
             <button key={k} {...seg(filter.due === k)}
               onClick={() => set({ due: filter.due === k ? undefined : k })}>{label}</button>
           ))}
@@ -123,7 +123,7 @@ export function FilterPopover({
       </div>
 
       <div className="picker-note">
-        存下来的清单出现在左栏，条件是电脑本地的，不进同步。
+        保存后显示在左侧栏，仅在这台电脑上可用。
       </div>
     </div>
   )

@@ -66,19 +66,19 @@ test('D2U02 没找到三条路，扩大范围重问并显示日常＋工程', as
   expect(s.calls.filter(c => c.method === 'ask.run').at(-1)?.params).toMatchObject({ text: '闭水发了吗', side: 'work', expand: true })
   expect(screen.getByText(/回答 · 范围/)).toHaveTextContent('日常＋工程'); expect(screen.queryByRole('button', { name: '也查日常' })).toBeNull()
 })
-test('D2U03 完成是用户操作不带信封，不伪造完成撤销；加进今天每次UUID信封、toast撤销ai.undo', async () => {
+test('D2U03 完成是用户操作不带信封，不伪造完成撤销；加到今天每次UUID信封、toast撤销ai.undo', async () => {
   const s = setup(); await ask(); fireEvent.click(screen.getByRole('button', { name: '完成' })); await flush()
   expect(s.calls.find(c => c.method === 'items.toggleDone')?.params).toEqual({ id: 'a' })
   expect(s.calls.some(c => c.method === 'items.setStatus')).toBe(false)
   expect(screen.getByRole('status')).toHaveTextContent('已完成'); expect(screen.getByRole('status')).not.toHaveTextContent('AI')
   expect(screen.queryByRole('button', { name: '撤销' })).toBeNull()
-  cleanup(); const second = setup(); await ask(); fireEvent.click(screen.getByRole('button', { name: '加进今天' })); await flush()
+  cleanup(); const second = setup(); await ask(); fireEvent.click(screen.getByRole('button', { name: '加到今天' })); await flush()
   const p = second.calls.find(c => c.method === 'items.batch')!.params
   expect(p).toMatchObject({ ids: ['a'], op: 'myDay', __ai: { provider: '本地测试', model: 'fake-deep' } })
   expect(p.__ai.opId).toMatch(/^[0-9a-f-]{36}$/)
   fireEvent.click(screen.getByRole('button', { name: '撤销' })); await flush()
   expect(second.calls.find(c => c.method === 'ai.undo')?.params).toEqual({ opId: p.__ai.opId }); expect(screen.getByRole('status')).toHaveTextContent('已撤销 1 条')
-  fireEvent.click(screen.getByRole('button', { name: '加进今天' })); await flush()
+  fireEvent.click(screen.getByRole('button', { name: '加到今天' })); await flush()
   expect(second.calls.filter(c => c.method === 'items.batch').at(-1)?.params.__ai.opId).not.toBe(p.__ai.opId)
 })
 test('D2U04 标题及打开按钮调用注入的主窗定位回调，记录与已完成禁用完成', async () => {
@@ -91,9 +91,9 @@ test('D2U04 标题及打开按钮调用注入的主窗定位回调，记录与�
 })
 test('D2U05 普通搜索退路说明不外发；手动改用普通搜索传searchOnly', async () => {
   setup(fixture({ mode: 'search', sources: [], answer: '', usage: { count: 0, categories: [] } })); await ask()
-  expect(screen.getByText(/普通搜索 · AI 暂不可用/)).toHaveTextContent('改用关键词“闭水发了吗”搜')
-  expect(screen.getByText('普通搜索不会把任何内容发出本机')).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: '加进今天' })).toBeNull()
+  expect(screen.getByText(/普通搜索 · AI 暂不可用/)).toHaveTextContent('改用关键词「闭水发了吗」搜')
+  expect(screen.getByText('普通搜索不会把任何内容发出这台电脑')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '加到今天' })).toBeNull()
   cleanup(); const n = setup(fixture({ mode: 'not-found', answer: '', sources: [] })); await ask(); fireEvent.click(screen.getByRole('button', { name: '改用普通搜索' })); await flush()
   expect(n.calls.filter(c => c.method === 'ask.run').at(-1)?.params.searchOnly).toBe(true)
   cleanup(); setup(fixture({ mode: 'search', searchReason: 'user-choice', sources: [], answer: '', usage: { count: 0, categories: [] } })); await ask()
@@ -101,7 +101,7 @@ test('D2U05 普通搜索退路说明不外发；手动改用普通搜索传searc
 })
 test('D2U06 第二步失败显示查到事项和ai-fail人话，底部无未发类别', async () => {
   setup(fixture({ mode: 'fallback', answer: '', sources: [], fail: { ok: false, reason: 'http', status: 429, message: 'HTTP 429' }, usage: { count: 1, categories: ['结构字段'] } })); await ask()
-  expect(screen.getByText('AI 没用上：请求太频繁或额度用完，下面是查到的事项')).toBeInTheDocument()
+  expect(screen.getByText('AI 暂不可用：请求太频繁或额度用完，下面是查到的事项')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '发闭水试验记录给王工' })).toBeInTheDocument()
   expect(screen.getByText(/这次用到/)).not.toHaveTextContent('步骤')
 })
@@ -127,9 +127,12 @@ test('D2U08 真实IPC适配器取消ask.run发通道，预先取消不发请求'
   await expect(client.request('ask.run', {})).rejects.toMatchObject({ name: 'AbortError' }); expect(request).toHaveBeenCalledTimes(1)
 })
 test('D2U09 批量失败不能显示成功撤销；写入异常与撤销跳过必须明确报告', async () => {
-  const s = setup(); s.setWrite({ done: [], failed: [{ id: 'a', message: '事项不存在' }] }); await ask()
-  fireEvent.click(screen.getByRole('button', { name: '加进今天' })); await flush()
-  expect(screen.getByRole('status')).toHaveTextContent('事项不存在'); expect(within(screen.getByRole('status')).queryByRole('button', { name: '撤销' })).toBeNull()
+  const s = setup(); s.setWrite({ done: [], failed: [{ id: 'a', code: 'NOT_FOUND' }] }); await ask()
+  fireEvent.click(screen.getByRole('button', { name: '加到今天' })); await flush()
+  /* 失败原因按码翻中文，不显示内部码也不装成功 */
+  expect(screen.getByRole('status')).toHaveTextContent('事项已经不在了')
+  expect(screen.getByRole('status')).not.toHaveTextContent('NOT_FOUND')
+  expect(within(screen.getByRole('status')).queryByRole('button', { name: '撤销' })).toBeNull()
 })
 test('D2U10 同实例归属改变取消；广播刷新标题不重问AI', async () => {
   const s = setup(); s.hold(); await ask()
@@ -150,7 +153,7 @@ test('D2U11 输入法Enter和Shift+Enter不提交；编辑取消在途', async (
 })
 test('D2U12 撤销冲突保留重试，写入异常不显示成功；一次点击只一个opId', async () => {
   const s = setup(); await ask(); s.setUndo({ undone: 0, skipped: [{ reason: 'changed' }] })
-  const add = screen.getByRole('button', { name: '加进今天' }); fireEvent.click(add); fireEvent.click(add); await flush()
+  const add = screen.getByRole('button', { name: '加到今天' }); fireEvent.click(add); fireEvent.click(add); await flush()
   expect(s.calls.filter(c => c.method === 'items.batch')).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: '撤销' })); await flush()
   expect(screen.getByRole('status')).toHaveTextContent('已撤销 0 条，1 处已有修改，未撤销'); expect(screen.getByRole('button', { name: '撤销' })).toBeInTheDocument()
@@ -175,7 +178,7 @@ test('R1U02 0条底注说明原问题已发给第一步模型而未发送事项'
 test('R1U03 库错误和参数错误显示没查成，不能归因AI', async () => {
   for (const code of ['INTERNAL', 'BAD_PARAMS'] as const) {
     cleanup(); const s = setup(); s.failQuery(code); await ask()
-    expect(screen.getByRole('alert')).toHaveTextContent('没查成：'); expect(screen.getByRole('alert')).not.toHaveTextContent('AI 没用上')
+    expect(screen.getByRole('alert')).toHaveTextContent('没查成：'); expect(screen.getByRole('alert')).not.toHaveTextContent('AI 暂不可用')
   }
 })
 test('R1U04 广播allSettled移除已删除事项，其余刷新；全删显示依据的事项已经不在了', async () => {

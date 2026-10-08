@@ -495,11 +495,11 @@ describe('r2-D7：没回应标记与同步失败是两套状态', () => {
     expect(lastTip(fake)).toContain('没回应')
   })
 
-  test('同步中 + 没回应 → 「同步中…」与提醒行共存', () => {
+  test('同步中 + 没回应 → 「正在同步…」与提醒行共存', () => {
     const { tray, fake } = makeTray(fakeTone('light'))
     tray.updateSync(sync({ running: true }))
     tray.setReminderDot(1)
-    expect(menuLabels(fake).some(l => l.includes('同步中'))).toBe(true)
+    expect(menuLabels(fake).some(l => l.includes('正在同步'))).toBe(true)
     expect(menuLabels(fake).some(l => l.includes('看没回应的提醒'))).toBe(true)
     expect(menuLabels(fake).some(l => l.includes('重试同步'))).toBe(false)
   })

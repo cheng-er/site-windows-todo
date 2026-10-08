@@ -397,7 +397,11 @@ describe('15 页面按 v3 换装', () => {
   test('15-3 统计：KPI 一行、黑体 28px 数字；图不套框；看图/看表是分段选择', () => {
     /* v4 S2：「看图/看表」分段进了标题栏带的 .tb-tools——给它挂个宿主 */
     const tbHost = document.createElement('div')
-    const { container } = render(<TbContext.Provider value={tbHost}><div className="sheet"><StatsView items={[base]} /></div></TbContext.Provider>)
+    /* 统计页事项少于 3 条只显示占位说明（B 批空态），这里凑够 3 条看 KPI */
+    const items = [base,
+      { ...base, id: 'bc-2', text: '修复单测试事项二', status: 'DONE' as const },
+      { ...base, id: 'bc-3', text: '修复单测试事项三' }]
+    const { container } = render(<TbContext.Provider value={tbHost}><div className="sheet"><StatsView items={items} /></div></TbContext.Provider>)
     expect(container.querySelectorAll('.kpi > div')).toHaveLength(5)
     expect(cs(container.querySelector('.kpi .v')!).font).toBe('600 var(--fs-num)/1.2 var(--sans)')
     const card = container.querySelector('.chart-card')!
@@ -448,7 +452,7 @@ describe('新页面补查与追加项', () => {
     expect(document.body.textContent).not.toContain('Windows 通知')
   })
 
-  test('N-2 找回页「包括做完的」开关靠右，折行时不多缩进', () => {
+  test('N-2 搜索页「包括已完成」开关靠右，折行时不多缩进', () => {
     const { container } = render(<div className="sheet"><div className="find-filters"><span className="tl">x</span></div></div>)
     expect(cs(container.querySelector('.tl')!).marginLeft).toBe('auto')
   })

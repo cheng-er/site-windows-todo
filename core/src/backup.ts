@@ -236,6 +236,7 @@ export class BackupService {
       return { ok: true, kind, relativePath: this.#relative(finalPath), ...(check ? { check } : {}), ...(warnings.length ? { warnings } : {}) }
     } catch (error) {
       if (partialPath) { this.#unlinkIfExists(partialPath); this.#removeSidecars(partialPath) }
+      console.error('备份失败原始诊断：', error)
       let message = error instanceof Error ? error.message : String(error)
       try { if (temporary) rmSync(temporary, { recursive: true, force: true }) }
       catch (cleanupError) { message += `；临时目录清理失败：${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}` }

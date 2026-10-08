@@ -134,6 +134,8 @@ export function StatsView({ items, domain = 'all', delays = [] }: {
 
   const wMax = Math.max(1, ...s.weeks.flatMap(w => [w.created, w.closed]))
   const lastIdx = s.weeks.length - 1
+  /* 数据不足（全库不足 3 条，含首次使用）：只留一句占位说明，不画 KPI 和零值图（m1/E05） */
+  const sparse = items.length < 3
 
   /* 版式照 v3（修复单 15-3、15-5）：KPI 是细线分隔的一行、宋体大数字；图不套框，
    * 分组靠留白和细线；近 8 周走势紧跟 KPI；看图 / 看表是标题同一行的分段选择。 */
@@ -143,24 +145,33 @@ export function StatsView({ items, domain = 'all', delays = [] }: {
       <TbSlot>
         <h1 className="tb-title">统计</h1>
         <span className="tb-sub">全部事项概览</span>
-        <span className="tb-tools">
-          <span className="segment" role="group" aria-label="展示方式">
-            <button type="button" aria-pressed={!tableView} onClick={() => setTableView(false)}>看图</button>
-            <button type="button" aria-pressed={tableView} onClick={() => setTableView(true)}>看表</button>
+        {!sparse && (
+          <span className="tb-tools">
+            <span className="segment" role="group" aria-label="展示方式">
+              <button type="button" aria-pressed={!tableView} onClick={() => setTableView(false)}>看图</button>
+              <button type="button" aria-pressed={tableView} onClick={() => setTableView(true)}>看表</button>
+            </span>
           </span>
-        </span>
+        )}
       </TbSlot>
 
+      {sparse ? (
+        <div className="stats-scroll">
+          <div className="empty-state">
+            <strong>还没有足够的数据</strong>添加并完成一些事项后，这里会显示完成情况和趋势。
+          </div>
+        </div>
+      ) : (
       <div className="stats-scroll">
         {/* ── KPI：一个数就是一个数，不画图 ── */}
         <div className="kpi">
           <div>
-            <div className="k">闭环率</div>
+            <div className="k">完成率</div>
             <div className="v num">{s.rate}<small>%</small></div>
-            <div className="d num">{s.done} / {s.done + s.open}</div>
+            <div className="d num">{s.done} / {s.done + s.open} · 问题以闭环计</div>
           </div>
           <div>
-            <div className="k">未闭环</div>
+            <div className="k">未完成</div>
             <div className="v num">{s.open}</div>
           </div>
           <div>
@@ -173,7 +184,7 @@ export function StatsView({ items, domain = 'all', delays = [] }: {
             <div className="v num">{s.newThisWeek}</div>
           </div>
           <div>
-            <div className="k">近 7 天闭环</div>
+            <div className="k">近 7 天完成</div>
             <div className="v num">{s.closedThisWeek}</div>
           </div>
         </div>
@@ -182,11 +193,11 @@ export function StatsView({ items, domain = 'all', delays = [] }: {
           <section className="chart-card">
             <h2 className="chart-title">数据表</h2>
             <table className="stats-table">
-              <caption>与图表同源，供读屏与复制粘贴用</caption>
+              <caption className="sr-only">本表与上方图表数据一致</caption>
               <thead><tr><th>维度</th><th>项</th><th className="num">数量</th></tr></thead>
               <tbody>
                 {s.weeks.map(w => (
-                  <tr key={`w${w.label}`}><td>周（{w.label} 起）</td><td>新增 / 闭环</td>
+                  <tr key={`w${w.label}`}><td>周（{w.label} 起）</td><td>新增 / 完成</td>
                     <td className="num">{w.created} / {w.closed}</td></tr>
                 ))}
                 {showIssues && s.byCategory.map(b => (
@@ -206,13 +217,13 @@ export function StatsView({ items, domain = 'all', delays = [] }: {
             {/* ── 两序列：图例常驻 + 固定左右顺序 + hover 读数，不靠颜色单打 ── */}
             <section className="chart-card">
               <div className="chart-head">
-                <h2 className="chart-title">近 8 周 · 新增与闭环</h2>
+                <h2 className="chart-title">近 8 周 · 新增与完成</h2>
                 <div className="legend">
                   <span className="legend-item"><i className="swatch s1" />新增</span>
-                  <span className="legend-item"><i className="swatch s2" />闭环</span>
+                  <span className="legend-item"><i className="swatch s2" />完成</span>
                 </div>
               </div>
-              <div className="wbars" role="img" aria-label="近 8 周每周新增与闭环数量">
+              <div className="wbars" role="img" aria-label="近 8 周每周新增与完成数量">
                 {s.weeks.map((w, i) => (
                   <div className="wcol" key={w.label}>
                     <div className="wbar-pair">
@@ -221,7 +232,7 @@ export function StatsView({ items, domain = 'all', delays = [] }: {
                         {i === lastIdx && w.created > 0 && <span className="wbar-tag num">{w.created}</span>}
                       </div>
                       <div className="wbar s2" style={{ height: `${(w.closed / wMax) * 100}%` }}
-                        title={`${w.label} 起这一周 · 闭环 ${w.closed} 条`}>
+                        title={`${w.label} 起这一周 · 完成 ${w.closed} 条`}>
                         {i === lastIdx && w.closed > 0 && <span className="wbar-tag num">{w.closed}</span>}
                       </div>
                     </div>
@@ -229,22 +240,21 @@ export function StatsView({ items, domain = 'all', delays = [] }: {
                   </div>
                 ))}
               </div>
-              <div className="chart-note">
-                只给最后一周标数，其余悬停可读——每根都标会把图糊死。
-              </div>
+              <div className="chart-note">悬停可查看每周数量。</div>
             </section>
 
             {showIssues && <><HBars title="问题按分类" bars={s.byCategory}
-              note={`共 ${s.issuesTotal} 条问题。分类是必填项，会同步到手机。`} />
-            <HBars title="问题按严重度" bars={s.bySeverity}
-              note="严重度只存在这台电脑上，不同步到手机。" /></>}
+              emptyText="还没有问题"
+              note={`共 ${s.issuesTotal} 条问题。`} />
+            <HBars title="问题按严重度" bars={s.bySeverity} /></>}
             {/* 延期原因（§3.5）：本地审计口径——记录不同步，所以这里明说在哪台机器上 */}
             <HBars title={`延期原因（近 30 天 ${s.delayTotal} 次）`} bars={s.byDelayReason}
               emptyText="近 30 天没有延期"
-              note="只写了说明、没选快捷项的算进「其他」。延期记录只存在这台电脑上。" />
+              note="未选择原因的延期计入「其他」。" />
           </>
         )}
       </div>
+      )}
     </main>
   )
 }

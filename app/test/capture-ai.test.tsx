@@ -73,16 +73,16 @@ test('R04 等 AI 时 Enter 保存当前规则结果，不带信封', async () =>
   expect(saves[0]!.params.drafts[0].text).toBe('联系监理')
   await complete(); expect(screen.queryByText('AI 识别结果')).toBeNull()
 })
-test('R05 AI 结果用户再改保存仍带一个 opId；撤回无信封，展示 undone 与按事项去重的 skipped', async () => {
+test('R05 AI 结果用户再改保存仍带一个 opId；撤销无信封，展示 undone 与按事项去重的 skipped', async () => {
   await mount(); await flush(800); await complete()
   expect(screen.getByText('AI 识别结果')).toBeInTheDocument(); expect(screen.getByText('原文：明天联系监理')).toBeInTheDocument()
   fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: '改过的 AI' } })
   enter(); enter(); await flush()
   const saves = calls.filter(c => c.method === 'items.createDrafts')
   expect(saves).toHaveLength(1); expect(saves[0]!.params.__ai).toEqual({ opId: expect.any(String), provider: '本地测试', model: 'fake-model' })
-  fireEvent.click(screen.getByRole('button', { name: '撤回' })); await flush()
+  fireEvent.click(screen.getByRole('button', { name: '撤销' })); await flush()
   expect(calls.find(c => c.method === 'ai.undo')!.params).toEqual({ opId: saves[0]!.params.__ai.opId })
-  expect(screen.getByText('撤回了 2 条，1 条已经被改过，没动')).toBeInTheDocument()
+  expect(screen.getByText('已撤销 2 条，1 条已经被改过，没动')).toBeInTheDocument()
   await flush(1500); expect(calls.filter(c => c.method === 'capture.hide')).toHaveLength(1)
 })
 test('R06 合并保留前条，以后条非空补前条空字段，AI 来源保持', async () => {
@@ -98,15 +98,15 @@ test('R07 已有重复单条不记清空输入，不能误存', async () => {
   fireEvent.click(screen.getByRole('button', { name: '这条不记了' })); enter(); await flush()
   expect(screen.queryByRole('button', { name: '保存' })).toBeNull(); expect(screen.getByRole('textbox', { name: '记一件事' })).toHaveValue(''); expect(calls.filter(c => c.method === 'items.createDrafts')).toHaveLength(0)
 })
-test('R08 没配好零识别请求，规则标题提示字段和原来一致，没有 AI 或撤回字样', async () => {
+test('R08 没配好零识别请求，规则标题提示字段和原来一致，没有 AI 或撤销字样', async () => {
   configured = false; await mount(); await flush(4000)
-  expect(screen.getByText('识别结果')).toBeInTheDocument(); expect(screen.getByText('拿不准的标黄，照样能保存')).toBeInTheDocument()
-  expect(screen.queryByText(/AI|原文：|撤回/)).toBeNull(); expect(calls.filter(c => c.method === 'capture.recognize')).toHaveLength(0)
+  expect(screen.getByText('识别结果')).toBeInTheDocument(); expect(screen.getByText('不确定的地方已标黄，可以直接保存')).toBeInTheDocument()
+  expect(screen.queryByText(/AI|原文：|撤销/)).toBeNull(); expect(calls.filter(c => c.method === 'capture.recognize')).toHaveLength(0)
   expect(screen.getByRole('textbox', { name: '标题' })).toHaveValue('联系监理')
 })
 test('R09 失败显示人话，不阻塞规则保存', async () => {
   await mount(); await flush(800); await complete({ source: 'rules', drafts: [], duplicates: [], fail: { ok: false, reason: 'network', message: '网络错误：fetch failed' } })
-  expect(screen.getByText('AI 没用上：连不上：地址不对或网络没通，按规则识别')).toBeInTheDocument()
+  expect(screen.getByText('AI 暂不可用：连不上：地址不对或网络没通。已按内置规则识别')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
 })
 test('R10 停手之前连续输入只发最新一次，AI 可先于 Enter 到达', async () => {
@@ -150,7 +150,7 @@ test('R13 修改原文后 AI 先到也生成新 batchId，避免复用旧批次�
 
 test('R14 r1 HTTP 降级用冒号，保留人话原因而无嵌套括号', async () => {
   await mount(); await flush(800); await complete({ source: 'rules', drafts: [], duplicates: [], fail: { ok: false, reason: 'http', status: 503, message: 'HTTP 503' } })
-  expect(screen.getByText('AI 没用上：服务报错（HTTP 503），按规则识别')).toBeInTheDocument()
+  expect(screen.getByText('AI 暂不可用：服务报错（HTTP 503）。已按内置规则识别')).toBeInTheDocument()
 })
 test('R15 r1 日期行多条原因用分号隔开，推断截止日也标黄', async () => {
   await mount(); await flush(800)
@@ -213,35 +213,35 @@ test('I3 m8 重启恢复的手改草稿不能被 AI 覆盖', async () => {
   const snapshot = stored; cleanup(); stored = snapshot; render(<CaptureApp />); await flush(); await flush(800); await complete()
   expect(screen.getByRole('textbox', { name: '标题' })).toHaveValue('重启仍保留'); expect(screen.getByText('已按你改的为准')).toBeInTheDocument()
 })
-test('D7 撤回按钮停留4秒，悬停与焦点暂停，离开重计4秒', async () => {
+test('D7 撤销按钮停留4秒，悬停与焦点暂停，离开重计4秒', async () => {
   await mount(); await flush(800); await complete(); enter(); await flush(3000)
-  const button = screen.getByRole('button', { name: '撤回' }); expect(calls.filter(c => c.method === 'capture.hide')).toHaveLength(0)
+  const button = screen.getByRole('button', { name: '撤销' }); expect(calls.filter(c => c.method === 'capture.hide')).toHaveLength(0)
   fireEvent.mouseEnter(button); await flush(5000); expect(calls.filter(c => c.method === 'capture.hide')).toHaveLength(0)
   fireEvent.mouseLeave(button); await flush(3999); expect(calls.filter(c => c.method === 'capture.hide')).toHaveLength(0)
   fireEvent.focus(button); await flush(5000); expect(calls.filter(c => c.method === 'capture.hide')).toHaveLength(0)
   fireEvent.blur(button); await flush(4000); expect(calls.filter(c => c.method === 'capture.hide')).toHaveLength(1)
 })
-test('D7 撤回等待期间不收起，显示结果后停留1.5秒；规则保存仍1秒', async () => {
+test('D7 撤销等待期间不收起，显示结果后停留1.5秒；规则保存仍1秒', async () => {
   await mount(); await flush(800); await complete(); enter(); await flush()
   const request = window.api!.request; let finish!: (v: any) => void
   window.api!.request = async (method, params, id) => method === 'ai.undo' ? await new Promise(r => { finish = r }) : request(method, params, id)
-  fireEvent.click(screen.getByRole('button', { name: '撤回' })); await flush(5000)
+  fireEvent.click(screen.getByRole('button', { name: '撤销' })); await flush(5000)
   expect(calls.filter(c => c.method === 'capture.hide')).toHaveLength(0)
   await act(async () => finish({ ok: true, value: { undone: 1, skipped: [] } })); await flush(1499)
-  expect(screen.getByText('撤回了 1 条')).toBeInTheDocument(); expect(calls.filter(c => c.method === 'capture.hide')).toHaveLength(0)
+  expect(screen.getByText('已撤销 1 条')).toBeInTheDocument(); expect(calls.filter(c => c.method === 'capture.hide')).toHaveLength(0)
   await flush(1); expect(calls.filter(c => c.method === 'capture.hide')).toHaveLength(1)
   cleanup(); calls = []; configured = false; await mount(); enter(); await flush(999)
   expect(calls.filter(c => c.method === 'capture.hide')).toHaveLength(0); await flush(1); expect(calls.filter(c => c.method === 'capture.hide')).toHaveLength(1)
 })
 test('m5 周五上午原因逐句去重，全文title可查看', async () => {
   configured = false; render(<CaptureApp />); await flush(); type('周五上午联系监理'); enter()
-  const reason = '本周这天已经过了，先按下周；“上午”没说几点，先按 9:00'
+  const reason = '本周这天已经过了，先按下周；「上午」没说几点，先按 9:00'
   expect(screen.getByTestId('row-plan').querySelector('.why')).toHaveTextContent(reason)
   expect(screen.getByTestId('row-plan').querySelector('.why')).toHaveAttribute('title', reason)
 })
 test('m6 随手记未知错误兜底为出错了', async () => {
   await mount(); await flush(800); await complete({ source: 'rules', drafts: [], duplicates: [], fail: { ok: false, reason: 'network', message: '内部错误：fixture' } })
-  expect(screen.getByText('AI 没用上：出错了，按规则识别')).toBeInTheDocument()
+  expect(screen.getByText('AI 暂不可用：出错了。已按内置规则识别')).toBeInTheDocument()
 })
 test('m7 输入法组词期间不计时，结束后重新800ms', async () => {
   render(<CaptureApp />); await flush(); const input = screen.getByRole('textbox', { name: '记一件事' })

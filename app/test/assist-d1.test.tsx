@@ -3,7 +3,7 @@
  * 钉住的行为：
  *   · `assist.available` 回包之前一个 AI 字都不画；没配好时 DOM 和基线一致；
  *   · 缓存按 `day|domain` 分槽：切归属来回不重发、「知道了」/号码各归各槽；
- *   · 自动发只在待办 ≥3 且本槽未发过；集合变了出「重新排」，不自动重发；
+ *   · 自动发只在待办 ≥3 且本槽未发过；集合变了出「重新检查」，不自动重发；
  *   · 「采纳顺序」只写 ui-prefs；写操作带 __ai 信封、各一个新 opId；
  *   · toast「撤销」调 ai.undo；部分撤销/全跳过/批量失败的文案各归各；
  *   · 体检盒两个分节标题只在确认 AI 可用后出现；
@@ -177,7 +177,7 @@ describe('我的一天 AI 旁注', () => {
     expect(aiCalls('assist.myDayFirst')).toHaveLength(0)
   })
 
-  test('成功：先发一次；同集合重渲不重发；集合变了出「重新排」', async () => {
+  test('成功：先发一次；同集合重渲不重发；集合变了出「重新检查」', async () => {
     const items = [mk('a'), mk('b'), mk('c'), mk('d')]
     mydayResult = {
       ok: true, provider: 'DeepSeek', model: 'deepseek-chat',
@@ -195,10 +195,10 @@ describe('我的一天 AI 旁注', () => {
     expect(aiCalls('assist.myDayFirst')).toHaveLength(1)
     const items2 = [...items, mk('e')]
     rerender(<MydayGloss {...glossProps(items2, items2.map(i => i.id))} />)
-    await waitFor(() => expect(container.textContent).toContain('重新排'))
+    await waitFor(() => expect(container.textContent).toContain('重新检查'))
     expect(aiCalls('assist.myDayFirst')).toHaveLength(1)
     await act(async () => {
-      fireEvent.click(within(container).getByText('重新排'))
+      fireEvent.click(within(container).getByText('重新检查'))
     })
     expect(aiCalls('assist.myDayFirst')).toHaveLength(2)
   })
@@ -226,16 +226,16 @@ describe('我的一天 AI 旁注', () => {
     expect(mydayOrderIds(DAY, 'daily')).toEqual([])
   })
 
-  test('失败：一行灰字「AI 没用上：…」；点「重新排」能重试', async () => {
+  test('失败：一行灰字「AI 暂不可用：…」；点「重试」能重试', async () => {
     const items = [mk('a'), mk('b'), mk('c')]
     mydayResult = { ok: false, reason: 'failed', error: '网络错误：fetch failed' }
     const { container } = render(<MydayGloss {...glossProps(items)} />)
-    await waitFor(() => expect(container.textContent).toContain('AI 没用上：'))
+    await waitFor(() => expect(container.textContent).toContain('AI 暂不可用：'))
     expect(container.textContent).toContain('连不上')
     /* M-8：不再用括号套括号 */
-    expect(container.textContent).not.toContain('AI 没用上（')
+    expect(container.textContent).not.toContain('AI 暂不可用（')
     mydayResult = { ok: true, provider: 'P', model: 'M', first: [{ id: 'a', reason: 'r' }], addToday: [] }
-    await act(async () => { fireEvent.click(within(container).getByText('重新排')) })
+    await act(async () => { fireEvent.click(within(container).getByText('重试')) })
     await waitFor(() => expect(container.textContent).toContain('先做：'))
   })
 
@@ -280,7 +280,7 @@ describe('我的一天 AI 旁注', () => {
     expect(aiCalls('assist.myDayFirst')).toHaveLength(1)
   })
 
-  test('「加进今天」把 pick 和 provider/model 交给 App 的 aiWrite', async () => {
+  test('「加到今天」把 pick 和 provider/model 交给 App 的 aiWrite', async () => {
     const items = [mk('a'), mk('b'), mk('c'), mk('d', { myDayDate: addDays(DAY, -3) })]
     mydayResult = {
       ok: true, provider: 'DeepSeek', model: 'deepseek-chat',
@@ -289,8 +289,8 @@ describe('我的一天 AI 旁注', () => {
     }
     const onAddToday = vi.fn()
     const { container } = render(<MydayGloss {...glossProps(items, ['a', 'b', 'c'])} onAddToday={onAddToday} />)
-    await waitFor(() => expect(container.textContent).toContain('加进今天'))
-    await act(async () => { fireEvent.click(within(container).getByText('加进今天')) })
+    await waitFor(() => expect(container.textContent).toContain('加到今天'))
+    await act(async () => { fireEvent.click(within(container).getByText('加到今天')) })
     expect(onAddToday).toHaveBeenCalledWith(
       { id: 'd', reason: '排过没做完' },
       expect.objectContaining({ provider: 'DeepSeek', model: 'deepseek-chat' }),
@@ -319,7 +319,7 @@ describe('我的一天 AI 旁注', () => {
     const items = [mk('a'), mk('b'), mk('c')]
     mydayResult = { ok: true, provider: 'P', model: 'M', first: [{ id: 'a', reason: 'r' }, { id: 'b', reason: 'r' }], addToday: [] }
     const { container } = render(<MydayGloss {...glossProps(items)} variant="fold" />)
-    await waitFor(() => expect(container.textContent).toContain('先做这 2 件'))
+    await waitFor(() => expect(container.textContent).toContain('先做这 2 条'))
     const strip = container.querySelector('.gloss-fold')! as HTMLElement
     expect(strip.getAttribute('aria-expanded')).toBe('false')
     await act(async () => { fireEvent.click(strip) })
@@ -339,18 +339,18 @@ describe('我的一天 AI 旁注', () => {
     const onAddToday = vi.fn()
     const { container } = render(<MydayGloss
       {...glossProps(items, ['a', 'b', 'c'])} onAddToday={onAddToday} />)
-    await waitFor(() => expect(container.textContent).toContain('加进今天'))
+    await waitFor(() => expect(container.textContent).toContain('加到今天'))
     /* 旁注里一个 <a> 都不许有；每个操作都是原生 button + 默认可聚焦 */
     expect(container.querySelectorAll('.gloss a')).toHaveLength(0)
-    for (const name of ['加进今天', '采纳顺序', '知道了']) {
+    for (const name of ['加到今天', '采纳顺序', '知道了']) {
       const el = within(container).getByText(name)
       expect(el.tagName).toBe('BUTTON')
       expect((el as HTMLButtonElement).type).toBe('button')
       el.focus()
       expect(document.activeElement).toBe(el)
     }
-    /* 真实 spy：点「加进今天」→ onAddToday 拿到 pick + provider/model */
-    await act(async () => { fireEvent.click(within(container).getByText('加进今天')) })
+    /* 真实 spy：点「加到今天」→ onAddToday 拿到 pick + provider/model */
+    await act(async () => { fireEvent.click(within(container).getByText('加到今天')) })
     expect(onAddToday).toHaveBeenCalledTimes(1)
     expect(onAddToday).toHaveBeenCalledWith(
       { id: 'd', reason: '排过没做完' },
@@ -372,8 +372,8 @@ describe('aiWrite（信封与撤销）', () => {
   }
 
   test('写方法带 __ai 信封：opId/provider/model；每次一个新 opId', async () => {
-    await run('加进今天')
-    await run('加进今天')
+    await run('加到今天')
+    await run('加到今天')
     const writes = calls.filter(c => c.method === 'items.batch')
     expect(writes).toHaveLength(2)
     const e0 = writes[0]!.params['__ai'] as { opId: string; provider: string; model: string }
@@ -398,25 +398,27 @@ describe('aiWrite（信封与撤销）', () => {
     expect(toasts.some(t => t.text === '已撤销')).toBe(true)
   })
 
-  test('部分撤销：「撤了 N 处；M 处已经被改过，没动」（D-6）', async () => {
+  test('部分撤销：「已撤销 N 处；M 处已经被改过，没动」（D-6）', async () => {
     undoResult = { undone: 1, skipped: [{ id: 'x' }, { id: 'y' }] }
-    await run('加进今天')
+    await run('加到今天')
     await act(async () => { toasts[0]!.undo!() })
-    expect(toasts.some(t => t.text === '撤了 1 处；2 处已经被改过，没动')).toBe(true)
+    expect(toasts.some(t => t.text === '已撤销 1 处；2 处已经被改过，没动')).toBe(true)
   })
 
   test('全部跳过：「已经被改过，没动」（D-6）', async () => {
     undoResult = { undone: 0, skipped: [{ id: 'x' }] }
-    await run('加进今天')
+    await run('加到今天')
     await act(async () => { toasts[0]!.undo!() })
     expect(toasts.some(t => t.text === '已经被改过，没动')).toBe(true)
   })
 
-  test('batch 回 failed：不装成功，toast 写明没动几条（M-2）', async () => {
+  test('batch 回 failed：不装成功，toast 写明未处理几条（M-2）', async () => {
     batchResult = { done: [], failed: [{ id: 'x', code: 'NOT_FOUND' }] }
-    await run('加进今天')
-    expect(toasts[0]!.text).toContain('没动')
-    expect(toasts[0]!.text).toContain('NOT_FOUND')
+    await run('加到今天')
+    expect(toasts[0]!.text).toContain('未处理：')
+    /* 定稿中文原因正向断言：码要翻成「事项已经不在了」，不是只去掉了英文码 */
+    expect(toasts[0]!.text).toContain('事项已经不在了')
+    expect(toasts[0]!.text).not.toContain('NOT_FOUND')
     expect(toasts[0]!.undo).toBeUndefined()
   })
 
@@ -490,7 +492,7 @@ describe('四象限 AI 体检', () => {
     quadResult = { ok: true, provider: 'P', model: 'M', suggestions: [{ kind: 'up', id: 'a', reason: 'r' }] }
     const { container } = render(<QuadView {...quadProps(items)} />)
     await waitFor(() => expect(container.textContent).toContain('让 AI 看看'))
-    expect(container.textContent).toContain('体检：没发现要调整的 · 让 AI 看看')
+    expect(container.textContent).toContain('体检：没有需要调整的 · 让 AI 看看')
     await openCheckup(container)
     await waitFor(() => expect(aiCalls('assist.quadCheckup')).toHaveLength(1))
     await waitFor(() => expect(container.textContent).toContain('AI 建议'))
@@ -503,11 +505,11 @@ describe('四象限 AI 体检', () => {
     await act(async () => {})
     const line = container.querySelector('.chk-line')!
     expect(line.tagName).toBe('P')
-    expect(line.textContent).toBe('体检：没发现要调整的')
+    expect(line.textContent).toBe('体检：没有需要调整的')
     expect(aiCalls('assist.quadCheckup')).toHaveLength(0)
   })
 
-  test('盒子开着时事项变了：不自动重发，出「重新排」点了才发（D-4）', async () => {
+  test('盒子开着时事项变了：不自动重发，出「重新检查」点了才发（D-4）', async () => {
     const items = [mk('a'), overdue('ov')]
     quadResult = { ok: true, provider: 'P', model: 'M', suggestions: [{ kind: 'up', id: 'a', reason: 'r' }] }
     const { container, rerender } = render(<QuadView {...quadProps(items)} />)
@@ -519,9 +521,9 @@ describe('四象限 AI 体检', () => {
     rerender(<QuadView {...quadProps(items2)} />)
     await act(async () => {})
     expect(aiCalls('assist.quadCheckup')).toHaveLength(1)
-    await waitFor(() => expect(container.textContent).toContain('重新排'))
+    await waitFor(() => expect(container.textContent).toContain('重新检查'))
     await act(async () => {
-      fireEvent.click(within(container).getByRole('button', { name: '重新排' }))
+      fireEvent.click(within(container).getByRole('button', { name: '重新检查' }))
     })
     await waitFor(() => expect(aiCalls('assist.quadCheckup')).toHaveLength(2))
   })
@@ -546,13 +548,13 @@ describe('四象限 AI 体检', () => {
     expect(aiCalls('assist.quadCheckup')).toHaveLength(2)
   })
 
-  test('失败：AI 块一行灰字「AI 没用上：…」，规则块照常（M-8）', async () => {
+  test('失败：AI 块一行灰字「AI 暂不可用：…」，规则块照常（M-8）', async () => {
     quadResult = { ok: false, reason: 'failed', error: '请求超时（30000ms）' }
     const items = [mk('a'), overdue('ov')]
     const { container } = render(<QuadView {...quadProps(items)} />)
     await openCheckup(container)
-    await waitFor(() => expect(container.textContent).toContain('AI 没用上：'))
-    expect(container.textContent).not.toContain('AI 没用上（')
+    await waitFor(() => expect(container.textContent).toContain('AI 暂不可用：'))
+    expect(container.textContent).not.toContain('AI 暂不可用（')
     expect(container.textContent).toContain('规则查出来的')
   })
 
@@ -783,7 +785,7 @@ describe('集合签名与当天第一次（M-9 / M-14）', () => {
     mydayResult = { ok: false, reason: 'failed', error: 'HTTP 500' }
     const items = [mk('a'), mk('b'), mk('c')]
     const { container } = render(<MydayGloss {...glossProps(items)} />)
-    await waitFor(() => expect(container.textContent).toContain('AI 没用上'))
+    await waitFor(() => expect(container.textContent).toContain('AI 暂不可用'))
     expect(container.textContent).not.toContain('正在看')
   })
 })

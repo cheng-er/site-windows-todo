@@ -178,7 +178,7 @@ function readDate(text: string, today: string): DateScan {
   for (const vague of text.matchAll(RE_VAGUE)) {
     if (!scan.read) scan.read = {
       index: vague.index, seg: vague[0], date: addDays(today, 2), deadline: false,
-      unsure: true, reason: `“${vague[0]}”没说哪天，先按后天`,
+      unsure: true, reason: `「${vague[0]}」没说哪天，先按后天`,
     }
     scan.clockStarts.add(nextClockStart(text, vague.index + vague[0].length))
   }
@@ -203,7 +203,7 @@ function resolveDate(match: RegExpExecArray, today: string): DateRead | null {
   else if (word === '后天') resolved = { date: addDays(today, 2) }
   else if (word === '大后天') resolved = { date: addDays(today, 3) }
   else if (word === '下周') resolved = {
-    date: weekdayDate(1, true, today).date, unsure: true, reason: '“下周”没说周几，先按周一',
+    date: weekdayDate(1, true, today).date, unsure: true, reason: '「下周」没说周几，先按周一',
   }
   else if (word.startsWith('下周')) resolved = weekdayDate(WDN[word[2]!]!, true, today)
   else if (/^(周|星期)/.test(word)) resolved = weekdayDate(WDN[word[word.length - 1]!]!, false, today)
@@ -332,7 +332,7 @@ function readTime(text: string, date: DateRead | null, clockStarts: Set<number>)
     const hour = PERIOD_DEFAULT[period]!
     return { read: {
       seg: period, time: `${pad(hour)}:00`, unsure: true,
-      reason: `“${period}”没说几点，先按 ${hour}:00`,
+      reason: `「${period}」没说几点，先按 ${hour}:00`,
     }, attempted, abandoned }
   }
   return { read: null, attempted, abandoned }
@@ -415,7 +415,7 @@ function parseOne(raw: string, ctx: ParseContext, original: string): Draft {
   if (date) rest = rest.replace(date.seg, ' ')
   if (time?.seg) rest = rest.replace(time.seg, ' ')
   if (!time && date?.evening && !scan.attempted) time = {
-    time: '20:00', unsure: true, reason: '“今晚”没说几点，先按 20:00',
+    time: '20:00', unsure: true, reason: '「今晚」没说几点，先按 20:00',
   }
   const wantRemind = /提醒我?/.test(rest)
   rest = rest.replace(/提醒我?/, ' ')
@@ -468,7 +468,7 @@ function parseOne(raw: string, ctx: ParseContext, original: string): Draft {
       if (date.unsure) { draft.dueUnsure = true; draft.dueReason = date.reason }
     } else {
       draft.planDate = /提前/.test(original) ? addDays(date.date, -1) : date.date
-      const reason = /提前/.test(original) ? '“提前”没说哪天，先按前一天' : date.reason
+      const reason = /提前/.test(original) ? '「提前」没说哪天，先按前一天' : date.reason
       if (reason) { draft.planDateUnsure = true; draft.planDateReason = reason }
     }
   }

@@ -137,7 +137,7 @@ function saveKey(db: Db, providerId: string, plain: string): void {
   if (!safeStorage.isEncryptionAvailable()) {
     /* 这次存不进去——但别把已有的密文毁了：
      * 系统加密多半是暂时不可用，等它回来旧 key 还能解。 */
-    console.warn('safeStorage 不可用，AI key 不落盘（需重新输入）')
+    console.warn('safeStorage 不可用，AI 密钥不落盘（需重新输入）')
     return
   }
   db.run('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v',

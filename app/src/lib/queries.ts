@@ -18,6 +18,7 @@ import { ClientError } from '@core/client.ts'
 import type { BatchOp, CanonicalStatus, Filter, Item, Priority, SavedFilter, Template, TemplateRow } from '@core/types.ts'
 import type { ItemPatch } from '@core/domain/item.ts'
 import { applyOptimistic, reconcile, rollback } from '@core/optimistic.ts'
+import { batchFailureText, rpcErrorText } from './errors'
 import { delayPatch, planDatePatch, type DelayInput } from './item'
 import { isRemotePage } from './http-transport'
 import { downloadRemotePhotos } from './photo-download'
@@ -237,8 +238,10 @@ export function useItemMutation(client: AppClient, onError: (msg: string) => voi
     onError: (err, _input, ctx) => {
       // **只回滚受影响的那几条**，缓存里其他条目原样不动
       if (ctx?.prev.size) patchCache(qc, l => rollback(l, ctx.prev))
-      onError(err instanceof ClientError ? err.message
-        : err instanceof Error ? err.message : '操作失败')
+      /* 非 ClientError（壳层异常、网络层 TypeError 等）的 message 是原文，不上界面；
+       * rpcErrorText 只认码表，其余落成通用句。原文走控制台留排查线索。 */
+      if (!(err instanceof ClientError)) console.warn('批量操作未分类错误：', err)
+      onError(rpcErrorText(err))
     },
 
     onSettled: () => {
@@ -295,8 +298,6 @@ export interface Actions {
   /** 一键按模板建多条 */
   applyTemplate(id: string, domain?: 'work' | 'daily' | 'all'): void
   deleteTemplate(id: string): void
-  /** 尚未实现的写方法。**明说，不静默吞掉** */
-  notYet(what: string): void
   pendingIds: Set<string>
 }
 
@@ -322,7 +323,7 @@ export function useActions(
       await client.mutate(method, params)
       for (const id of more) await client.mutate(method, { ...params, id })
     } catch (e) {
-      toast(e instanceof ClientError ? e.message : `${label}失败`)
+      toast(rpcErrorText(e, `${label}失败`))
     } finally {
       void qc.invalidateQueries({ queryKey: ITEMS_KEY })
     }
@@ -387,7 +388,7 @@ export function useActions(
         const r = await client.mutate<{ item: Item }>('items.create', input)
         if (domain !== 'work') await client.mutate('items.setDomain', { id: r.item.id, domain })
       } catch (e) {
-        toast(e instanceof ClientError ? e.message : '新建失败')
+        toast(rpcErrorText(e, '新建失败'))
       } finally {
         void qc.invalidateQueries({ queryKey: ITEMS_KEY })
       }
@@ -428,11 +429,12 @@ export function useActions(
       const r = await client.mutate<{ done: string[]; failed: { id: string; code: string }[] }>(
         'items.batch', { ids, op, ...arg })
       // **失败要说清楚是几条**，只说「批量失败」等于让人自己去猜
+      // 码一律翻成中文（T13）：用户界面不出现 NOT_CLOSABLE 这类内部码
       const real = r.failed.filter(f => f.code !== 'NO_CHANGE')
-      if (real.length) toast(`${r.done.length} 条已处理，${real.length} 条没动（${real[0]!.code}）`)
+      if (real.length) toast(`${r.done.length} 条已处理，${real.length} 条未处理：${batchFailureText(real[0]!.code)}`)
       return r.done.length
     } catch (e) {
-      toast(e instanceof ClientError ? e.message : '批量操作失败')
+      toast(rpcErrorText(e, '批量操作失败'))
       return null
     } finally {
       void qc.invalidateQueries({ queryKey: ITEMS_KEY })
@@ -442,7 +444,7 @@ export function useActions(
   const saveFilter = useCallback((input: { id?: string; name: string; filter: Filter }) => {
     void (async () => {
       try { await client.mutate('filters.save', input) }
-      catch (e) { toast(e instanceof ClientError ? e.message : '保存清单失败') }
+      catch (e) { toast(rpcErrorText(e, '保存清单失败')) }
       finally { void qc.invalidateQueries({ queryKey: FILTERS_KEY }) }
     })()
   }, [client, qc, toast])
@@ -450,7 +452,7 @@ export function useActions(
   const deleteFilter = useCallback((id: string) => {
     void (async () => {
       try { await client.mutate('filters.delete', { id }) }
-      catch (e) { toast(e instanceof ClientError ? e.message : '删除清单失败') }
+      catch (e) { toast(rpcErrorText(e, '删除清单失败')) }
       finally { void qc.invalidateQueries({ queryKey: FILTERS_KEY }) }
     })()
   }, [client, qc, toast])
@@ -478,7 +480,7 @@ export function useActions(
         // 取消不是失败，别报错吓人
         toast(r.saved ? `已导出：${r.path ?? ''}` : '已取消导出')
       } catch (e) {
-        toast(e instanceof ClientError ? e.message : '导出失败')
+        toast(rpcErrorText(e, '导出失败'))
       }
     })()
   }, [client, toast])
@@ -497,13 +499,14 @@ export function useActions(
           saved: boolean
           results: { index: number; ok: boolean; message?: string }[]
         }>('photos.export', { itemId, indices })
+        for (const failure of result.results.filter(x => !x.ok)) console.warn('照片导出原始诊断：', failure)
         const ok = result.results.filter(x => x.ok).length
         const failed = result.results.length - ok
         toast(result.saved
           ? (failed ? `已导出 ${ok} 张，${failed} 张失败` : `已导出 ${ok} 张照片`)
-          : (failed ? `照片导出失败：${result.results.find(x => !x.ok)?.message ?? '未生成文件'}` : '已取消导出'))
+          : (failed ? '照片导出没有完成，请重试。' : '已取消导出'))
       } catch (e) {
-        toast(e instanceof ClientError ? e.message : '照片导出失败')
+        toast(rpcErrorText(e, '照片导出失败'))
       }
     })()
   }, [client, toast])
@@ -514,7 +517,7 @@ export function useActions(
         await client.mutate('templates.save', { name, rows })
         toast(`已存为模板「${name}」（${rows.length} 条）`)
       } catch (e) {
-        toast(e instanceof ClientError ? e.message : '存模板失败')
+        toast(rpcErrorText(e, '存模板失败'))
       } finally { void qc.invalidateQueries({ queryKey: TEMPLATES_KEY }) }
     })()
   }, [client, qc, toast])
@@ -528,9 +531,9 @@ export function useActions(
          * 只报成功数的话用户不会知道有一条没建上。 */
         toast(r.failed.length === 0
           ? `已建 ${r.created.length} 条`
-          : `已建 ${r.created.length} 条，${r.failed.length} 条失败：${r.failed[0]}`)
+          : `已建 ${r.created.length} 条，${r.failed.length} 条失败：操作没有完成，请重试。`)
       } catch (e) {
-        toast(e instanceof ClientError ? e.message : '应用模板失败')
+        toast(rpcErrorText(e, '应用模板失败'))
       } finally { void qc.invalidateQueries({ queryKey: ITEMS_KEY }) }
     })()
   }, [client, qc, toast])
@@ -538,16 +541,12 @@ export function useActions(
   const deleteTemplate = useCallback((id: string) => {
     void (async () => {
       try { await client.mutate('templates.delete', { id }) }
-      catch (e) { toast(e instanceof ClientError ? e.message : '删除模板失败') }
+      catch (e) { toast(rpcErrorText(e, '删除模板失败')) }
       finally { void qc.invalidateQueries({ queryKey: TEMPLATES_KEY }) }
     })()
   }, [client, qc, toast])
 
-  const notYet = useCallback((what: string) => {
-    toast(`${what}：写路径在阶段 2 实现，当前只通了闭环 / 状态 / 我的一天`)
-  }, [toast])
-
   return { toggleDone, setStatus, setPlanDate, setDomain, delay, create, patch, remove,
            batch, saveFilter, deleteFilter, exportFile, exportPhotos,
-           saveTemplate, applyTemplate, deleteTemplate, notYet, pendingIds }
+           saveTemplate, applyTemplate, deleteTemplate, pendingIds }
 }

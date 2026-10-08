@@ -3,6 +3,7 @@ import type { AppClient } from '@core/client.ts'
 import type { AskResult } from '@core/ask/contracts.ts'
 import type { Item } from '@core/types.ts'
 import { askFailureText } from './useAsk'
+import { batchFailureText } from '../../lib/errors'
 
 export interface AskToast { text: string; undo?: () => Promise<void> }
 /** 完成撤销只能由第二阶段注入主窗已有机制；缺省不给撤销。 */
@@ -34,10 +35,10 @@ export function useAskActions(client: AppClient, result: AskResult | null, updat
     const { provider, model } = result?.usage ?? {}
     if (!provider || !model || result?.mode !== 'answer') throw new Error('找不到这次回答的服务商或模型')
     const opId = crypto.randomUUID()
-    const outcome = await client.mutate<{ done: string[]; failed: { id: string; message: string }[] }>('items.batch', {
+    const outcome = await client.mutate<{ done: string[]; failed: { id: string; code: string }[] }>('items.batch', {
       ids: [item.id], op: 'myDay', __ai: { opId, provider, model },
     })
-    if (!outcome.done.includes(item.id)) { notify({ text: `加进今天失败：${outcome.failed[0]?.message ?? '事项未写入'}` }); return }
+    if (!outcome.done.includes(item.id)) { notify({ text: `加到今天失败：${outcome.failed[0] ? batchFailureText(outcome.failed[0].code) : '事项未写入'}` }); return }
     if (alive.current) updateItem({ ...item, myDayDate: date })
     const undo = (): Promise<void> => perform(async () => {
       const outcome = await client.mutate<{ undone: number; skipped: { reason?: string }[]; alreadyUndone?: boolean }>('ai.undo', { opId })
@@ -49,7 +50,7 @@ export function useAskActions(client: AppClient, result: AskResult | null, updat
         catch (e) { notify({ text: `撤销结果：${outcome.undone} 条；刷新失败：${askFailureText(e instanceof Error ? e.message : undefined)}`, ...(skipped ? { undo } : {}) }) }
       }
     })
-    notify({ text: '已按 AI 建议加进今天', undo })
+    notify({ text: '已按 AI 建议加到今天', undo })
   })
   return { toast, busy, done, today, dismiss: () => setToast(null) }
 }

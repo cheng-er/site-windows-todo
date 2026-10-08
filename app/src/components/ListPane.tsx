@@ -20,7 +20,7 @@ import { Icon, IconCheck } from './icons'
 /** 列表出现在哪一页：页头长得不一样，列表本身是同一套。
  *  · myday：眉题「归属 · 第 N 周」、标题是那天日期、导语、便签、要做/做完了/记录
  *  · all：全部事项页——标题、筛选行、多选
- *  · find：找回页的结果——搜索框在页面上，这里只有结果摘要和结果 */
+ *  · find：搜索页的结果——搜索框在页面上，这里只有结果摘要和结果 */
 export type ListVariant = 'myday' | 'all' | 'find'
 
 /** 「我的一天」一页要的页面数据。行列表本身在 items 里（排好序的「要做」），
@@ -32,6 +32,11 @@ export interface MydayProps {
   isToday: boolean
   /** 规则生成的导语；只在看今天时非空 */
   lede: React.ReactNode | null
+  /** 首次使用（全库没有任何事项，含已完成和所有归属）：空态换新手文案，
+   *  「开始使用」卡片由 App 传进 onboard，渲染在添加框上方。 */
+  firstUse?: boolean
+  /** 「开始使用」提示卡节点；非首次使用时 App 传 null */
+  onboard?: React.ReactNode
   /** 安排日早于这一天、还没做完的 */
   carried: Item[]
   onCarryAll: () => void
@@ -133,14 +138,14 @@ function useRowLayoutMotion(
 }
 
 const EMPTY_COPY: Record<string, [string, string]> = {
-  myday: ['这一天没排事', '安排过的待办会聚到这里；左边月历和日志可以翻看别的日子'],
-  plan: ['没有设了截止日期的事项', '给待办设个截止，它就会出现在这里'],
-  all: ['一条都没有', '在下面输入一行，回车即建'],
-  SITE_ISSUE: ['没有问题记录', '在下面输入一行，回车即建'],
-  WORK_TASK: ['没有待办', '在下面输入一行，回车即建'],
-  WORK_NOTE: ['没有记录', '记录是流水，不参与闭环'],
-  search: ['没有命中', '换个词试试'],
-  filter: ['没有符合条件的事项', '放宽一点筛选条件试试'],
+  myday: ['这一天没有安排', '可在左侧月历切换日期。'],
+  plan: ['没有设截止日的事项', '给待办或问题设截止日后，会显示在这里。'],
+  all: ['还没有事项', '在下面输入一行，按回车添加。'],
+  SITE_ISSUE: ['没有问题', '在下面输入一行，按回车添加。'],
+  WORK_TASK: ['没有待办', '在下面输入一行，按回车添加。'],
+  WORK_NOTE: ['没有记录', '记录用来留存经过，不需要完成。'],
+  search: ['没有找到', '试试其他关键字，或打开「包括已完成」。'],
+  filter: ['没有符合条件的事项', '可以放宽筛选条件。'],
 }
 
 export function ListPane({
@@ -150,9 +155,9 @@ export function ListPane({
   onSelect, onNavigate, onToggle, onCreate, onFilter, onSaveFilter,
   onToggleSelecting, onSetSelecting, onCheck, onCheckAll, onOpenPhoto, onMenu,
   onBatchStatus, onBatchPriority, onBatchMyDay, onBatchDelete, onBatchSaveTemplate,
-  quickAddNonce, myday, hideIssue = false, unansweredIds, aiOrder,
+  quickAddNonce, myday, hideIssue = false, unansweredIds, aiOrder, domainEmpty,
 }: {
-  /** 不传就按 query / view 推：有搜索词是找回结果，我的一天是我的一天，其余是全部事项 */
+  /** 不传就按 query / view 推：有搜索词是搜索结果，我的一天是我的一天，其余是全部事项 */
   variant?: ListVariant
   view: ViewKey
   title: string
@@ -166,6 +171,8 @@ export function ListPane({
   myday?: MydayProps
   /** 日常归属下问题不出现——筛选面板里隐藏问题相关条件 */
   hideIssue?: boolean
+  /** 全库有事项、当前归属没有（5.1「当前归属为空」）：空态换成这句 + 切换入口 */
+  domainEmpty?: { text: string; action: string; onSwitch: () => void } | null
   selectedId: string | null
   pendingIds: Set<string>
   loading: boolean
@@ -257,7 +264,8 @@ export function ListPane({
     if (dateGrouped) return dateGroups.flatMap(([, l]) => l)
     if (searching || filtering) return items
     const flat = BUCKET_ORDER.filter(b => byBucket.has(b)).flatMap(b => byBucket.get(b)!)
-    return showDone ? [...flat, ...done] : flat
+    /* 只剩已完成时 done 不折叠、直接成列——顺序事实要和 body 一致 */
+    return showDone || flat.length === 0 ? [...flat, ...done] : flat
   }, [loading, items, mydayRows, variant, dateGrouped, dateGroups, searching, filtering, byBucket, showDone, done])
   const flatIds = useMemo(() => flatItems.map(i => i.id), [flatItems])
 
@@ -388,12 +396,13 @@ export function ListPane({
   /* 全部事项页的副标题（v4 S2：搬去标题栏带）。**不带归属前缀**（opt S5：
    * 侧栏顶部的归属切换每页都看得见）；「全部事项」四个字是标题本身，
    * 副标题里再写一遍就是重复——剥掉前缀只留分组说明。 */
-  const subBase = view === 'WORK_NOTE' ? '按日期倒序 · 记录不参与闭环'
-    : view === 'all' ? '按业务日倒序'
-    : '按截止日期分组'
+  const subBase = view === 'WORK_NOTE' ? '按日期倒序 · 记录不需要完成'
+    : view === 'all' ? '按日期倒序'
+    : '按截止日分组'
   const countText = view === 'WORK_NOTE' || view === 'all'
     ? `${items.length} 条`
-    : `${open.length} 条未闭环`
+    : `${open.length} 条${view === 'SITE_ISSUE' ? '未闭环' : '未完成'}`
+  const doneFoldText = view === 'SITE_ISSUE' ? `已闭环 ${done.length}` : `已完成 ${done.length}`
 
   const rowOf = (it: Item, group?: Bucket, newEntry = false) => (
     <ItemRow
@@ -420,7 +429,7 @@ export function ListPane({
       onMenu={onMenu}
       onFocusRow={handleFocusRow}
       onOpenPhoto={onOpenPhoto}
-      actionLabel={newEntry ? (myday?.isToday ? '加入今天' : '加入这天') : undefined}
+      actionLabel={newEntry ? (myday?.isToday ? '加到今天' : '加到这天') : undefined}
       onAction={newEntry ? addNewRow : undefined}
     />
   )
@@ -434,20 +443,44 @@ export function ListPane({
   } else if (items.length === 0) {
     const key = searching ? 'search' : filtering ? 'filter' : view
     const [t, hint] = EMPTY_COPY[key] ?? ['没有内容', '']
-    const emptyTitle = variant === 'myday' && myday?.newItems.length && !filtering
-      ? '还没有安排到这一天的事项' : t
-    body = <div className="empty-state"><strong>{emptyTitle}</strong>{hint}</div>
+    let emptyTitle: React.ReactNode = searching && query.trim() ? `没有找到「${query.trim()}」` : t
+    let emptyHint: React.ReactNode = hint
+    /* 归属空的判定最优先：全库有东西、这一边没有——别说「没有事项」，
+     * 东西在另一边，给个切过去的入口。 */
+    if (!searching && !filtering && domainEmpty) {
+      emptyTitle = domainEmpty.text
+      emptyHint = ''
+    } else if (variant === 'myday' && myday && !filtering) {
+      /* 我的一天的空态按 5.2 细分：首次使用 / 今天没安排 / 今天都做完了 / 别的日子。
+       * 新记小节有自己的列表，空标题只在「要做」那块说。 */
+      if (myday.firstUse) [emptyTitle, emptyHint] = EMPTY_COPY['all']!
+      else if (myday.newItems.length > 0) [emptyTitle, emptyHint] = ['还没有安排到这一天的事项', '']
+      else if (myday.isToday && myday.doneList.length > 0) [emptyTitle, emptyHint] = ['今天的事都做完了', '']
+      else if (myday.isToday) [emptyTitle, emptyHint] = ['今天还没有安排', '可以从「全部事项」加到今天，或直接在下面添加。']
+    }
+    body = <div className="empty-state"><strong>{emptyTitle}</strong>{emptyHint}
+      {domainEmpty && !searching && !filtering && (
+        <button type="button" className="b sm" onClick={domainEmpty.onSwitch}>{domainEmpty.action}</button>
+      )}
+      {filtering && <button type="button" className="b sm" onClick={() => onFilter({})}>清除条件</button>}
+    </div>
   } else if (variant === 'myday') {
     /* items 已经是排好序的「要做」——四象限序在 App 侧做完，这里原样摆。
      * 便签/做完了/记录都在主区、不进这个滚动区（纸页整页滚）。 */
     body = <>{items.map(it => rowOf(it))}</>
   } else if (dateGrouped) {
-    body = <>{dateGroups.map(([d, list]) => (
-      <div key={d}>
-        <div className="group-head">{dateHeading(d)}</div>
-        {list.map(it => rowOf(it))}
-      </div>
-    ))}</>
+    body = <>
+      {/* 只剩已完成：和桶分组一样明说为什么没有未完成行（定稿 5.x「列表只剩已完成」） */}
+      {open.length === 0 && done.length > 0 && (
+        <div className="empty-state"><strong>没有未完成的事项</strong>已完成的在下方。</div>
+      )}
+      {dateGroups.map(([d, list]) => (
+        <div key={d}>
+          <div className="group-head">{dateHeading(d)}</div>
+          {list.map(it => rowOf(it))}
+        </div>
+      ))}
+    </>
   } else if (searching || filtering) {
     body = <>{items.map(it => rowOf(it))}</>
   } else {
@@ -458,14 +491,18 @@ export function ListPane({
           {byBucket.get(b)!.map(it => rowOf(it, b))}
         </div>
       ))}
-      {done.length > 0 && (
+      {/* 列表只剩已完成：明说上面为什么没有行，已完成的直接在下面摆开（不折叠） */}
+      {open.length === 0 && done.length > 0 && (
+        <div className="empty-state"><strong>没有未完成的事项</strong>已完成的在下方。</div>
+      )}
+      {done.length > 0 && (open.length === 0 ? done.map(it => rowOf(it)) : (
         <>
           <button className="done-fold" aria-expanded={showDone} onClick={() => setShowDone(v => !v)}>
-            <span className="caret"><Icon name="chev" size="xs" /></span>已闭环 {done.length}
+            <span className="caret"><Icon name="chev" size="xs" /></span>{doneFoldText}
           </button>
           {showDone && done.map(it => rowOf(it))}
         </>
-      )}
+      ))}
     </>
   }
 
@@ -575,20 +612,24 @@ export function ListPane({
         <h4><Icon name="plus" size="xs" />今天新记<small className="num">· {myday.newItems.length}</small>
           <span className="r"><button type="button" className="tbb tool"
             disabled={myday.newItems.some(it => pendingIds.has(it.id))}
-            onClick={() => myday.onAddNew(myday.newItems.map(it => it.id))}>都加入</button></span>
+            onClick={() => myday.onAddNew(myday.newItems.map(it => it.id))}>都加到今天</button></span>
         </h4>
         <div className="listpane-rows" role="listbox" aria-label={myday.isToday ? '今天新记' : '这天新记'} tabIndex={-1}>
           {myday.newItems.map(it => rowOf(it, undefined, true))}
         </div>
       </aside>}
-      <h2 className="h2row">要做<small className="num">{items.length} 件</small>
-        <span className="r">
-          <button ref={filterButtonRef} type="button" className="tbb tool" aria-pressed={filtering} onClick={openFilter}>
-            <Icon name="filter" size="s" />筛选{filtering && <span className="dot-badge" />}
-          </button>
-          {multiBtn}
-        </span>
-      </h2>
+      {/* 空态下去掉「要做」小节标题（含首次使用）。筛选结果为零时标题也藏掉，
+          但筛选按钮要留着——条件行只有「清除」，改条件得靠它再开面板。 */}
+      {items.length > 0 || filtering ? (
+        <h2 className="h2row">{items.length > 0 && <>要做<small className="num">{items.length} 条</small></>}
+          <span className="r">
+            <button ref={filterButtonRef} type="button" className="tbb tool" aria-pressed={filtering} onClick={openFilter}>
+              <Icon name="filter" size="s" />筛选{filtering && <span className="dot-badge" />}
+            </button>
+            {items.length > 0 && multiBtn}
+          </span>
+        </h2>
+      ) : null}
       {filtering && (
         <div className="frow" ref={filterChipsRef}>
           <span className="fl-lab">筛选</span>
@@ -606,10 +647,13 @@ export function ListPane({
         <h1 className="tb-title">{title}</h1>
         <span className="tb-sub">{countText} · {subBase}</span>
         <span className="tb-tools">
-          <button ref={filterButtonRef} type="button" className="tbb tool" aria-pressed={filtering} onClick={openFilter}>
-            <Icon name="filter" size="s" />筛选{filtering && <span className="dot-badge" />}
-          </button>
-          {multiBtn}
+          {/* 空列表不摆筛选/多选；筛选生效时保留入口，不然看不到条件在哪改 */}
+          {items.length > 0 || filtering ? (
+            <button ref={filterButtonRef} type="button" className="tbb tool" aria-pressed={filtering} onClick={openFilter}>
+              <Icon name="filter" size="s" />筛选{filtering && <span className="dot-badge" />}
+            </button>
+          ) : null}
+          {items.length > 0 && multiBtn}
         </span>
       </TbSlot>
       {filtering && (
@@ -626,7 +670,7 @@ export function ListPane({
       <div className="rsum">
         <span>搜索「{query.trim()}」 · 命中 <b className="num">{items.length}</b> 条</span>
         <span className="grow" />
-        {multiBtn}
+        {items.length > 0 && multiBtn}
       </div>
       {selectAll}
     </>
@@ -644,6 +688,9 @@ export function ListPane({
         tabIndex={-1} onKeyDown={variant !== 'myday' ? onRowsKeyDown : undefined}>
         {body}
       </div>
+
+      {/* 「开始使用」卡片：首次使用时放在添加框上方（评审定稿） */}
+      {variant === 'myday' && myday?.onboard}
 
       {variant !== 'find' && !searching && !selecting && (
         <div className="composer newl">

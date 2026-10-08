@@ -41,7 +41,7 @@ function createCaptureWindow(
   const contents=win.webContents,windowId=contents.id,debug=createShotDiagnostics()
   const callback=(fn:()=>void):void=>{guardShotCallback(debug,windowId,fn)}
 
-  trustWindow(win)
+  trustWindow(win, 'capture')
   opts.registerShot(win)
 
   win.on('blur', () => { callback(()=>{if(!win.isDestroyed())handlers.onBlur()}) })

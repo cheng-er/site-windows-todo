@@ -1,4 +1,4 @@
-/* 找回页结果区（P1 批次 5）：五处命中、按位置分组、带命中的那句。
+/* 搜索页结果区（P1 批次 5）：五处命中、按位置分组、带命中的那句。
  *
  * 数据有两条路，语义是同一份（core/service/search.ts）：
  *   · 本机 / DevPanel → `items.search` RPC（local-only，真库 SQL 预筛）
@@ -64,12 +64,14 @@ const SINCE_CHOICES: [SearchSince, string][] = [
 ]
 
 export function FindView({
-  client, items, stamp, query, domain, onDomain,
+  client, items, stamp, query, domain, onDomain, firstUse = false,
   selectedId, pendingIds, onSelect, onNavigate, onToggle, onMenu,
 }: {
   client: AppClient
   /** 已加载的全量事项，给远程回退用 */
   items: Item[]
+  /** 全库没有任何事项（首次使用）：空态不教人输入，只说一句还搜不到东西 */
+  firstUse?: boolean
   /** items 数据的版本戳——变了重搜（行上点完成要把命中刷掉） */
   stamp: number
   query: string
@@ -183,7 +185,7 @@ export function FindView({
 
   return (
     <div className="find-body">
-      {/* 筛选行：类型 chips + 时间 chips + 「包括做完的」开关 */}
+      {/* 筛选行：类型 chips + 时间 chips + 「包括已完成」开关 */}
       <div className="find-filters">
         <span className="ff-lab">类型</span>
         <span className="r2">
@@ -205,15 +207,17 @@ export function FindView({
         </span>
         <span className="tl">
           <button type="button" role="switch" aria-checked={incDone}
-            aria-label="包括做完的"
+            aria-label="包括已完成"
             className={`tg${incDone ? ' on' : ''}`}
             onClick={() => setIncDone(v => !v)} />
-          包括做完的
+          包括已完成
         </span>
       </div>
 
       {!q ? (
-        <p className="rsum find-hint">输入关键字，搜标题、步骤、备注、标签和时间线。Esc 清空。</p>
+        <p className="rsum find-hint">{firstUse
+          ? '还没有可搜索的事项'
+          : '输入关键字，搜索标题、步骤、备注、标签和时间线。按 Esc 清空。'}</p>
       ) : (
         <>
           <div className="rsum">
@@ -231,7 +235,7 @@ export function FindView({
             </div>
           )}
           {groups.length === 0 && !r.isPending && (
-            <div className="empty-state find-empty"><strong>没有命中</strong>换个词试试</div>
+            <div className="empty-state find-empty"><strong>没有找到「{q}」</strong>试试其他关键字，或打开「包括已完成」。</div>
           )}
           {groups.map(g => (
             <div key={g.f} role="group" aria-label={`${g.label}命中`}>

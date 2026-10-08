@@ -35,9 +35,9 @@ describe('设置页写闸：为什么关不掉', () => {
     render(<SettingsView {...props()} sync={{
       ...baseSync, dryRunOnly: true, dryRunLocked: true, dryRunLockReason: 'soak',
     }} />)
-    expect(screen.getByText('这是 --soak 导入的浸泡库，写云盘会与老版双发，写闸已锁死'))
+    expect(screen.getByText('当前数据仅用于验证，已禁止向手机发送改动。'))
       .toBeInTheDocument()
-    expect(screen.queryByText(/还没把旧版的数据导进来/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/尚未导入旧版数据/)).not.toBeInTheDocument()
     expect(gate()).toBeDisabled()
   })
 
@@ -45,9 +45,9 @@ describe('设置页写闸：为什么关不掉', () => {
     render(<SettingsView {...props()} sync={{
       ...baseSync, dryRunOnly: true, dryRunLocked: true, dryRunLockReason: 'no-cutover',
     }} />)
-    expect(screen.getByText(/还没把旧版的数据导进来.*《切换手册》B\.2 导入之后这个开关才能关/))
+    expect(screen.getByText(/尚未导入旧版数据.*导入后才能关闭此开关/))
       .toBeInTheDocument()
-    expect(screen.queryByText(/--soak 导入的浸泡库/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/当前数据仅用于验证/)).not.toBeInTheDocument()
     expect(gate()).toBeDisabled()
   })
 
@@ -55,8 +55,9 @@ describe('设置页写闸：为什么关不掉', () => {
     render(<SettingsView {...props()} sync={{
       ...baseSync, dryRunOnly: true, dryRunLocked: false, dryRunLockReason: 'none',
     }} />)
-    expect(screen.queryByText(/写闸已锁死/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/还没把旧版的数据导进来/)).not.toBeInTheDocument()
+    /* 定稿的两条闸文案在「none」时一条都不许出现 */
+    expect(screen.queryByText(/尚未导入旧版数据/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/当前数据仅用于验证/)).not.toBeInTheDocument()
     expect(gate()).toBeEnabled()
   })
 })

@@ -6,8 +6,8 @@ import { MonthGrid } from './DatePanel'
 export { DatePanel, MonthGrid } from './DatePanel'
 
 /** 仅供延期新日期和记录日期；月历共用统一几何与键盘行为。 */
-export function DatePicker({ value, onPick, onClear, clearLabel = '清除截止日期', min }: {
-  value?: string; onPick(d: string): void; onClear?(): void; clearLabel?: string; min?: string
+export function DatePicker({ value, onPick, onClear, min }: {
+  value?: string; onPick(d: string): void; onClear?(): void; min?: string
 }) {
   const t = today()
   const quick = [{ label: '今天', d: t }, { label: '明天', d: addDays(t, 1) },
@@ -15,7 +15,7 @@ export function DatePicker({ value, onPick, onClear, clearLabel = '清除截止�
   return <div className="datepick">
     <div className="dp-quick">{quick.map(q => <button type="button" key={q.label} disabled={!!min && q.d < min} onClick={() => onPick(q.d)}><b>{q.label}</b><small>{md(q.d)}</small></button>)}</div>
     <MonthGrid value={value} planDate={value} min={min} onPick={onPick} onEnter={onPick} />
-    {value && onClear && <div className="picker-foot"><button type="button" className="linkish" onClick={onClear}>{clearLabel}</button></div>}
+    {value && onClear && <div className="picker-foot"><button type="button" className="linkish" onClick={onClear}>清除截止日</button></div>}
   </div>
 }
 const PRESETS: { label: string; rule?: RepeatRule }[] = [
@@ -56,7 +56,7 @@ export function RepeatPicker({
         <button className="linkish" onClick={() => onPick({ kind: 'custom', everyDays: n })}>应用</button>
       </div>
       <div className="picker-note">
-        完成时把截止日推到下一次并回到未闭环，不生成新条目。
+        完成时把截止日推到下一次，并恢复为未完成，不新建事项。
       </div>
     </div>
   )
@@ -66,7 +66,7 @@ export function RepeatPicker({
 
 /** 截止日（修复单 6-1 统一写法）：今天 / 明天 / 昨天，其余 `10/4 周日`；已过的在后面补逾期天数。 */
 export function dueLabel(d?: string): string {
-  if (!d) return '添加截止日期'
+  if (!d) return '添加截止日'
   const t = today()
   if (d === t) return '今天'
   if (d === addDays(t, 1)) return '明天'

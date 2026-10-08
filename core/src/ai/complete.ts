@@ -98,7 +98,7 @@ async function run(
 
   if (!config?.enabled) return notConfigured('AI 总开关没开')
   const route = config.routes?.[purpose]
-  if (!route) return notConfigured(`用途“${purpose}”没有选模型`)
+  if (!route) return notConfigured(`用途「${purpose}」没有选模型`)
   const target = resolveTarget(config, route)
   if (typeof target === 'string') return notConfigured(target)
 

@@ -25,7 +25,7 @@ const PATCH = `(?:分类改为 (?:安全|质量|进度|协调)|严重度改为 (
 const STRUCTURAL_TEMPLATES = {
   create: /^创建$/,
   status: /^(?:闭环|撤销闭环|状态改为(?:OPEN|FOLLOW_UP)|切换归档：自动闭环（原状态：(?:未处理 OPEN|跟进中 FOLLOW_UP)）)$/,
-  note: new RegExp(`^(?:加入我的一天|移出我的一天|安排日改为 ${DATE}|改为不安排|归属改为(?:工程|日常)|删除|${PATCH}(?:、${PATCH})*)$`),
+  note: new RegExp(`^(?:加入我的一天|移出我的一天|(?:哪天做|安排日)改为 ${DATE}|取消哪天做|改为不安排|归属改为(?:工程|日常)|删除|${PATCH}(?:、${PATCH})*)$`),
   due: new RegExp(`^(?:完成一次，下次 ${DATE}|${DUE})$`),
   remind: new RegExp(`^${REMIND}$`),
   delay: new RegExp(`^\\{"fromDue":"${DATE}","toDue":(?:"${DATE}"|null),"reason":"(?:等材料|等别人回复|天气|图纸变更|插了急事)","note":"","trigger":"due"\\}$`),
@@ -66,7 +66,7 @@ export function allowedAskTimeline(entry: TimelineEntry, scope: AiContentScope):
     })
 }
 
-/** SearchHit 没有动作/id：用同一个命中函数找回原条目再过滤。
+/** SearchHit 没有动作/id：用同一个命中函数找到原条目再过滤。
  * 同毫秒、同片段有多条来源时必须全部允许，避免照片或关闭类别借歧义外发。 */
 export function askTimelineHits(item: Item, hits: SearchHit[], entries: TimelineEntry[], keywords: readonly string[], scope: AiContentScope) {
   return hits.filter(hit => {

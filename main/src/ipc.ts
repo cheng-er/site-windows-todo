@@ -31,6 +31,12 @@ export interface StartupStatusView {
   summary: string
   dbPath: string
   reportPath: string
+  /** R4 细分：损坏 / 被占用 / 不是闪记数据 / 通用。版本拒开走 migration，没有它。 */
+  failureKind?: 'corrupt' | 'busy' | 'notadb' | 'generic'
+  /** 底部小字里跟在错误代码后面的原始码（SQLITE_CORRUPT 等）；没有就不写。 */
+  failureDetail?: string
+  /** 存在的升级报告路径；不存在时不给——界面上「打开升级报告」按钮就不显示。 */
+  upgradeReportPath?: string
   /** schema 版本拒开时才有：界面按它渲染迁移说明和命令。其他失败没有。 */
   migration?: { found: number; expected: number; commands: string[] }
   upgradeBlocked?: DatabaseUpgradeBlock
@@ -40,6 +46,12 @@ export interface StartupIpc {
   status: () => StartupStatusView
   openDataDirectory: () => Promise<unknown> | unknown
   openStartupReport: () => Promise<unknown> | unknown
+  /** 「打开备份目录」：main 选 `<userData>\备份`，没有就退回 userData。 */
+  openBackupDirectory?: () => Promise<unknown> | unknown
+  /** 「打开升级报告」：打开最近一次升级报告；没有可开的回报 opened:false。 */
+  openUpgradeReport?: () => Promise<unknown> | unknown
+  /** 「重新启动」：升级进行中必须拒绝（与退出拦截同一道闸）。 */
+  relaunch?: () => Promise<unknown> | unknown
   quit: () => void
   /** 「复制命令」：页面不传文字，main 写自己手上的迁移命令。
    *  零参数是刻意的——剪贴板内容没有校验的必要，校验面越窄越好。 */
@@ -60,8 +72,11 @@ export interface UiStateIpc {
 
 /** 谁算「我们自己的窗口」。main 建窗口时登记，关掉时注销。 */
 const trusted = new Set<number>()
+export type WindowRole = 'main' | 'capture' | 'reminder' | 'widget'
+const windowRoles = new Map<number, { window: BrowserWindow; role: WindowRole }>()
+let mainWindow: BrowserWindow | undefined
 
-export function trustWindow(win: BrowserWindow): void {
+export function trustWindow(win: BrowserWindow, role: WindowRole = 'main'): void {
   /* **id 在登记时就取下来，不要在 `closed` 回调里再读 `win.webContents`。**
    *
    * `closed` 是窗口**已经销毁之后**才触发的，那时候碰它身上任何东西都会抛
@@ -72,12 +87,19 @@ export function trustWindow(win: BrowserWindow): void {
    * 顺带：抛异常还会让这一行注销失败，id 永远留在 trusted 里。 */
   const id = win.webContents.id
   trusted.add(id)
+  windowRoles.set(id, { window: win, role })
+  if (role === 'main') mainWindow = win
   win.webContents.on('render-process-gone', () => captureAiRequests.cancel(id))
   win.webContents.on('will-navigate', () => captureAiRequests.cancel(id))
   win.webContents.on('did-start-navigation', (_event, _url, _inPlace, isMainFrame) => {
     if (isMainFrame) captureAiRequests.cancel(id)
   })
-  win.on('closed', () => { trusted.delete(id); captureAiRequests.cancel(id) })
+  win.on('closed', () => {
+    trusted.delete(id)
+    windowRoles.delete(id)
+    if (mainWindow === win) mainWindow = undefined
+    captureAiRequests.cancel(id)
+  })
 }
 
 /* ── 桌面组件（P4）──────────────────────────────────────────
@@ -87,7 +109,7 @@ export function trustWindow(win: BrowserWindow): void {
 const widgetSenders = new Set<number>()
 
 export function trustWidgetWindow(win: BrowserWindow): void {
-  trustWindow(win)
+  trustWindow(win, 'widget')
   const id = win.webContents.id
   widgetSenders.add(id)
   win.on('closed', () => { widgetSenders.delete(id) })
@@ -126,6 +148,14 @@ function isWidgetSender(event: IpcMainInvokeEvent, devUrl: string | undefined): 
  *  组件窗只有 `widget:*` 三条通道 + 白名单四个方法，其余一律 FORBIDDEN。 */
 function isMainUiSender(event: IpcMainInvokeEvent, devUrl: string | undefined): boolean {
   return isTrustedSender(event, devUrl) && !widgetSenders.has(event.sender.id)
+}
+
+/** 三个拒开页出口只认登记的主窗口对象；导航不改变窗口角色。 */
+function isMainWindowSender(event: IpcMainInvokeEvent, devUrl: string | undefined): boolean {
+  if (!isMainUiSender(event, devUrl)) return false
+  const registered = windowRoles.get(event.sender.id)
+  return registered?.role === 'main' && registered.window === mainWindow
+    && event.sender === mainWindow?.webContents
 }
 
 export interface IpcOptions {
@@ -204,7 +234,7 @@ export function installIpc(opts: IpcOptions): void {
       return { ok: false, code: 'FORBIDDEN', message: '该方法不在桌面组件的白名单里' }
     }
     if (!opts.rpc) {
-      return { ok: false, code: 'STARTUP_FAILURE', message: '数据库未打开，业务功能已停用' }
+      return { ok: false, code: 'STARTUP_FAILURE', message: '数据未能打开，请在主窗口查看。' }
     }
     try {
       /* 与 app:rpc 同一个 registry——规则只在 core/rpc 一处。
@@ -226,6 +256,12 @@ export function installIpc(opts: IpcOptions): void {
     }
 
     const payload = (raw ?? {}) as { method?: unknown; params?: unknown; requestId?: unknown }
+    /* 主窗专属的三个出口（I1）：小窗能走通用 RPC，但碰到这三条一律 FORBIDDEN。 */
+    if ((payload.method === 'app.openBackupDirectory'
+      || payload.method === 'app.openUpgradeReport'
+      || payload.method === 'app.relaunch') && !isMainWindowSender(event, opts.devUrl)) {
+      return { ok: false, code: 'FORBIDDEN', message: '拒绝' }
+    }
     try {
       if (payload.method === 'app.startupStatus') {
         return { ok: true, value: opts.startup.status() }
@@ -235,6 +271,19 @@ export function installIpc(opts: IpcOptions): void {
       }
       if (payload.method === 'app.openStartupReport') {
         return { ok: true, value: await opts.startup.openStartupReport() }
+      }
+      if (payload.method === 'app.openBackupDirectory') {
+        return { ok: true, value: await opts.startup.openBackupDirectory?.() }
+      }
+      if (payload.method === 'app.openUpgradeReport') {
+        return { ok: true, value: await opts.startup.openUpgradeReport?.() ?? { opened: false } }
+      }
+      if (payload.method === 'app.relaunch') {
+        const v = await opts.startup.relaunch?.()
+        if (v && typeof v === 'object' && (v as { relaunched?: unknown }).relaunched === false) {
+          return { ok: false, code: 'UPGRADE_RUNNING', message: '正在升级，请稍候' }
+        }
+        return { ok: true, value: v ?? { relaunched: true } }
       }
       if (payload.method === 'app.canForceQuitUpgrade') {
         return { ok: true, value: !opts.rpc && (opts.startup.canForceQuitUpgrade?.() ?? false) }
@@ -263,7 +312,7 @@ export function installIpc(opts: IpcOptions): void {
         return { ok: true, value: opts.uiState.save(payload.params) }
       }
       if (!opts.rpc) {
-        return { ok: false, code: 'STARTUP_FAILURE', message: '数据库未打开，业务功能已停用' }
+        return { ok: false, code: 'STARTUP_FAILURE', message: '数据未能打开，请在主窗口查看。' }
       }
       /* caller 写死 'local'：IPC 壳只服务本机窗口。
        * 阶段 4 的 HTTP 壳传 'remote'，那时 registry 的 local-only 元数据才起作用。 */
@@ -273,8 +322,7 @@ export function installIpc(opts: IpcOptions): void {
       const dispatch = () => opts.rpc!.dispatch(payload.method, payload.params, 'local', payload.requestId)
       const cancellable = payload.method === 'capture.recognize' || payload.method === 'ask.run'
       if (cancellable && (typeof payload.requestId !== 'string' || !payload.requestId || payload.requestId.length > 128)) {
-        const noun = payload.method === 'ask.run' ? '问答' : '识别'
-        throw new RpcError('BAD_PARAMS', `${noun}请求编号不合格`)
+        throw new RpcError('BAD_PARAMS', '操作没有完成，请重试。')
       }
       const value: unknown = await (cancellable && typeof payload.requestId === 'string'
         ? captureAiRequests.run(event.sender.id, payload.requestId, dispatch, payload.method as string) : dispatch())
