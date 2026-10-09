@@ -57,6 +57,9 @@ async function goFind(q = '') {
     fireEvent.change(input, { target: { value: q } })
     /* 等结果回来——命中行或「没有命中」出现才算数（.rsum 在数据到达前就渲染） */
     await waitFor(() => expect(document.querySelector('.hit, .find-empty')).toBeTruthy())
+    /* 缓存里若还是上一用例的结果（每例新建一套种子，版本戳不同），过期窗口内内容不等的非标题片段
+       按设计暂不显示；等 aria-busy 去掉，即当前版本的结果已上屏，再做断言 */
+    await waitFor(() => expect(document.querySelector('.find-body')?.getAttribute('aria-busy') ?? null).toBeNull())
   }
   return input
 }

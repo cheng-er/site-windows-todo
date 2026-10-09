@@ -66,7 +66,9 @@ const landed = (qc: QueryClient) => searchEntries(qc).reduce((n, e) => n + e.sta
 /* 让迟到的多余查询有机会发出来，再数次数。 */
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 30)) })
 
-function ui(qc: QueryClient, client: AppClient, stamp: number, query: string, items: Item[] = []) {
+/* items 缺省给「回弹」事项本身：修复 A 起，过期结果按 items 重取事项本体——
+   空池等于「事项已删」，命中会丢；池里有它才是这些用例想演的「数据变了但事项还在」。 */
+function ui(qc: QueryClient, client: AppClient, stamp: number, query: string, items: Item[] = [item('回弹')]) {
   return (
     <QueryClientProvider client={qc}>
       <FindView client={client} items={items} stamp={stamp} query={query} domain="work"
