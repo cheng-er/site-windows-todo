@@ -15,6 +15,7 @@ import { BackupService } from '../src/backup.ts'
 import { checkDataFile } from '../src/service/check-data.ts'
 import { exportDataPackage } from '../src/service/data-package.ts'
 import { packageKnownReason } from '../src/service/package-reasons.ts'
+import { classifyFailure } from '../src/backup-warnings.ts'
 import { ZipWriter } from '../src/service/zip-writer.ts'
 import { FilterService } from '../src/service/filters.ts'
 import { Rpc, RpcError, METHODS, type Services } from '../src/rpc.ts'
@@ -974,4 +975,12 @@ test('c2b-r3 R2-N03 白名单：陌生警告、陌生历史警告、英文失败
     const r = await f.service(locked).run('manual')
     assert.equal(r.error, '备份没有完成，请重试。')
   } finally { f.close() }
+})
+
+test('c2b-r3 N01 失败分类幂等：已分类的句子重启后再分类不变', () => {
+  for (const raw of ['备份 schema_version=0', '备份 integrity_check=bad', '备份目标被目录占用', '备份文件摘要计算失败', 'RAW-MARK database is locked', '']) {
+    const once = classifyFailure(raw)
+    assert.equal(classifyFailure(once), once, raw)
+  }
+  assert.equal(classifyFailure('备份 schema_version=0'), '备份校验没有通过，请重试。')
 })

@@ -58,7 +58,8 @@ export function classifyWarning(text: string): BackupWarning {
 }
 
 /** 本服务自己抛出的、可以直接给人看的失败固定句。 */
-const FAILURE_SENTENCES = ['备份目标被目录占用', '备份文件摘要计算失败'] as const
+/** 含本分类器自己的输出：存盘的 lastError 已分类过，重启后再分类须保持原句（C2B-R3-N01）。 */
+const FAILURE_SENTENCES = ['备份目标被目录占用', '备份文件摘要计算失败', '备份校验没有通过，请重试。'] as const
 
 /** 真失败原因 → 上屏文本：只有本服务的固定句原样给出，校验类给固定句，其余一律「备份没有完成，请重试。」。 */
 export function classifyFailure(text: string): string {
