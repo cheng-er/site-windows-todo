@@ -51,6 +51,8 @@ export interface SchedulerDeps {
   windows: () => BrowserWindow[]
   /** 变更广播用的，摄取会改库 */
   onChanged: () => void
+  /** 摄取已提交的即时通知；完整同步结束时原有 onChanged 仍保留。 */
+  onCommitted?: () => void
   /** dry-run 存档目录。阶段 6 逐日比对的原料就落在这儿。 */
   archiveDir: string
   /** 业务日。ingest 的 repeat B 分支要用；由 main 从 clock 传入，与 service 同源。 */
@@ -179,6 +181,7 @@ export class SyncScheduler {
         today: this.#deps.today,
         makeDeliveryId: this.#deps.deliveryId,
         protocolV2: true,
+        onCommitted: this.#deps.onCommitted,
       })
 
       /* 试跑存档：把「本该写什么」连同「云上现在是什么」一起落盘。

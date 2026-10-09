@@ -44,6 +44,9 @@ export interface TrayDeps {
 
 type IconState = TrayIconState
 
+/** 数据变更 → 托盘计数重查的合并窗口（B01）：连续写攒到 300ms 一起查，上限仍远小于 1s。 */
+const COUNTS_REFRESH_MS = 300
+
 export class AppTray {
   readonly #deps: TrayDeps
   readonly #tone: TaskbarToneSource
@@ -55,6 +58,8 @@ export class AppTray {
   /** 当前用的是哪一套。只在「重读结果和它不一样」时才改、才换图。 */
   #taskbar: TrayTaskbar = 'dark'
   #recheckTimer: ReturnType<typeof setTimeout> | null = null
+  /** 数据变更后重查「今天 / 已逾期」的合并定时器（1.4.3 修复C / B01）。 */
+  #countsTimer: ReturnType<typeof setTimeout> | null = null
   /** 防抖窗口里攒下的触发原因，只用来打日志。 */
   readonly #recheckReasons = new Set<string>()
   /** 异步读的序号：先发后到的旧结果不许盖掉新结果。 */
@@ -96,6 +101,8 @@ export class AppTray {
     nativeTheme.off('updated', this.#onThemeUpdated)
     if (this.#recheckTimer) clearTimeout(this.#recheckTimer)
     this.#recheckTimer = null
+    if (this.#countsTimer) clearTimeout(this.#countsTimer)
+    this.#countsTimer = null
     this.#recheckSeq++          // 还在路上的读取结果作废
     this.#tray?.destroy()
     this.#tray = null
@@ -144,6 +151,22 @@ export class AppTray {
   updateRemote(r: RemoteStatus | null): void {
     this.#remote = r
     this.refresh()
+  }
+
+  /**
+   * 数据变了 → 「今天 / 已逾期」合并重查（1.4.3 修复C / B01）。
+   *
+   * 挂在「数据已变更」总出口（main.ts 的 notifyChange）上——RPC 写、同步下行摄取、
+   * 提醒账本……任何写入来源成功后都路过那里，不用在每个写方法里各补一遍。
+   * 连续写不逐次查库：窗口内已挂着定时器就不再挂——到点 refresh 现查库，
+   * 落在同一窗口里的写由这一次重查收走。延迟上限 COUNTS_REFRESH_MS，在 ≤1s 的要求内。
+   */
+  scheduleCountsRefresh(): void {
+    if (!this.#tray || this.#countsTimer) return
+    this.#countsTimer = setTimeout(() => {
+      this.#countsTimer = null
+      this.refresh()
+    }, COUNTS_REFRESH_MS)
   }
 
   updateSync(s: SyncStatus): void {

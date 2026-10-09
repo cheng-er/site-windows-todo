@@ -25,11 +25,27 @@ export function StartCard({ client, onOpenCaptureSettings, onOpenSync, onOpenWid
   useEffect(() => {
     if (!client) return
     let live = true
-    client.request<ShortcutView>('capture.settings')
-      .then(v => { if (live) setCapture(v) }).catch(() => {})
-    client.request<ShortcutView>('widget.settings')
-      .then(v => { if (live) setWidget(v) }).catch(() => {})
-    return () => { live = false }
+    let subscribing = true
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const load = (): void => {
+      client.request<ShortcutView>('capture.settings')
+        .then(v => { if (live) setCapture(v) }).catch(() => {})
+      client.request<ShortcutView>('widget.settings')
+        .then(v => { if (live) setWidget(v) }).catch(() => {})
+    }
+    /* 设置页录制快捷键走 capture.record / widget.record（写方法），
+     * 订阅建立期间的初始失效并入建立后的唯一首读；后续通知合并到 300ms 重读。
+     * 不清空旧状态，避免无关事项变化让快捷键文案闪回。 */
+    const off = client.subscribe(reason => {
+      if (!live || subscribing) return
+      if (timer !== null) clearTimeout(timer)
+      timer = null
+      if (reason === 'resubscribe') load()
+      else timer = setTimeout(() => { timer = null; load() }, 300)
+    })
+    subscribing = false
+    load()
+    return () => { live = false; off(); if (timer !== null) clearTimeout(timer) }
   }, [client])
 
   const captureOk = !!capture && capture.status === 'ok' && !!capture.accelerator
