@@ -51,6 +51,26 @@ function marked(text: string, q: string): React.ReactNode {
   return out
 }
 
+/** 深比较（JSON 形态的值）：对象按键比，值为 undefined 的键视同缺失；数组按序比。 */
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) {
+    const bs = b as unknown[]
+    return a.length === bs.length && a.every((v, i) => deepEqual(v, bs[i]))
+  }
+  const ra = a as Record<string, unknown>
+  const rb = b as Record<string, unknown>
+  const ka = Object.keys(ra).filter(k => ra[k] !== undefined)
+  const kb = Object.keys(rb).filter(k => rb[k] !== undefined)
+  return ka.length === kb.length && ka.every(k => deepEqual(ra[k], rb[k]))
+}
+
+/** 事项内容是否相同（去掉时间线，命中项的时间线本来就是空的）。片段是按命中时的内容切的，内容一变就不能再信旧片段。 */
+const sameContent = (a: Item, b: Item): boolean =>
+  deepEqual({ ...a, timeline: undefined }, { ...b, timeline: undefined })
+
 const FIELD_GROUP: { f: SearchField; label: string }[] = [
   { f: 'title', label: '标题里' },
   { f: 'step', label: '步骤里' },
@@ -150,10 +170,34 @@ export function FindView({
      所以「曾失败过且仍在重查」也算出错，免得重试按钮在在途期间消失。 */
   const failed = isError || (r.isPending && r.errorUpdateCount > 0)
   const result: SearchResult = data?.result ?? { hits: [], otherCount: 0 }
+  /* 「显示中的结果过期」＝缓存结果的版本已不是当前数据版本（data.stamp !==
+     stamp），或显示的是上一个词的占位结果（isPlaceholderData）。过期期间
+     不把旧版本内容原样上屏（上屏报告 I01）：
+       · 命中行的事项本体按 props items 重取——标题、状态、时间、完成按钮
+         一律是当前值；items 里已没有这个 id（删除或归档出列表）的命中不
+         显示；
+       · 非标题命中的片段来自命中时的旧内容：当前事项与命中时的事项（去掉
+         时间线）逐字段不等，就不显示片段行；相等照常显示。判的是内容本身，
+         不看 updatedAtMs——乐观编辑等本地改动不一定抬版本戳（上屏修复 r1）；
+       · 计数与分组按处理后的命中算，结果容器标 aria-busy。
+     不加遮罩、不清空列表；当前版本的结果回来后一切照旧。 */
+  const stale = data !== undefined && (data.stamp !== stamp || r.isPlaceholderData)
+  const staleSnippets = new Set<SearchHit>()
+  let hits = result.hits
+  if (stale) {
+    const byId = new Map(items.map(it => [it.id, it]))
+    hits = result.hits.flatMap(h => {
+      const cur = byId.get(h.item.id)
+      if (!cur) return []
+      const next: SearchHit = { ...h, item: cur }
+      if (h.field !== 'title' && !sameContent(cur, h.item)) staleSnippets.add(next)
+      return [next]
+    })
+  }
   const groups = FIELD_GROUP
-    .map(g => ({ ...g, hits: result.hits.filter(h => h.field === g.f) }))
+    .map(g => ({ ...g, hits: hits.filter(h => h.field === g.f) }))
     .filter(g => g.hits.length > 0)
-  const itemCount = new Set(result.hits.map(h => h.item.id)).size
+  const itemCount = new Set(hits.map(h => h.item.id)).size
   const other = domain === 'work' ? 'daily' : 'work'
 
   const lead = (it: Item) => closable(it.type)
@@ -203,8 +247,9 @@ export function FindView({
         {lead(it)}
         <div className="b0">
           <div className="t">{marked(it.text, q)}</div>
-          {/* 标题命中的命中句就是标题本身，不重复显示（返工 r1） */}
-          {h.field !== 'title' && <div className="s">{marked(h.snippet, q)}</div>}
+          {/* 标题命中的命中句就是标题本身，不重复显示（返工 r1）；
+              过期期间事项内容已变的非标题命中，旧片段行也不显示（I01） */}
+          {h.field !== 'title' && !staleSnippets.has(h) && <div className="s">{marked(h.snippet, q)}</div>}
           {meta(h)}
         </div>
         <button type="button" className="row-menu" tabIndex={-1}
@@ -217,7 +262,7 @@ export function FindView({
   }
 
   return (
-    <div className="find-body">
+    <div className="find-body" aria-busy={stale ? 'true' : undefined}>
       {/* 筛选行：类型 chips + 时间 chips + 「包括已完成」开关 */}
       <div className="find-filters">
         <span className="ff-lab">类型</span>

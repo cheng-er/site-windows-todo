@@ -23,7 +23,9 @@ const item = (v: number): Item => ({ id: 'same-id', text: `回弹 版本${v}`, n
 const out = (v: number, q = '回弹'): SearchResult => ({ hits: [{ item: item(v), field: 'note',
   snippet: `${q} 版本${v}` } as SearchHit], otherCount: 0 })
 const text = () => document.querySelector('.hit')?.textContent ?? ''
-function ui(qc: QueryClient, client: AppClient, stamp: number, items: Item[] = [], q = '回弹') {
+/* items 缺省给版本 1 的事项本身：修复 A 起，过期结果按 items 重取事项本体——
+   空池等于「事项已删」，命中会丢；池里有它才是这些用例想演的「数据变了但事项还在」。 */
+function ui(qc: QueryClient, client: AppClient, stamp: number, items: Item[] = [item(1)], q = '回弹') {
   return <QueryClientProvider client={qc}><FindView client={client} items={items} stamp={stamp}
     query={q} domain="work" onDomain={() => {}} selectedId={null} pendingIds={new Set()}
     onSelect={() => {}} onNavigate={() => {}} onToggle={() => {}} onMenu={() => {}} /></QueryClientProvider>
@@ -93,11 +95,11 @@ describe('独立终验 · FindView 生命周期', () => {
     const qc = qcNew()
     const { rerender } = render(ui(qc, client, 1))
     await waitFor(() => expect(text()).toContain('回弹 版本1'))
-    rerender(ui(qc, client, 1, [], '钢筋'))
+    rerender(ui(qc, client, 1, [item(1)], '钢筋'))
     await waitFor(() => expect(text()).toContain('钢筋 版本1'))
     version = 2; delay = true
     const before = request.mock.calls.length
-    rerender(ui(qc, client, 2, [], '钢筋'))
+    rerender(ui(qc, client, 2, [item(1)], '钢筋'))
     expect(text()).toContain('钢筋 版本1')
     expect(request.mock.calls.length - before).toBe(1)
     const inactive = qc.getQueryCache().findAll({ queryKey: ['items.search', '回弹'] })[0]!
@@ -124,10 +126,10 @@ describe('独立终验 · FindView 生命周期', () => {
     const qc = qcNew()
     const { rerender } = render(ui(qc, client, 1))
     await waitFor(() => expect(text()).toContain('回弹 版本1'))
-    rerender(ui(qc, client, 1, [], '钢筋'))
+    rerender(ui(qc, client, 1, [item(1)], '钢筋'))
     await waitFor(() => expect(text()).toContain('钢筋 版本1'))
     version = 2
-    rerender(ui(qc, client, 2, [], '钢筋'))
+    rerender(ui(qc, client, 2, [item(1)], '钢筋'))
     await waitFor(() => expect(text()).toContain('钢筋 版本2'))
     version = 3; delay = true
     const before = request.mock.calls.length

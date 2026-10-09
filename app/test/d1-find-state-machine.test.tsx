@@ -26,7 +26,9 @@ function setup() {
   })
   const client = { request } as unknown as AppClient
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }); clients.push(qc)
-  const ui = (stamp: number, q = '回弹', items: Item[] = []) => <QueryClientProvider client={qc}><FindView client={client} items={items} stamp={stamp} query={q} domain="work" onDomain={() => {}} selectedId={null} pendingIds={new Set()} onSelect={() => {}} onNavigate={() => {}} onToggle={() => {}} onMenu={() => {}} /></QueryClientProvider>
+  /* items 缺省给版本 1 的事项本身：修复 A 起，过期结果按 items 重取事项本体——
+     空池等于「事项已删」，命中会丢；池里有它才是这些用例想演的「数据变了但事项还在」。 */
+  const ui = (stamp: number, q = '回弹', items: Item[] = [item(1)]) => <QueryClientProvider client={qc}><FindView client={client} items={items} stamp={stamp} query={q} domain="work" onDomain={() => {}} selectedId={null} pendingIds={new Set()} onSelect={() => {}} onNavigate={() => {}} onToggle={() => {}} onMenu={() => {}} /></QueryClientProvider>
   return { state, qc, ui, request }
 }
 
