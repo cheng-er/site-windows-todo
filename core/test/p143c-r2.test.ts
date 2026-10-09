@@ -125,7 +125,7 @@ test('r2 R-S01 带序号备份参与轮换并保护原好备份', async () => {
 })
 
 test('r2 L01 第二段接口明确检查和导出的时点与界面措辞限制', () => {
-  const text = readFileSync(new URL('../../docs/history/p4/1.4.3-C-数据完整性-说明.md', import.meta.url), 'utf8')
+  const text = readFileSync(new URL('../../docs/history/p4/1.4.3/1.4.3-C-数据完整性-说明.md', import.meta.url), 'utf8')
   const interfaces = text.split('## 第二段接入接口清单')[1].split('## r1 返工')[0]
   assert.match(interfaces, /打开那一刻已落盘/)
   assert.match(interfaces, /期间新写入可能不在本次结果/)

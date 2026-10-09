@@ -16,7 +16,7 @@
 - **超时、失败一律交回调用方退回规则版**，不丢输入。不填 key 就完全不发请求。
 - **测试只对本地假服务跑**两种格式的契约测试，不调用真实的厂商。
 
-规划原文在 `D:\CCSwitch\claude\site-windows-todo\docs/architecture/03-日常与AI助手-实施规划.md` 第四节 P2 第 1 条（主仓库，只读）。
+规划原文在 `D:\CCSwitch\claude\site-windows-todo\docs/history/p1/03-日常与AI助手-实施规划.md` 第四节 P2 第 1 条（主仓库，只读）。
 
 ## 2. 设计决定（照做）
 

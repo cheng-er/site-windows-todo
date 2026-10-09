@@ -360,7 +360,7 @@ test('c2a-r1 N02 空目录例外恢复可信；有文件但全部未通过或只
 })
 
 test('c2a-r1 接口清单写明核实口径、失败统计、空目录例外与并发边界', () => {
-  const text = readFileSync(new URL('../../docs/history/p4/1.4.3-C-数据完整性-说明.md', import.meta.url), 'utf8')
+  const text = readFileSync(new URL('../../docs/history/p4/1.4.3/1.4.3-C-数据完整性-说明.md', import.meta.url), 'utf8')
   const section = text.split('## 第二段-a')[1] ?? ''
   assert.match(section, /独立单文件快照|immutable/, '现存备份按独立单文件快照核实')
   assert.match(section, /wal|shm/i, '无法核实的旁文件规则要写清')
@@ -525,7 +525,7 @@ test('c2a-r2 R1-N01 核实调用合同逐份显式传 immutable:true（单参数
 })
 
 test('c2a-r3 接口清单写明只报告规则与 recordsWritten', () => {
-  const text = readFileSync(new URL('../../docs/history/p4/1.4.3-C-数据完整性-说明.md', import.meta.url), 'utf8')
+  const text = readFileSync(new URL('../../docs/history/p4/1.4.3/1.4.3-C-数据完整性-说明.md', import.meta.url), 'utf8')
   const section = text.split('## 第二段-a r3')[1] ?? ''
   assert.ok(section.length > 0, '交付说明缺少第二段-a r3 一节')
   assert.match(section, /recordsWritten/)

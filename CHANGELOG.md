@@ -253,6 +253,6 @@
 4. 用安装包或 ZIP 启动，核对设置中的数据路径。更换 Windows 用户 / 电脑后重新输入云盘凭据。
 5. 先在手机同步，再检查桌面只试跑结果；满足切换标记和同步校验条件后才开启写入。归档不主动向手机发闭环事件，同戳仍维持本地现状。
 
-照片、旧版进度节点、日报等是否纳入新库，以[切换手册](docs/guide/切换手册.md)和[切换方案](docs/guide/P1-切换方案.md)为准。详见[迁移说明](docs/guide/数据库迁移-v1到v2-使用说明.md)。
+照片、旧版进度节点、日报等是否纳入新库，以[切换手册](docs/guide/切换手册.md)和[切换方案](docs/history/cutover/P1-切换方案.md)为准。详见[迁移说明](docs/guide/数据库迁移-v1到v2-使用说明.md)。
 
 本版依据：[P1 进度交接](docs/history/p1/P1-进度交接.md)、[P0 ACK 复核](docs/history/p0/reliability/R0-复核简报.md)、[P1 批次交付索引](docs/history/p1/README.md)及[归档导入终验](docs/history/cutover/切换-旧库归档导入-终验.md)。历史文档可能记录当时尚未解决的状态，最终结论以终验和当前源码为准。

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 const root = resolve(import.meta.dirname, '../..')
-const doc = readFileSync(resolve(root, 'docs/history/p4/1.4.3-B-文案与首次使用-说明.md'), 'utf8')
+const doc = readFileSync(resolve(root, 'docs/history/p4/1.4.3/1.4.3-B-文案与首次使用-说明.md'), 'utf8')
 test('r2 文案96条：都有数字源码行号、改前和改后，落点逐行核对', () => {
   const rows = doc.split(/\r?\n/).filter(line => /^\| [ABC]\d{2} \|/.test(line))
   assert.equal(rows.length, 96)

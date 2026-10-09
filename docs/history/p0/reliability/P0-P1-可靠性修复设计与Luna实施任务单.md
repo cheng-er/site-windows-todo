@@ -482,7 +482,7 @@ closed_by
 
 同步回写：
 
-- 桌面 `docs/architecture/00-总体规划.md`、`docs/architecture/01-架构-进程分工与传输壳.md`。
+- 桌面 `docs/history/p0/00-总体规划.md`、`docs/architecture/01-架构-进程分工与传输壳.md`。
 - 上位契约 `D:\CCSwitch\claude\site-windows-r2\设计\契约\03-同步协议（现行）.md`。
 - 手机 `设计文档.md` 的事项池同步章节和验收清单。
 - 两仓金标 fixture；不能只改测试断言而不更新协议说明。

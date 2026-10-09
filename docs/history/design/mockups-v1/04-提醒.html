@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>渲染稿 · 第 4 段 · 提醒</title>
+<style>
+/* 令牌照抄 app/src/styles/tokens.css（只取本稿用到的），不另起一套 */
+:root {
+  --bg-base:#ffffff; --bg-sunken:#fafafa; --bg-inset:#f5f5f5;
+  --fill-hover:rgba(0,0,0,.04); --fill-selected:rgba(0,0,0,.06); --fill-pressed:rgba(0,0,0,.10);
+  --text-1:#202020; --text-2:#666666; --text-3:#999999;
+  --line:#eeeeee; --line-strong:#e6e6e6;
+  --sev-high:#dc4c3e; --sev-mid:#e8a33d; --ok:#058527; --info:#246fe0;
+  --ring:0 0 0 3px rgba(36,111,224,.25);
+  --overlay:rgba(0,0,0,.40);
+  --shadow-1:0 1px 3px rgba(0,0,0,.06); --shadow-2:0 2px 12px rgba(0,0,0,.10); --shadow-3:0 8px 32px rgba(0,0,0,.16);
+  --fs-xs:12px; --fs-sm:13px; --fs-base:14px; --fs-lg:16px; --fs-xl:20px;
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-6:24px;
+  --r-sm:5px; --r-lg:10px; --r-full:999px;
+  --t-fast:.15s ease;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","Source Han Sans CN","PingFang SC",sans-serif;
+  --font-num:"Segoe UI",ui-monospace,sans-serif;
+  --demo-w:300px;
+  --accent:var(--text-1); --accent-fg:var(--bg-base); --accent-soft:var(--fill-selected);
+  --ai:var(--text-1); --ai-fg:var(--bg-base); --ai-soft:var(--bg-inset); --ai-tint:transparent; --ai-line:var(--line-strong);
+}
+:root[data-theme="dark"] {
+  --bg-base:#1f1f1f; --bg-sunken:#1a1a1a; --bg-inset:#282828;
+  --fill-hover:rgba(255,255,255,.05); --fill-selected:rgba(255,255,255,.08); --fill-pressed:rgba(255,255,255,.13);
+  --text-1:#e5e5e5; --text-2:#b2b2b2; --text-3:#808080;
+  --line:#303030; --line-strong:#3d3d3d;
+  --sev-high:#f2695c; --sev-mid:#f0b45c; --ok:#4caf6a; --info:#5b9bff;
+  --ring:0 0 0 3px rgba(91,155,255,.30); --overlay:rgba(0,0,0,.55);
+  --shadow-2:0 2px 12px rgba(0,0,0,.40); --shadow-3:0 8px 32px rgba(0,0,0,.55);
+}
+* { box-sizing:border-box; margin:0; padding:0; }
+button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+input { font:inherit; color:inherit; }
+body { font-family:var(--font); font-size:var(--fs-base); color:var(--text-1); height:100vh; overflow:hidden; }
+kbd { font-family:var(--font-num); font-size:11px; padding:0 5px; border:1px solid var(--line-strong); border-bottom-width:2px; border-radius:var(--r-sm); background:var(--bg-base); color:var(--text-2); white-space:nowrap; }
+
+/* ============ 模拟桌面（不是产品） ============ */
+.desktop { position:fixed; top:0; left:0; bottom:0; right:var(--demo-w); background:linear-gradient(160deg,#7f8995,#5a636e); overflow:hidden; }
+.desk-note { position:absolute; left:16px; top:12px; color:rgba(255,255,255,.85); font-size:12px; line-height:1.6; }
+.desk-note b { color:#fff; }
+.fakewin { position:absolute; left:4%; top:9%; width:60%; height:62%; background:#fff; color:#202020; border-radius:8px; box-shadow:0 12px 40px rgba(0,0,0,.3); overflow:hidden; }
+.fakewin-bar { height:34px; display:flex; align-items:center; padding:0 12px; background:#f3f3f3; border-bottom:1px solid #e5e5e5; font-size:12px; color:#555; }
+.fakewin-body { padding:18px 22px; font-size:12px; color:#666; line-height:2; }
+.fakewin-body i { display:block; height:9px; margin:8px 0; background:#eceff2; border-radius:4px; }
+.taskbar { position:absolute; left:0; right:0; bottom:0; height:44px; background:rgba(28,28,28,.88); display:flex; align-items:center; justify-content:center; gap:10px; }
+.taskbar i { width:26px; height:26px; border-radius:6px; background:rgba(255,255,255,.18); }
+.tray { position:absolute; right:14px; top:0; bottom:0; display:flex; align-items:center; gap:12px; color:#eee; font-size:11px; text-align:right; line-height:1.3; }
+.appicon { width:16px; height:16px; border-radius:4px; background:#e5e5e5; color:#202020; font-size:10px; font-weight:700; display:grid; place-items:center; position:relative; }
+.appicon.dot::after { content:''; position:absolute; right:-3px; top:-3px; width:7px; height:7px; border-radius:50%; background:var(--sev-mid); border:1.5px solid #2a2a2a; }
+
+/* Windows 系统通知（模拟外观；没有按钮——当初定了不做原生辅助程序） */
+.toasts { position:absolute; right:12px; bottom:56px; display:flex; flex-direction:column; gap:8px; width:364px; z-index:25; }
+.wtoast { background:rgba(32,32,32,.96); color:#fff; border-radius:8px; box-shadow:0 8px 28px rgba(0,0,0,.4); padding:12px 14px 14px; cursor:pointer; animation:toast-in .3s cubic-bezier(.2,0,0,1); border:1px solid rgba(255,255,255,.08); }
+.wtoast:hover { background:rgba(44,44,44,.97); }
+@keyframes toast-in { from { opacity:0; transform:translateX(24px) } to { opacity:1; transform:none } }
+.wtoast.out { animation:toast-out .25s ease forwards; }
+@keyframes toast-out { to { opacity:0; transform:translateX(24px) } }
+.wt-head { display:flex; align-items:center; gap:8px; font-size:11.5px; color:rgba(255,255,255,.75); margin-bottom:8px; }
+.wt-head .appicon { width:15px; height:15px; font-size:9px; }
+.wt-head .x { margin-left:auto; width:20px; height:20px; border-radius:4px; color:rgba(255,255,255,.6); font-size:12px; }
+.wt-head .x:hover { background:rgba(255,255,255,.1); color:#fff; }
+.wt-title { font-size:14px; font-weight:600; line-height:1.4; }
+.wt-body { font-size:13px; color:rgba(255,255,255,.8); margin-top:2px; line-height:1.5; }
+
+/* ============ 产品：提醒卡片（点通知后弹出，不唤出主窗口） ============ */
+.card { position:absolute; right:24px; bottom:64px; width:420px; background:var(--bg-base); color:var(--text-1); border:1px solid var(--line-strong); border-radius:var(--r-lg); box-shadow:var(--shadow-3); z-index:30; animation:card-in .2s cubic-bezier(.2,0,0,1); outline:0; }
+.card[hidden] { display:none; }
+@keyframes card-in { from { opacity:0; transform:translateY(8px) scale(.98) } to { opacity:1; transform:none } }
+.card-top { display:flex; align-items:center; gap:var(--sp-2); padding:10px var(--sp-3); border-bottom:1px solid var(--line); font-size:var(--fs-xs); color:var(--text-3); }
+.card-top b { color:var(--text-1); font-size:var(--fs-sm); font-weight:600; }
+.card-top .bell { width:18px; height:18px; display:grid; place-items:center; color:var(--text-1); }
+.card-top .bell svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.6; }
+.card-top .times { padding:0 7px; border-radius:var(--r-full); background:var(--bg-inset); color:var(--text-2); }
+.card-top .times.warn { background:color-mix(in srgb, var(--sev-mid) 16%, transparent); color:var(--text-1); }
+.card-top .x { margin-left:auto; width:24px; height:24px; border-radius:var(--r-sm); color:var(--text-3); }
+.card-top .x:hover { background:var(--fill-hover); color:var(--text-1); }
+.card-body { padding:var(--sp-3); }
+.c-title { font-size:var(--fs-lg); font-weight:600; line-height:1.45; }
+.c-meta { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; font-size:var(--fs-xs); color:var(--text-2); align-items:center; }
+.c-meta .sep { width:3px; height:3px; border-radius:50%; background:var(--text-3); }
+.c-meta .over { color:var(--sev-high); }
+.tag-chip { font-size:11.5px; padding:1px 6px; border-radius:var(--r-sm); background:var(--bg-inset); color:var(--text-2); }
+.c-acts { display:flex; gap:var(--sp-2); margin-top:var(--sp-3); }
+.btn { padding:6px 14px; border:1px solid var(--line-strong); border-radius:var(--r-sm); font-size:var(--fs-sm); background:var(--bg-base); transition:background var(--t-fast); white-space:nowrap; }
+.btn:hover { background:var(--fill-hover); }
+.btn.primary { background:var(--accent); color:var(--accent-fg); border-color:var(--accent); font-weight:600; }
+.btn.sm { padding:3px 9px; font-size:var(--fs-xs); }
+.btn kbd { margin-left:6px; background:transparent; border-color:currentColor; color:inherit; opacity:.7; }
+.snooze { margin-top:var(--sp-3); padding-top:var(--sp-3); border-top:1px solid var(--line); }
+.snooze-h { font-size:var(--fs-xs); color:var(--text-3); margin-bottom:6px; display:flex; }
+.snooze-h a { margin-left:auto; color:var(--text-3); text-decoration:underline; cursor:pointer; }
+.chips { display:flex; flex-wrap:wrap; gap:6px; }
+.chips button { padding:4px 10px; border:1px solid var(--line-strong); border-radius:var(--r-full); font-size:var(--fs-xs); background:var(--bg-base); color:var(--text-1); font-variant-numeric:tabular-nums; }
+.chips button:hover { background:var(--fill-hover); }
+.chips button em { font-style:normal; color:var(--text-3); margin-left:4px; }
+.chips label { display:inline-flex; align-items:center; gap:4px; font-size:var(--fs-xs); color:var(--text-2); }
+.chips input { border:1px solid var(--line-strong); border-radius:var(--r-sm); padding:2px 4px; font-size:var(--fs-xs); background:var(--bg-base); }
+.card-foot { display:flex; align-items:center; gap:var(--sp-2); padding:7px var(--sp-3); border-top:1px solid var(--line); background:var(--bg-sunken); border-radius:0 0 var(--r-lg) var(--r-lg); font-size:var(--fs-xs); color:var(--text-3); }
+.card-foot .sp { margin-left:auto; }
+.card-foot a { color:var(--text-2); text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
+.c-note { margin-top:var(--sp-2); font-size:var(--fs-xs); color:var(--text-2); }
+.receipt { position:absolute; right:24px; bottom:64px; padding:9px 16px; border-radius:var(--r-lg); background:var(--bg-base); color:var(--text-1); border:1px solid var(--line-strong); box-shadow:var(--shadow-2); font-size:var(--fs-sm); z-index:31; }
+.receipt[hidden] { display:none; }
+.receipt.go { animation:receipt 1.8s ease forwards; }
+@keyframes receipt { 0% { opacity:0; transform:translateY(6px) } 12%,70% { opacity:1; transform:none } 100% { opacity:0 } }
+
+/* 错过的合并卡片 / 早上汇总 */
+.m-row { display:flex; align-items:center; gap:var(--sp-2); padding:8px 0; border-top:1px solid var(--line); }
+.m-row:first-child { border-top:0; }
+.m-row .t { flex:1; min-width:0; font-size:var(--fs-sm); }
+.m-row .t small { display:block; font-size:var(--fs-xs); color:var(--text-3); font-variant-numeric:tabular-nums; }
+.m-row .t small .old { color:var(--sev-mid); }
+.m-row.done .t { color:var(--text-3); text-decoration:line-through; }
+.m-row .state { font-size:var(--fs-xs); color:var(--text-3); white-space:nowrap; }
+.sum-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--sp-2); margin:var(--sp-1) 0 var(--sp-3); }
+.sum-cell { padding:8px 10px; border:1px solid var(--line); border-radius:var(--r-sm); background:var(--bg-sunken); }
+.sum-cell b { display:block; font-size:var(--fs-xl); font-weight:650; font-family:var(--font-num); line-height:1.2; }
+.sum-cell span { font-size:var(--fs-xs); color:var(--text-2); }
+.sum-cell.hot b { color:var(--sev-high); }
+.sum-h { font-size:var(--fs-xs); color:var(--text-3); margin:var(--sp-2) 0 2px; }
+.sum-li { display:flex; gap:var(--sp-2); padding:4px 0; font-size:var(--fs-sm); }
+.sum-li .n { width:16px; height:16px; border-radius:50%; background:var(--accent); color:var(--accent-fg); font-size:10.5px; display:grid; place-items:center; flex:none; margin-top:2px; font-family:var(--font-num); }
+.sum-li small { color:var(--text-3); font-size:var(--fs-xs); margin-left:auto; white-space:nowrap; }
+
+/* 设置 */
+.modal-backdrop { position:fixed; inset:0; right:var(--demo-w); z-index:50; background:var(--overlay); display:grid; place-items:center; }
+.modal-backdrop[hidden] { display:none; }
+.modal { width:540px; background:var(--bg-base); color:var(--text-1); border-radius:var(--r-lg); box-shadow:var(--shadow-3); padding:var(--sp-4) var(--sp-4) var(--sp-3); }
+.modal-title { font-size:var(--fs-lg); font-weight:650; margin-bottom:var(--sp-2); }
+.set-row { display:flex; align-items:center; justify-content:space-between; gap:var(--sp-3); padding:var(--sp-3) 0; border-top:1px solid var(--line); }
+.set-row.col { flex-direction:column; align-items:stretch; }
+.set-label { font-size:var(--fs-base); }
+.set-sub { font-size:var(--fs-xs); color:var(--text-3); margin-top:2px; }
+.stepper { display:inline-flex; align-items:center; border:1px solid var(--line-strong); border-radius:var(--r-sm); overflow:hidden; }
+.stepper button { width:26px; height:26px; color:var(--text-2); }
+.stepper button:hover { background:var(--fill-hover); }
+.stepper b { min-width:34px; text-align:center; font-family:var(--font-num); font-weight:600; font-size:var(--fs-sm); }
+.inline { display:flex; align-items:center; gap:6px; font-size:var(--fs-sm); color:var(--text-2); }
+.sw { width:34px; height:20px; border-radius:var(--r-full); background:var(--line-strong); position:relative; transition:background var(--t-fast); }
+.sw::after { content:''; position:absolute; left:2px; top:2px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:var(--shadow-1); transition:transform var(--t-fast); }
+.sw[aria-pressed="true"] { background:var(--accent); }
+.sw[aria-pressed="true"]::after { transform:translateX(14px); }
+.opt-chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:var(--sp-2); }
+.opt-chips span { display:inline-flex; align-items:center; gap:4px; padding:3px 4px 3px 10px; border:1px solid var(--line-strong); border-radius:var(--r-full); font-size:var(--fs-xs); }
+.opt-chips span button { width:18px; height:18px; border-radius:50%; color:var(--text-3); font-size:11px; }
+.opt-chips span button:hover { background:var(--fill-hover); color:var(--text-1); }
+.opt-add { display:inline-flex; gap:4px; }
+.opt-add select, .opt-add input { border:1px solid var(--line-strong); border-radius:var(--r-sm); padding:2px 6px; font-size:var(--fs-xs); background:var(--bg-base); color:var(--text-1); }
+.modal-actions { display:flex; justify-content:space-between; align-items:center; margin-top:var(--sp-3); font-size:var(--fs-xs); color:var(--text-3); }
+.time-in { border:1px solid var(--line-strong); border-radius:var(--r-sm); padding:3px 6px; font-size:var(--fs-sm); background:var(--bg-base); font-family:var(--font-num); }
+
+/* ============ 演示面板（不是产品） ============ */
+.demo { position:fixed; top:0; right:0; bottom:0; width:var(--demo-w); background:var(--bg-sunken); color:var(--text-1); border-left:1px solid var(--line); overflow:auto; padding:var(--sp-4); font-size:var(--fs-sm); z-index:10; }
+.demo h1 { font-size:var(--fs-base); font-weight:650; }
+.demo .sub { font-size:var(--fs-xs); color:var(--text-3); margin:2px 0 var(--sp-3); }
+.grp { margin-top:var(--sp-3); }
+.grp > .gt { font-size:var(--fs-xs); color:var(--text-3); margin-bottom:var(--sp-1); }
+.seg { display:flex; flex-wrap:wrap; gap:var(--sp-1); }
+.seg button { padding:3px 9px; border-radius:var(--r-sm); font-size:var(--fs-xs); color:var(--text-2); border:1px solid var(--line-strong); background:var(--bg-base); }
+.seg button[aria-pressed="true"] { background:var(--text-1); color:var(--bg-base); border-color:var(--text-1); }
+.scn { display:flex; flex-direction:column; gap:var(--sp-1); }
+.scn button { text-align:left; padding:6px 9px; border:1px solid var(--line-strong); border-radius:var(--r-sm); background:var(--bg-base); font-size:var(--fs-xs); line-height:1.5; }
+.scn button:hover { background:var(--fill-hover); }
+.scn button:disabled { opacity:.45; cursor:default; }
+.scn button b { font-size:var(--fs-sm); display:block; color:var(--text-1); }
+.scn button span { color:var(--text-3); }
+.log { list-style:none; font-size:var(--fs-xs); color:var(--text-2); line-height:1.7; max-height:180px; overflow:auto; background:var(--bg-base); border:1px solid var(--line); border-radius:var(--r-sm); padding:6px 8px; }
+.log li time { color:var(--text-3); margin-right:6px; font-family:var(--font-num); }
+.log .muted { color:var(--text-3); }
+.rules { font-size:var(--fs-xs); color:var(--text-2); line-height:1.7; padding-left:18px; }
+details > summary { cursor:pointer; font-size:var(--fs-xs); color:var(--text-3); }
+</style>
+<link rel="stylesheet" href="theme-accent.css">
+<script src="theme-accent.js"></script>
+</head>
+<body>
+<aside style="padding:12px; border:1px solid currentColor; margin:12px"><b>2026-10-02 日期改版（现行规则）</b>：每条事只有一个「哪天做」日期入口，提醒只选钟点，截止可选且独立；改哪天做不再要求延期说明，只有截止往后挪或清除才延期。随手记提醒恒跟哪天做；主窗口与提醒卡片保留旧数据例外并给一键对齐；以后再说同时清提醒。到期和逾期自动并入当天要做，四象限共享该池子。以下静态交互保留为旧稿历史演示，冲突以<a href="../../../design/v4-日期改版/日期改版-规格.md">新版日期规格</a>为准。</aside>
+
+<div class="desktop">
+  <div class="desk-note"><b>渲染稿 · 第 4 段「提醒」· 定稿 2026-09-27</b><br>灰色背景和窗口 = 您正在用的其他软件。提醒全程不唤出主窗口。</div>
+  <div class="fakewin"><div class="fakewin-bar">施工日志 — 2026 年 9 月.docx</div>
+    <div class="fakewin-body">9 月 27 日　晴　18～26℃<i></i><i style="width:80%"></i><i style="width:92%"></i><i style="width:60%"></i><i style="width:86%"></i><i style="width:70%"></i></div></div>
+  <div class="toasts" id="toasts"></div>
+  <div class="card" id="card" tabindex="-1" hidden></div>
+  <div class="receipt" id="receipt" hidden></div>
+  <div class="taskbar"><i></i><i></i><i></i><i></i><i></i>
+    <div class="tray"><span class="appicon" id="trayIcon" title="工程记录（托盘）">工</span><span id="clock"></span></div></div>
+</div>
+
+<div class="modal-backdrop" id="settings" hidden><div class="modal" role="dialog" aria-label="设置 · 提醒" id="setBox"></div></div>
+
+<aside class="demo">
+  <h1>演示面板</h1>
+  <div class="sub">这一栏只用来切换场景，不属于产品界面</div>
+  <div class="grp"><div class="gt">场景（点了先把时钟拨到那个时刻）</div>
+    <div class="scn">
+      <button data-demo="A"><b>A · 到点提醒</b><span>15:00 给监理回电话 → 点通知出卡片</span></button>
+      <button data-demo="B"><b>B · 没理会，再响</b><span>通知弹出后不点，用下面“快进”</span></button>
+      <button id="ff" data-demo="ff" disabled><b>快进到下一次再响</b><span id="ffSub">现在没有等着再响的提醒</span></button>
+      <button data-demo="C"><b>C · 开机补弹（错过的合并成一条）</b><span>关机期间错过 3 条，含一条超过 24 小时的</span></button>
+      <button data-demo="D"><b>D · 早上 8:00 汇总</b><span>今天几件、先做哪几件、之前没做完的</span></button>
+      <button data-demo="set"><b>提醒设置…</b><span>再响间隔和次数、“稍后”选项、早上汇总</span></button>
+    </div>
+  </div>
+  <div class="grp"><div class="gt">主题</div>
+    <div class="seg" data-seg="theme"><button data-v="light" aria-pressed="true">浅色</button><button data-v="dark">深色</button></div>
+  </div>
+  <div class="grp"><div class="gt">发生了什么（演示用记录）</div><ul class="log" id="log"><li class="muted">还没有</li></ul></div>
+  <div class="grp"><details open><summary>本段已定规则</summary>
+    <ol class="rules">
+      <li>点通知弹出小卡片，可以“稍后提醒”；主窗口不出现</li>
+      <li>“稍后”的选项可以在设置里自由改</li>
+      <li>没理会的提醒再响：默认每 10 分钟一次、最多 3 次，间隔和次数可改</li>
+      <li>错过的提醒合并成一条</li>
+      <li>早上汇总默认 8:00，开着</li>
+      <li>手机和电脑各响各的（现状不变）</li>
+    </ol>
+  </details></div>
+  <div class="grp"><details open><summary>本稿自定的细节</summary>
+    <ol class="rules">
+      <li>卡片三个动作：完成 / 稍后 / 知道了。点了“知道了”或关掉卡片，就不再响</li>
+      <li>“没理会”= 通知弹出后没点它。在通知上点 × 算不算，要实现时实测（Windows 可能收不到这个动作）</li>
+      <li>再响 3 次还没理会：不再响，托盘图标加一个小点，事项上标“提醒没回应”</li>
+      <li>错过超过 24 小时的也列进合并卡片（现在是直接不弹、没有任何提示）</li>
+      <li>早上汇总的通知点开是汇总卡片，卡片里一键打开“我的一天”</li>
+      <li>系统通知不带按钮（当初定了不做原生辅助程序）；所有操作都在卡片里</li>
+    </ol>
+  </details></div>
+</aside>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const hm = m => `${Math.floor(m / 60) % 24}:${pad(m % 60)}`;
+const BELL = '<svg viewBox="0 0 16 16"><path d="M4 11V7.5a4 4 0 0 1 8 0V11l1 1.5H3z"/><path d="M6.5 14h3"/></svg>';
+
+/* ---------------- 状态 ---------------- */
+const S = {
+  now: 14 * 60 + 58,           // 模拟时钟（分钟）
+  set: { every: 10, max: 3, snooze: ['10 分钟', '30 分钟', '1 小时', '今晚 20:00', '明早 9:00'], morning: true, morningAt: '08:00' },
+  pending: null,               // 等着再响的 { item, times, next }
+  card: null, missed: [], log: [],
+};
+const ITEM = { id: 'e6', title: '给监理回电话，说一下三楼防水返修进度', domain: '工程', type: '待办', plan: '今天', due: null, remindAt: 15 * 60 };
+
+const TODAY = new Date();
+const WKD = '日一二三四五六';
+function tick() { $('#clock').innerHTML = `${hm(S.now)}<br>${TODAY.getFullYear()}/${TODAY.getMonth() + 1}/${TODAY.getDate()}`; }
+function log(text) { S.log.unshift({ at: hm(S.now), text }); $('#log').innerHTML = S.log.map(l => `<li><time>${l.at}</time>${esc(l.text)}</li>`).join(''); }
+
+/* ---------------- 系统通知（模拟） ---------------- */
+function toast({ title, body, onClick, id }) {
+  const el = document.createElement('div');
+  el.className = 'wtoast'; el.dataset.id = id || '';
+  el.innerHTML = `<div class="wt-head"><span class="appicon">工</span>工程记录 · 现在<button class="x" title="关闭通知">✕</button></div><div class="wt-title">${esc(title)}</div><div class="wt-body">${esc(body)}</div>`;
+  el.addEventListener('click', e => {
+    if (e.target.closest('.x')) { dismissToast(el); log('在通知上点了 ×（实现时实测 Windows 能否收到）'); return; }
+    dismissToast(el); onClick && onClick();
+  });
+  $('#toasts').appendChild(el);
+  setTimeout(() => dismissToast(el), 20000);  // 真实的系统通知约 5 秒后收进通知中心；稿里放长一点方便点
+}
+function dismissToast(el) { if (!el.isConnected || el.classList.contains('out')) return; el.classList.add('out'); setTimeout(() => el.remove(), 250); }
+function clearToasts() { $('#toasts').innerHTML = ''; }
+
+/* ---------------- 到点 / 再响 ---------------- */
+function ring(times) {
+  const it = ITEM;
+  S.pending = { times, next: S.now + S.set.every };
+  const more = times > 1 ? `（第 ${times} 次提醒）` : '';
+  toast({ id: 'r', title: it.title, body: `${hm(it.remindAt)} 提醒${more} · 点这里处理`, onClick: () => { openRemind(times); } });
+  log(times === 1 ? `响第 1 次：${it.title}` : `没理会，再响（第 ${times} 次，共 ${S.set.max} 次）`);
+  syncFF();
+}
+function fastForward() {
+  const p = S.pending; if (!p) return;
+  clearToasts(); closeCard();
+  S.now = p.next; tick();
+  if (p.times >= S.set.max) {
+    S.pending = null; $('#trayIcon').classList.add('dot');
+    log(`已响 ${S.set.max} 次没理会，不再响；托盘图标加了小点，事项标上“提醒没回应”`);
+    syncFF(); return;
+  }
+  ring(p.times + 1);
+}
+function syncFF() {
+  const b = $('#ff'), p = S.pending;
+  b.disabled = !p;
+  $('#ffSub').textContent = !p ? '现在没有等着再响的提醒'
+    : p.times >= S.set.max ? `已响满 ${S.set.max} 次，快进到 ${hm(p.next)} 看看之后会怎样` : `下一次在 ${hm(p.next)}（第 ${p.times + 1} 次）`;
+}
+
+/* ---------------- 卡片 ---------------- */
+function openRemind(times) {
+  S.pending = null; syncFF();             // 点开了就算理会了，不再响
+  S.card = { kind: 'remind', times, snoozeOpen: true };
+  log('点了通知，弹出提醒卡片（主窗口没出现）');
+  renderCard();
+}
+function renderCard() {
+  const c = S.card, el = $('#card');
+  if (!c) { el.hidden = true; return; }
+  el.hidden = false;
+  let h = '';
+  if (c.kind === 'remind') {
+    const it = ITEM;
+    h = `<div class="card-top"><span class="bell">${BELL}</span><b>提醒</b>${hm(it.remindAt)}<span class="times${c.times > 1 ? ' warn' : ''}">${c.times > 1 ? `第 ${c.times} 次` : '第 1 次'}</span><button class="x" data-act="close" title="关闭（= 知道了）">✕</button></div>
+      <div class="card-body">
+        <div class="c-title">${esc(it.title)}</div>
+        <div class="c-meta"><span class="tag-chip">${it.domain}</span><span class="tag-chip">${it.type}</span><span class="sep"></span><span>安排在今天</span><span class="sep"></span><span>没有截止日</span></div>
+        <div class="c-acts"><button class="btn primary" data-act="done">完成<kbd>Enter</kbd></button><button class="btn" data-act="ack">知道了<kbd>Esc</kbd></button></div>
+        <div class="snooze"><div class="snooze-h">稍后再提醒<a data-act="set">改选项</a></div>
+          <div class="chips">${S.set.snooze.map((s, i) => `<button data-snooze="${esc(s)}">${esc(s)}<em>${i + 1}</em></button>`).join('')}<label>自选 <input type="time" data-pick></label></div></div>
+      </div>
+      <div class="card-foot"><span>按数字键选“稍后”</span><span class="sp"></span><a data-act="open">在主窗口打开</a></div>`;
+  } else if (c.kind === 'missed') {
+    const left = S.missed.filter(m => !m.state).length;
+    h = `<div class="card-top"><span class="bell">${BELL}</span><b>错过的提醒 ${S.missed.length} 条</b>电脑关着或睡眠时到点的<button class="x" data-act="close" title="关闭">✕</button></div>
+      <div class="card-body">${S.missed.map((m, i) => `<div class="m-row${m.state === '已完成' ? ' done' : ''}">
+          <div class="t">${esc(m.title)}<small>原定 ${m.when}${m.old ? ' · <span class="old">超过 24 小时</span>' : ''}</small></div>
+          ${m.state ? `<span class="state">${m.state}</span>` : `<button class="btn sm" data-mdone="${i}">完成</button><button class="btn sm" data-msnooze="${i}">1 小时后</button><button class="btn sm" data-mack="${i}">知道了</button>`}
+        </div>`).join('')}</div>
+      <div class="card-foot"><span>${left ? `还有 ${left} 条没处理` : '都处理了'}</span><span class="sp"></span>${left ? '<a data-act="ackAll">剩下的都知道了</a>' : ''}</div>`;
+  } else if (c.kind === 'morning') {
+    h = `<div class="card-top"><span class="bell">${BELL}</span><b>早上好 · 今天的安排</b>${TODAY.getMonth() + 1}月${TODAY.getDate()}日 周${WKD[TODAY.getDay()]}<button class="x" data-act="close" title="关闭">✕</button></div>
+      <div class="card-body">
+        <div class="sum-grid"><div class="sum-cell"><b>7</b><span>今天要做</span></div><div class="sum-cell hot"><b>3</b><span>重要且紧急</span></div><div class="sum-cell"><b>2</b><span>之前没做完</span></div></div>
+        <div class="sum-h">排在最前面的 3 件</div>
+        <div class="sum-li"><span class="n">1</span>5 号楼外架连墙件缺两处，让架子工补上<small>今天截止</small></div>
+        <div class="sum-li"><span class="n">2</span>复核三层顶板混凝土浇筑记录<small>今天截止</small></div>
+        <div class="sum-li"><span class="n">3</span>给监理报送隐蔽工程验收申请<small>明天截止</small></div>
+        <div class="sum-h">今天有提醒的</div>
+        <div class="sum-li">给监理回电话，说一下三楼防水返修进度<small>15:00</small></div>
+        <div class="c-acts"><button class="btn primary" data-act="openDay">打开我的一天</button><button class="btn" data-act="close">知道了</button></div>
+      </div>
+      <div class="card-foot"><span>每天 ${S.set.morningAt} · 只汇总，不替您做决定</span><span class="sp"></span><a data-act="set">设置</a></div>`;
+  }
+  el.innerHTML = h;
+  el.focus();
+}
+function closeCard() { S.card = null; renderCard(); }
+function snooze(label, picked) {
+  closeCard();
+  log(`稍后提醒：${picked ? '自选 ' + picked : label}。到时间照常响（响的次数重新算）`);
+  showHint(`好的，${picked ? picked : label}${picked ? ' ' : '后'}再提醒您`);
+}
+/* 操作回执：在卡片原来的位置闪一下就消失，不另弹系统通知 */
+function showHint(text) {
+  const el = $('#receipt'); el.textContent = '✓ ' + text; el.hidden = false;
+  el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+  clearTimeout(showHint.t); showHint.t = setTimeout(() => { el.hidden = true; }, 1800);
+}
+$('#card').addEventListener('click', e => {
+  const b = e.target.closest('button, a'); if (!b) return;
+  const d = b.dataset;
+  if (d.snooze) return snooze(d.snooze);
+  if (d.mdone || d.msnooze || d.mack) {
+    const i = +(d.mdone || d.msnooze || d.mack), m = S.missed[i];
+    m.state = d.mdone ? '已完成' : d.msnooze ? '1 小时后再提醒' : '知道了';
+    log(`错过的「${m.title}」→ ${m.state}`); return renderCard();
+  }
+  switch (d.act) {
+    case 'close': log(S.card?.kind === 'remind' ? '关掉卡片（= 知道了，不再响）' : '关掉卡片'); return closeCard();
+    case 'ack': log('知道了，不再响'); return closeCard();
+    case 'done': log(`完成：${ITEM.title}`); closeCard(); return showHint('已完成');
+    case 'open': log('在主窗口打开这条（主窗口出现并定位到它）'); return closeCard();
+    case 'openDay': log('打开主窗口的“我的一天”（见第 2 段）'); return closeCard();
+    case 'ackAll': S.missed.forEach(m => { if (!m.state) m.state = '知道了'; }); log('剩下的错过提醒都标为知道了'); return renderCard();
+    case 'set': return openSettings();
+  }
+});
+$('#card').addEventListener('change', e => { if (e.target.matches('[data-pick]') && e.target.value) snooze('', e.target.value); });
+document.addEventListener('keydown', e => {
+  if (!$('#settings').hidden) { if (e.key === 'Escape') closeSettings(); return; }
+  const c = S.card; if (!c) return;
+  if (e.target.matches?.('input')) return;
+  if (e.key === 'Escape') { log(c.kind === 'remind' ? '按 Esc（= 知道了，不再响）' : '按 Esc 关掉卡片'); closeCard(); }
+  if (c.kind === 'remind') {
+    if (e.key === 'Enter') { log(`完成：${ITEM.title}`); closeCard(); showHint('已完成'); }
+    const n = +e.key; if (n >= 1 && n <= S.set.snooze.length) snooze(S.set.snooze[n - 1]);
+  }
+});
+
+/* ---------------- 设置 ---------------- */
+function openSettings() { renderSettings(); $('#settings').hidden = false; }
+function closeSettings() { $('#settings').hidden = true; if (S.card) renderCard(); syncFF(); }
+function renderSettings() {
+  const s = S.set;
+  $('#setBox').innerHTML = `<div class="modal-title">设置 · 提醒</div>
+    <div class="set-row"><div><div class="set-label">没理会时再响</div><div class="set-sub">通知弹出后没点它，就隔一会儿再响</div></div>
+      <div class="inline">每<span class="stepper"><button data-st="every:-5">−</button><b>${s.every}</b><button data-st="every:5">＋</button></span>分钟，最多<span class="stepper"><button data-st="max:-1">−</button><b>${s.max}</b><button data-st="max:1">＋</button></span>次</div></div>
+    <div class="set-row col"><div><div class="set-label">“稍后提醒”的选项</div><div class="set-sub">卡片上按顺序排，数字键 1–${s.snooze.length} 直接选</div></div>
+      <div class="opt-chips">${s.snooze.map((o, i) => `<span>${esc(o)}<button data-rm="${i}" title="去掉">✕</button></span>`).join('')}
+        </div><div class="opt-add" style="margin-top:6px"><select id="optSel"><option>5 分钟</option><option>15 分钟</option><option>2 小时</option><option>今天下午 14:00</option><option>明天同一时间</option><option>下周一 9:00</option></select><button class="btn sm" data-act="add">添加</button></div></div>
+    <div class="set-row"><div><div class="set-label">早上汇总</div><div class="set-sub">每天到点弹一条通知，点开看今天的安排</div></div>
+      <div class="inline"><input class="time-in" type="time" value="${s.morningAt}" id="mAt" ${s.morning ? '' : 'disabled'}><button class="sw" data-act="sw" aria-pressed="${s.morning}" title="开关"></button></div></div>
+    <div class="modal-actions"><span>手机和电脑各响各的，这里只管电脑</span><button class="btn" data-act="closeSet">关闭</button></div>`;
+}
+$('#setBox').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset, s = S.set;
+  if (d.st) { const [k, v] = d.st.split(':'); s[k] = Math.max(k === 'every' ? 5 : 1, Math.min(k === 'every' ? 60 : 5, s[k] + +v)); log(`设置：每 ${s.every} 分钟再响，最多 ${s.max} 次`); return renderSettings(); }
+  if (d.rm) { if (s.snooze.length > 1) s.snooze.splice(+d.rm, 1); return renderSettings(); }
+  if (d.act === 'add') { const v = $('#optSel').value; if (!s.snooze.includes(v) && s.snooze.length < 6) s.snooze.push(v); return renderSettings(); }
+  if (d.act === 'sw') { s.morning = !s.morning; log(`早上汇总：${s.morning ? '开' : '关'}`); return renderSettings(); }
+  if (d.act === 'closeSet') closeSettings();
+});
+$('#setBox').addEventListener('change', e => { if (e.target.id === 'mAt') { S.set.morningAt = e.target.value; log(`早上汇总改到 ${e.target.value}`); } });
+$('#settings').addEventListener('click', e => { if (e.target.id === 'settings') closeSettings(); });
+
+/* ---------------- 演示面板 ---------------- */
+function reset(now) { clearToasts(); closeCard(); S.pending = null; S.now = now; $('#trayIcon').classList.remove('dot'); tick(); syncFF(); }
+document.querySelector('.demo').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  const seg = b.closest('[data-seg]');
+  if (seg) { seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); document.documentElement.dataset.theme = b.dataset.v === 'dark' ? 'dark' : ''; return; }
+  switch (b.dataset.demo) {
+    case 'A': case 'B': reset(15 * 60); ring(1); if (b.dataset.demo === 'B') log('（场景 B：先别点通知，用“快进”看再响）'); break;
+    case 'ff': fastForward(); break;
+    case 'C':
+      reset(7 * 60 + 52);
+      S.missed = [
+        { title: '签收钢筋进场验收单', when: '昨天 17:30' },
+        { title: '交电费', when: '昨天 20:00' },
+        { title: '给质监站打电话约验收时间', when: '前天 16:00', old: true },
+      ];
+      log('开机：关机期间错过 3 条提醒，合并成一条通知');
+      toast({ id: 'm', title: '错过了 3 条提醒', body: '电脑关着的时候到点的 · 点这里逐条处理', onClick: () => { S.card = { kind: 'missed' }; renderCard(); log('点开合并通知'); } });
+      break;
+    case 'D':
+      reset(8 * 60);
+      if (!S.set.morning) { log('早上汇总已关，不弹'); break; }
+      log(`早上汇总（每天 ${S.set.morningAt}）`);
+      toast({ id: 's', title: '早上好，今天 7 件事', body: '重要且紧急 3 件 · 之前没做完 2 件 · 15:00 有一个提醒', onClick: () => { S.card = { kind: 'morning' }; renderCard(); log('点开早上汇总'); } });
+      break;
+    case 'set': openSettings(); break;
+  }
+});
+
+/* 屏幕窄于 1280 时整体缩小（例如在手机远程里看） */
+function fit() { const k = Math.min(1, innerWidth / 1280); document.documentElement.style.zoom = k === 1 ? '' : String(k); }
+addEventListener('resize', fit);
+fit(); tick(); syncFF();
+</script>
+</body>
+</html>

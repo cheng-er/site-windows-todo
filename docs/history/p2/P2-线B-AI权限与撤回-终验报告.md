@@ -1,7 +1,7 @@
 # P2 · 线 B · AI 权限与撤回 · 终验报告
 
 - 评审对象：`D:\CCSwitch\claude\site-windows-todo-p2b`，分支 `codex/p2-ai-guard`，基线 `64648c8`，工作区未提交改动（`core/src/rpc.ts`、`core/src/service/items.ts`、`core/test/rpc.test.ts`，新增 `core/test/ai-guard.test.ts` 和交付说明）。
-- 依据：任务单 `D:\CCSwitch\claude\devin-jobs\p2b.md` 中「设计方已定的规则」1～8；规划 `docs/architecture/03-日常与AI助手-实施规划.md` 第四节 P2 第 2、6 条。
+- 依据：任务单 `D:\CCSwitch\claude\devin-jobs\p2b.md` 中「设计方已定的规则」1～8；规划 `docs/history/p1/03-日常与AI助手-实施规划.md` 第四节 P2 第 2、6 条。
 - 评审方：独立终验（Opus），只读源码、自己跑命令，不采信交付说明的汇总。日期 2026-10-03。
 - 证据目录：`D:\CCSwitch\claude\agent-tmp\p2b\final\`（门槛日志、对比脚本与输出、探针脚本与输出、变异日志）。
 

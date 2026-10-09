@@ -4,6 +4,7 @@
 
 ## 本目录索引
 
+- [00-总体规划.md](00-%E6%80%BB%E4%BD%93%E8%A7%84%E5%88%92.md)
 - [desktop-polish](desktop-polish/README.md)
 - [icons](icons/README.md)
 - [reliability](reliability/README.md)

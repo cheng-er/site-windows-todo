@@ -203,6 +203,6 @@ test('r1 I03 link 不可用时 COPYFILE_EXCL 保留竞争目标并正常发布�
 })
 
 test('r1 N02 交付说明明确 CSV 19 列与旧消费者迁移契约', () => {
-  const doc = readFileSync(new URL('../../docs/history/p4/1.4.3-C-数据完整性-说明.md', import.meta.url), 'utf8')
+  const doc = readFileSync(new URL('../../docs/history/p4/1.4.3/1.4.3-C-数据完整性-说明.md', import.meta.url), 'utf8')
   for (const text of ['r1 返工', '19 列', '17 列', '提醒（北京时间）', '闭环时间（北京时间）', '+08:00', '旧消费者']) assert.ok(doc.includes(text), text)
 })

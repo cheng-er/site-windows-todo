@@ -4,6 +4,7 @@
 
 ## 本目录索引
 
+- [03-日常与AI助手-实施规划.md](03-%E6%97%A5%E5%B8%B8%E4%B8%8EAI%E5%8A%A9%E6%89%8B-%E5%AE%9E%E6%96%BD%E8%A7%84%E5%88%92.md)
 - [batch-1](batch-1/README.md)
 - [batch-2](batch-2/README.md)
 - [batch-3](batch-3/README.md)
