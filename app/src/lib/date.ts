@@ -3,12 +3,35 @@
  * 原型期今天可以在 DevPanel 里改，用来验日切、逾期这些边界。 */
 
 import { todayKey } from '@core/domain/date.ts'
-let TODAY_OVERRIDE: string | null = null
 
-export function setToday(d: string | null) { TODAY_OVERRIDE = d }
+/* 「今天」有两个来源，必须分开记：
+ *  · 人工覆写——DevPanel 选的、测试 setToday 注入的：钉住「今天」，
+ *    跨零点校准不跟墙上时间走，且要活过 App 卸载重挂；
+ *  · App 自身同步——App 每帧 render 把当前业务日镜像进来，让 render 之外的
+ *    today() 调用方（mock 后端、查询函数）读到同一个日期。它只是镜像，
+ *    不算覆写：App 卸载即清，不然重挂会把自己写的值误认成人工钉住，
+ *    校准直接不装、界面永远停在卸载那天。 */
+let TODAY_MANUAL: string | null = null
+let TODAY_SYNCED: string | null = null
+
+/** 人工覆写「今天」；null 解除覆写并把同步镜像一并复位（测试清理用）。 */
+export function setToday(d: string | null) {
+  TODAY_MANUAL = d
+  if (d === null) TODAY_SYNCED = null
+}
+
+/** App 把当前业务日镜像进模块（render 期调用）——不是人工覆写。 */
+export function syncToday(d: string) { TODAY_SYNCED = d }
+
+/** App 卸载时清掉自身同步；人工覆写不在此列，继续生效。 */
+export function unsyncToday() { TODAY_SYNCED = null }
+
+/** DevPanel/测试把「今天」钉住了吗：钉住时跨零点校准不跟着墙上时间走。 */
+export function todayIsOverridden(): boolean { return TODAY_MANUAL !== null }
 
 export function today(): string {
-  if (TODAY_OVERRIDE) return TODAY_OVERRIDE
+  if (TODAY_MANUAL) return TODAY_MANUAL
+  if (TODAY_SYNCED) return TODAY_SYNCED
   /* **按 +08:00 算,不用 `toKey(new Date())`。**
    * 后者取机器本地年月日;机器时区不是 +08:00 时,
    * 界面上的「今天」会和 main 落库的 `business_date` 差一天,
