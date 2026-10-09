@@ -7,6 +7,8 @@
  */
 
 import { ClientError } from '@core/client.ts'
+import { classifyRecheckReason, classifyWarning } from '@core/backup-warnings.ts'
+import { PACKAGE_ERROR_PREFIX, packageKnownReason } from '@core/service/package-reasons.ts'
 
 const GENERIC = '操作没有完成，请重试。'
 
@@ -43,4 +45,28 @@ export function batchFailureText(code: string): string {
     NO_CHANGE: '无需改动',
   }
   return labels[code] ?? '这条没能处理'
+}
+
+/* ── 1.4.3 C 批第二段-b r1（C2B-I02）：备份警告与完整数据包失败的上屏边界 ──
+ * 界面上只出现 core 写好的固定中文句。旧调用方/探针塞进来的裸字符串也先过
+ * 分类器——原始异常（ENOENT、绝对路径、SQLITE_*）永远不上屏。 */
+
+/** 备份警告元素 → 上屏句。分类对象取 message；裸字符串先分类再取固定句。 */
+export function backupMessageText(w: string | { kind: string; message: string }): string {
+  return typeof w === 'string' ? classifyWarning(w).message : w.message
+}
+
+/** 重新核实结果的原因句 → 上屏句（只认 core #recheck 的句型）。 */
+export function recheckReasonText(reason: string): string {
+  return classifyRecheckReason(reason)
+}
+
+/** 完整数据包失败文案：只认 core/main 写好的固定中文句，陌生文本落通用句。
+ *  允许集与 core `packageErrorReason` 是同一份常量（@core/service/package-reasons.ts），
+ *  不手抄两份（C2B-R1-N03）。 */
+export function dataPackageErrorText(text: string): string {
+  if (packageKnownReason(text)) return text
+  const match = /^完整数据包导出失败：(.+?)(；清理没有完成)?$/.exec(text)
+  if (match && packageKnownReason(match[1]!)) return text
+  return `${PACKAGE_ERROR_PREFIX}写入没有完成，请重试`
 }

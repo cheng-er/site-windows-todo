@@ -46,7 +46,8 @@ test('r1 S01 坏 JSON 后 15 份坏备份保留原好备份，警告跨成功与
     for (let i = 0; i < 15; i++) {
       const service = f.service(); const result = await service.run('automatic')
       assert.equal(result.ok, true)
-      warned.push('warnings' in result && Array.isArray(result.warnings) && result.warnings.length > 0 && /记录|JSON|轮换/.test(service.status().lastError ?? ''))
+      /* N03：持续历史警告走独立 historyWarning 字段（不混进本次 warnings）。 */
+      warned.push('warnings' in result && Array.isArray(result.warnings) && result.warnings.length > 0 && /记录|JSON|轮换/.test(service.status().historyWarning?.message ?? ''))
     }
     assert.ok(existsSync(join(f.dir, good.relativePath!)), '原好备份不可被删除')
     assert.ok(warned.every(Boolean), '落地成功也应带持久警告')

@@ -1613,6 +1613,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onExport={act.exportFile}
         backup={backupQuery.data ?? null} onBackup={runBackup}
         onOpenBackupDirectory={openBackupDirectory}
+        /* 数据完整性四条都是 local-only：远程页拿不到这个 client，入口整组不出现。 */
+        dataClient={backend.kind === 'ipc' ? backend.client : null}
+        onBackupStatusChanged={() => { void qc.invalidateQueries({ queryKey: ['backup-status'] }) }}
         reminder={reminderSettingsQ.data ?? null} onReminderConfigure={onReminderConfigure}
         captureClient={backend.kind === 'ipc' ? backend.client : null}
         aiClient={backend.kind === 'ipc' ? backend.client : null}

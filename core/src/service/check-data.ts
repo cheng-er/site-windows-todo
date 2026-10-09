@@ -48,7 +48,7 @@ const snoozeOption: Shape = v => object(v) && (v.kind === 'minutes' ? Number.isS
 const modelRef: Shape = v => object(v) && text(v.providerId) && text(v.model)
 const capability: Shape = v => optionalFields(v, { ok: bool, latencyMs: nullable(finite), structured: bool, vision: bool, stream: bool, checkedAt: x => text(x) && parseReminderInstant(String(x)) !== null, error: text })
 const metaJson: Record<string, (v: unknown) => boolean> = {
-  backup_status_v1: v => optionalFields(v, { automatic: nullable(backupRecord), manual: nullable(backupRecord), lastError: nullable(text), automaticChecks: array(backupRecord), checksTrusted: bool, historyWarning: nullable(text), lastGenerationSequence: integer, legacyFiles: nullable(array(text)) }),
+  backup_status_v1: v => optionalFields(v, { automatic: nullable(backupRecord), manual: nullable(backupRecord), lastError: nullable(text), warnings: array(text), lastAttempt: nullable(v2 => object(v2) && integer(v2.atMs) && oneOf(v2.kind, ['automatic', 'manual']) && bool(v2.ok) && optionalFields(v2, { seq: integer })), automaticChecks: array(backupRecord), checksTrusted: bool, historyWarning: nullable(text), lastGenerationSequence: integer, legacyFiles: nullable(array(text)) }),
   sync_settings: v => optionalFields(v, { forceLegacy11: bool, enabled: bool, baseUrl: text, dir: text, user: text, intervalMinutes: integer, dryRunOnly: bool }),
   sync_pending_downlink_v1: pending,
   sync_v2_state: v => object(v) && oneOf(v.state, ['INACTIVE', 'OFFER_SAVED', 'ACCEPT_SAVED', 'ACTIVE_WAIT_UPLINK', 'ACTIVE']) && (v.offerId === null || typeof v.offerId === 'string') && featureList(v.offered) && featureList(v.features) && strings(v.revoked),
@@ -177,7 +177,9 @@ export function checkDataFile(path: string, options: DataCheckOptions = {}): Dat
       }
     }
   } catch (error) {
-    add('sqlite', {}, 'database', '', `检查失败：${error instanceof Error ? error.message : String(error)}`)
+    /* 原始异常（SQLITE_*、路径、英文诊断）只进日志；界面拿固定中文句（C2B-R1-I01）。 */
+    console.error('数据完整性检查原始诊断：', error)
+    add('sqlite', {}, 'database', '', '无法打开或读取数据库，检查没有完成')
   } finally {
     if (db) { try { if (began) db.exec('ROLLBACK') } finally { db.close() } }
   }

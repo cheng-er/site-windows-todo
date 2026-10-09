@@ -76,7 +76,7 @@ export function SettingsDialog({ section, onSectionChange, onClose, ...settings 
               <Icon name="x" size="s" />
             </button>
           </div>
-          <div className="set-scroll" ref={scrollRef}><SettingsView {...settings} /></div>
+          <div className="set-scroll" ref={scrollRef}><SettingsView {...settings} backupSectionOpen={currentSection === 'backup'} /></div>
         </div>
       </div>
     </div>

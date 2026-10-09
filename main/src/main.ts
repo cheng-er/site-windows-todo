@@ -12,6 +12,8 @@ import { dirname, extname, join } from 'node:path'
 import { openAppDb } from '@core/app-db.ts'
 import type { Db } from '@core/db.ts'
 import { BackupService } from '@core/backup.ts'
+import { checkDataFile } from '@core/service/check-data.ts'
+import { exportDataPackage } from '@core/service/data-package.ts'
 import { PhotoCacheService } from '@core/photo-cache.ts'
 import { todayKey } from '@core/domain/date.ts'
 import { ItemService, type Clock, type Ids } from '@core/service/items.ts'
@@ -570,6 +572,27 @@ function openDatabase(): BootResult {
         status: () => backup.status(),
         runManual: () => backup.run('manual'),
         openDirectory: () => openPath(join(app.getPath('userData'), '备份')),
+        recheck: () => backup.recheckBackups(),
+        latestChecked: () => backup.latestCheckedBackupAsync(),
+      },
+      /* 数据完整性（1.4.3 C 批）。两条都碰本机文件——RPC 侧已是 local-only，
+       * 远程调用在 registry 就被 FORBIDDEN，走不到这里。 */
+      data: {
+        /* 只读检查活动库：另开只读连接，不经过业务 Db 句柄。 */
+        check: () => checkDataFile(dbPath),
+        exportPackage: () => saveDataPackage({
+          defaultName: `闪记-完整数据包-${clock.today()}.zip`,
+          exportPackage: target => exportDataPackage({
+            db,
+            photoRoot: photoDir,
+            /* 数据字典随安装包走 extraResources（electron-builder.yml）；
+             * 开发态直接从仓库 docs/ 取。 */
+            dictionaryPath: app.isPackaged
+              ? join(process.resourcesPath, '数据字典-v3.md')
+              : join(__dirname, '..', '..', 'docs', 'data', '数据字典-v3.md'),
+            appVersion: app.getVersion(),
+          }, target),
+        }),
       },
       photos: {
         exportPhotos: input => exportPhotos(db, photoCache, input),
@@ -792,6 +815,31 @@ function safeFilePart(raw: string): string {
 
 function sortPhotoResults(results: PhotoExportResult[]): PhotoExportResult[] {
   return [...results].sort((a, b) => a.index - b.index)
+}
+
+/* 完整数据包保存：这里只管选路径和回话，打包本身在 core（exportDataPackage）。
+ * 测试把整个函数切片进 vm 执行，`dialog`/`app`/`mainWindow`/`existsSync`/`join` 全用替身注入。 */
+interface DataPackageSaveDeps {
+  /** 弹窗里的默认文件名（不含目录）。 */
+  defaultName: string
+  /** 真打 zip 的入口：调用方把 core 的 exportDataPackage 绑好 db/照片根/字典路径传进来。 */
+  exportPackage: (target: string) => Promise<{ ok: true; outputPath: string } | { ok: false; error: string }>
+}
+
+async function saveDataPackage(deps: DataPackageSaveDeps): Promise<{ saved: boolean; path?: string; error?: string }> {
+  const r = await dialog.showSaveDialog(mainWindow() ?? ({} as BrowserWindow), {
+    defaultPath: join(app.getPath('documents'), deps.defaultName),
+    /* 只给 .zip：core 对非 .zip 路径直接拒，过滤器先帮用户对齐。 */
+    filters: [{ name: 'ZIP', extensions: ['zip'] }],
+  })
+  if (r.canceled || !r.filePath) return { saved: false }
+  const target = r.filePath.toLowerCase().endsWith('.zip') ? r.filePath : `${r.filePath}.zip`
+  /* 不覆盖：选了已存在的文件名就停手让界面提示改名；
+   * core 侧 exportDataPackage 还有一道「已存在不覆盖」兜底。 */
+  if (existsSync(target)) return { saved: false, error: '该文件已存在，请换一个文件名' }
+  const result = await deps.exportPackage(target)
+  if (!result.ok) return { saved: false, error: result.error }
+  return { saved: true, path: result.outputPath }
 }
 
 function startAutomaticBackupScheduler(service: BackupService): void {

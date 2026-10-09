@@ -33,6 +33,11 @@ electronDist: node_modules/electron/dist
 asar: true
 npmRebuild: false
 
+# 完整数据包导出的字典副本：落到 resources/ 下，main 在打包态从 process.resourcesPath 读。
+extraResources:
+  - from: docs/data/数据字典-v3.md
+    to: 数据字典-v3.md
+
 win:
   executableName: 工程记录
   target:
