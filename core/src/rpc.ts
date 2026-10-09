@@ -61,6 +61,8 @@ export interface Services {
   remote: RemoteFacade | null
   /** 本地备份能力；不加入 remote-allowed 方法面。 */
   backup?: BackupFacade | null
+  /** 数据完整性入口（检查数据、导出完整数据包）；碰本机文件，一律 local-only。 */
+  data?: DataFacade | null
   /** 本机照片导出；只接 itemId + indices，不让 renderer 传路径。 */
   photos?: PhotoFacade | null
   /**
@@ -229,6 +231,19 @@ export interface BackupFacade {
   status(): unknown
   runManual(): Promise<unknown>
   openDirectory(): Promise<unknown> | unknown
+  /** 重新核实现存全部自动备份（1.4.3 C 批）。重活走异步；并发进来返回同一次核实。 */
+  recheck(): Promise<unknown>
+  /** 最近一份检查通过的自动备份；摘要异步流式算，不在事件循环上堵大文件。 */
+  latestChecked(): Promise<unknown>
+}
+
+/** 数据完整性门面（1.4.3 C 批）。**由 main 注入**——检查与打包都碰本机文件。 */
+export interface DataFacade {
+  /** 对当前活动库做只读检查（core 的 checkDataFile），不改任何数据。 */
+  check(): unknown
+  /** main 弹 .zip 保存对话框选路径，core 打包；用户取消返回 { saved:false }。
+   *  已存在的目标文件不覆盖，返回中文原因让界面提示改名。 */
+  exportPackage(): Promise<unknown>
 }
 
 export interface PhotoFacade {
@@ -545,6 +560,50 @@ export const METHODS: Record<string, MethodDef> = {
     },
   },
 
+  /* ── 数据完整性（1.4.3 C 批）─────────────────────────────────
+   * 四条全是 local-only：检查要读真库、核实要读备份目录、
+   * 完整数据包要写磁盘——远程页面连「有没有备份」都不该看见。 */
+  'data.check': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => {
+      if (!svc.data) throw new RpcError('INTERNAL', '数据检查未接入')
+      return svc.data.check()
+    },
+  },
+
+  'export.dataPackage': {
+    permission: 'local-only',
+    /* kind 口径同 export.save：不写事项库，标 write 只会白触发全窗口重拉。 */
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => {
+      if (!svc.data) throw new RpcError('INTERNAL', '数据包导出未接入')
+      return svc.data.exportPackage()
+    },
+  },
+
+  'backup.recheck': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => {
+      if (!svc.backup) throw new RpcError('INTERNAL', '备份未接入')
+      return svc.backup.recheck()
+    },
+  },
+
+  'backup.latestChecked': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => {
+      if (!svc.backup) throw new RpcError('INTERNAL', '备份未接入')
+      return svc.backup.latestChecked()
+    },
+  },
+
   'photos.export': {
     permission: 'local-only',
     kind: 'read',
@@ -671,10 +730,15 @@ export const METHODS: Record<string, MethodDef> = {
       search: optional(str({ max: 200 })),
       today: optional(str({ max: 10 })),
     }),
-    run: (svc, p: ExportParams) => {
+    run: async (svc, p: ExportParams) => {
       if (!svc.saveFile) throw new RpcError('INTERNAL', '存盘未接入')
       const { format, today, ...filter } = p
-      return svc.saveFile.save(buildExport(svc.items.list(filter), format, today || todayLocal()))
+      const built = buildExport(svc.items.list(filter), format, today || todayLocal())
+      const saved = await svc.saveFile.save(built)
+      /* csvWarnings 长在构建结果上、不是存盘结果——合并回去，
+       * 界面才知道哪些单元格超了 Excel 上限（C 批）。
+       * 取消保存（saved=false）时不带警告——文件根本没写出去，超长提示无从谈起（N01）。 */
+      return { ...saved, ...(saved.saved && built.csvWarnings?.length ? { csvWarnings: built.csvWarnings } : {}) }
     },
   },
 

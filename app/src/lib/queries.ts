@@ -16,6 +16,7 @@ import {
 import type { AppClient } from '@core/client.ts'
 import { ClientError } from '@core/client.ts'
 import type { BatchOp, CanonicalStatus, Filter, Item, Priority, SavedFilter, Template, TemplateRow } from '@core/types.ts'
+import type { CsvWarning } from '@core/service/export-file.ts'
 import type { ItemPatch } from '@core/domain/item.ts'
 import { applyOptimistic, reconcile, rollback } from '@core/optimistic.ts'
 import { batchFailureText, rpcErrorText } from './errors'
@@ -289,8 +290,9 @@ export interface Actions {
    * 详情草稿要拿这个结果决定「失败草稿是否继续留着等重试」。 */
   patch(id: string, p: ItemPatch, label: string): Promise<boolean>
   remove(ids: string[]): void
-  /** 导出。三种格式都走同一条：main 弹保存对话框、写文件。 */
-  exportFile(format: 'csv' | 'markdown' | 'json'): void
+  /** 导出。三种格式都走同一条：main 弹保存对话框、写文件。
+   *  返回导出附带信息（CSV 超长清单），供设置页逐条点名；取消/失败为 null 或空清单。 */
+  exportFile(format: 'csv' | 'markdown' | 'json'): Promise<{ saved?: boolean; warnings?: CsvWarning[] } | null>
   /** 照片导出只接受事项 id 和索引，main/remote 各自走受控下载面。 */
   exportPhotos(itemId: string, indices: number[]): void
   /** 把选中的几条存成模板 */
@@ -467,20 +469,24 @@ export function useActions(
    * 都走 `request` 不走 `mutate`：这两个方法标的都是 `kind: 'read'`
    * （不动事项库；标 write 会白白触发一次全窗口重拉，理由写在 rpc.ts）。 */
   const exportFile = useCallback((format: 'csv' | 'markdown' | 'json') => {
-    void (async () => {
+    return (async (): Promise<{ saved?: boolean; warnings?: CsvWarning[] } | null> => {
       try {
         if (isRemotePage()) {
-          const e = await client.request<{ filename: string; content: string }>(
+          const e = await client.request<{ filename: string; content: string; csvWarnings?: CsvWarning[] }>(
             'export.build', { format })
           downloadInBrowser(e.filename, e.content)
           toast(`已下载：${e.filename}`)
-          return
+          /* CSV 超长定位跟保存一样要带给界面（1.4.3 C 批）——远程页也看得到提示。 */
+          return { saved: true, warnings: e.csvWarnings }
         }
-        const r = await client.request<{ saved: boolean; path?: string }>('export.save', { format })
+        const r = await client.request<{ saved: boolean; path?: string; csvWarnings?: CsvWarning[] }>('export.save', { format })
         // 取消不是失败，别报错吓人
         toast(r.saved ? `已导出：${r.path ?? ''}` : '已取消导出')
+        /* 取消保存时警告不回界面——文件没写出去，超长提示无从谈起（N01）。 */
+        return { saved: r.saved, warnings: r.saved ? r.csvWarnings : undefined }
       } catch (e) {
         toast(rpcErrorText(e, '导出失败'))
+        return null
       }
     })()
   }, [client, toast])

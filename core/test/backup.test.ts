@@ -99,9 +99,9 @@ test('当天自动备份的文件丢了或空了：不跳过，重新备份（I0
 
 /* R3：存在且非空只是廉价预检。复用当天自动备份记录之前必须先轻量校验——
  * 只读打开、schema_version 正确、PRAGMA quick_check 为 ok。
- * 三种坏法（非数据库字节、版本不对、页损坏）都要重建，且 lastError 留原因。
+ * 三种坏法（非数据库字节、版本不对、页损坏）都要重建，重建成功后原因进 warnings。
  * 同一份文件（路径+大小+mtime 不变）本进程只校验一次。 */
-test('当天自动备份被换成坏文件：不跳过、重建、lastError 留原因（R3）', async () => {
+test('当天自动备份被换成坏文件：不跳过、重建、warnings 留原因（R3）', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'site-windows-backup-bad-'))
   const db = openDb(join(dir, 'data.db'))
   db.exec(SCHEMA)
@@ -115,9 +115,10 @@ test('当天自动备份被换成坏文件：不跳过、重建、lastError 留�
     const r = await service.runAutomatic()
     assert.equal(r.ok, true, why)
     assert.equal(r.skipped, undefined, `${why}：坏文件不许跳过`)
-    const lastError = service.status().lastError
-    assert.ok(lastError, `${why}：lastError 必须留原因给设置页`)
-    assert.match(lastError!, /校验不过/, why)
+    const st = service.status()
+    /* S4：重备成功属「已生成但有警告」——原因进 warnings，不占用 lastError */
+    assert.equal(st.lastError, null, `${why}：重备成功不算失败`)
+    assert.ok(st.warnings.some(w => w.kind === 'rebacked'), `${why}：warnings 必须留原因给设置页`)
     return abs(r.relativePath!)
   }
   try {

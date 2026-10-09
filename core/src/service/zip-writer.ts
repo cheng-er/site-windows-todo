@@ -134,7 +134,8 @@ export async function verifyZip(path: string, expected: readonly ZipEntry[]): Pr
         crc = crc32(chunk, crc); hash.update(chunk); cb()
       } })
       try { await pipeline(createReadStream(path, { start, end: start + compressed - 1 }), createInflateRaw(), sink) }
-      catch (error) { throw new Error(`ZIP 解压核对失败：${error instanceof Error ? error.message : String(error)}`, { cause: error }) }
+      /* 内层 zlib/流错误的原文（英文诊断）不进抛出消息——外层按固定句归类（I01）。 */
+      catch (error) { console.error('ZIP 解压核对原始诊断：', error); throw new Error('ZIP 解压核对失败', { cause: error }) }
       if (count !== bytes || crc !== expectedCrc || hash.digest('hex') !== e.sha256) fail()
     }
     if (pos !== size - 22 || dataEnd !== directoryStart) fail()

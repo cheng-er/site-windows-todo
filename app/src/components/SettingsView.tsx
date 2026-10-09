@@ -63,6 +63,7 @@ import type { ThemePref } from '../lib/theme'
 import type { RemoteStatusView } from '../lib/remote-ui'
 import type { ReminderSettingsView } from '../lib/queries'
 import { formatBacklog, syncRejectionReason, syncEvidence, type SyncAcknowledgeInput } from '../lib/sync-ui'
+import { rpcErrorText, backupMessageText, recheckReasonText, dataPackageErrorText } from '../lib/errors'
 import type { AppClient } from '@core/client.ts'
 import { captureShortcutProblem } from '@core/types.ts'
 import { comboFromKey } from '../capture/logic'
@@ -110,9 +111,54 @@ export interface BackupStatusView {
   itemCount: number
   dbSizeBytes: number
   running: boolean
+  /** 「重新核实备份」的独立忙态（1.4.3 C 批）；running 只管备份本身。 */
+  rechecking?: boolean
   automatic: { lastSuccessAtMs: number | null; relativePath: string | null; exists: boolean }
   manual: { lastSuccessAtMs: number | null; relativePath: string | null; exists: boolean }
+  /** 最近一次备份尝试及成败；旧数据没有此字段。 */
+  lastAttempt?: { atMs: number; kind: 'automatic' | 'manual'; ok: boolean } | null
+  /** 只放真正的失败。「快照已生成但留了尾巴」走 warnings（合并预检 S4）。 */
   lastError: string | null
+  /** 本次尝试遗留的警告，分类对象带固定中文句（I02）；裸字符串也兼容，过分类器再上屏。 */
+  warnings?: (string | { kind: string; message: string })[]
+  /** 持续历史警告（检查记录不可信等）——独立于本次 warnings 单独给（N03）。 */
+  historyWarning?: { kind: string; message: string } | null
+  /** 备份检查记录是否可信；false 时轮换删除暂停。 */
+  checksTrusted?: boolean
+  /** 轮换删除是否暂停及原因——界面只按这两个字段显示，不猜文案。 */
+  rotationPaused?: boolean
+  rotationPausedReason?: string | null
+  /** 升级时登记的旧版自动备份文件名。 */
+  legacyFiles?: string[]
+}
+
+/* ── 1.4.3 C 批第二段-b：数据完整性 RPC 的界面形状 ── */
+
+/** CSV 超长单元格定位（core `CsvWarning`）。 */
+export interface CsvWarningView { itemId: string; title: string; column: string; columnIndex: number; length: number }
+/** `exportFile` 的返回：保存/下载完成后的附带信息（CSV 超长清单）。
+ *  saved 缺失 = 调用方没说（探针/旧实现）——清单照列，但不说「导出已完成」（N01）。 */
+export interface ExportOutcome { saved?: boolean; warnings?: CsvWarningView[] }
+/** 「最近一份检查通过的备份」（`backup.latestChecked`）。 */
+export interface LatestCheckedView { lastSuccessAtMs: number; relativePath: string; recheckedAtMs?: number }
+/** 「检查数据」结果（`data.check` → core `DataCheckResult`）。 */
+export interface DataCheckView {
+  ok: boolean
+  totalIssues: number
+  issues: { table: string; rowId: string | null; itemId: string | null; field: string; value: string; reason: string }[]
+}
+/** 「重新核实备份」结果（`backup.recheck` → core `RecheckBackupsResult`）。 */
+export interface RecheckView {
+  ok: boolean
+  error?: string
+  recheckedAtMs: number
+  total: number
+  passed: number
+  failed: { fileName: string; relativePath: string; reason: string }[]
+  orderUncertain: boolean
+  orderUncertainReasons: string[]
+  recordsWritten: boolean
+  rotationRestored: boolean
 }
 
 export function SettingsView({
@@ -121,6 +167,7 @@ export function SettingsView({
   backup, onBackup, onOpenBackupDirectory, onAbandonPendingDelivery,
   reminder, onReminderConfigure,
   captureClient, aiClient,
+  dataClient, backupSectionOpen, onBackupStatusChanged,
 }: {
   theme: ThemePref
   onTheme: (t: ThemePref) => void
@@ -130,7 +177,9 @@ export function SettingsView({
   onSyncNow: (dryRun: boolean) => void
   onAcknowledge?: (input: SyncAcknowledgeInput) => Promise<void>
   onAbandonPendingDelivery?: () => void
-  onExport: (format: 'csv' | 'markdown' | 'json') => void
+  /** 导出三个格式。返回完整快照导出后需要展示的信息（CSV 超长清单）。
+   *  返回值是 Promise 时界面会用它做防重复点击的忙态窗口。 */
+  onExport: (format: 'csv' | 'markdown' | 'json') => Promise<ExportOutcome | null> | void
   templates: Template[]
   onTemplateApply: (id: string) => void
   onTemplateDelete: (id: string) => void
@@ -146,6 +195,13 @@ export function SettingsView({
   captureClient?: AppClient | null
   /** AI 设置（P2 线 A）走的本机通道。null/不传 = 远程页，整节只读说明。 */
   aiClient?: AppClient | null
+  /** 数据完整性通道（1.4.3 C 批：data.check / export.dataPackage / backup.recheck /
+   *  backup.latestChecked，全部 local-only）。null/不传 = 远程页——入口整组不出现。 */
+  dataClient?: AppClient | null
+  /** 「备份与导出」分节当前是否打开；打开才重算「最近一份检查通过的备份」。 */
+  backupSectionOpen?: boolean
+  /** 核实完成等需要刷新 `backup.status` 时回调宿主。 */
+  onBackupStatusChanged?: () => void
 }) {
   const syncOn = sync?.enabled ?? false
   /* 默认按「闸是关着的」渲染：设置还没拉回来的那一帧，
@@ -168,6 +224,81 @@ export function SettingsView({
   const focusKey = useRef<string | null>(null)
   const ackBusy = useRef(false)
   const syncNowRef = useRef<HTMLDivElement>(null)
+
+  /* ── 1.4.3 C 批第二段-b：数据完整性入口的本地状态 ─────────────
+   * 四条都是 local-only，经 `dataClient` 走；远程页没这个 prop，整组不渲染。 */
+  const [exportBusy, setExportBusy] = useState(false)
+  const [csvNotice, setCsvNotice] = useState<{ saved: boolean; warnings: CsvWarningView[] } | null>(null)
+  const [pkg, setPkg] = useState<{ busy: boolean; msg: { ok: boolean; text: string } | null }>({ busy: false, msg: null })
+  const [dataCheck, setDataCheck] = useState<{ busy: boolean; result: DataCheckView | null; errorText: string | null } | null>(null)
+  const [recheck, setRecheck] = useState<{ busy: boolean; result: RecheckView | null; errorText: string | null }>({ busy: false, result: null, errorText: null })
+  const [latest, setLatest] = useState<{ loading: boolean; value: LatestCheckedView | null } | null>(null)
+  const [integrityTick, setIntegrityTick] = useState(0)
+
+  /* 「最近一份检查通过的备份」每次打开分节都真实重算摘要；
+   * 备份完成（lastSuccessAtMs 变化）与核实完成（tick）也各取一次。不轮询。 */
+  const lastAutoSuccessMs = backup?.automatic?.lastSuccessAtMs ?? null
+  useEffect(() => {
+    if (!dataClient || !backupSectionOpen) return
+    let alive = true
+    setLatest(v => ({ loading: true, value: v?.value ?? null }))
+    void dataClient.request<LatestCheckedView | null>('backup.latestChecked', {})
+      .then(v => { if (alive) setLatest({ loading: false, value: v }) })
+      .catch(e => { console.warn('核对最近备份原始诊断：', e); if (alive) setLatest({ loading: false, value: null }) })
+    return () => { alive = false }
+  }, [dataClient, backupSectionOpen, lastAutoSuccessMs, integrityTick])
+
+  /* 导出：忙态窗口盖住整次往返，防重复点击（变异点②）。 */
+  const runExport = (format: 'csv' | 'markdown' | 'json'): void => {
+    if (exportBusy) return
+    setExportBusy(true)
+    void Promise.resolve(onExport(format))
+      .then(outcome => setCsvNotice(outcome?.warnings?.length ? { saved: outcome.saved === true, warnings: outcome.warnings } : null))
+      .catch(() => { /* 错误已在 queries 层 toast；这里只负责解锁 */ })
+      .finally(() => setExportBusy(false))
+  }
+
+  const runPackage = (): void => {
+    if (!dataClient || pkg.busy) return
+    setPkg({ busy: true, msg: null })
+    void dataClient.request<{ saved: boolean; path?: string; error?: string }>('export.dataPackage', {})
+      .then(r => setPkg({ busy: false, msg: r.saved
+        ? { ok: true, text: `本次快照已导出：${r.path}。只反映开始那一刻已保存的数据` }
+        : r.error ? { ok: false, text: dataPackageErrorText(r.error) } : { ok: false, text: '已取消导出' } }))
+      .catch(e => {
+        console.warn('完整数据包导出原始诊断：', e)
+        setPkg({ busy: false, msg: { ok: false, text: rpcErrorText(e, '导出完整数据包失败') } })
+      })
+  }
+
+  const runDataCheck = (): void => {
+    if (!dataClient || dataCheck?.busy) return
+    setDataCheck({ busy: true, result: null, errorText: null })
+    void dataClient.request<DataCheckView>('data.check', {})
+      .then(r => setDataCheck({ busy: false, result: r, errorText: null }))
+      .catch(e => {
+        console.warn('数据检查原始诊断：', e)
+        setDataCheck({ busy: false, result: null, errorText: rpcErrorText(e, '检查没有完成，请重试。') })
+      })
+  }
+
+  /* 重新核实有独立忙态：本地点击 pending + status 的 rechecking，二者都算「正在核实」；
+   * running 只管备份本身，核实期间「备份一次」不被禁用。 */
+  const recheckBusy = recheck.busy || backup?.rechecking === true
+  const runRecheck = (): void => {
+    if (!dataClient || recheckBusy) return
+    setRecheck({ busy: true, result: null, errorText: null })
+    void dataClient.mutate<RecheckView>('backup.recheck', {})
+      .then(r => {
+        setRecheck({ busy: false, result: r, errorText: null })
+        setIntegrityTick(n => n + 1)
+        onBackupStatusChanged?.()
+      })
+      .catch(e => {
+        console.warn('重新核实原始诊断：', e)
+        setRecheck({ busy: false, result: null, errorText: rpcErrorText(e, '核实没有完成，请重试。') })
+      })
+  }
 
   useLayoutEffect(() => {
     if (ackEpoch === 0) return
@@ -392,11 +523,84 @@ export function SettingsView({
           <Row label="导出" hint="CSV 给 Excel 做台账 · Markdown 给人看 · JSON 是事项快照（不含历史和同步记录，完整备份请用「备份」）">
             {/* 三个并排按钮（打磨 S6）：原来塞在分段控件里，看起来像一个没选中的单选 */}
             <span className="set-actions">
-              <button className="b" onClick={() => onExport('csv')}>CSV</button>
-              <button className="b" onClick={() => onExport('markdown')}>Markdown</button>
-              <button className="b" onClick={() => onExport('json')}>JSON</button>
+              <button className="b" disabled={exportBusy} onClick={() => runExport('csv')}>CSV</button>
+              <button className="b" disabled={exportBusy} onClick={() => runExport('markdown')}>Markdown</button>
+              <button className="b" disabled={exportBusy} onClick={() => runExport('json')}>JSON</button>
             </span>
           </Row>
+          {/* CSV 超长：逐项点名（标题、ID、列），建议换 JSON 或完整数据包看全文。
+              「导出已完成」只在调用方明确说 saved=true 时才写——取消/未确认的保存不许冒充完成（N01）。 */}
+          {csvNotice && (
+            <div className="set-callout warn" role="status">
+              {csvNotice.saved ? '导出已完成，但以下事项的单元格超过 Excel 的 32,767 字符上限：' : '以下事项的单元格超过 Excel 的 32,767 字符上限：'}
+              {csvNotice.warnings.map((w, i) => (
+                <div key={`${w.itemId}:${w.columnIndex}:${i}`}>「{w.title}」（{w.itemId}）的「{w.column}」列</div>
+              ))}
+              请用 JSON 或完整数据包查看全文。
+            </div>
+          )}
+          {dataClient && (
+            <>
+              <Row label="完整数据包" hint="整库快照、照片与数据字典打成一个 .zip，可用于整包迁移或存档">
+                <button className="btn" disabled={pkg.busy} onClick={runPackage}>
+                  {pkg.busy ? '正在导出…' : '导出完整数据包…'}
+                </button>
+              </Row>
+              {pkg.msg && (
+                <div className={`set-callout${pkg.msg.ok ? '' : ' err'}`} role={pkg.msg.ok ? 'status' : 'alert'}>{pkg.msg.text}</div>
+              )}
+              <Row label="最近一份检查通过的备份" hint="每次打开此页都重新核对文件内容">
+                <span className="set-value">
+                  {!latest || latest.loading
+                    ? '正在核对…'
+                    : latest.value
+                      ? `${sinceText(latest.value.lastSuccessAtMs)}${latest.value.recheckedAtMs ? ` · 重新核实于 ${sinceText(latest.value.recheckedAtMs)}` : ''}`
+                      : backup?.rotationPaused === true
+                        ? '暂无可核实的好备份，历史备份仍保留，已暂停轮换删除'
+                        : '暂无'}
+                </span>
+              </Row>
+              {/* 轮换暂停以 status 的信任状态为准——不从核实结果倒推（第二段-a r6）。 */}
+              {backup?.rotationPaused === true && (
+                <Row label="备份轮换已暂停" danger hint={backup.rotationPausedReason ?? undefined}>
+                  <button className="btn" disabled={recheckBusy} onClick={runRecheck}>
+                    {recheckBusy ? '正在核实…' : '重新核实备份'}
+                  </button>
+                </Row>
+              )}
+              {recheck.errorText && <div className="set-callout err" role="alert">{recheck.errorText}</div>}
+              {recheck.result && (
+                <div className="set-callout" role="status">
+                  {recheck.result.ok
+                    ? `本次核实完成：共 ${recheck.result.total} 份自动备份，通过 ${recheck.result.passed} 份。`
+                    : (recheck.result.error ?? '本次核实没有完成，请重试。')}
+                  {recheck.result.ok && recheck.result.recordsWritten && '已恢复轮换删除。'}
+                  {/* N02：是否「暂不删除」只看 status 实际 rotationPaused——recordsWritten=false
+                      只是这次没写记录，不能倒推暂停（报告时 status 可能已恢复）。 */}
+                  {recheck.result.ok && !recheck.result.recordsWritten && (backup?.rotationPaused === true ? '全部备份已保留，暂不自动删除旧备份。' : '全部备份已保留。')}
+                  {(recheck.result.orderUncertainReasons ?? []).map((r, i) => <div key={`u${i}`}>{recheckReasonText(r)}</div>)}
+                  {(recheck.result.failed ?? []).map(f => <div key={f.fileName}>{f.fileName}：{recheckReasonText(f.reason)}（文件仍保留）</div>)}
+                </div>
+              )}
+              {(backup?.legacyFiles?.length ?? 0) > 0 && (
+                <Row label="升级前的旧备份">
+                  <span className="set-value">升级前的旧备份不会自动删除，可在备份目录里手动清理。</span>
+                </Row>
+              )}
+              <Fold summary="怎样从备份恢复">
+                <div className="set-callout">
+                  从托盘退出程序，把当前 data.db 和同名 -wal、-shm 一起移走保留。<br />
+                  把备份库复制为 data.db，并恢复照片；完整数据包可解出 data.db 和「照片」目录。<br />
+                  启动后先关闭同步，核对数据无误再打开；首次核对可临时断网。<br />
+                  v3 不能就地降回 v2，恢复点之后的修改不会保留。<br />
+                  跨 Windows 用户要重新填同步凭据。
+                </div>
+                <Row label="备份放在哪">
+                  <button className="btn" onClick={onOpenBackupDirectory}>打开备份目录</button>
+                </Row>
+              </Fold>
+            </>
+          )}
           </div>
         </section>
 
@@ -623,10 +827,67 @@ export function SettingsView({
                   : '尚无成功手动备份'}
               </span>
             </Row>
+            {/* S4 三态：失败只说「没有完成」；已生成但留尾巴说「备份已完成」＋逐条警告；
+                两条都不在才是干净的成功。判断只看字段，不解析文案。 */}
             {backup?.lastError && (
               <Row label="最近备份错误" danger>
                 <span className="set-value">{'备份没有完成，请重试。'}</span>
               </Row>
+            )}
+            {backup && !backup.lastError && (backup.warnings?.length ?? 0) > 0 && (
+              <Row label="上次备份">
+                <span className="set-value">备份已完成</span>
+              </Row>
+            )}
+            {/* N03：最近一次尝试的时间与结果单独上屏，不靠文案猜状态。 */}
+            {backup?.lastAttempt && (
+              <Row label="上次备份尝试">
+                <span className="set-value">
+                  {`${sinceText(backup.lastAttempt.atMs)} · ${backup.lastAttempt.kind === 'automatic' ? '自动' : '手动'}备份，${backup.lastAttempt.ok ? '已完成' : '没有完成'}`}
+                </span>
+              </Row>
+            )}
+            {/* I02：警告只显示分类后的固定中文句；裸字符串也先过分类器，原始异常不上屏。 */}
+            {backup?.warnings?.map((w, i) => (
+              <Row key={`bw${i}`} label="备份提醒">
+                <span className="set-value">{backupMessageText(w)}</span>
+              </Row>
+            ))}
+            {/* N03：持续历史警告独立成行，不混进「本次」警告里。 */}
+            {backup?.historyWarning && (
+              <Row label="备份历史" danger>
+                <span className="set-value">{backup.historyWarning.message}</span>
+              </Row>
+            )}
+            {/* 检查数据（1.4.3 C 批）：只读，不在启动时自动跑。 */}
+            {dataClient && (
+              <Row label="检查数据" hint="只读检查当前数据文件，不改动任何内容">
+                <button className="btn" disabled={dataCheck?.busy === true} onClick={runDataCheck}>
+                  {dataCheck?.busy ? '正在检查…' : '检查数据'}
+                </button>
+              </Row>
+            )}
+            {dataCheck?.errorText && (
+              <Row label="本次检查" danger><span className="set-value">{dataCheck.errorText}</span></Row>
+            )}
+            {dataCheck?.result?.ok === true && (
+              <Row label="本次检查">
+                <span className="set-value">本次检查没有发现问题。只反映开始那一刻已保存的数据。</span>
+              </Row>
+            )}
+            {dataCheck?.result?.ok === false && (
+              <>
+                <Row label="本次检查" danger>
+                  <span className="set-value">
+                    共 {dataCheck.result.totalIssues} 处问题{dataCheck.result.issues.length < dataCheck.result.totalIssues ? `，列出前 ${dataCheck.result.issues.length} 条` : ''}。只反映开始那一刻已保存的数据。
+                  </span>
+                </Row>
+                {dataCheck.result.issues.map((issue, i) => (
+                  <Row key={`di${i}`} label={issue.itemId ?? issue.rowId ?? issue.table}>
+                    <span className="set-value">{issue.field}：{issue.value}（{issue.reason}）</span>
+                  </Row>
+                ))}
+              </>
             )}
           </Fold>
           {/* T7：协议开关和状态单独收进「了解更多」，默认收起；

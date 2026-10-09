@@ -1,12 +1,14 @@
 import { lstat, readdir, realpath, mkdtemp, link, copyFile, rm, access } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { dirname, join, resolve, relative, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Db } from '../db.ts'
 import { openDb } from '../db.ts'
 import { realPhotoPathInside, realPhotoIdentityInside } from '../photo-cache.ts'
 import { EXPECTED_SCHEMA_VERSION } from '../open-app-db.ts'
 import { ZipWriter } from './zip-writer.ts'
 import type { ZipEntry } from './zip-writer.ts'
+import { packageKnownReason } from './package-reasons.ts'
 
 export interface PackageManifest {
   appVersion: string
@@ -85,8 +87,15 @@ export async function exportDataPackage(deps: DataPackageDeps, outputPath: strin
               }
             }))
           } catch (error) {
-            if (!(error instanceof PhotoChanged)) throw error
-            manifest.skipped.push({ path: name, reason: error.message })
+            /* skipped 的原因是给界面/包内 manifest 看的固定中文分类句；
+             * 原始异常（errno、绝对路径、身份细节）只进日志（R1-I01 同类）。 */
+            if (error instanceof PhotoChanged) {
+              console.error('照片归属校验原始诊断：', error)
+              manifest.skipped.push({ path: name, reason: '照片在导出期间发生变化或归属改变，已跳过' })
+            } else if (typeof (error as NodeJS.ErrnoException | null)?.code === 'string') {
+              console.error('照片读取失败原始诊断：', error)
+              manifest.skipped.push({ path: name, reason: '照片读取失败，已跳过' })
+            } else throw error
           }
         }
       }
@@ -110,10 +119,30 @@ export async function exportDataPackage(deps: DataPackageDeps, outputPath: strin
     await rm(partial); ownPartial = false
     return { ok: true, outputPath: target, manifest }
   } catch (error) {
-    let message = error instanceof Error ? error.message : String(error)
+    /* 界面只给固定中文原因——原始 error.message（ENOENT、绝对路径、SQLITE_*）进日志不上屏（C2B-I02）。 */
+    console.error('完整数据包导出原始原因：', error)
+    let cleanupFailed = false
     for (const cleanup of [async () => { await writer?.close() }, async () => { if (ownPartial) await rm(partial, { force: true }) }, async () => { if (temporary) await rm(temporary, { recursive: true, force: true }) }]) {
-      try { await cleanup() } catch (e) { message += `；清理失败：${e instanceof Error ? e.message : String(e)}` }
+      try { await cleanup() } catch (e) { cleanupFailed = true; console.error('完整数据包清理原始原因：', e) }
     }
-    return { ok: false, error: `完整数据包导出失败：${message}` }
+    return { ok: false, error: `完整数据包导出失败：${packageErrorReason(error, deps.dictionaryPath)}${cleanupFailed ? '；清理没有完成' : ''}` }
   } finally { active.delete(key) }
+}
+
+/* 失败类别 → 固定中文原因。本函数 throw 出的中文句属「已写好的人话」，原样可用
+ * （白名单与 app 上屏允许集共用 core/src/service/package-reasons.ts——不手抄两份）；
+ * 其余按 errno/路径归类——绝不让 fs/sqlite 原始 message 穿过这个边界。 */
+function packageErrorReason(error: unknown, dictionaryPath: string | URL): string {
+  if (error instanceof Error && packageKnownReason(error.message)) return error.message
+  const errno = error as NodeJS.ErrnoException & { path?: unknown }
+  const dictionary = dictionaryPath instanceof URL ? fileURLToPath(dictionaryPath) : dictionaryPath
+  if (errno?.code === 'ENOENT') {
+    return typeof errno.path === 'string' && resolve(errno.path) === resolve(dictionary)
+      ? '数据字典文件缺失，请重新安装或恢复该文件'
+      : '导出所需文件缺失，请重试'
+  }
+  if (errno?.code === 'EEXIST') return '输出文件已存在，请选择新的文件名'
+  if (errno?.code === 'EACCES' || errno?.code === 'EPERM') return '没有写入权限，导出没有完成'
+  if (errno?.code === 'ENOSPC') return '磁盘空间不足，导出没有完成'
+  return '写入没有完成，请重试'
 }
