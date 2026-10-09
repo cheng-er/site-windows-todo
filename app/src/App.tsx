@@ -12,7 +12,8 @@ import { planDay, recordDay, sidebarDays } from './lib/days'
 
 import type { CanonicalStatus, Item } from './types'
 import { closable } from './types'
-import { setToday, today as todayKey } from './lib/date'
+import { setToday, syncToday, today as todayKey, todayIsOverridden, unsyncToday } from './lib/date'
+import { businessToday, msToNextBusinessDay } from './widget/logic'
 import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
 import type { DatabaseUpgradeBlock, DatabaseUpgradeResult } from '@core/db-upgrade-result.ts'
 import { typesForSide } from '@core/domain/item-types.ts'
@@ -656,6 +657,13 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const systemDark = useSystemDark()
   const shownTheme = resolveTheme(theme, systemDark)
   const [todayOverride, setTodayOverride] = useState(todayKey())
+  /* 「今天」被人为钉过（DevPanel 选的、测试 setToday 注入的）就永远以它为准，
+   * 跨零点校准不再跟着墙上时间走。todayIsOverridden 只认人工覆写——
+   * render 里的 syncToday 是 App 自身镜像，不在这个口径里。 */
+  const manualToday = useRef(todayIsOverridden())
+  /* render 期间与 syncToday 同一拍同步进 ref：createBackend 的 today 闭包
+   * 永远读到最新业务日，日切不用为了刷这个闭包去重建整个 client。 */
+  const todayRef = useRef(todayOverride)
   /* 归属（P1 批次 4）：工程 / 日常 / 全部。`all` 是「两边一起看」，
    * 库里的归属只有 work/daily 两个值。默认工程，缺偏好按工程走。 */
   const [domain, setDomain] = useState<DomainSel>(initialUi.prefs.domain ?? 'work')
@@ -683,10 +691,12 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   useEffect(() => installRingReveal(document), [])
 
   /* 后端在这里选。scenario / net 一变就换一个 —— 换的是 transport，
-   * 组件一行不动，这是 §2.1 那个「renderer 只依赖一个接口」的直接好处。 */
+   * 组件一行不动，这是 §2.1 那个「renderer 只依赖一个接口」的直接好处。
+   * 「今天」不进依赖：日切只换日期不该重建 client（IPC 会重订阅、
+   * HTTP 会重开 SSE）。mock 的 today 走 todayRef，照样读到新日期。 */
   const backend = useMemo(
-    () => createBackend({ scenario, net, today: () => todayOverride }),
-    [scenario, net, todayOverride])
+    () => createBackend({ scenario, net, today: () => todayRef.current }),
+    [scenario, net])
 
   const qc = useQueryClient()
 
@@ -839,8 +849,60 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
 
   // 必须在 render 期间同步设置，不能放 effect 里：
   // effect 在 render 之后才跑，下面的 useMemo 会先拿旧的"今天"算一遍，
-  // 界面就要闪一帧旧分组。
-  setToday(todayOverride)
+  // 界面就要闪一帧旧分组。syncToday 只是 App 自身镜像，不是人工覆写——
+  // 卸载要清掉，不然重挂会把自己写过的值当成注入的「今天」，校准不装。
+  syncToday(todayOverride)
+  todayRef.current = todayOverride
+  useEffect(() => () => { unsyncToday() }, [])
+
+  /* 日切校准（1.4.3 修复B）：业务日跟着墙上时间走，固定 +08:00。
+   * 三个时机重新算业务日，变了才 setTodayOverride（不重复触发渲染）：
+   *   · 到下一个 +08:00 零点的定时器；
+   *   · 30s 兜底轮询——睡眠/休眠会把零点定时器整段漏跑；
+   *   · visibilitychange 变可见、window focus——恢复时立即校准，不等轮询。
+   * manualToday 钉住的「今天」不动：DevPanel/测试注入优先于墙上时间。
+   * 手动选过的 myDaySel 也不在日切时改——「跟随今天」是 myDaySel===null
+   * 的派生，用户点过的日期在另一个 state 里，跨零点天然不挪。 */
+  useEffect(() => {
+    if (manualToday.current) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const calibrate = (): void => {
+      if (manualToday.current) return
+      const t = businessToday()
+      if (t !== todayRef.current) setTodayOverride(t)
+    }
+    const arm = (): void => {
+      timer = setTimeout(() => { calibrate(); arm() }, msToNextBusinessDay(Date.now()))
+    }
+    const onVis = (): void => { if (document.visibilityState !== 'hidden') calibrate() }
+    const onFocus = (): void => calibrate()
+    arm()
+    const poll = setInterval(calibrate, 30_000)
+    document.addEventListener('visibilitychange', onVis)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      if (timer !== undefined) clearTimeout(timer)
+      clearInterval(poll)
+      document.removeEventListener('visibilitychange', onVis)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [])
+
+  /* 缓存里依赖业务日的只有「近 7 天/近 30 天」这一族搜索：items.search 的
+   * queryKey 由查询条件组成、不含日期（FindView），窗口跨零点即过期。
+   * 其余查询（items/filters/templates/delays/reminders.*）都不按日期切片，
+   * 日切不需要也不允许碰它们。
+   * 先 cancelQueries 再 invalidateQueries：首次搜索还在途时，光失效
+   * 只会让 refetch 复用在途 promise，旧日回包落进新日缓存还标成
+   * 新鲜，之后不再补查（终验 I1）。取消走 revert 路径恢复请求前状态；
+   * 首次请求恢复为 pending、无数据无错误，等取消落定再失效，活跃查询才按新日
+   * 真正重发一次。 */
+  useEffect(() => {
+    const dateScoped = (q: { queryKey: readonly unknown[] }) =>
+      q.queryKey[0] === 'items.search' && q.queryKey[4] !== 'all'
+    void qc.cancelQueries({ predicate: dateScoped }, { revert: true })
+      .then(() => qc.invalidateQueries({ predicate: dateScoped }))
+  }, [qc, todayOverride])
 
   const toast = useCallback<ToastFn>((text, opts) => {
     const id = Date.now() + Math.round(performance.now())
@@ -1702,7 +1764,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
             scenario={scenario} onScenario={setScenario}
             net={net} onNet={setNet}
             theme={shownTheme} onTheme={setTheme}
-            today={todayOverride} onToday={setTodayOverride}
+            today={todayOverride} onToday={d => { manualToday.current = true; setToday(d); setTodayOverride(d) }}
             onShapes={() => setShapes(true)}
           />
         </Suspense>
