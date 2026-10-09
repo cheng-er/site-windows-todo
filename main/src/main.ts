@@ -250,7 +250,7 @@ function main(): void {
         mainWindow,
         showMainWindow: presentMainWindow,
         trayDot: n => tray?.setReminderDot(n),
-        broadcast: () => broadcastChange(BrowserWindow.getAllWindows(), boot!.bump()),
+        broadcast: () => notifyChange(boot!.bump()),
       })
 
       /* 同步调度（阶段 3d）。配置没齐就只是待命——
@@ -448,6 +448,18 @@ function presentMainWindow(): void {
   trustWindow(createWindow())
 }
 
+/** 「数据已变更」的本机总出口（1.4.3 修复C / B01）。
+ *
+ * 组件即时刷新用的就是这条通路：写成功后广播 app:changed，订阅方全量重拉。
+ * 所有写入来源——主窗 / 随手记 / 组件 / 远程浏览器的 RPC 写、同步下行摄取、
+ * 提醒账本——都汇进这一个函数，托盘「今天 / 已逾期」计数挂同一处做合并重查，
+ * 不在每个 RPC 方法里各补一遍。
+ * （远程浏览器的 SSE 广播只在 RPC 写这一路有，保持现状，见 rpc 的 onChange。） */
+function notifyChange(revision: number): void {
+  broadcastChange(BrowserWindow.getAllWindows(), revision)
+  tray?.scheduleCountsRefresh()
+}
+
 function openDatabase(): BootResult {
   const dbPath = join(app.getPath('userData'), 'data.db')
   // immutable 探针先排除本版/新库；旧库才核对原文件字节，不能先开 WAL 改变哈希。
@@ -485,7 +497,8 @@ function openDatabase(): BootResult {
     const sync = new SyncScheduler({
       db,
       windows: () => BrowserWindow.getAllWindows(),
-      onChanged: () => broadcastChange(BrowserWindow.getAllWindows(), ++svcRevisionBump),
+      onChanged: () => notifyChange(++svcRevisionBump),
+      onCommitted: () => notifyChange(++svcRevisionBump),
       /* 试跑存档落在 userData 下。**跟着 userData 走**意味着开发态与打包态
        * 各存各的（`工程记录-dev`），不会把实验数据混进浸泡取证里。 */
       archiveDir: join(app.getPath('userData'), 'dry-run存档'),
@@ -700,7 +713,7 @@ function openDatabase(): BootResult {
         record: (input) => widgetSvc?.record(input) ?? { ok: false, message: '数据未能打开，请在主窗口查看。' },
       },
     }, revision => {
-      broadcastChange(BrowserWindow.getAllWindows(), revision)
+      notifyChange(revision)
       /* 远程浏览器走 SSE 拿同一条广播。**同一份 revision**——
        * 本机窗口和远程页面看到的失效信号必须是一个，
        * 否则两边刷新时机不同，用户会看到「另一台机器上还是旧的」。 */

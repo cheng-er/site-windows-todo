@@ -1,5 +1,5 @@
 import type { SyncDeps, SyncReport } from './engine.ts'
-import { runLegacySync, DOWNLINK_FILE, UPLINK_FILE } from './engine.ts'
+import { runLegacySync, notifyIngestCommitted, DOWNLINK_FILE, UPLINK_FILE } from './engine.ts'
 import { buildDownlink, countWaitingOutbox, type DownlinkEnvelope, type ExportResult } from './export.ts'
 import { readPendingDownlink, writePendingDownlink, type PendingDownlink } from './pending.ts'
 import { EnvelopeError, parseCapabilities, parseUplink } from './protocol.ts'
@@ -82,6 +82,7 @@ export async function runV2Sync(deps: SyncDeps): Promise<SyncReport> {
       const env = parseV2Uplink(raw, session)
       report.peer = env.caps; report.uplink = raw
       const ingest = ingestV2({ db: deps.db, nowMs: deps.nowMs, today: deps.today }, raw, session)
+      notifyIngestCommitted(deps)
       report.ingest = ingest
       if (ingest.partial) partial(ingest.retryable ? 'RETRYABLE_ERROR' : '上行有条目未采用或两端同时改过')
       report.errors.push(...ingest.retryErrors.map(e => `${e.id}：${e.reason}`))
@@ -164,6 +165,7 @@ export async function runV2Sync(deps: SyncDeps): Promise<SyncReport> {
       if (object(raw)) {
         report.uplink = raw
         report.ingest = ingestUplink({db:deps.db,nowMs:deps.nowMs,today:deps.today},raw)
+        notifyIngestCommitted(deps)
         if (report.ingest.malformed.length) partial('兼容上行有畸形条目')
         if (raw.acked_delivery_id !== undefined) partial('ACK_GENERATION_MISMATCH')
       }
@@ -174,6 +176,7 @@ export async function runV2Sync(deps: SyncDeps): Promise<SyncReport> {
       // 对端又发兼容 ACCEPT 时重发激活控制，等它恢复 v2 上行；不倒写新的 1.1 业务批。
       report.uplink=raw
       report.ingest=ingestUplink({db:deps.db,nowMs:deps.nowMs,today:deps.today},raw)
+      notifyIngestCommitted(deps)
       if (report.ingest.malformed.length) partial('兼容上行有畸形条目')
       session={...session,state:'ACTIVE_WAIT_UPLINK'}
       if (!dryRun) deps.db.tx(()=>saveSession(deps.db,session))

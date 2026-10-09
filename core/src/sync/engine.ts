@@ -93,6 +93,8 @@ export interface SyncReport {
 }
 
 export interface SyncDeps {
+  /** 摄取事务成功返回后通知本机；不等待后续网络发送。通知异常与同步隔离。 */
+  onCommitted?: () => void
   /** 主进程在已完成 schema 3 后显式启用；1.1 回归入口保持其原行为。 */
   protocolV2?: boolean
   localCapabilities?: Record<string, boolean>
@@ -117,6 +119,12 @@ export interface SyncDeps {
  */
 export async function runSync(deps: SyncDeps): Promise<SyncReport> {
   return deps.protocolV2 ? runV2Sync(deps) : runLegacySync(deps)
+}
+
+/** 仅通知：不得让界面刷新失败改变已提交摄取或后续发送的结果。 */
+export function notifyIngestCommitted(deps: SyncDeps): void {
+  try { deps.onCommitted?.() }
+  catch (e) { console.warn('同步摄取提交通知失败：', e) }
 }
 
 export async function runLegacySync(deps: SyncDeps): Promise<SyncReport> {
@@ -231,6 +239,7 @@ export async function runLegacySync(deps: SyncDeps): Promise<SyncReport> {
   try {
     report.uplink = parsed        // 存档用；摄取之前先记下来，摄取抛了也留得住
     report.ingest = ingestUplink({ db: deps.db, nowMs: deps.nowMs, today: deps.today }, parsed)
+    notifyIngestCommitted(deps)
   } catch (e) {
     return fail(`摄取失败：${msg(e)}`)
   }
