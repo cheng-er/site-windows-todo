@@ -17,6 +17,7 @@
 import type { Transport } from '@core/client.ts'
 import { ClientError } from '@core/client.ts'
 import type { Item, SearchParams } from '@core/types.ts'
+import { closable } from '@core/types.ts'
 import {
   setStatus, toggleDone, toggleMyDay, setPlanDate, setDomain, delay as delayItem,
   DomainError, type DelayArgs, type ItemChange,
@@ -149,7 +150,7 @@ export function createMockTransport(opts: MockOptions): Transport {
             dueAt: p['dueAt'], myDayDate: p['myDayDate'],
             photos: [], tags: [], priority: 'normal', domain: 'work',
             category: p['type'] === 'SITE_ISSUE' ? '安全' : undefined,
-            steps: p['type'] === 'WORK_TASK' ? [] : undefined,
+            steps: closable(p['type'] as Item['type']) ? [] : undefined,
             timeline: [],
           } as unknown as Item
           items = [it, ...items]

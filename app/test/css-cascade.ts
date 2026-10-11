@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /* controls.css：按钮 / 按键提示 / 分段从 v3.css 挪出来三扇窗共用（打磨 G8），顺序照 App.tsx 的 import */
-const SHEETS = ['tokens.css', 'app.css', 'views.css', 'controls.css', 'v3.css', 'date-panel.css']
+const SHEETS = ['tokens.css', 'app.css', 'views.css', 'controls.css', 'v3.css', 'date-panel.css', 'steps.css']
 export const cssSource = (name: string): string =>
   readFileSync(join(process.cwd(), 'app', 'src', 'styles', name), 'utf8')
 

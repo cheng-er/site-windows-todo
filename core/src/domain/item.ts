@@ -457,7 +457,7 @@ export function newItem(
     photos: [],
     category,
     severity: input.type === 'SITE_ISSUE' ? 'mid' : undefined,
-    steps: input.type === 'WORK_TASK' ? [] : undefined,
+    steps: closable(input.type) ? [] : undefined,
     tags: [],
     priority: 'normal',
     myDayDate: input.myDayDate,

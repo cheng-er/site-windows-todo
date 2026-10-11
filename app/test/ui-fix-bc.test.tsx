@@ -103,13 +103,14 @@ describe('2 文字与按键提示', () => {
 })
 
 describe('3 框选符号', () => {
-  test('3-2 步骤：14px 圆框，勾上墨色实心；「添加步骤」是加号', () => {
+  test('3-2 步骤：14px 圆框，勾上提示灰实心；「添加步骤」是加号', () => {
     const { container } = renderDetail({ ...base, steps: [{ id: 's1', text: '一步', done: true }, { id: 's2', text: '两步', done: false }] })
     const [on, off] = [...container.querySelectorAll('.step-box')]
     expect(cs(off!).width).toBe('14px')
     expect(cs(off!).border).toMatch(/^1\.5px solid var\(--box\)/)
-    expect(cs(on!).backgroundColor).toBe('var(--btn)')
-    expect(cs(on!).color).toBe('var(--btnfg)')
+    expect(cs(on!).backgroundColor).toBe('var(--ink3)')
+    expect(cs(on!).borderColor).toBe('var(--ink3)')
+    expect(cs(on!).color).toBe('var(--raise)')
     expect(container.querySelector('.step-add svg.i')).toBeTruthy()
     expect(container.querySelector('.step-box.add')).toBeNull()
   })

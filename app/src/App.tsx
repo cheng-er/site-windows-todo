@@ -1675,7 +1675,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       {detailOpen && selected && (
         <aside className={`detail-host ${layout}`}><DetailPane
           item={selected}
-          onPatch={(patch, label) => act.patch(selected.id, patch, label)}
+          onPatch={(patch, label, options) => act.patch(selected.id, patch, label, options)}
           onToggle={() => act.toggleDone([selected.id])}
           onStatus={s => act.setStatus([selected.id], s)}
           onPlanDate={d => requestPlanDate([selected.id], d)}

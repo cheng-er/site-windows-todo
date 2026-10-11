@@ -169,6 +169,8 @@ export interface MutationInput {
   optimistic: (it: Item) => Item
   /** 失败提示里的动作名 */
   label: string
+  /** 仅失败后的步骤提交可确认服务端已处于目标值。 */
+  acceptNoChange?: boolean
 }
 
 interface Ctx { prev: Map<string, Item> }
@@ -212,9 +214,15 @@ export function useItemMutation(client: AppClient, onError: (msg: string) => voi
        * 现在批量规模只有几条，逐条发是可接受的。 */
       const out: WriteResult[] = []
       for (const id of input.ids) {
-        out.push(await client.mutate<WriteResult>(input.method, {
-          id, ...(input.params?.(id) ?? {}),
-        }))
+        try {
+          out.push(await client.mutate<WriteResult>(input.method, {
+            id, ...(input.params?.(id) ?? {}),
+          }))
+        } catch (e) {
+          if (!(input.acceptNoChange && e instanceof ClientError && e.code === 'NO_CHANGE' &&
+            !e.message.startsWith('正在同步'))) throw e
+          // RPC 确认无需改动，保留当前乐观值；onSettled 仍会重拉对账。
+        }
       }
       return out
     },
@@ -288,7 +296,7 @@ export interface Actions {
   deleteFilter(id: string): void
   /* true=落库成功；false=失败（回滚与报错已在内部完成）。
    * 详情草稿要拿这个结果决定「失败草稿是否继续留着等重试」。 */
-  patch(id: string, p: ItemPatch, label: string): Promise<boolean>
+  patch(id: string, p: ItemPatch, label: string, options?: { acceptNoChange?: boolean }): Promise<boolean>
   remove(ids: string[]): void
   /** 导出。三种格式都走同一条：main 弹保存对话框、写文件。
    *  返回导出附带信息（CSV 超长清单），供设置页逐条点名；取消/失败为 null 或空清单。 */
@@ -403,11 +411,12 @@ export function useActions(
 
   /** 改字段。**乐观**——它只动一条的内容，边界干净。
    *  返回成败给详情草稿用：失败时草稿要留着等重试，不是跟着回滚一起消失。 */
-  const patch = useCallback((id: string, p: ItemPatch, label: string): Promise<boolean> => {
+  const patch = useCallback((id: string, p: ItemPatch, label: string, options?: { acceptNoChange?: boolean }): Promise<boolean> => {
     /* mutateAsync 才能把成败带回调用方；错误提示仍在 mutation 的 onError 里弹，
      * 这里不重复 toast。 */
     return m.mutateAsync({
       method: 'items.patch', ids: [id], label,
+      acceptNoChange: options?.acceptNoChange === true && Object.keys(p).length === 1 && Array.isArray(p.steps),
       params: () => p as Record<string, unknown>,
       optimistic: it => {
         const next = { ...it, ...p } as Item

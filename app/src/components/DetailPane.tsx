@@ -5,7 +5,8 @@ import { businessDateTimeParts, reminderExpired } from '@core/domain/date.ts'
 import { ISSUE_CATEGORIES, SEVERITY_LABEL, STATUS_LABEL, TYPE_LABEL, closable } from '../types'
 import { DOMAIN_LABEL, delayOf, doneWord, md, repeatLabel, type DelayRecord } from '../lib/item'
 import { addDays, dayLabel, stampLabel, today } from '../lib/date'
-import { Icon, IconCheck } from './icons'
+import { Icon } from './icons'
+import { Steps } from './Steps'
 import { CompletionButton, type CompletionHandle } from './CompletionButton'
 import { Popover, ConfirmDialog } from './Popover'
 import { DatePanel, RepeatPicker, dueLabel } from './pickers'
@@ -161,7 +162,7 @@ export function DetailPane({
   unanswered = false,
 }: {
   item: Item | null
-  onPatch: (patch: ItemPatch, label: string) => Promise<boolean>
+  onPatch: (patch: ItemPatch, label: string, options?: { acceptNoChange?: boolean }) => Promise<boolean>
   onToggle: () => void
   onStatus: (s: CanonicalStatus) => void
   /** 改安排日；null = 不安排 */
@@ -245,7 +246,7 @@ function DetailItem({
   unanswered = false,
 }: {
   item: Item
-  onPatch: (patch: ItemPatch, label: string) => Promise<boolean>
+  onPatch: (patch: ItemPatch, label: string, options?: { acceptNoChange?: boolean }) => Promise<boolean>
   onToggle: () => void
   onStatus: (s: CanonicalStatus) => void
   onPlanDate: (d: string | null) => void
@@ -306,15 +307,6 @@ function DetailItem({
     void commit(aligned, edit)
   }, [exception, rp, item, onDateWarning, commit])
 
-  const setStep = (id: string, patch: { text?: string; done?: boolean }) =>
-    onPatch({ steps: item.steps!.map(s => s.id === id ? { ...s, ...patch } : s) }, '修改步骤')
-
-  const addStep = (text: string) => {
-    const t = text.trim()
-    if (!t) return
-    onPatch({ steps: [...(item.steps ?? []), { id: `s${Date.now()}`, text: t, done: false }] }, '添加步骤')
-  }
-
   /* 记录没有待办属性；其余事项保留原有的优先级、重复和日期操作。 */
   const hasMore = !isNote || item.type === 'WORK_TASK'
 
@@ -346,6 +338,7 @@ function DetailItem({
             />
           </div>
         </div>
+        {!isNote && <Steps steps={item.steps} onPatch={onPatch} owner={drafts} itemId={item.id} />}
         {/* ── 属性：原有字段与操作均保留，按 v3 细线分行 ── */}
         <div className="props">
           {/* 归属：问题锁死在工程——`items.setDomain` 在 domain 层就拒掉，
@@ -475,33 +468,6 @@ function DetailItem({
             }}
             onBlur={note.onBlur} />
         </section>
-
-        {item.type === 'WORK_TASK' && (
-          <section className="dsec">
-            <h4>步骤<small className="num">{(item.steps ?? []).filter(s => s.done).length}/{item.steps?.length ?? 0}</small></h4>
-            {(item.steps ?? []).map(s => (
-              <div key={s.id} className={`step-row${s.done ? ' done' : ''}`}>
-                <button className={`step-box${s.done ? ' on' : ''}`}
-                  onClick={() => setStep(s.id, { done: !s.done })}
-                  aria-label={s.done ? '取消完成' : '完成这一步'}>
-                  <IconCheck />
-                </button>
-                <span>{s.text}</span>
-              </div>
-            ))}
-            <div className="step-row">
-              <span className="step-add" aria-hidden="true"><Icon name="plus" size="xs" /></span>
-              <input
-                placeholder="添加步骤"
-                onKeyDown={e => {
-                  // 组词中的 Enter 是选字，不是「添加步骤」
-                  if (e.key === 'Enter' && !isComposing(e)) { addStep(e.currentTarget.value); e.currentTarget.value = '' }
-                }}
-                aria-label="添加步骤"
-              />
-            </div>
-          </section>
-        )}
 
         {item.photos.length > 0 && (
           <section className="dsec">

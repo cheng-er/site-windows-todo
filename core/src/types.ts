@@ -91,8 +91,10 @@ export interface Item {
   category?: IssueCategory
   severity?: Severity
 
-  // ── 待办专有 ──
+  // ── 所有可完成事项（仅电脑端）──
   steps?: Step[]
+
+  // ── 待办专有 ──
   repeat?: RepeatRule
 
   // ── 闭环（走同步）──
