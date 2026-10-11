@@ -660,7 +660,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const [quickAddNonce, setQuickAdd] = useState(0)
   const [confirmingBatch, setConfirmingBatch] = useState(false)
   const [confirmingItem, setConfirmingItem] = useState<string | null>(null)
-  const [menu, setMenu] = useState<{ ids: string[]; at: MenuAt } | null>(null)
+  const [menu, setMenu] = useState<{ ids: string[]; at: MenuAt; anchor?: HTMLButtonElement } | null>(null)
   const [viewer, setViewer] = useState<{ itemId: string; index: number } | null>(null)
   const [shapes, setShapes] = useState(false)
   /* 通知定位来的那条：滚动到位 + 行上闪一下。与 selectedId 分开记——
@@ -1688,6 +1688,11 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           onDelete={() => act.remove([selected.id])}
           onOpenPhoto={i => setViewer({ itemId: selected.id, index: i })}
           onClose={closeDetail}
+          onMenu={anchor => {
+            const rect = anchor.getBoundingClientRect()
+            setMenu({ ids: [selected.id], at: { x: rect.left, y: rect.bottom }, anchor })
+          }}
+          menuOpen={menu?.ids[0] === selected.id}
           drafts={draftStore}
           delays={selectedDelays}
           unanswered={unansweredIds.has(selected.id)}
@@ -1731,6 +1736,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           y={menu.at.y}
           title={menuTitle}
           actions={menuActions}
+          anchor={menu.anchor}
           onClose={closeMenu}
         />
       )}

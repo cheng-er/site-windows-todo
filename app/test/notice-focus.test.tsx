@@ -246,6 +246,8 @@ describe('R5/R6：快捷键让位与菜单范围', () => {
     /* 打开详情 → 点状态段触发一笔在途写入（slow = 300ms） */
     act(() => { row.click() })
     await waitFor(() => expect(document.querySelector('.detailpane')).toBeTruthy())
+    /* 1.4.4 B4：状态改成点值弹出选择——先点开状态值，选项在详情里的弹层中 */
+    act(() => { [...document.querySelectorAll<HTMLElement>('.detailpane button')].find(b => b.getAttribute('aria-label')?.startsWith('状态：'))!.click() })
     const followBtn = [...document.querySelectorAll<HTMLElement>('.detailpane button')]
       .find(b => b.textContent === '跟进中')!
     act(() => { followBtn.click() })

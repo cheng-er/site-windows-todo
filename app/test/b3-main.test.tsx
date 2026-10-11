@@ -85,6 +85,68 @@ afterEach(() => {
 
 /* ─────────────────────────────── 出错态（I1） ─────────────────────────────── */
 
+test('B4 r1：详情更多操作和行菜单完全一致，Esc 只关菜单并归还焦点', async () => {
+  mountApi()
+  render(<App />)
+  await waitFor(() => expect(document.querySelector('.row-menu')).toBeTruthy())
+  const rowMore = document.querySelector<HTMLButtonElement>('.row-menu')!
+  rowMore.focus()
+  fireEvent.click(rowMore)
+  const snapshot = () => screen.getAllByRole('menuitem').map(e => ({ text: e.textContent, disabled: (e as HTMLButtonElement).disabled }))
+  const rowActions = snapshot()
+  fireEvent.keyDown(document.body, { key: 'Escape' })
+  const more = screen.getByRole('button', { name: '详情更多操作' })
+  more.focus()
+  fireEvent.click(more)
+  expect(more).toHaveAttribute('aria-expanded', 'true')
+  expect(snapshot()).toEqual(rowActions)
+  expect(screen.getAllByRole('menuitem')[0]).toHaveFocus()
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+  expect(screen.getAllByRole('menuitem')[1]).toHaveFocus()
+  fireEvent.keyDown(document.body, { key: 'Escape' })
+  expect(screen.queryByRole('menu')).toBeNull()
+  expect(screen.getByRole('region', { name: '详情' })).toBeInTheDocument()
+  expect(more).toHaveFocus()
+  expect(more).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.keyDown(document.body, { key: 'Escape' })
+  expect(screen.queryByRole('region', { name: '详情' })).toBeNull()
+})
+
+test('B4 r1 M2：未完成待办点完成，权威回包成功后显示成功 toast', async () => {
+  mountApi()
+  const request = window.api!.request
+  let release!: () => void
+  const replyGate = new Promise<void>(resolve => { release = resolve })
+  let writing = false
+  vi.spyOn(window.api!, 'request').mockImplementation(async (method, params) => {
+    if (method === 'items.toggleDone') { writing = true; await replyGate }
+    return request(method, params)
+  })
+  render(<App />)
+  const complete = (await screen.findAllByRole('button', { name: '标记完成', exact: true }))[0]!
+  fireEvent.click(complete)
+  await waitFor(() => expect(writing).toBe(true))
+  expect(document.querySelector('.toast')).toBeNull()
+  release()
+  await waitFor(() => expect(document.querySelector('.toast:not(.err)')).toHaveTextContent('已完成'))
+  expect(calls).toContain('items.toggleDone')
+})
+
+test('B4 r1 M2：完成写入失败只显示失败反馈，不误报已完成', async () => {
+  mountApi()
+  const request = window.api!.request
+  vi.spyOn(window.api!, 'request').mockImplementation(async (method, params) => {
+    if (method === 'items.toggleDone') return { ok: false as const, code: 'ERR', message: '本轮测试拒绝写入' }
+    return request(method, params)
+  })
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  render(<App />)
+  const complete = (await screen.findAllByRole('button', { name: '标记完成', exact: true }))[0]!
+  fireEvent.click(complete)
+  await waitFor(() => expect(document.querySelector('.toast')).toHaveTextContent('操作没有完成，请重试。'))
+  expect([...document.querySelectorAll('.toast')].some(e => e.textContent?.includes('已完成'))).toBe(false)
+})
+
 describe('I1 items.list 出错', () => {
   test('出错态：没能载入事项 + 中文原因（不带错误码）+ 重试；不说「还没有事项」、不出「开始使用」、不给添加行；重试后恢复', async () => {
     let fail = true
@@ -903,7 +965,7 @@ describe('返工 r2 · 量宽替身：行尾段宽缓存（R1）与按钮层按�
 
 /* ─────────────────────────────── 返工 r2 · R3：四象限 / 搜索的游走焦点 ─────────────────────────────── */
 
-describe('返工 r2 · R3 四象限和搜索：游走焦点，整页 Tab 停靠数不随行数增长', { timeout: 20_000 }, () => {
+describe('返工 r2 · R3 四象限和搜索：事项行操作区游走焦点，行内 Tab 停靠数不随行数增长（体检建议区见 p144-b4-detail-overlays）', { timeout: 20_000 }, () => {
   const noop = () => {}
   const tabStops = (root: Element) => [...root.querySelectorAll<HTMLElement>('button, [tabindex], input, a[href]')]
     .filter(el => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled)

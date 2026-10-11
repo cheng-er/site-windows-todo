@@ -82,7 +82,8 @@ describe('1 图标与符号', () => {
     expect(screen.getByRole('button', { name: '关闭详情' }).querySelector('svg.i')).toBeTruthy()
     const del = screen.getByRole('button', { name: '删除' })
     expect(del.querySelector('svg.i')).toBeTruthy()
-    expect(del).toHaveClass('b', 'ghost', 'warn')
+    /* 1.4.4 B4（N01 .dfoot）：底栏删除改成只有图标的灰色按钮 */
+    expect(del).toHaveClass('ib', 'detail-del')
   })
 })
 

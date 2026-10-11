@@ -41,7 +41,7 @@
   background: transparent; outline: none;
   transition: border-color var(--t-fast), background-color var(--t-fast);
 }
-.detail-host .detail-title textarea { font: 600 16px/1.45 var(--sans); color: var(--ink); field-sizing: content; min-width: 0; }
+.detail-host .detail-title textarea { font: 600 var(--fs-xl)/var(--lh-tight) var(--sans); color: var(--ink); field-sizing: content; min-width: 0; }
 .detail-host .step-row input {
   font-size: 14px;
 }

@@ -75,7 +75,6 @@ export function FilterPopover({
             {SEVS.map(s => (
               <button key={s} {...seg(!!filter.severities?.includes(s))}
                 onClick={() => set({ severities: toggle(filter.severities, s) })}>
-                <span className={`sev-dot ${s}`} />
                 {SEVERITY_LABEL[s]}
               </button>
             ))}

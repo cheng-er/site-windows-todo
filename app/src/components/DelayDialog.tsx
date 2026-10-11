@@ -1,5 +1,6 @@
 /* 延期弹窗：只有截止日往后改或清空才触发。
- * 两步：先写原因，再定新截止日；取消不改数据。 */
+ * 先写原因，再定新截止日；取消不改数据。
+ * 1.4.4 B4：去掉「1 / 2」编号小节和长说明，只留两个小标签；原因门槛不变。 */
 import { useEffect, useRef, useState } from 'react'
 import type { Item } from '../types'
 import { DELAY_REASONS, md } from '../lib/item'
@@ -7,7 +8,6 @@ import { addDays, parse, today } from '../lib/date'
 import { pushEscape } from '../lib/esc-stack'
 import { useModalFocus } from '../lib/modal-focus'
 import { DatePicker } from './pickers'
-import { Icon } from './icons'
 
 /** 一次截止日延期请求。 */
 export interface DelayRequest {
@@ -72,11 +72,10 @@ export function DelayDialog({
         onClick={e => e.stopPropagation()}>
         <h3>往后挪截止日{queueRest > 0 && <small className="num">（还有 {queueRest} 条要写）</small>}</h3>
         <p className="sub">
-          「{item.text.length > 24 ? `${item.text.slice(0, 24)}…` : item.text}」原定 {md(fromDue)} 截止。
-          挪了就算一次延期，会写进延期记录。延期记录只存在这台电脑上。
+          「{item.text.length > 24 ? `${item.text.slice(0, 24)}…` : item.text}」原定 {md(fromDue)} 截止，挪了会记一次延期。
         </p>
 
-        <div className="fl"><b>1　为什么往后挪</b><span>先写原因，才能选日期</span></div>
+        <div className="fl"><b>原因</b></div>
         <div className="chs">
           {DELAY_REASONS.map(r => (
             <button key={r} type="button" className={`ch${reason === r ? ' on' : ''}`}
@@ -87,7 +86,7 @@ export function DelayDialog({
           placeholder={reason && reason !== '其他' ? '可以再补一句（可不写）' : '写一句为什么'}
           onChange={e => setNote(e.target.value)} />
 
-        <div className={`fl${ok ? '' : ' dis'}`}><b>2　挪到哪天</b></div>
+        <div className={`fl${ok ? '' : ' dis'}`}><b>挪到哪天</b></div>
         <div className={`step2${ok ? '' : ' dis'}`} inert={!ok}>
           {clearing ? (
             <div className="dl-date num"><s>{md(fromDue)}</s> → 不设截止日</div>
@@ -102,7 +101,7 @@ export function DelayDialog({
                 <button type="button" className={`ch${picking ? ' on' : ''}`}
                   disabled={!ok}
                   onClick={() => setPicking(v => !v)}>
-                  <Icon name="cal" size="xs" />选日期…
+                  选日期…
                 </button>
               </div>
               {ok && picking && (

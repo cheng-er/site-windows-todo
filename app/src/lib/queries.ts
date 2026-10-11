@@ -20,7 +20,7 @@ import type { CsvWarning } from '@core/service/export-file.ts'
 import type { ItemPatch } from '@core/domain/item.ts'
 import { applyOptimistic, reconcile, rollback } from '@core/optimistic.ts'
 import { batchFailureText, rpcErrorText } from './errors'
-import { delayPatch, planDatePatch, type DelayInput } from './item'
+import { delayPatch, doneWord, planDatePatch, type DelayInput } from './item'
 import { isRemotePage } from './http-transport'
 import { downloadRemotePhotos } from './photo-download'
 
@@ -349,8 +349,13 @@ export function useActions(
       optimistic: it => it.status === 'DONE'
         ? { ...it, status: 'OPEN', closedAtMs: undefined, closedBy: undefined }
         : { ...it, status: 'DONE' },
+    }, {
+      onSuccess: results => {
+        // 只按成功回包反馈完成；乐观状态变化和写入失败都不能冒充成功。
+        for (const { item } of results) if (item.status === 'DONE') toast(`已${doneWord(item.type)}`)
+      },
     })
-  }, [m])
+  }, [m, toast])
 
   const setStatus = useCallback((ids: string[], to: CanonicalStatus) => {
     m.mutate({
