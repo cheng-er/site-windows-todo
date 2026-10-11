@@ -424,7 +424,7 @@ ul { list-style: none; }
 .toast {
   /* flex-wrap：AI 写的 toast 副文案「按 AI 建议」占满第二行（P2 线 D1，子样式在 v3.css） */
   min-height: 36px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 7px 14px 7px 12px; border-radius: var(--r-md);
-  background: var(--raise); border: 1px solid var(--fline); box-shadow: var(--pop); font-size: 13px; color: var(--ink); max-width: 480px;
+  background: var(--raise); box-shadow: var(--shadow); font-size: 13px; color: var(--ink); max-width: 480px;
   animation: toast-in var(--t-base);
 }
 .toast::before {
@@ -493,11 +493,11 @@ ul { list-style: none; }
 @keyframes pop-in { from { opacity: 0; transform: translateY(-4px) } to { opacity: 1; transform: none } }
 
 /* 菜单位于弹层之上、模态之下。 */
-.ctx-title { flex: none; padding: 6px 10px 4px; font-size: 12px; color: var(--ink3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctx-item { flex: none; width: 100%; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: var(--r-xs); font-size: 13px; color: var(--ink); text-align: left; transition: background-color var(--t-fast); }
 .ctx-item:hover { background: var(--hover); }
 .ctx-item:focus-visible { background: var(--hover); outline-offset: -2px; }
-.ctx-item.danger { color: var(--red); }
+/* 1.4.4 B4（对标 C3）：菜单里的删除不再常驻赭红——删除要过确认框，红底留给那里 */
+.ctx-item.danger { color: var(--ink); }
 .ctx-item.danger:hover { background: var(--hover); }
 .ctx-item:disabled { color: var(--ink3); background: transparent; cursor: default; }
 .ctx-sep { flex: none; height: 1px; background: var(--rule); margin: 4px -4px; }
@@ -524,10 +524,11 @@ ul { list-style: none; }
 /* opt：产品的月份头是「‹ 2026 年 10 月 ›」三段（pickers.tsx），照它画 */
 .cal-head { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 4px; font-size: 13px; font-weight: 600; color: var(--ink); }
 .cal-head button { width: 24px; height: 24px; border-radius: var(--r-xs); display: grid; place-items: center; color: var(--ink2); }
-.picker-custom { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--rule); margin: 4px -4px 0; font-size: 12px; color: var(--ink2); }
+.picker-custom { display: flex; align-items: center; gap: 6px; padding: 6px 10px; margin: 4px -4px 0; font-size: 12px; color: var(--ink2); }
 .picker-custom input { height: 26px; border: 1px solid var(--fieldline); border-radius: var(--r-xs); padding: 0 8px; background: var(--field); font-size: 12px; min-width: 0; color: var(--ink); flex: 1; }
-.picker-foot { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px 2px; border-top: 1px solid var(--rule); margin: 4px -4px 0; }
-.picker-note { padding: 6px 10px; margin: 4px -4px -4px; border-top: 1px solid var(--rule); background: var(--side); border-radius: 0 0 var(--r-md) var(--r-md); font-size: 12px; color: var(--ink2); line-height: 1.45; }
+/* 1.4.4 B4：选择器的脚注和自定义行不画顶线、不垫灰底，只是一行淡字 */
+.picker-foot { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px 2px; margin: 4px -4px 0; }
+.picker-note { padding: 6px 10px; margin: 4px -4px -4px; font-size: 12px; color: var(--ink2); line-height: 1.5; }
 .picker-quick button:active, .picker-list button:active { background: var(--selbg); }
 .picker-quick button:focus-visible, .picker-list button:focus-visible, .cal-day:focus-visible { outline-offset: -2px; }
 .cal-head button:hover { background: var(--hover); color: var(--ink); }
@@ -587,14 +588,12 @@ ul { list-style: none; }
  * 基座是 border-box——这里不再用 content-box + translate -10px 的老补偿，
  * 否则实际外框会比定位值宽 10px 还左移 10px，左右两边各越一次界。 */
 .filter-pop { width: 100%; padding: 0; overflow-y: auto; }
-.filter-group { padding: 8px 12px; border-bottom: 1px solid var(--rule); }
+/* 1.4.4 B4：组与组之间只靠间距，不画分隔线；严重度不再带彩点（「高优先级」的旗标保留：polish S4 钉住，用图标不用文字符号） */
+.filter-group { padding: 8px 12px 4px; }
 .filter-label { font-size: 12px; color: var(--ink3); margin-bottom: 6px; }
 /* opt M3：产品的每一组是 .segment（FilterPopover.tsx，可多选），不是原稿画的 .opts 方块；样式直接用全局分段选择，这里只让它能折行 */
 .filter-pop .segment { flex-wrap: wrap; }
 .filter-pop .segment button { gap: 5px; }
-.filter-pop .sev-dot.high { background: var(--red); }
-.filter-pop .sev-dot.mid { background: var(--ink3); }
-.filter-pop .sev-dot.low { background: var(--ink3); }
 .filter-pop .picker-foot { margin: 0; padding: 8px 12px; border-top: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .filter-pop .picker-note { margin: 0; }
 .save-row { display: inline-flex; align-items: center; gap: 6px; }

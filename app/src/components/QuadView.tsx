@@ -296,21 +296,55 @@ export function QuadView({
     )
   }
 
+  /* ── 体检建议区的游走焦点（1.4.4 B4，B3 复验 r2 · R3）：和事项行同一套——
+   * 整个建议区只有一个入口（当前建议行）加它自己的操作按钮在 Tab 顺序里，其余建议行和按钮都是 -1；
+   * ↑/↓ 在建议间移动（规则和 AI 两节连成一串），Home / End 到头尾。展开后整页 Tab 停靠数不随建议条数增长。 */
+  const chkKeyOf = (s: AssistSug) => `ai:${s.kind}:${s.id}`
+  const chkKeys = chkOpen
+    ? [...findings.map(c => c.key), ...(aiOn && aiState.kind === 'ready' ? aiSugs.map(chkKeyOf) : [])]
+    : []
+  const [chkFocus, setChkFocus] = useState<string | null>(null)
+  const chkCurrent = (chkFocus && chkKeys.includes(chkFocus) ? chkFocus : null) ?? chkKeys[0] ?? null
+  const onChkKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+    const row = (e.target as HTMLElement).closest<HTMLElement>('.chk-row[data-chk-key]')
+    if (!row) return
+    const cur = chkKeys.indexOf(row.dataset['chkKey'] ?? '')
+    const to = e.key === 'ArrowDown' ? cur + 1 : e.key === 'ArrowUp' ? cur - 1
+      : e.key === 'Home' ? 0 : e.key === 'End' ? chkKeys.length - 1 : null
+    if (to === null) return
+    e.preventDefault()
+    const key = chkKeys[Math.max(0, Math.min(chkKeys.length - 1, to))]
+    if (!key) return
+    setChkFocus(key)
+    const target = [...e.currentTarget.querySelectorAll<HTMLElement>('.chk-row[data-chk-key]')].find(r => r.dataset['chkKey'] === key)
+    target?.focus()
+  }
+  /** 建议行自身是入口：带名字、可聚焦；聚焦（Tab 进来或点了里面的按钮）就成为当前建议 */
+  const chkRowProps = (key: string, name: string) => ({
+    'data-chk-key': key,
+    role: 'group' as const,
+    'aria-label': name,
+    tabIndex: chkCurrent === key ? 0 : -1,
+    onFocus: () => setChkFocus(key),
+  })
+  const chkTab = (key: string) => chkCurrent === key ? 0 : -1
+
   const chkRow = (c: CheckupItem) => (
-    <div className="chk-row" key={c.key}>
+    <div className="chk-row" key={c.key} {...chkRowProps(c.key, c.text)}>
       <span className={`dot${c.kind !== 'over5' ? ' warn' : ''}`} aria-hidden="true" />
       <span className="t">{c.text}<small>{c.sub}</small></span>
       {c.kind === 'overdue' && c.itemId && (
-        <button type="button" className="b sm" onClick={() => onPlan(c.itemId!, t)}>加到今天</button>
+        <button type="button" className="b sm" tabIndex={chkTab(c.key)} onClick={() => onPlan(c.itemId!, t)}>加到今天</button>
       )}
       {c.kind === 'unplanned' && c.itemId && (
-        <button type="button" className="b sm"
+        <button type="button" className="b sm" tabIndex={chkTab(c.key)}
           onClick={e => setPlanPick({ id: c.itemId!, at: e.currentTarget })}>
           设哪天做
         </button>
       )}
       {c.itemId && (
-        <button type="button" className="b sm ghost"
+        <button type="button" className="b sm ghost" tabIndex={chkTab(c.key)}
           onClick={() => { dismissCheckup(c.key, t, toast); setChkVer(v => v + 1) }}>不用</button>
       )}
     </div>
@@ -324,13 +358,14 @@ export function QuadView({
     const label = s.kind === 'up' ? '标为重要'
       : s.kind === 'down' ? '改成不重要'
       : `安排到 ${s.date ? md(s.date) : ''}`
+    const key = chkKeyOf(s)
     return (
-      <div className="chk-row" key={`ai:${s.kind}:${s.id}`}>
+      <div className="chk-row" key={key} {...chkRowProps(key, `「${it?.text ?? s.id}」${s.reason}`)}>
         <span className="dot ai" aria-hidden="true" />
         <span className="t">「{it?.text ?? s.id}」{s.reason}</span>
-        <button type="button" className="b sm" onClick={() => runAi(s)}>{label}</button>
-        <button type="button" className="b sm ghost"
-          onClick={() => { dismissCheckup(`ai:${s.kind}:${s.id}`, t, toast); setChkVer(v => v + 1) }}>不用</button>
+        <button type="button" className="b sm" tabIndex={chkTab(key)} onClick={() => runAi(s)}>{label}</button>
+        <button type="button" className="b sm ghost" tabIndex={chkTab(key)}
+          onClick={() => { dismissCheckup(key, t, toast); setChkVer(v => v + 1) }}>不用</button>
       </div>
     )
   }
@@ -371,7 +406,7 @@ export function QuadView({
           <span>{collapsedText}</span><span className="sp">看体检 ▾</span>
         </button>
       ) : (
-        <div className="chk-box">
+        <div className="chk-box" onKeyDown={onChkKeyDown}>
           <div className="chk-top">
             <b>体检</b><span>只是建议，做了才生效</span>
             <span className="sp">

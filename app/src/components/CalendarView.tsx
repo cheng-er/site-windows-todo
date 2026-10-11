@@ -9,6 +9,8 @@ import { EmptyState } from './EmptyState'
 
 const WEEK = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 const MAX_CHIPS = 3
+/** 安排灰点的解释（B3 R4）：空月放在空态里，混合月单独一行 */
+const PLANNED_HINT = '灰点表示有安排，点日期查看当天事项'
 
 /** 日历月视图（v3 .calh / .cg / .cw / .cd / .ce，修复单 15-2）。
  *  问题/待办按截止日落格，记录按记录日期落格——没有截止的待办不出现在日历里，
@@ -106,9 +108,12 @@ export function CalendarView({
         /* 返工 r2 · R4：格子只按截止日 / 记录日落条目，「没有事项」会被读成「没有安排」——说清范围；
            有安排灰点时补一句灰点的意思 */
         <EmptyState className="cal-empty es-inline" title="本月暂无截止事项或记录"
-          hint={monthPlanned ? '灰点表示有安排，点日期查看当天事项'
+          hint={monthPlanned ? PLANNED_HINT
             : items.length === 0 ? '设了截止日的问题和待办、以及记录，会按日期显示在这里。' : undefined} />
       )}
+      {/* 1.4.4 B4（B3 复验 r2 · R4）：本月有截止 / 记录、同时也有安排灰点（混合月）时，
+          灰点的意思同样要说——只看本月格，月外格的灰点不算 */}
+      {total > 0 && monthPlanned && <p className="cal-hint">{PLANNED_HINT}</p>}
       <div className="cg" aria-label="月历">
         {WEEK.map(w => <div key={w} className="cw">{w}</div>)}
         {cells.map((k, i) => {

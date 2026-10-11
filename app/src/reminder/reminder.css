@@ -72,10 +72,12 @@ body { height: auto; background: transparent;
 .mrow .rowops { display: flex; align-items: center; gap: 4px; flex: none; position: relative; }
 .rc .row-more { width: 28px; height: 28px; border-radius: var(--r-sm); color: var(--ink3); }
 .rc .row-more:hover { background: var(--hover); }
-/* 首行向下，后续行向上；仅剩一两行时给首行菜单和阴影留足空间。 */
+/* 首行向下，后续行向上。1.4.4 B4（B6 复验 r1 · m1）：首行菜单向下展开时，行区至少要放下整张菜单和它的阴影，
+ * 才不会盖住下面的「剩下的都知道了」：行内 ⋯ 底边 36（行高 44、按钮 28 居中）+ 菜单 128（4 项 × 29.5 + 内边距 8 + 边框 2）
+ * + --float 向下外扩 12 = 176。 */
 .rc .row-menu { position: absolute; right: 0; bottom: 0; width: 144px; padding: 4px; background: var(--raise); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--float); z-index: 2; }
 .rc .row-menu.down { top: 100%; bottom: auto; }
-.rc .mrows:has(.row-menu.down) { min-height: 112px; }
+.rc .mrows:has(.row-menu.down) { min-height: 176px; }
 .rc .dp-hint { font-size: 12px; color: var(--ink3); line-height: 1.5; }
 .rc .row-menu button { display: block; width: 100%; text-align: left; font-size: 13px; padding: 5px 8px; border-radius: var(--r-sm); }
 /* 提醒卡已无输入控件；若后续引入，仍遵循输入聚焦不叠外环。 */

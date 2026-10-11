@@ -279,7 +279,9 @@ describe('15-1 批量栏：v4 浅色浮条，对准主区中线、不进索引�
     const btn = bar.querySelector('button')!
     expect(cs(btn).height).toBe('30px')
     expect(cs(btn).borderRadius).toBe('var(--r-sm)')
-    expect(cs(bar.querySelector('.sep')!).width).toBe('1px')
+    /* 1.4.4 B4：分组只留 8px 间隔，不画竖线 */
+    expect(cs(bar.querySelector('.sep')!).width).toBe('8px')
+    expect(cs(bar.querySelector('.sep')!).background).toBe('none')
     /* 旧的静态 .batchbar 样式已删，不再和 .bbar 打架 */
     expect(cssSource('app.css')).not.toMatch(/^\.batchbar\s*\{/m)
   })

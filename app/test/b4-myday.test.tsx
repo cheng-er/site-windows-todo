@@ -412,7 +412,9 @@ describe('改安排日', () => {
     await openDetail(FIRST)
     let detail = document.querySelector('.detailpane')!
     const segRow = within(detail as HTMLElement).getByText('归属').closest('.pr')!
-    fireEvent.click(within(segRow as HTMLElement).getByRole('button', { name: '日常' }))
+    /* 1.4.4 B4：归属改成点值弹出选择——先点开值，再在弹层里选「日常」 */
+    fireEvent.click(within(segRow as HTMLElement).getByRole('button', { name: /^归属：/ }))
+    fireEvent.click(within(screen.getByRole('group', { name: '归属选项' })).getByRole('button', { name: '日常' }))
     await waitFor(() => expect(calls).toContain('items.setDomain'))
     /* 工程归属下这条被切走了——详情对账把它关掉 */
     await waitFor(() => expect(document.querySelector('.detailpane')).toBeNull())

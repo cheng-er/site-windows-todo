@@ -55,12 +55,17 @@ export function Popover({
   }, [anchor, width, className, alignEnd])
 
   // 首次量高时弹层仍隐藏；等定位显示后，月历才能真正接到焦点。
+  // 属性单选（1.4.4 B4）用 data-autofocus 指明当前值，焦点直接落在它上面。
   useLayoutEffect(() => {
     const el = ref.current
     if (pos && el && !el.contains(document.activeElement)) {
       const day = el.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]')
+        ?? el.querySelector<HTMLElement>('[data-autofocus]')
       ;(day ?? el).focus()
     }
+    /* 弹层外框已经先接到焦点时（环境允许隐藏元素聚焦），上面那步会跳过；选项列表单独补一次 */
+    const pick = pos && el && document.activeElement === el ? el.querySelector<HTMLElement>('[data-autofocus]') : null
+    pick?.focus()
   }, [pos])
 
   /* Esc 走共享栈：叠在下层的东西收不到这次 Esc。

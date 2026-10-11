@@ -15,7 +15,9 @@ import { isComposing } from '../lib/ime'
 
 import { dateName, whenLabel } from '../lib/date'
 import { changeClock, reminderClock, reminderException, dateDraft, dateEditContext, reminderParts, type DateDraft, type DateEditContext } from '../lib/date-model'
-type PickerKind = 'due' | 'repeat' | 'plan'
+type PickerKind = 'due' | 'repeat' | 'plan' | ChoiceKind
+/** 点值弹出的单选属性（1.4.4 B4：替代原来摊开的五组分段控件） */
+type ChoiceKind = 'status' | 'category' | 'severity' | 'priority' | 'domain'
 
 /** 时间戳统一写成 `9/29 19:45`，跨年带年份（修复单 6-1） */
 const stamp = (ms: number): string => {
@@ -158,7 +160,7 @@ function useDraft(
 }
 
 export function DetailPane({
-  item, onPatch, onToggle, onStatus, onPlanDate, onDateCommit, onDateWarning, onDateEditing, onDomain, onDelay, onDelete, onOpenPhoto, onClose, drafts, delays = [],
+  item, onPatch, onToggle, onStatus, onPlanDate, onDateCommit, onDateWarning, onDateEditing, onDomain, onDelay, onDelete, onOpenPhoto, onClose, onMenu, menuOpen = false, drafts, delays = [],
   unanswered = false,
 }: {
   item: Item | null
@@ -176,6 +178,9 @@ export function DetailPane({
   onDelete: () => void
   onOpenPhoto: (i: number) => void
   onClose: () => void
+  /** 复用 App 的行菜单动作及 Esc 栈，不在详情另建业务动作。 */
+  onMenu?: (anchor: HTMLButtonElement) => void
+  menuOpen?: boolean
   /** 失败草稿存档（会话级，按 `id:字段` 隔离）。归 App 持有——
    *  关掉详情、切条目都不该把它弄丢。 */
   drafts: DraftStore
@@ -189,11 +194,14 @@ export function DetailPane({
 
   return (
     <section className="detailpane" aria-label="详情">
-      {/* 顶条不参与 remount：类型标签 + 关闭按钮是稳定的，不该跟着切换动一次。 */}
+      {/* 顶条不参与 remount：面包屑与操作按钮不随条目切换重挂。 */}
       <div className="detail-head">
-        {/* 面包屑（v4 §5.5：这条带子本身就是拖动区）：<b>归属</b> › 类型 */}
-        <span className="crumb"><b>{DOMAIN_LABEL[item.domain ?? 'work']}</b><Icon name="chev" size="xs" />{TYPE_LABEL[item.type]}</span>
-        <button className="ib detail-close" onClick={onClose} aria-label="关闭详情" title="关闭详情（Esc）"><Icon name="panelR" size="s" /></button>
+        <span className="crumb">{DOMAIN_LABEL[item.domain ?? 'work']} · {TYPE_LABEL[item.type]}</span>
+        <div className="detail-head-actions">
+          {onMenu && <button type="button" className="ib detail-more" onClick={e => onMenu(e.currentTarget)}
+            aria-label="详情更多操作" title="更多操作" aria-haspopup="menu" aria-expanded={menuOpen}><Icon name="more" size="s" /></button>}
+          <button type="button" className="ib detail-close" onClick={onClose} aria-label="关闭详情" title="关闭详情（Esc）"><Icon name="x" size="s" /></button>
+        </div>
       </div>
       {/* key=item.id：换一条就重挂整棵子树——
           草稿、弹层、确认框全部按条目归零，物理上杜绝「上一条的草稿写进这一条」。 */}
@@ -276,7 +284,7 @@ function DetailItem({
   const done = item.status === 'DONE'
   const isNote = !closable(item.type)
   const open = (kind: PickerKind) => (e: React.MouseEvent) => {
-    onDateEditing?.(kind === 'repeat' ? null : item.id)
+    onDateEditing?.(kind === 'plan' || kind === 'due' ? item.id : null)
     setPicker({ kind, anchor: e.currentTarget as HTMLElement })
   }
   const close = useCallback(() => { setPicker(null); onDateEditing?.(null) }, [onDateEditing])
@@ -307,9 +315,6 @@ function DetailItem({
     void commit(aligned, edit)
   }, [exception, rp, item, onDateWarning, commit])
 
-  /* 记录没有待办属性；其余事项保留原有的优先级、重复和日期操作。 */
-  const hasMore = !isNote || item.type === 'WORK_TASK'
-
   return (
     <>
       <div className="detail-scroll motion-detail-enter">
@@ -339,122 +344,102 @@ function DetailItem({
           </div>
         </div>
         {!isNote && <Steps steps={item.steps} onPatch={onPatch} owner={drafts} itemId={item.id} />}
-        {/* ── 属性：原有字段与操作均保留，按 v3 细线分行 ── */}
-        <div className="props">
-          {/* 归属：问题锁死在工程——`items.setDomain` 在 domain 层就拒掉，
-              界面上不给假入口，旁边写明为什么 */}
-          {item.type === 'SITE_ISSUE' ? (
-            <div className="pr">
-              <Icon name="layout" size="s" /><span className="k">归属</span>
-              <span className="v">工程<span className="hint"> · 问题一律归工程</span></span>
-            </div>
-          ) : (
-            <div className="pr">
-              <Icon name="layout" size="s" /><span className="k">归属</span>
-              <span className="v segment">
-                {(['work', 'daily'] as ItemDomain[]).map(d => (
-                  <button key={d} aria-pressed={(item.domain ?? 'work') === d}
-                    onClick={() => onDomain(d)}>{DOMAIN_LABEL[d]}</button>
-                ))}
-              </span>
-            </div>
-          )}
-
+        {/* ── 属性（1.4.4 B4，N01/N09）：「标签 + 值」两列，不画分隔线；
+             点值弹出选择，不再摊开分段控件。提醒和例外是「哪天做」下面的一行小字。 ── */}
+        <div className={`props${isNote ? '' : ' after-steps'}`}>
           {!isNote && (
-            <div className="pr">
-              <Icon name="check" size="s" /><span className="k">状态</span>
-              <span className="v segment">
-                {(['OPEN', 'FOLLOW_UP', 'DONE'] as CanonicalStatus[]).map(s => (
-                  <button key={s} aria-pressed={item.status === s} onClick={() => { completionRef.current?.cancelPending(); onStatus(s) }}>
-                    {s === 'DONE' ? `已${doneWord(item.type)}` : STATUS_LABEL[s]}
-                  </button>
-                ))}
-              </span>
-            </div>
+            <PropRow label="状态" value={statusText(item)} kind="status" picker={picker} onOpen={open} />
           )}
 
           {item.type === 'SITE_ISSUE' && (
             <>
-              <div className="pr">
-                <Icon name="all" size="s" /><span className="k">分类</span>
-                <span className="v segment">
-                  {ISSUE_CATEGORIES.map(c => (
-                    <button key={c} aria-pressed={item.category === c}
-                      onClick={() => onPatch({ category: c as IssueCategory }, '修改分类')}>{c}</button>
-                  ))}
-                </span>
-              </div>
-              <div className="pr">
-                <Icon name="warn" size="s" /><span className="k" title="仅保存在电脑端">严重度</span>
-                <span className="v segment">
-                  {(['high', 'mid', 'low'] as Severity[]).map(s => (
-                    <button key={s} aria-pressed={item.severity === s}
-                      onClick={() => onPatch({ severity: s }, '修改严重度')}>
-                      <span className={`sev-dot ${s}`} />
-                      {SEVERITY_LABEL[s]}
-                    </button>
-                  ))}
-                </span>
-              </div>
+              <PropRow label="分类" value={item.category ?? '未分类'} mute={!item.category} kind="category" picker={picker} onOpen={open} />
+              <PropRow label="严重度" title="仅保存在电脑端" kind="severity" picker={picker} onOpen={open}
+                value={item.severity ? SEVERITY_LABEL[item.severity] : '未设'} mute={!item.severity}
+                lead={item.severity ? <span className={`sev-dot ${item.severity}`} /> : undefined} />
             </>
           )}
 
           {!isNote && (
-            <>
-              <div className="prg">
-                <button className={`pr${picker?.kind === 'plan' ? ' open' : ''}`} onClick={open('plan')}
+            <div className="pr">
+              <span className="k">哪天做</span>
+              <div className="pv">
+                <button type="button" className={`pv-b${item.myDayDate ? '' : ' mute'}${picker?.kind === 'plan' ? ' open' : ''}`} onClick={open('plan')}
                   aria-haspopup="dialog" aria-expanded={picker?.kind === 'plan'}
                   aria-label={`哪天做：${item.myDayDate ? `${item.myDayDate === today() ? '今天 ' : item.myDayDate === addDays(today(), 1) ? '明天 ' : ''}${dateName(item.myDayDate)}` : '以后再说'}${item.remindAt && !exception ? `，${reminderClock(item.remindAt)} 提醒` : ''}，点开修改`}>
-                  <Icon name="sun" size="s" /><span className="k">哪天做</span>
-                  <span className={`v${item.myDayDate ? '' : ' placeholder'}`}>{whenLabel(item.myDayDate)}
-                    {item.remindAt && !exception && <span className="pr-rem"><Icon name="bell" size="xs" />{reminderClock(item.remindAt)}</span>}
-                    {unanswered && <span className="mark-unans">提醒没回应</span>}
-                  </span>
+                  {whenLabel(item.myDayDate)}
                 </button>
-                {exception && rp && <div className="pr-x" role="status"><Icon name="bell" size="xs" /><span>
-                  {exception === 'off-plan' ? `提醒在 ${dayLabel(rp.date)} ${reminderClock(item.remindAt)}，不在这天。` : `有提醒：${dayLabel(rp.date)} ${reminderClock(item.remindAt)}，还没定哪天做。`}
-                </span><button type="button" className="b sm" onClick={alignException}>{exception === 'off-plan' ? '对齐到这天' : `就定在 ${md(rp.date)}`}</button></div>}
+                {((item.remindAt && !exception) || unanswered) && (
+                  <small className="pr-sub">
+                    {item.remindAt && !exception && <><span className="pr-rem">{reminderClock(item.remindAt)}</span> 提醒</>}
+                    {item.remindAt && !exception && unanswered && '，'}
+                    {unanswered && <span className="mark-unans">提醒没回应</span>}
+                  </small>
+                )}
+                {exception && rp && (
+                  <small className="pr-x" role="status">
+                    {exception === 'off-plan' ? `提醒在 ${dayLabel(rp.date)} ${reminderClock(item.remindAt)}，不在这天。` : `有提醒：${dayLabel(rp.date)} ${reminderClock(item.remindAt)}，还没定哪天做。`}
+                    <button type="button" className="pr-act" onClick={alignException}>{exception === 'off-plan' ? '对齐到这天' : `就定在 ${md(rp.date)}`}</button>
+                  </small>
+                )}
               </div>
-              {item.dueAt && <button className={`pr${picker?.kind === 'due' ? ' open' : ''}`} onClick={open('due')} aria-haspopup="dialog" aria-expanded={picker?.kind === 'due'}>
-                <Icon name="due" size="s" /><span className="k">截止日</span>
-                <span className={`v${earlier || item.dueAt <= today() ? ' red' : ''}`}>{dueLabel(item.dueAt)}{earlier && <span className="date-earlier">早于哪天做</span>}</span>
-              </button>}
-            </>
+            </div>
+          )}
+
+          {!isNote && (
+            <div className="pr">
+              <span className="k">截止日</span>
+              <div className="pv">
+                <button type="button" className={`pv-b${item.dueAt ? '' : ' mute'}${item.dueAt && item.dueAt < today() ? ' red' : ''}${picker?.kind === 'due' ? ' open' : ''}`}
+                  onClick={open('due')} aria-haspopup="dialog" aria-expanded={picker?.kind === 'due'}
+                  aria-label={`截止日：${item.dueAt ? dueLabel(item.dueAt) : '未设'}，点开修改`}>
+                  {item.dueAt ? dueLabel(item.dueAt) : '添加截止日'}
+                </button>
+                {earlier && <small className="date-earlier">早于哪天做</small>}
+              </div>
+            </div>
           )}
 
           {isNote && (
             <div className="pr">
-              <Icon name="cal" size="s" /><span className="k">记录日期</span>
-              <span className="v num">{dayLabel(item.businessDate)}</span>
+              <span className="k">记录日期</span>
+              <div className="pv"><span className="pv-t num">{dayLabel(item.businessDate)}</span></div>
             </div>
           )}
-          {/* ── 其余属性原样保留 ── */}
-          {hasMore && (
-            <>
-            {!isNote && (
-              <div className="pr">
-                <Icon name="flag" size="s" /><span className="k">优先级</span>
-                <span className="v segment">
-                  <button aria-pressed={item.priority !== 'high'}
-                    onClick={() => onPatch({ priority: 'normal' }, '修改优先级')}>普通</button>
-                  <button aria-pressed={item.priority === 'high'}
-                    onClick={() => onPatch({ priority: 'high' }, '修改优先级')}><Icon name="flagF" size="xs" />高</button>
-                </span>
-              </div>
-            )}
 
-            {item.type === 'WORK_TASK' && (
-              <button className="pr" onClick={open('repeat')}>
-                <Icon name="repeat" size="s" /><span className="k">重复</span>
-                <span className={`v${item.repeat ? '' : ' placeholder'}`}>
-                  {item.repeat ? repeatLabel(item.repeat) : '不重复'}
-                </span>
-              </button>
-            )}
+          {!isNote && (
+            <PropRow label="优先级" value={item.priority === 'high' ? '高' : '普通'} kind="priority" picker={picker} onOpen={open} />
+          )}
 
-            </>
+          {item.type === 'WORK_TASK' && (
+            <PropRow label="重复" value={item.repeat ? repeatLabel(item.repeat) : '不重复'} mute={!item.repeat} kind="repeat" picker={picker} onOpen={open} />
+          )}
+
+          {/* 归属：问题锁死在工程——`items.setDomain` 在 domain 层就拒掉，
+              界面上不给假入口，旁边写明为什么 */}
+          {item.type === 'SITE_ISSUE' ? (
+            <div className="pr">
+              <span className="k">归属</span>
+              <div className="pv"><span className="pv-t">工程</span><small>问题一律归工程</small></div>
+            </div>
+          ) : (
+            <PropRow label="归属" value={DOMAIN_LABEL[item.domain ?? 'work']} kind="domain" picker={picker} onOpen={open} />
           )}
         </div>
+
+        {item.photos.length > 0 && (
+          <section className="dsec">
+            <h4>照片<small className="num">· {item.photos.length}</small></h4>
+            <div className="photo-grid">
+              {item.photos.map((refPath, i) => (
+                <button key={i} className="thumb photo-thumb-button" aria-label={`查看第 ${i + 1} 张照片`}
+                  onClick={() => onOpenPhoto(i)}>
+                  <PhotoThumb key={`${item.id}:${refPath}:${i}`} itemId={item.id} refPath={refPath} index={i} alt={`第 ${i + 1} 张照片`} />
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section className="dsec">
           <h4>备注{note.pending && <span className="draft-pending">未保存</span>}</h4>
@@ -468,20 +453,6 @@ function DetailItem({
             }}
             onBlur={note.onBlur} />
         </section>
-
-        {item.photos.length > 0 && (
-          <section className="dsec">
-            <h4>照片<small className="num">{item.photos.length} 张</small></h4>
-            <div className="photo-grid">
-              {item.photos.map((refPath, i) => (
-                <button key={i} className="thumb photo-thumb-button" aria-label={`查看第 ${i + 1} 张照片`}
-                  onClick={() => onOpenPhoto(i)}>
-                  <PhotoThumb key={`${item.id}:${refPath}:${i}`} itemId={item.id} refPath={refPath} index={i} alt={`第 ${i + 1} 张照片`} />
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
 
         {/* ── 延期记录（§3.5）：延期说明只在这台电脑上，手机只看到新截止日。 ── */}
         {!isNote && delays.length > 0 && (
@@ -520,8 +491,8 @@ function DetailItem({
           {!isNote && <span>创建于 {stamp(item.createdAtMs)}</span>}
         </span>
         {(title.pending || note.pending) && <span className="draft-pending">有未保存的修改</span>}
-        {/* v3 .dp-foot：红色文字按钮（修复单 1-4、14-4） */}
-        <button className="b ghost warn" onClick={() => setConfirming(true)} aria-label="删除"><Icon name="trash" size="xs" />删除</button>
+        {/* 1.4.4 B4（N01/N09 .dfoot）：灰色垃圾桶图标，悬停才显出赭红；确认框里的删除才是红底 */}
+        <button type="button" className="ib detail-del" onClick={() => setConfirming(true)} aria-label="删除" title="删除"><Icon name="trash" size="s" /></button>
       </div>
 
       {(picker?.kind === 'due' || picker?.kind === 'plan') && (
@@ -531,7 +502,7 @@ function DetailItem({
       )}
 
       {picker?.kind === 'repeat' && (
-        <Popover anchor={picker.anchor} onClose={close}>
+        <Popover anchor={picker.anchor} onClose={close} width={224} className="prop-pop">
           <RepeatPicker
             value={item.repeat}
             onPick={r => { onPatch({ repeat: r }, '修改重复'); close() }}
@@ -539,14 +510,104 @@ function DetailItem({
         </Popover>
       )}
 
+      {picker && isChoice(picker.kind) && (
+        <Popover anchor={picker.anchor} onClose={close} width={200} className="prop-pop">
+          {picker.kind === 'status' && (
+            <ChoiceList label="状态" value={item.status} onPick={s => { close(); completionRef.current?.cancelPending(); onStatus(s) }}
+              options={(['OPEN', 'FOLLOW_UP', 'DONE'] as CanonicalStatus[]).map(s => ({ value: s, label: s === 'DONE' ? `已${doneWord(item.type)}` : STATUS_LABEL[s] }))} />
+          )}
+          {picker.kind === 'category' && (
+            <ChoiceList label="分类" value={item.category} onPick={c => { close(); void onPatch({ category: c as IssueCategory }, '修改分类') }}
+              options={ISSUE_CATEGORIES.map(c => ({ value: c, label: c }))} />
+          )}
+          {picker.kind === 'severity' && (
+            <ChoiceList label="严重度" value={item.severity} onPick={s => { close(); void onPatch({ severity: s }, '修改严重度') }}
+              options={(['high', 'mid', 'low'] as Severity[]).map(s => ({ value: s, label: SEVERITY_LABEL[s], lead: <span className={`sev-dot ${s}`} /> }))} />
+          )}
+          {picker.kind === 'priority' && (
+            <ChoiceList label="优先级" value={item.priority === 'high' ? 'high' : 'normal'} onPick={p => { close(); void onPatch({ priority: p }, '修改优先级') }}
+              options={[{ value: 'normal' as const, label: '普通' }, { value: 'high' as const, label: '高' }]} />
+          )}
+          {picker.kind === 'domain' && (
+            <ChoiceList label="归属" value={item.domain ?? 'work'} onPick={d => { close(); onDomain(d) }}
+              options={(['work', 'daily'] as ItemDomain[]).map(d => ({ value: d, label: DOMAIN_LABEL[d] }))} />
+          )}
+        </Popover>
+      )}
+
       {confirming && (
         <ConfirmDialog
           title="删除这一条？"
-          body="删除后无法撤销，手机端也会同步删除。如果只是做完了，标记完成即可，之后随时可以撤销。"
+          body="删除后无法撤销，手机端也会同步删除。"
           onConfirm={() => { setConfirming(false); onDelete() }}
           onCancel={() => setConfirming(false)}
         />
       )}
     </>
+  )
+}
+
+const CHOICE_KINDS: readonly PickerKind[] = ['status', 'category', 'severity', 'priority', 'domain']
+const isChoice = (kind: PickerKind): kind is ChoiceKind => CHOICE_KINDS.includes(kind)
+
+function statusText(item: Item): string {
+  return item.status === 'DONE' ? `已${doneWord(item.type)}` : STATUS_LABEL[item.status as CanonicalStatus] ?? item.status
+}
+
+/** 一行属性：左标签、右边是可点的值（点开弹出选择）。 */
+function PropRow({ label, value, kind, picker, onOpen, mute = false, lead, title }: {
+  label: string
+  value: string
+  kind: PickerKind
+  picker: { kind: PickerKind } | null
+  onOpen: (kind: PickerKind) => (e: React.MouseEvent) => void
+  mute?: boolean
+  lead?: React.ReactNode
+  title?: string
+}) {
+  const on = picker?.kind === kind
+  return (
+    <div className="pr">
+      <span className="k" title={title}>{label}</span>
+      <div className="pv">
+        <button type="button" className={`pv-b${mute ? ' mute' : ''}${on ? ' open' : ''}`} onClick={onOpen(kind)}
+          aria-haspopup="dialog" aria-expanded={on} aria-label={`${label}：${value}，点开修改`}>
+          {lead}{value}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** 属性值的单选列表：当前值打勾、打开时焦点落在当前值上，↑↓ 在选项间移动。 */
+function ChoiceList<T extends string>({ label, value, options, onPick }: {
+  label: string
+  value: T | undefined
+  options: { value: T; label: string; lead?: React.ReactNode }[]
+  onPick: (v: T) => void
+}) {
+  const move = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return
+    const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button'))
+    const i = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    e.preventDefault()
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1
+      : (i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
+    buttons[next]?.focus()
+  }
+  const hasValue = options.some(o => o.value === value)
+  return (
+    <div className="picker-list choice-list" role="group" aria-label={`${label}选项`} onKeyDown={move}>
+      {options.map((o, i) => {
+        const on = o.value === value
+        return (
+          <button type="button" key={o.value} aria-pressed={on} data-autofocus={on || (!hasValue && i === 0) ? '' : undefined}
+            onClick={() => onPick(o.value)}>
+            <span>{o.lead}{o.label}</span>
+            {on && <Icon name="check" size="xs" className="tick" />}
+          </button>
+        )
+      })}
+    </div>
   )
 }

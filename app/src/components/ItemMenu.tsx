@@ -54,10 +54,10 @@ export function ItemMenu({
       const scrollBar = host ? Math.max(0, host.offsetWidth - host.clientWidth) : 0
       /* I2：与 Popover 同一份定位规则（lib/popover-place）——
        * 放不下翻转/限高内滚、越界平移回界内。
-       * 元素锚点退化成「上沿点」：above 菜单底边照旧贴锚点上沿 6px。 */
+       * above 贴锚点上沿；普通按钮菜单贴下沿，避免盖住打开者。 */
       const place = placePopover({
         anchor: at
-          ? { top: at.top, bottom: at.top, left: at.left, right: at.left }
+          ? { top: at.top, bottom: above ? at.top : at.bottom, left: at.left, right: at.left }
           : { top: y, bottom: y, left: x, right: x },
         width: el.offsetWidth,
         /* 自然高 = scrollHeight；jsdom 里 scrollHeight 恒为 0，退回 offsetHeight */
@@ -140,7 +140,7 @@ export function ItemMenu({
           ...(pos?.maxWidth ? { maxWidth: pos.maxWidth } : {}),
         }}
       >
-        {title && <div className="ctx-title">{title}</div>}
+        {/* 1.4.4 B4（对标 C6）：不再在首行重复事项标题 / 菜单名，名字只进 aria-label */}
         {actions.map((a, i) => a.key === 'sep' ? (
           <div key={`sep-${i}`} className="ctx-sep" />
         ) : (

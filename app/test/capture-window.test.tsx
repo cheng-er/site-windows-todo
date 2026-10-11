@@ -118,6 +118,30 @@ afterEach(async () => {
 })
 
 describe('键盘', () => {
+  test('B4 r1：草稿阶段直接触发类型回调，setType 守卫保持类型和草稿不变', async () => {
+    await mount()
+    await typeText('明天联系监理')
+    fireEvent.click(screen.getByRole('button', { name: '类型', exact: true }))
+    const option = within(screen.getByRole('group', { name: '类型选项' })).getByRole('button', { name: '记录' })
+    // 草稿阶段菜单已隐藏、Alt 快捷键也被外层拦住。保存真实 React 回调，直接触发
+    // 已卸载的输入阶段选项，才能走到 setType 的函数式更新守卫（不改随手记源码）。
+    const propsKey = Object.getOwnPropertyNames(option).find(k => k.startsWith('__reactProps$'))!
+    const changeType = (option as unknown as Record<string, { onClick: () => void }>)[propsKey]!.onClick
+    expect(changeType).toBeTypeOf('function')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '识别', exact: true })) })
+    await flush(400)
+    const before = JSON.parse(stored!) as CaptureState
+    expect(before.phase).toBe('draft')
+    expect(before.type).toBe('WORK_TASK')
+    expect(before.rows[0]!.type).toBe('WORK_TASK')
+    await act(async () => { changeType() })
+    await flush(400)
+    expect(JSON.parse(stored!)).toEqual(before)
+    expect(screen.queryByRole('group', { name: '类型选项' })).toBeNull()
+    await key('Escape', {}, document.body)
+    expect(pressed('类型')).toBe('待办')
+  })
+
   test('r1 底栏按输入、草稿、已记下显示；草稿 Alt 和全局菜单都不能改类型', async () => {
     await mount()
     expect(document.querySelector('.qc-hint')).toHaveTextContent('↵ 识别Esc 收起')
@@ -131,6 +155,10 @@ describe('键盘', () => {
     for (const k of ['1', '2', '3']) await key(k, { altKey: true, code: `Digit${k}` })
     expect(document.querySelector('.draft')!.textContent).toBe(before)
     fireEvent.click(screen.getByRole('button', { name: '归属', exact: true }))
+    /* 1.4.4 B4（B6 复验 r1 · m3）：原来只断言「没有类型选项」，点归属本来就不会出类型，等于空断言。
+     * 改成正向核对：草稿阶段唯一的全局菜单只有归属两项，里面没有任何类型按钮。 */
+    const domainMenu = screen.getByRole('group', { name: '归属选项' })
+    expect(within(domainMenu).getAllByRole('button').map(b => b.textContent)).toEqual(['工程', '日常'])
     expect(screen.queryByRole('group', { name: '类型选项' })).toBeNull()
     await key('Escape')
     fireEvent.click(screen.getByRole('button', { name: '保存 2 条' })); await flush()

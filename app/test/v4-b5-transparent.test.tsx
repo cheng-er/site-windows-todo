@@ -74,7 +74,7 @@ test('r1 稍后槽由内容撑高，首行菜单向下展开', () => {
     expect(slot.minHeight).toBe('60px')
     expect(cs(container.querySelector('.row-menu')!).top).toBe('100%')
     expect(cs(container.querySelector('.row-menu')!).bottom).toBe('auto')
-    expect(cs(container.querySelector('.mrows')!).minHeight).toBe('112px')
+    expect(cs(container.querySelector('.mrows')!).minHeight).toBe('176px')
   } finally { off() }
 })
 
