@@ -88,9 +88,16 @@ const key = async (k: string, opts: Record<string, unknown> = {}, target: Elemen
 const sent = (m: string): Call[] => calls.filter(c => c.method === m)
 const lastDrafts = (): Record<string, unknown>[] =>
   (sent('items.createDrafts').at(-1)!.params as { drafts: Record<string, unknown>[] }).drafts
-const pressed = (group: string): string =>
-  within(screen.getByRole('group', { name: group })).getAllByRole('button')
-    .filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.textContent).join(',')
+const pressed = (group: string): string => {
+  const label = group === '记到' ? '归属' : group
+  const text = screen.getByRole('button', { name: label, exact: true }).textContent?.replace(/ ▾$/, '') ?? ''
+  return text === '按内容判断' ? '' : text
+}
+
+const openFields = (): void => {
+  const button = screen.queryByRole('button', { name: '修改识别字段' })
+  if (button?.getAttribute('aria-expanded') === 'false') fireEvent.click(button)
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
@@ -111,6 +118,29 @@ afterEach(async () => {
 })
 
 describe('键盘', () => {
+  test('r1 底栏按输入、草稿、已记下显示；草稿 Alt 和全局菜单都不能改类型', async () => {
+    await mount()
+    expect(document.querySelector('.qc-hint')).toHaveTextContent('↵ 识别Esc 收起')
+    await typeText('明天联系监理\n临边防护栏杆缺失')
+    await key('Enter')
+    expect(screen.queryByRole('button', { name: '类型', exact: true })).toBeNull()
+    expect(screen.queryByRole('button', { name: '识别', exact: true })).toBeNull()
+    expect(document.querySelector('.qc-hint')).toHaveTextContent('↵ 保存Esc 返回修改')
+    expect(document.querySelector('.qc')?.lastElementChild).toHaveClass('qc-bar')
+    const before = document.querySelector('.draft')!.textContent
+    for (const k of ['1', '2', '3']) await key(k, { altKey: true, code: `Digit${k}` })
+    expect(document.querySelector('.draft')!.textContent).toBe(before)
+    fireEvent.click(screen.getByRole('button', { name: '归属', exact: true }))
+    expect(screen.queryByRole('group', { name: '类型选项' })).toBeNull()
+    await key('Escape')
+    fireEvent.click(screen.getByRole('button', { name: '保存 2 条' })); await flush()
+    expect(lastDrafts().map(r => r.type)).toEqual(['WORK_TASK', 'SITE_ISSUE'])
+    expect(screen.getByText('已记下 2 条')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '类型', exact: true })).toBeNull()
+    expect(screen.queryByRole('button', { name: '识别', exact: true })).toBeNull()
+    expect(document.querySelector('.qc-hint')).toHaveTextContent(/^Esc 收起$/)
+  })
+
   test('一挂上焦点就在输入框里', async () => {
     await mount()
     expect(document.activeElement).toBe(input())
@@ -147,6 +177,7 @@ describe('键盘', () => {
     await key('3', { altKey: true, code: 'Digit3' })
     await typeText('三楼卫生间渗水')
     await key('Enter')
+    openFields()
     expect(within(screen.getByTestId('row-type')).getByText('记录')).toBeInTheDocument()
   })
 
@@ -178,6 +209,7 @@ describe('键盘', () => {
     await typeText('明天下午三点给监理回电话')
     await key('Enter')
     await act(async () => { fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: '回监理电话' } }) })
+    openFields()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /哪天做/ })) })
     await act(async () => { fireEvent.keyDown(document.querySelector('[data-day="2026-09-30"]')!, { key: 'ArrowRight' }) })
     await act(async () => { fireEvent.keyDown(document.querySelector('[data-day="2026-10-01"]')!, { key: 'Enter' }) })
@@ -185,6 +217,7 @@ describe('键盘', () => {
     expect(screen.queryByText('识别结果')).toBeNull()
     await key('Enter')
     expect(screen.getByRole('textbox', { name: '标题' })).toHaveValue('回监理电话')
+    openFields()
     expect(screen.getByTestId('row-plan')).toHaveTextContent(dayLabel('2026-10-01'))
     /* 按钮「返回修改」和 Esc 同一条路 */
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '返回修改' })) })
@@ -219,6 +252,7 @@ describe('键盘', () => {
     await mount()
     await typeText('明天下午三点给监理回电话')
     await key('Enter')
+    openFields()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /哪天做/ })) })
     expect(screen.getByText('以后再说')).toBeInTheDocument()
     await key('Escape', {}, document.activeElement ?? document.body)
@@ -240,6 +274,7 @@ describe('默认记到', () => {
     expect(pressed('记到')).toBe('')
     await typeText('明天买菜')
     await key('Enter')
+    openFields()
     expect(within(screen.getByTestId('row-domain')).getByText('日常')).toBeInTheDocument()
   })
 
@@ -274,6 +309,7 @@ describe('默认记到', () => {
     await mount()
     await typeText('三楼卫生间渗水')
     await key('Enter')
+    openFields()
     const row = screen.getByTestId('row-domain')
     expect(within(row).getByText('工程')).toBeInTheDocument()
     expect(within(row).getByText('问题一律归工程')).toBeInTheDocument()
@@ -282,13 +318,26 @@ describe('默认记到', () => {
 })
 
 describe('一条草稿', () => {
-  test('逐行列出标题、类型、归属、安排日、提醒、截止；拿不准的标黄并写原因', async () => {
+  test('B6 行尾淡字可以展开和收回详细字段，收回仍可直接编辑标题并保存', async () => {
+    await mount(); await typeText('明天下午三点给监理回电话'); await key('Enter')
+    const fields = screen.getByRole('button', { name: '修改识别字段' })
+    expect(fields).toHaveTextContent('待办 · 明天 15:00 提醒')
+    expect(screen.queryByTestId('row-plan')).toBeNull()
+    fireEvent.click(fields); expect(screen.getByTestId('row-plan')).toBeInTheDocument()
+    fireEvent.click(fields); expect(screen.queryByTestId('row-plan')).toBeNull()
+    fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: '联系监理' } })
+    await key('Enter'); expect(lastDrafts()[0]).toMatchObject({ text: '联系监理', planDate: '2026-09-30' })
+  })
+
+  test('单条先显示标题和行尾提示；点开保留类型、归属、安排、提醒、截止及不确定原因', async () => {
     await mount()
     await typeText('后天下午提醒我约质监站验收')
     await key('Enter')
+    openFields()
     for (const id of ['row-title', 'row-type', 'row-domain', 'row-plan']) {
       expect(screen.getByTestId(id)).toBeInTheDocument()
     }
+    openFields()
     const remind = screen.getByTestId('row-plan')
     expect(remind.querySelector('.uns')).not.toBeNull()
     expect(within(remind).getByText(/没说几点/)).toBeInTheDocument()
@@ -298,6 +347,7 @@ describe('一条草稿', () => {
     await mount()
     await typeText('明天下午三点给监理回电话')
     await key('Enter')
+    openFields()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /哪天做/ })) })
     await act(async () => { fireEvent.keyDown(document.querySelector('[data-day="2026-09-30"]')!, { key: 'ArrowRight' }) })
     await act(async () => { fireEvent.keyDown(document.querySelector('[data-day="2026-10-01"]')!, { key: 'Enter' }) })
@@ -314,8 +364,10 @@ describe('一条草稿', () => {
     await typeText('明天给外架补连墙件')
     await key('Enter')
     await act(async () => { fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: '补连墙件' } }) })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /类型/ })) })
+    openFields()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^类型：/ })) })
     await act(async () => { fireEvent.click(within(screen.getByTestId('edit-type')).getByRole('button', { name: '问题' })) })
+    openFields()
     expect(screen.getByTestId('row-category')).toHaveTextContent('安全')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存' })) })
     expect(lastDrafts()[0]).toMatchObject({ type: 'SITE_ISSUE', text: '补连墙件', category: '安全', domain: 'work' })
@@ -325,28 +377,22 @@ describe('一条草稿', () => {
 describe('多条草稿', () => {
   const MULTI = '王工：\n明天上午把闭水试验记录发我\n周五前报下周劳务人数\n后天跟班组说停水'
 
-  test('日期改版：多条截止冲突小标实际取红色，普通截止仍取默认色', async () => {
+  test('B6 多条识别只用行尾灰字，不再显示截止冲突 chip；字段仍可展开修改', async () => {
     const rows = recognize(MULTI, { side: 'work', type: 'WORK_TASK', typeManual: false }, NOW)
     rows[0] = { ...rows[0]!, planDate: '2026-10-06', dueAt: '2026-10-04', why: { due: '待确认' } }
-    rows[1] = { ...rows[1]!, planDate: '2026-10-06', dueAt: '2026-10-09', why: {} }
     stored = serializeState({ text: MULTI, type: 'WORK_TASK', typeManual: false, side: 'work', sideManual: false,
       phase: 'draft', rows, rowsFor: '', batchId: 'cb-colors' })
-    const removeAppCss = injectAppCss()
-    const captureCss = document.createElement('style')
-    captureCss.textContent = readFileSync(join(process.cwd(), 'app/src/capture/capture.css'), 'utf8')
-    document.head.appendChild(captureCss)
+    const removeAppCss = injectAppCss(), captureCss = document.createElement('style')
+    captureCss.textContent = readFileSync(join(process.cwd(), 'app/src/capture/capture.css'), 'utf8'); document.head.append(captureCss)
     try {
       await mount()
-      const conflict = screen.getByText('10/4 截止 · 早于哪天做')
-      const normal = screen.getByText('10/9 截止')
-      expect(declared(conflict, 'color')).toBe('var(--red)')
-      expect(declared(conflict, 'background')).toBe('var(--chip)')  /* 1.4.4 取消红色淡底，红只留在字上 */
-      expect(declared(normal, 'color')).toBe('var(--ink2)')
-      expect(declared(normal, 'background')).toBe('var(--chip)')
-    } finally {
-      captureCss.remove()
-      removeAppCss()
-    }
+      expect(document.querySelector('.mr .c')).toBeNull()
+      for (const summary of document.querySelectorAll('.mr-summary')) expect(declared(summary, 'color')).toBe('var(--ink3)')
+      fireEvent.click(screen.getByRole('button', { name: `改这一条：${rows[0]!.title}` }))
+      openFields()
+      expect(screen.getByTestId('row-plan')).toHaveTextContent('截止早于哪天做')
+      expect(declared(screen.getByTestId('row-plan').querySelector('.why.r')!, 'color')).toBe('var(--ink3)')
+    } finally { captureCss.remove(); removeAppCss() }
   })
 
   test('默认全勾；取消一条 → 只保存勾选的，按钮数字跟着变', async () => {
@@ -619,4 +665,20 @@ describe('窗口高度', () => {
     expect(heights.length).toBeGreaterThan(0)
     expect(heights.at(-1)).toBeGreaterThanOrEqual(48)
   })
+})
+
+test('B6 归属与类型淡字菜单改值，与 Alt+1/2/3 一致', async () => {
+  await mount()
+  fireEvent.click(screen.getByRole('button', { name: '归属', exact: true }))
+  fireEvent.click(within(screen.getByRole('group', { name: '归属选项' })).getByRole('button', { name: '日常' }))
+  expect(pressed('记到')).toBe('日常')
+  fireEvent.click(screen.getByRole('button', { name: '归属', exact: true }))
+  fireEvent.click(within(screen.getByRole('group', { name: '归属选项' })).getByRole('button', { name: '工程' }))
+  for (const [i, label] of ['待办', '问题', '记录'].entries()) {
+    fireEvent.click(screen.getByRole('button', { name: '类型', exact: true }))
+    fireEvent.click(within(screen.getByRole('group', { name: '类型选项' })).getByRole('button', { name: label }))
+    expect(pressed('类型')).toBe(label)
+    await key(String(i + 1), { altKey: true, code: `Digit${i + 1}` })
+    expect(pressed('类型')).toBe(label)
+  }
 })

@@ -15,6 +15,11 @@ let show: (() => void) | undefined
 let quick: (() => void) | undefined
 let calls: { method: string; params: unknown }[]
 
+const openFields = (): void => {
+  const button = screen.queryByRole('button', { name: '修改识别字段' })
+  if (button?.getAttribute('aria-expanded') === 'false') fireEvent.click(button)
+}
+
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(NOW)
@@ -55,30 +60,39 @@ const rail = (name: string) => within(screen.getByRole('navigation', { name: '�
 
 test('DNI-5 日常输入与草稿无问题选项；Alt+2 无效，Alt+3 仍为记录', async () => {
   render(<CaptureApp />); await flush()
-  const types = within(screen.getByRole('group', { name: '类型' }))
+  fireEvent.click(screen.getByRole('button', { name: '类型', exact: true }))
+  const types = within(screen.getByRole('group', { name: '类型选项' }))
   expect(types.queryByRole('button', { name: '问题' })).toBeNull()
   alt(3)
   expect(types.getByRole('button', { name: '记录' })).toHaveAttribute('aria-pressed', 'true')
-  expect(types.getByRole('button', { name: '记录' })).toHaveAttribute('title', 'Alt+3')
   alt(2)
   expect(types.getByRole('button', { name: '记录' })).toHaveAttribute('aria-pressed', 'true')
   alt(1)
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
   fireEvent.change(input(), { target: { value: '家里漏水' } })
   fireEvent.keyDown(input(), { key: 'Enter' })
+  openFields()
   expect(screen.getByTestId('row-type')).toHaveTextContent('待办')
   expect(screen.getByText(hint)).toBeInTheDocument()
+  openFields()
   expect(screen.getByTestId('row-domain')).toHaveTextContent('日常')
+  openFields()
   fireEvent.click(screen.getByRole('button', { name: /类型：待办/ }))
   expect(within(screen.getByTestId('edit-type')).queryByRole('button', { name: '问题' })).toBeNull()
 })
 
 test('DNI-6 全部问题仍锁工程，不提供改到日常入口', async () => {
   side = 'all'; render(<CaptureApp />); await flush()
+  fireEvent.click(screen.getByRole('button', { name: '类型', exact: true }))
   expect(screen.getByRole('button', { name: '问题' })).toBeInTheDocument()
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
   fireEvent.change(input(), { target: { value: '外架安全网破损' } })
   fireEvent.keyDown(input(), { key: 'Enter' })
+  openFields()
   expect(screen.getByTestId('row-type')).toHaveTextContent('问题')
+  openFields()
   expect(screen.getByTestId('row-domain')).toHaveTextContent('问题一律归工程')
+  openFields()
   expect(within(screen.getByTestId('row-domain')).queryByRole('button')).toBeNull()
   expect(screen.queryByText(hint)).toBeNull()
 })
@@ -103,7 +117,9 @@ test('DNI-8 切到日常立即归一草稿和手选类型；重新弹出跟随�
   alt(2)
   fireEvent.change(input(), { target: { value: '外架破损' } })
   fireEvent.keyDown(input(), { key: 'Enter' })
+  fireEvent.click(screen.getByRole('button', { name: '归属', exact: true }))
   fireEvent.click(screen.getByRole('button', { name: '日常' }))
+  openFields()
   expect(screen.getByTestId('row-type')).toHaveTextContent('待办')
   expect(screen.getByText(hint)).toBeInTheDocument()
   cleanup()
@@ -111,7 +127,7 @@ test('DNI-8 切到日常立即归一草稿和手选类型；重新弹出跟随�
   alt(2)
   side = 'daily'; await act(async () => { show?.() }); await flush()
   expect(screen.queryByRole('button', { name: '问题' })).toBeNull()
-  expect(screen.getByRole('button', { name: '待办' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('button', { name: '类型', exact: true })).toHaveTextContent('待办')
 })
 
 test('DNI-9 主窗口日常索引、筛选、新建与快速新建均不能建问题', async () => {
@@ -174,6 +190,6 @@ test('DNI-12 日常多条草稿逐条显示提示，普通内容不提示', asyn
   fireEvent.change(input(), { target: { value: '家里漏水\n车胎破损\n明天买菜' } })
   fireEvent.keyDown(input(), { key: 'Enter' })
   expect(screen.getAllByText(hint)).toHaveLength(2)
-  expect(document.querySelectorAll('.mt .c:first-child')).toHaveLength(3)
-  for (const chip of document.querySelectorAll('.mt .c:first-child')) expect(chip).toHaveTextContent('待办')
+  expect(document.querySelectorAll('.mr-summary')).toHaveLength(3)
+  for (const chip of document.querySelectorAll('.mr-summary')) expect(chip).toHaveTextContent('待办')
 })

@@ -24,6 +24,11 @@ const type = (text: string) => fireEvent.change(screen.getByRole('textbox', { na
 const enter = () => fireEvent.keyDown(screen.getByRole('textbox', { name: '记一件事' }), { key: 'Enter' })
 const mount = async () => { render(<CaptureApp />); await flush(); type('明天联系监理'); enter() }
 const complete = async (value = result()) => { await act(async () => resolveAi({ ok: true, value })) }
+const openFields = (): void => {
+  const button = screen.queryByRole('button', { name: '修改识别字段' })
+  if (button?.getAttribute('aria-expanded') === 'false') fireEvent.click(button)
+}
+
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(NOW); configured = true; stored = null; calls = []; cancellations = []
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
@@ -100,7 +105,7 @@ test('R07 已有重复单条不记清空输入，不能误存', async () => {
 })
 test('R08 没配好零识别请求，规则标题提示字段和原来一致，没有 AI 或撤销字样', async () => {
   configured = false; await mount(); await flush(4000)
-  expect(screen.getByText('识别结果')).toBeInTheDocument(); expect(screen.getByText('不确定的地方已标黄，可以直接保存')).toBeInTheDocument()
+  expect(screen.getByText('识别结果')).toBeInTheDocument(); expect(screen.queryByText('不确定的地方已标黄，可以直接保存')).toBeNull()
   expect(screen.queryByText(/AI|原文：|撤销/)).toBeNull(); expect(calls.filter(c => c.method === 'capture.recognize')).toHaveLength(0)
   expect(screen.getByRole('textbox', { name: '标题' })).toHaveValue('联系监理')
 })
@@ -157,6 +162,7 @@ test('R15 r1 日期行多条原因用分号隔开，推断截止日也标黄', a
   const r = result(); Object.assign(r.drafts[0]!, { planDateUnsure: true, planDateReason: '安排日原因',
     remind: { date: '2026-10-05', time: '09:00' }, remindReason: '提醒原因', due: '2026-10-09', dueUnsure: true, dueReason: '截止原因' })
   await complete(r)
+  openFields()
   expect(screen.getByTestId('row-plan')).toHaveTextContent('安排日原因；提醒原因；截止原因')
   expect(screen.getByText('10/9 截止').closest('.date-part')).toHaveClass('uns')
 })
@@ -184,9 +190,11 @@ test('I1 D2 手选问题后 AI 每条都锁类型，标题条数仍按 AI', asyn
   expect(drafts[0].text).toBe('AI 标题0')
 })
 test('I5 D3 D4 日常的 AI 问题转待办，归属随记到，提示与规则一致', async () => {
-  await mount(); fireEvent.click(screen.getByRole('button', { name: '日常' })); await flush(800)
+  await mount(); fireEvent.click(screen.getByRole('button', { name: '归属', exact: true })); fireEvent.click(screen.getByRole('button', { name: '日常' })); await flush(800)
   const r = result(); Object.assign(r.drafts[0]!, { type: 'SITE_ISSUE', domain: 'work', category: '质量', typeHint: '过期提示' }); await complete(r)
+  openFields()
   expect(screen.getByTestId('row-type')).toHaveTextContent('待办日常一边不记问题，要记问题请切到工程')
+  openFields()
   expect(screen.getByTestId('row-domain')).toHaveTextContent('日常'); expect(screen.queryByText('过期提示')).toBeNull()
 })
 test('I2 D6 单条不记清暂存聚焦，可立即输入，重新打开不恢复', async () => {
@@ -200,10 +208,10 @@ test('I2 D6 单条不记清暂存聚焦，可立即输入，重新打开不恢�
 test('I3 m8 Q5 切记到或类型不重发不清手改，只有原话改变才清零', async () => {
   await mount(); await flush(800); await complete()
   fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: '我的版本' } })
-  fireEvent.click(screen.getByRole('button', { name: '日常' })); await flush(800)
+  fireEvent.click(screen.getByRole('button', { name: '归属', exact: true })); fireEvent.click(screen.getByRole('button', { name: '日常' })); await flush(800)
   expect(calls.filter(c => c.method === 'capture.recognize')).toHaveLength(1)
   expect(screen.getByRole('textbox', { name: '标题' })).toHaveValue('我的版本')
-  fireEvent.click(screen.getByRole('button', { name: '返回修改' })); fireEvent.click(screen.getByRole('button', { name: '记录' })); enter(); await flush(800)
+  fireEvent.click(screen.getByRole('button', { name: '返回修改' })); fireEvent.click(screen.getByRole('button', { name: '类型', exact: true })); fireEvent.click(screen.getByRole('button', { name: '记录' })); enter(); await flush(800)
   expect(calls.filter(c => c.method === 'capture.recognize')).toHaveLength(1)
   expect(screen.getByRole('textbox', { name: '标题' })).toHaveValue('我的版本'); expect(JSON.parse(stored!).edited).toBe(true)
 })
@@ -236,7 +244,9 @@ test('D7 撤销等待期间不收起，显示结果后停留1.5秒；规则保�
 test('m5 周五上午原因逐句去重，全文title可查看', async () => {
   configured = false; render(<CaptureApp />); await flush(); type('周五上午联系监理'); enter()
   const reason = '本周这天已经过了，先按下周；「上午」没说几点，先按 9:00'
+  openFields()
   expect(screen.getByTestId('row-plan').querySelector('.why')).toHaveTextContent(reason)
+  openFields()
   expect(screen.getByTestId('row-plan').querySelector('.why')).toHaveAttribute('title', reason)
 })
 test('m6 随手记未知错误兜底为出错了', async () => {
@@ -256,9 +266,9 @@ test('m9 多条AI头显示条数，头与查重有spark图标', async () => {
 })
 test('I1 D2 在途时切类型锁最新手选，不重发，原话改变才再识别', async () => {
   render(<CaptureApp />); await flush(); type('明天联系监理'); await flush(800)
-  fireEvent.click(screen.getByRole('button', { name: '问题' })); await flush(800)
+  fireEvent.click(screen.getByRole('button', { name: '类型', exact: true })); fireEvent.click(screen.getByRole('button', { name: '问题' })); await flush(800)
   expect(calls.filter(c => c.method === 'capture.recognize')).toHaveLength(1)
-  await complete(); enter(); expect(screen.getByTestId('row-type')).toHaveTextContent('问题你选的')
+  await complete(); enter(); openFields(); expect(screen.getByTestId('row-type')).toHaveTextContent('问题你选的')
   fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: '修改标题' } })
   fireEvent.click(screen.getByRole('button', { name: '返回修改' })); type('后天联系监理'); await flush(800); await complete(); enter()
   expect(screen.getByRole('textbox', { name: '标题' })).toHaveValue('AI 标题0'); expect(calls.filter(c => c.method === 'capture.recognize')).toHaveLength(2)

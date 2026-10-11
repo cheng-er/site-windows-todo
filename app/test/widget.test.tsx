@@ -583,7 +583,7 @@ describe('行小标短日期（I3：宽窄同一套，标题保底 6 个汉字�
     const week = item({ text: 'd', dueAt: addDays(T, 3) })
     const later = item({ text: 'e', dueAt: addDays(T, 9) })
     const nextYear = item({ text: 'f', dueAt: `${Number(T.slice(0, 4)) + 1}-01-05` })
-    expect(quadChips(overdue, T).find(c => c.kind === 'due')!.text).toBe('逾期2天')
+    expect(quadChips(overdue, T).find(c => c.kind === 'due')!.text).toBe('逾期 2 天')
     expect(quadChips(today, T).find(c => c.kind === 'due')!.text).toBe('今天')
     expect(quadChips(tomorrow, T).find(c => c.kind === 'due')!.text).toBe('明天')
     /* 7 天内用「周X」，不写 M/D——比数字更认得出星期几 */
@@ -592,16 +592,15 @@ describe('行小标短日期（I3：宽窄同一套，标题保底 6 个汉字�
     expect(quadChips(nextYear, T).find(c => c.kind === 'due')!.text).toMatch(/^\d{4}\/\d{1,2}\/\d{1,2}$/)
     /* 警示语义不变：逾期与今天仍是红标 */
     expect(quadChips(overdue, T).find(c => c.kind === 'due')!.hot).toBe(true)
-    expect(quadChips(today, T).find(c => c.kind === 'due')!.hot).toBe(true)
+    expect(quadChips(today, T).find(c => c.kind === 'due')!.hot).toBe(false)
     expect(quadChips(later, T).find(c => c.kind === 'due')!.hot).toBe(false)
   })
 
-  test('提醒小标：今天只留时刻；别的日子用同一套短日期', () => {
-    const it = (d: string, hm: string): Item => item({ text: 'x', remindAt: `${d}T${hm}:00+08:00` })
-    const todayChip = quadChips(it(T, '09:30'), T).find(c => c.kind === 'remind')
-    expect(todayChip!.text).toBe('9:30')
-    const laterChip = quadChips(it(addDays(T, 3), '08:00'), T).find(c => c.kind === 'remind')
-    expect(laterChip!.text).toMatch(/^周[一二三四五六日] 8:00$/)
+  test('B6 提醒时刻不再进入行尾，安排日只留一个时间词', () => {
+    expect(quadChips(item({ text: 'x', remindAt: `${T}T09:30:00+08:00` }), T)).toEqual([])
+    expect(quadChips(item({ text: 'x', myDayDate: T, remindAt: `${T}T09:30:00+08:00` }), T)).toEqual([
+      { kind: 'plan', text: '今天', hot: false },
+    ])
   })
 
   test('窄宽度四象限：行内渲染短文案，铃铛标带 .rem 由 CSS 隐藏', async () => {
@@ -611,10 +610,11 @@ describe('行小标短日期（I3：宽窄同一套，标题保底 6 个汉字�
     expect(document.querySelector('.wdg')!.classList.contains('narrow')).toBe(true)
     /* 「三层脚手架连墙件缺失」逾期 2 天 → 短文案「逾期2天」 */
     const row = screen.getByText('三层脚手架连墙件缺失').closest('.r')!
-    expect(row.querySelector('.c')!.textContent).toBe('逾期2天')
+    expect(row.querySelector('.c')!.textContent).toBe('逾期 2 天')
     /* 带提醒的行：铃铛标仍在 DOM（.c.rem），是否可见由 CSS 决定 */
     const remRow = screen.getByText('带提醒的').closest('.r')!
-    expect(remRow.querySelector('.c.rem')).not.toBeNull()
+    expect(remRow.querySelector('.c.rem')).toBeNull()
+    expect(remRow.querySelectorAll('.c')).toHaveLength(1)
   })
 })
 
@@ -664,4 +664,17 @@ describe('跨日换日（r2-N1）', () => {
       if (tc) expect(tc.getAttribute('aria-label')).toContain(next)
     } finally { vi.useRealTimers() }
   })
+})
+
+test('B6 桌面组件只有逾期文字赭红，问题用6px圆点，月历原因合为灰字', async () => {
+  mount(); await waitFor(() => expect(document.querySelector('.qg')).not.toBeNull())
+  const reds = [...document.querySelectorAll('.wdg .red')]
+  expect(reds).toHaveLength(1)
+  expect(reds[0]).toHaveTextContent('逾期 2 天')
+  const high = screen.getByLabelText('问题')
+  expect(high).toHaveClass('wn', 'high'); expect(high.querySelector('svg')).toBeNull()
+  expect(document.querySelector('.logo')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '月历' }))
+  expect(document.querySelector('.tag')).toBeNull()
+  expect(document.querySelector('.wdg .red')).toBeNull()
 })

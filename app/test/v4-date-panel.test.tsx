@@ -404,14 +404,7 @@ describe('A 日期面板', () => {
     fireEvent.click(screen.getByRole('radio', { name: '自定义' })); fireEvent.change(screen.getByRole('textbox'), { target: { value: '14:59' } })
     expect(screen.getByText('这个钟点已经过了')).toBeInTheDocument(); expect(screen.getByRole('button', { name: '完成' })).toBeDisabled()
   })
-  test('Q4 沙漏、Q5 提醒版截止只读，没有截止模式和清除入口', () => {
-    render(<DatePanel item={original} readonlyDue confirmLabel="确定改日" onCommit={() => {}} onCancel={() => {}} />)
-    expect(screen.queryByRole('group', { name: '改哪一个日期' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '清除截止日' })).toBeNull()
-    expect(screen.getByText(/要改到主窗口/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '确定改日' })).toBeInTheDocument()
-    expect(document.querySelector('.dp-foot svg')).toBeTruthy()
-  })
+
 })
 
 describe('写入顺序、延期与各池子', () => {

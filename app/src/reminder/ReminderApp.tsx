@@ -17,16 +17,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@core/client.ts'
 import type { MissedReminder, MorningSummary, ReminderCardView } from '@core/reminder-card.ts'
-import { addDays, businessDateTimeParts, parseReminderInstant, todayKey } from '@core/domain/date.ts'
+import { addDays, businessDateTimeParts, diffDays, todayKey } from '@core/domain/date.ts'
 import { md, today } from '../lib/date'
 import {
   createIpcTransport, hasBridge, onReminderCard, reportReminderHeight,
 } from '../lib/ipc-transport'
 import { Icon } from '../components/icons'
-import { closable, TYPE_LABEL } from '../types'
-import { DatePanel } from '../components/pickers'
+import { closable } from '../types'
 import { doneWord } from '../lib/item'
-import { changePlan, dateDraft, reminderParts, type DateDraft } from '../lib/date-model'
 import { daySummaryParts } from '../lib/day-summary'
 
 /** 窗口四周的透明出血——与 main reminder-service 的 CARD_BLEED / reminder.css 的 body margin 同步改 */
@@ -54,17 +52,15 @@ const dayLabel = (ms: number): string => {
 export default function ReminderApp() {
   /* 没有桥 = 浏览器直接打开原型。此时没卡可弹，渲染空壳就行。 */
   const client = useMemo(() => (hasBridge() ? createClient(createIpcTransport()) : null), [])
-  const [moving, setMoving] = useState(false)
+  const [snoozing, setSnoozing] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
-  const moveButton = useRef<HTMLButtonElement>(null)
-  const cancelMove = () => { setMoving(false); moveButton.current?.focus() }
+  const snoozeButton = useRef<HTMLButtonElement>(null)
+  const cancelSnooze = () => { setSnoozing(false); requestAnimationFrame(() => snoozeButton.current?.focus()) }
   const [view, setView] = useState<ReminderCardView>({ kind: 'none' })
   const cardRef = useRef<HTMLDivElement>(null)
   const shownAtRef = useRef(0)
-  /* 返工 r1：窗口不抢焦点，按键只在聚焦后生效。
-   * focused 驱动提示行渲染；focusedRef/focusedAtRef 供键盘守卫判断。 */
-  const [focused, setFocused] = useState(() => document.hasFocus())
-  const focusedRef = useRef(focused)
+  /* 返工 r1：窗口不抢焦点；focusedRef/focusedAtRef 供键盘守卫判断。 */
+  const focusedRef = useRef(document.hasFocus())
   /* 0 = 还没聚过焦。挂载时若已聚焦（通知点击那种），守卫靠弹出时刻那一侧。 */
   const focusedAtRef = useRef(0)
   /* r2-D5：守卫期内所有按钮 disabled。守卫截止 = max(弹出, 得焦) + 600ms。 */
@@ -83,12 +79,10 @@ export default function ReminderApp() {
     const onFocus = (): void => {
       focusedRef.current = true
       focusedAtRef.current = Date.now()
-      setFocused(true)
       armGuard()
     }
     const onBlur = (): void => {
       focusedRef.current = false
-      setFocused(false)
     }
     window.addEventListener('focus', onFocus)
     window.addEventListener('blur', onBlur)
@@ -100,11 +94,11 @@ export default function ReminderApp() {
   }, [armGuard])
 
   /* main 推送的视图是事实源；首帧再主动拉一次 state 兜底（窗口重载后恢复当前卡）。 */
-  const receive = useCallback((v: ReminderCardView) => { setMoving(false); setActionError(null); setView(v) }, [])
+  const receive = useCallback((v: ReminderCardView) => { setSnoozing(false); setActionError(null); setView(v) }, [])
   useEffect(() => onReminderCard(v => receive(v as ReminderCardView)), [receive])
   useEffect(() => {
     void client?.request<ReminderCardView>('reminders.state')
-      .then(v => { setView(cur => (cur.kind === 'none' ? v : cur)); setMoving(false); setActionError(null) })
+      .then(v => { setView(cur => (cur.kind === 'none' ? v : cur)); setSnoozing(false); setActionError(null) })
       .catch(() => { /* 拉不到就算了——下一个推送会来 */ })
   }, [client])
 
@@ -148,10 +142,8 @@ export default function ReminderApp() {
       if (!focusedRef.current) return
       /* 守卫从「弹出」和「得焦」里晚的那个起算 */
       if (Date.now() - Math.max(shownAtRef.current, focusedAtRef.current) < KEY_GUARD_MS) return
-      if (moving) {
-        if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); cancelMove() }
-        return
-      }
+      if (snoozing && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); cancelSnooze(); return }
+      if (e.key === 'Escape' && e.target instanceof Element && e.target.closest('.row-menu')) return
       /* r4-D5-R：只放行按钮的原生激活键；数字键和 Esc 属于整张卡片。 */
       if ((e.key === 'Enter' || e.key === ' ')
         && e.target instanceof Element && e.target.closest('.rc button')) return
@@ -170,26 +162,25 @@ export default function ReminderApp() {
     /* 窗口捕获阶段先接到按键，卡内元素停止冒泡也不会屏蔽快捷键。 */
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [view, act, moving])
+  }, [view, act, snoozing])
 
   if (view.kind === 'none') return null
   return (
     <div className="rc" ref={cardRef}>
-      {view.kind === 'due' && <DueCard view={view} act={act} focused={focused} guarded={guarded} moving={moving} setMoving={setMoving} cancelMove={cancelMove} moveButton={moveButton} />}
-      {view.kind === 'missed' && <MissedCard view={view} act={act} focused={focused} guarded={guarded} />}
-      {view.kind === 'morning' && <MorningCard view={view} act={act} focused={focused} guarded={guarded} />}
+      {view.kind === 'due' && <DueCard view={view} act={act} guarded={guarded} snoozing={snoozing} setSnoozing={setSnoozing} cancelSnooze={cancelSnooze} snoozeButton={snoozeButton} />}
+      {view.kind === 'missed' && <MissedCard view={view} act={act} guarded={guarded} />}
+      {view.kind === 'morning' && <MorningCard view={view} act={act} guarded={guarded} />}
       {actionError && <div role="alert" className="dp-hint red">{actionError}</div>}
     </div>
   )
 }
 
-type ActionExtra = { itemId?: string; option?: number; id?: string; planDate?: string | null; remindAt?: string | null }
+type ActionExtra = { itemId?: string; option?: number }
 type Act = (action: string, extra?: ActionExtra) => Promise<boolean>
 
-function Head({ icon, text, escHint, onClose, guarded }: {
+function Head({ icon, text, onClose, guarded }: {
   icon: 'bell' | 'sun'
   text: string
-  escHint?: boolean
   onClose: () => void
   guarded: boolean
 }) {
@@ -197,7 +188,6 @@ function Head({ icon, text, escHint, onClose, guarded }: {
     <div className="rc-h">
       <Icon name={icon} size="s" />{text}
       <span className="r">
-        {escHint && <span><kbd>Esc</kbd> = 知道了</span>}
         <button onClick={onClose} disabled={guarded} aria-label="关闭提醒卡片" title="知道了">
           <Icon name="x" size="s" />
         </button>
@@ -208,84 +198,41 @@ function Head({ icon, text, escHint, onClose, guarded }: {
 
 /* ── 普通提醒卡 ─────────────────────────────────────────────── */
 
-function DueCard({ view, act, focused, guarded, moving, setMoving, cancelMove, moveButton }: {
-  view: Extract<ReminderCardView, { kind: 'due' }>; act: Act; focused: boolean; guarded: boolean
-  moving: boolean; setMoving(v: boolean): void; cancelMove(): void; moveButton: React.RefObject<HTMLButtonElement | null>
+function DueCard({ view, act, guarded, snoozing, setSnoozing, cancelSnooze, snoozeButton }: {
+  view: Extract<ReminderCardView, { kind: 'due' }>; act: Act; guarded: boolean
+  snoozing: boolean; setSnoozing(v: boolean): void; cancelSnooze(): void; snoozeButton: React.RefObject<HTMLButtonElement | null>
 }) {
-  const it = view.item
-  const t = today()
-  const [moveDraft, setMoveDraft] = useState<DateDraft>()
-
-  const chips: React.ReactNode[] = [
-    <span key="dom" className="c">{DOMAIN_TEXT[it.domain]}</span>,
-    <span key="ty" className="c">{TYPE_LABEL[it.type]}</span>,
-  ]
-  if (it.planDate === null) chips.push(<span key="pl" className="c">没定哪天</span>)
-  else if (it.planDate === t) chips.push(<span key="pl" className="c">今天做</span>)
-  else if (it.planDate === addDays(t, 1)) chips.push(<span key="pl" className="c">明天做</span>)
-  else chips.push(<span key="pl" className="c">{md(it.planDate, t)} 做</span>)
-  if (it.dueAt === t) chips.push(<span key="due" className="c red"><Icon name="due" size="xs" />今天截止</span>)
-  else if (it.dueAt) chips.push(
-    <span key="due" className={`c${it.dueAt < t ? ' red' : ''}`}>
-      <Icon name="due" size="xs" />{it.dueAt === addDays(t, 1) ? '明天截止' : `${md(it.dueAt, t)} 截止`}
-    </span>)
-
-  return (
-    <>
-      <Head icon="bell" escHint guarded={guarded}
-        text={`提醒 · 第 ${view.nth} 次${view.moreCount > 0 ? ` · 还有 ${view.moreCount} 条` : ''}`}
-        onClose={() => act('ack')} />
-      <div className="tm">{it.remindMs !== null ? hm(it.remindMs) : '--:--'}</div>
-      <div className="tl">{it.text}</div>
-      <div className="mt">{chips}</div>
-      <div className="acts lead">
-        {it.closable && (
-          <button className="b pri lg" disabled={guarded} onClick={() => act('done')}>
-            {/* 叫法（修复单 6-4，新页面补查 N-4）：待办说「完成」，问题说「闭环」 */}
-            <Icon name="check" size="s" />{doneWord(it.type)}
-          </button>
-        )}
-        <button className="b lg" disabled={guarded} onClick={() => act('snooze', { option: 0 })}>稍后再提醒</button>
-        <button ref={moveButton} className="b lg" disabled={guarded} onClick={() => {
-          const original = dateDraft({ myDayDate: it.planDate, remindAt: it.remindAt, dueAt: it.dueAt })
-          const instant = parseReminderInstant(it.remindAt)
-          setMoveDraft(it.planDate === t && reminderParts(it.remindAt)?.date === t && instant !== null && instant <= Date.now()
-            ? changePlan(original, addDays(t, 1)) : original)
-          setMoving(!moving)
-        }} aria-expanded={moving}><Icon name="cal" size="s" />改日…</button>
-        <button className="b ghost lg" disabled={guarded} onClick={() => act('ack')}>知道了</button>
-      </div>
-      {moving && <div className="rc-move"><h4>改到哪天（提醒跟着走，钟点可改）</h4>
-        <fieldset disabled={guarded} className="dp-fields"><DatePanel item={{ myDayDate: it.planDate, remindAt: it.remindAt, dueAt: it.dueAt }}
-          initialDraft={moveDraft}
-          readonlyDue confirmLabel="确定改日"
-          onCancel={cancelMove} onCommit={draft => act('reschedule', { id: it.itemId, planDate: draft.planDate, remindAt: draft.remindAt })} /></fieldset>
+  const menuRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (snoozing) menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus() }, [snoozing])
+  const it = view.item, t = today()
+  const overdue = !!it.dueAt && it.dueAt < t
+  const timing = it.dueAt
+    ? overdue ? `逾期 ${diffDays(it.dueAt, t)} 天` : it.dueAt === t ? '今天截止' : it.dueAt === addDays(t, 1) ? '明天截止' : `${md(it.dueAt, t)} 截止`
+    : it.planDate ? it.planDate === t ? '今天做' : it.planDate === addDays(t, 1) ? '明天做' : `${md(it.planDate, t)} 做` : '没定哪天'
+  return <>
+    <Head icon="bell" guarded={guarded} text={`提醒 · ${it.remindMs !== null ? hm(it.remindMs) : '--:--'}`} onClose={() => act('ack')} />
+    <button className="tl" disabled={guarded} title="在主窗口打开" onClick={() => act('open')}>{it.text}</button>
+    <div className="meta">{DOMAIN_TEXT[it.domain]} · <span className={overdue ? 'overdue' : undefined}>{timing}</span></div>
+    <div className="action-slot">
+      {snoozing ? <div ref={menuRef} className="snooze-menu" role="group" aria-label="稍后时间">
+        {view.snooze.slice(0, 5).map((label, i) => <button key={i} aria-label={`${label} ${i + 1}`} disabled={guarded} onClick={() => act('snooze', { option: i })}>
+          <span>{label}</span><span className="key">{i + 1}</span>
+        </button>)}
+        <button className="back" disabled={guarded} onClick={cancelSnooze}>返回</button>
+      </div> : <div className="acts lead">
+        {it.closable && <button className="b pri" disabled={guarded} onClick={() => act('done')}>{doneWord(it.type)}</button>}
+        <button ref={snoozeButton} className="b soft" disabled={guarded} aria-label="稍后" aria-expanded={false}
+          onClick={() => setSnoozing(true)}>稍后 ▾</button>
+        <button className="b ghost acknowledge" disabled={guarded} onClick={() => act('ack')}>知道了</button>
       </div>}
-      {!moving && view.snooze.length > 0 && (
-        <div className="later">
-          {view.snooze.map((label, i) => (
-            <button key={i} disabled={guarded} onClick={() => act('snooze', { option: i })}>
-              {i < 5 && <kbd>{i + 1}</kbd>}{label}
-            </button>
-          ))}
-        </div>
-      )}
-      {!moving && <div className="rc-f">
-        {focused
-          ? <>按数字键选择「稍后」时间；没理会 {view.everyMin} 分钟后再响，最多 {view.maxTimes} 次</>
-          : <span className="focus-hint">点一下卡片，就能用数字键</span>}
-        <button className="link" disabled={guarded} onClick={() => act('open')}>
-          <Icon name="open" size="xs" />在主窗口打开
-        </button>
-      </div>}
-    </>
-  )
+    </div>
+  </>
 }
 
 /* ── 错过合并卡 ─────────────────────────────────────────────── */
 
-function MissedCard({ view, act, focused, guarded }: {
-  view: Extract<ReminderCardView, { kind: 'missed' }>; act: Act; focused: boolean; guarded: boolean
+function MissedCard({ view, act, guarded }: {
+  view: Extract<ReminderCardView, { kind: 'missed' }>; act: Act; guarded: boolean
 }) {
   return (
     <>
@@ -293,50 +240,56 @@ function MissedCard({ view, act, focused, guarded }: {
       <h3 className="big">错过了 {view.rows.length} 条提醒</h3>
       <p className="mnote">电脑关着或睡眠时到点的，合并成这一条，逐条处理。</p>
       <div className="mrows">
-        {view.rows.map(r => (
-          <MissedRow key={`${r.itemId}@${r.remindAt}`} row={r} act={act} guarded={guarded} />
+        {view.rows.map((r, i) => (
+          <MissedRow key={`${r.itemId}@${r.remindAt}`} row={r} first={i === 0} act={act} guarded={guarded} />
         ))}
       </div>
       <div className="acts end">
-        {!focused && <span className="focus-hint">点一下卡片，就能用按键</span>}
         <button className="b ghost" disabled={guarded} onClick={() => act('ackAll')}>剩下的都知道了</button>
       </div>
     </>
   )
 }
 
-function MissedRow({ row, act, guarded }: { row: MissedReminder; act: Act; guarded: boolean }) {
-  return (
-    <div className="mrow">
-      <span className="at">{hm(row.remindMs)}<small>{dayLabel(row.remindMs)}</small></span>
-      <span className="t">
-        <span className="tt">{row.text}</span><br />
-        <span className="c">{DOMAIN_TEXT[row.domain]}</span>
-        {row.done
-          ? <span className="c green"><Icon name="check" size="xs" />{row.type === 'SITE_ISSUE' ? '已经闭环了' : '已经做完了'}</span>
-          : <span className="c">{TYPE_LABEL[row.type]}</span>}
-        {row.over24h && <span className="c amber">超过 24 小时</span>}
-      </span>
-      <span className="rowops">
-        {!row.done && closable(row.type) && (
-          <button className="b sm pri" disabled={guarded}
-            onClick={() => act('done', { itemId: row.itemId })}>{doneWord(row.type)}</button>
-        )}
-        {!row.done && (
-          <button className="b sm" disabled={guarded}
-            onClick={() => act('snooze', { itemId: row.itemId, option: 0 })}>稍后</button>
-        )}
-        <button className="b sm ghost" disabled={guarded}
-          onClick={() => act('ack', { itemId: row.itemId })}>知道了</button>
-      </span>
-    </div>
-  )
+function MissedRow({ row, first, act, guarded }: { row: MissedReminder; first: boolean; act: Act; guarded: boolean }) {
+  const [menu, setMenu] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement>(null)
+  const close = () => { setMenu(false); opener.current?.focus() }
+  useEffect(() => {
+    if (menu) menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
+  }, [menu])
+  useEffect(() => {
+    if (!menu) return
+    const outside = (e: PointerEvent) => {
+      if (e.target instanceof Node && !menuRef.current?.contains(e.target) && !opener.current?.contains(e.target)) setMenu(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [menu])
+  return <div className="mrow">
+    <span className="at" title={dayLabel(row.remindMs)}>{hm(row.remindMs)}</span>
+    <span className={`t${row.done ? ' done' : ''}`} title={row.text}>{row.text}</span>
+    <span className="rowops">
+      {!row.done && closable(row.type) && <button className="b sm soft" disabled={guarded}
+        onClick={() => act('done', { itemId: row.itemId })}>{doneWord(row.type)}</button>}
+      <button ref={opener} className="row-more" disabled={guarded} aria-label={`更多操作：${row.text}`} aria-expanded={menu}
+        onClick={() => setMenu(!menu)}>⋯</button>
+      {menu && <div className={`row-menu${first ? ' down' : ''}`} ref={menuRef} role="group" aria-label={`操作：${row.text}`} onKeyDown={e => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
+      }}>
+        {!row.done && <button disabled={guarded} onClick={() => act('snooze', { itemId: row.itemId, option: 0 })}>稍后</button>}
+        <button disabled={guarded} onClick={() => act('ack', { itemId: row.itemId })}>知道了</button>
+        <button disabled={guarded} onClick={() => act('open', { itemId: row.itemId })}>在主窗口打开</button>
+        <button disabled={guarded} onClick={close}>返回</button>
+      </div>}
+    </span>
+  </div>
 }
 
 /* ── 早上汇总卡 ─────────────────────────────────────────────── */
 
-function MorningCard({ view, act, focused, guarded }: {
-  view: Extract<ReminderCardView, { kind: 'morning' }>; act: Act; focused: boolean; guarded: boolean
+function MorningCard({ view, act, guarded }: {
+  view: Extract<ReminderCardView, { kind: 'morning' }>; act: Act; guarded: boolean
 }) {
   const s: MorningSummary = view.summary
   const note = daySummaryParts(s.dueTodayCount, s.overdueCount, s.remindTimes)
@@ -360,7 +313,6 @@ function MorningCard({ view, act, focused, guarded }: {
         </div>
       )}
       <div className="acts end">
-        {!focused && <span className="focus-hint">点一下卡片，就能用按键</span>}
         <button className="b ghost" disabled={guarded} onClick={() => act('ack')}>知道了</button>
         <button className="b pri" disabled={guarded} onClick={() => act('openMyDay')}>打开我的一天</button>
       </div>

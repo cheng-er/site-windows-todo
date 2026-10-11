@@ -28,7 +28,7 @@ const finish=async(r:CaptureShotResult)=>{await act(async()=>resolveShot(r))}
 test('E-r5-R4RB1 原生恢复通知自身即可恢复DOM焦点，不依赖IPC结果先返回',async()=>{
  await mount();type('末尾焦点');start()
  const input=screen.getByRole('textbox',{name:'记一件事'}) as HTMLTextAreaElement
- screen.getByRole('button',{name:'工程'}).focus();input.setSelectionRange(0,0)
+ screen.getByRole('button',{name:'归属',exact:true}).focus();input.setSelectionRange(0,0)
  await act(async()=>focusRestored());expect(input).toHaveFocus()
  expect(input.selectionStart).toBe(input.value.length);expect(input.selectionEnd).toBe(input.value.length)
  await finish({ok:false,reason:'cancelled',message:'取消'})
@@ -37,7 +37,7 @@ test('E-r5-R4RB1 原生恢复通知自身即可恢复DOM焦点，不依赖IPC结
 for(const reason of ['cancelled','capture-failed'] as const)test(`E-r5-R4RB1 ${reason} 后主进程通知恢复真实DOM焦点及原话末尾`,async()=>{
  await mount();type('原来的字\n第二行');start()
  const input=screen.getByRole('textbox',{name:'记一件事'}) as HTMLTextAreaElement
- screen.getByRole('button',{name:'工程'}).focus();input.setSelectionRange(0,0);expect(input).not.toHaveFocus()
+ screen.getByRole('button',{name:'归属',exact:true}).focus();input.setSelectionRange(0,0);expect(input).not.toHaveFocus()
  await act(async()=>{focusRestored();resolveShot({ok:false,reason,message:'fixture'})})
  expect(input).toHaveFocus();expect(input.selectionStart).toBe(input.value.length);expect(input.selectionEnd).toBe(input.value.length)
  expect(input).toHaveValue('原来的字\n第二行')
@@ -64,7 +64,7 @@ test('E-r5-R4RB1 OCR读取失败时忽略在途通知，结束读取后仍恢复
 test('E-U1 看图配置可用才显示按钮和提示，探测不支持完全隐藏',async()=>{
  configured=false;await mount();expect(screen.queryByRole('button',{name:'截图'})).toBeNull();expect(screen.queryByText('截图只读文字，不存附件')).toBeNull();cleanup()
  configured=true;capability=false;await mount();expect(screen.queryByRole('button',{name:'截图'})).toBeNull();cleanup()
- capability=true;await mount();expect(screen.getByRole('button',{name:'截图'})).toHaveAttribute('title','框选屏幕一块区域，让 AI 读出文字');expect(screen.getByText('截图只读文字，不存附件')).toBeInTheDocument()
+ capability=true;await mount();expect(screen.getByRole('button',{name:'截图'})).toHaveAttribute('title','框选屏幕一块区域，让 AI 读出文字；只读文字，不存附件');expect(screen.getByRole('button',{name:'截图'}).querySelector('svg')).toBeInTheDocument()
 })
 test('E-U2 正在读取后填入空输入框，自动显示规则草稿，图片不进暂存',async()=>{
  await mount();start();await act(async()=>reading());expect(screen.getByText('正在读取截图里的文字…')).toBeInTheDocument()
@@ -99,9 +99,9 @@ test('E-r1-D5 读取中只读并显示 Esc 取消；完成后可编辑且焦点�
   await mount();type('原来的字');screen.getByRole('button',{name:'截图'}).focus();start();await act(async()=>reading())
   const input=screen.getByRole('textbox',{name:'记一件事'}) as HTMLTextAreaElement
   expect(input).not.toHaveFocus()
-  expect(input).toHaveAttribute('readonly');expect(document.querySelector('.qc-hint')).toHaveTextContent(/^Esc取消$/)
+  expect(input).toHaveAttribute('readonly');expect(document.querySelector('.qc-hint')).toHaveTextContent(/^Esc 取消$/)
   expect(screen.queryByText('切换类型',{exact:false})).toBeNull()
-  expect(screen.getByRole('button',{name:'识别'})).toBeDisabled()
+  expect(screen.queryByRole('button',{name:'识别'})).toBeNull()
   fireEvent.change(input,{target:{value:'不该进入的字'}})
   expect(screen.getByText('正在读取截图里的文字…')).toBeInTheDocument()
   fireEvent.keyDown(document,{key:'Enter'});expect(screen.queryByRole('textbox',{name:'标题'})).toBeNull()
@@ -111,12 +111,14 @@ test('E-r1-D5 读取中只读并显示 Esc 取消；完成后可编辑且焦点�
 })
 test('E-r2-RM3 读取中记到分段禁用，归属与类型不被点击改变',async()=>{
  await mount();type('原来的字');start();await act(async()=>reading())
- const side=screen.getByRole('group',{name:'记到'})
- const buttons=[...side.querySelectorAll('button')]
- for(const button of buttons)expect(button).toBeDisabled()
- fireEvent.click(buttons[1]!);expect(buttons[0]).toHaveAttribute('aria-pressed','true')
+ const side=screen.getByRole('button',{name:'归属',exact:true}), kind=screen.getByRole('button',{name:'类型',exact:true})
+ for(const button of [side,kind])expect(button).toBeDisabled()
+ fireEvent.click(side);fireEvent.click(kind)
+ expect(side).toHaveTextContent('工程');expect(kind).toHaveTextContent('待办')
+ expect(screen.queryByTestId('capture-pick-menu')).toBeNull()
  await finish({ok:true,text:'明天联系监理'})
- for(const button of buttons)expect(button).not.toBeDisabled()
+ expect(screen.getByRole('button',{name:'归属',exact:true})).toBeEnabled()
+ expect(screen.queryByRole('button',{name:'类型',exact:true})).toBeNull()
 })
 test('E-r1-m4 shot 图标使用 v3 圆角取景框与中心十字的原路径',async()=>{
  await mount()

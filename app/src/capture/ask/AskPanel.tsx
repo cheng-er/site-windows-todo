@@ -65,12 +65,12 @@ export function AskPanel({ clientFor, side, onOpenItem, onClose, copyText = text
   }
   if (!visible) return null
   return <div className="ask-panel" aria-label="问 AI 面板">
-    <header className="ask-panel-head"><span><Icon name="sparkF" size="s" />问 AI</span><span className="ask-scope">范围 {scopeName}</span>{onClose && <button className="ask-close" aria-label="关闭问答" onClick={close}>×</button>}</header>
+    {!hideInput && <header className="ask-panel-head"><span><Icon name="sparkF" size="s" />问 AI</span><span className="ask-scope">范围 {scopeName}</span>{onClose && <button className="ask-close" aria-label="关闭问答" onClick={close}>×</button>}</header>}
     {!hideInput && <textarea ref={input} aria-label="问 AI" className="ask-input" placeholder="问点什么…" value={ask.text} rows={2}
       onChange={e => ask.edit(e.target.value)} onKeyDown={e => {
         if (e.key === 'Enter' && !e.shiftKey && !isComposing(e)) { e.preventDefault(); void ask.run(ask.result?.expanded, searchOnly) }
       }} />}
-    <div className="ask-key-hint"><span><kbd>Enter</kbd> {ask.thinking ? '取消' : '问一问'}</span><span><kbd>Esc</kbd> {ask.thinking ? '取消' : '收起'}</span><span>{ask.result?.mode === 'search' ? '普通搜索 · 范围' : 'AI 查找范围'} {scopeName}</span></div>
+    {!hideInput && <div className="ask-key-hint"><span><kbd>Enter</kbd> {ask.thinking ? '取消' : '问一问'}</span><span><kbd>Esc</kbd> {ask.thinking ? '取消' : '收起'}</span><span>{ask.result?.mode === 'search' ? '普通搜索 · 范围' : 'AI 查找范围'} {scopeName}</span></div>}
     {ask.thinking && <div className="ask-thinking" role="status"><span className="ask-spinner" />正在想…<button onClick={ask.cancel}>取消</button></div>}
     {ask.error && <p role="alert" className="ask-error">{ask.error}</p>}
     {ask.result && <AnswerCard result={ask.result} side={side} today={today} busy={actions.busy}

@@ -1,4 +1,4 @@
-/* 2b-m1：问模式顶栏外扩焦点圈不能和反色外壳同色。
+/* 2b-m1：问模式顶栏外扩焦点圈不能和浅底外壳同色。
  * 办法与 2b 终验 REV-STYLE 相同：jsdom 不展开自定义属性，也不命中 :focus-visible。
  * 1.4.4 起只有浅色一套：先确认 tokens.css 没有深色覆盖段，再顺着别名取出颜色，替换进真实样式，
  * 再把 :focus-visible 换成属性选择器，用 getComputedStyle 比较。 */
@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
-import { assertSingleLightTheme, tokenColor } from './light-tokens'
+import { assertSingleLightTheme, tokenColor, contrast, solid } from './light-tokens'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const captureCss = readFileSync(join(here, '../src/capture/capture.css'), 'utf8')
@@ -53,8 +53,7 @@ test('2b-m1 tokens.css 只剩浅色一套（没有深色段可漏测）', () => 
 
 test('2b-m1 浅色：问模式顶栏焦点圈与外壳不同色，写模式仍是焦点环色（--ring，墨色 40%）', () => {
   const ring = tokenColor('ring')
-  const btn = tokenColor('btn')
-  const btnfg = tokenColor('btnfg')
+  const raise = tokenColor('raise')
   const style = document.createElement('style')
   style.textContent = `${expand(captureCss)}\n${expand(askCss)}`
   document.head.append(style)
@@ -85,18 +84,21 @@ test('2b-m1 浅色：问模式顶栏焦点圈与外壳不同色，写模式仍�
     const shellBg = askStyle.backgroundColor
     const askRing = askFocus.outline
     const writeRing = writeFocus.outline
-    expect(canonical(shellBg), `外壳背景 ${shellBg}`).toBe(canonical(btn))
+    expect(canonical(shellBg), `外壳背景 ${shellBg}`).toBe(canonical(raise))
+    expect(canonical(getComputedStyle(write).backgroundColor)).toBe(canonical(raise))
+    expect(contrast(solid(tokenColor('ink'), raise), solid(raise))).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(solid(tokenColor('ink2'), raise), solid(raise))).toBeGreaterThanOrEqual(4.5)
     expect(writeRing, `写模式焦点圈 ${writeRing}`).toMatch(/^2px solid /)
     expect(canonical(writeRing), `写模式焦点圈 ${writeRing}`).toBe(canonical(ring))
     expect(writeFocus.outlineOffset).toBe('2px')
     expect(captureCss).toMatch(/\.qc :focus-visible\s*\{[^}]*outline:\s*2px solid var\(--ring\)/)
     expect(canonical(askRing), `问模式顶栏焦点圈 ${askRing} 不应与外壳 ${shellBg} 同色`).not.toBe(canonical(shellBg))
     expect(askRing, `问模式顶栏焦点圈 ${askRing}`).toMatch(/^2px solid /)
-    expect(canonical(askRing), `问模式顶栏焦点圈 ${askRing}`).toBe(canonical(btnfg))
+    expect(canonical(askRing), `问模式顶栏焦点圈 ${askRing}`).toBe(canonical(ring))
     expect(askFocus.outlineOffset).toBe('2px')
-    expect(cardFocus.outlineOffset, '回答卡片焦点规则不应被顶栏规则盖掉').toBe('3px')
-    expect(canonical(cardFocus.outline), '回答卡片焦点圈仍沿用原来的颜色').not.toBe(canonical(btnfg))
-    expect(sourceFocus.outlineOffset, '依据区焦点环仍留在内边距里').toBe('1px')
+    expect(cardFocus.outlineOffset, '回答卡片焦点规则不应被顶栏规则盖掉').toBe('2px')
+    expect(canonical(cardFocus.outline), '回答卡片焦点圈用 ring').toBe(canonical(ring))
+    expect(sourceFocus.outlineOffset, '依据区焦点环仍留在内边距里').toBe('2px')
   } finally {
     style.remove()
     ask.remove()

@@ -33,6 +33,17 @@ const tabOn = async (target: Element, extra: Record<string, unknown> = {}) => {
   await act(async () => { fireEvent.keyDown(target, { key: 'Tab', ...extra }) })
 }
 
+test('r1 问答进行中底栏提示 Enter 和 Esc 都取消，结束后恢复问一问', async () => {
+  render(<CaptureApp />); await flush(); await tabOn(writeBox())
+  expect(document.querySelector('.qc-hint')).toHaveTextContent('↵ 问一问Esc 收起')
+  holdAsk = true
+  fireEvent.change(askBox(), { target: { value: '今天有哪些事' } })
+  fireEvent.keyDown(askBox(), { key: 'Enter' }); await flush()
+  expect(document.querySelector('.qc-hint')).toHaveTextContent('↵ 取消Esc 取消')
+  fireEvent.keyDown(askBox(), { key: 'Escape' }); await flush()
+  expect(document.querySelector('.qc-hint')).toHaveTextContent('↵ 问一问Esc 收起')
+})
+
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(NOW)
@@ -125,7 +136,7 @@ test('2bU2 切换、关闭和失焦取消问答，不取消识别', async () => 
   await act(async () => { fireEvent.keyDown(askBox(), { key: 'Enter' }) })
   await flush()
   const third = calls.filter(c => c.method === 'ask.run').at(-1)?.requestId
-  fireEvent.click(screen.getByRole('button', { name: '关闭问答' }))
+  fireEvent.keyDown(document, { key: 'Escape' }); fireEvent.keyDown(document, { key: 'Escape' })
   expect(cancellations).toContain(third)
   expect(cancellations).not.toContain(recognizeId)
   expect(calls.some(c => c.method === 'capture.hide')).toBe(true)
@@ -160,7 +171,7 @@ test('2bU4 输入法组词时 Tab 和 Enter 不切换不提交', async () => {
 
 test('2bU5 焦点在按钮上时 Tab 不切换模式', async () => {
   await mount(); await typeWrite('原话')
-  const side = screen.getByRole('button', { name: '工程' })
+  const side = screen.getByRole('button', { name: '归属', exact: true })
   side.focus()
   await tabOn(side)
   expect(screen.getByRole('textbox', { name: '记一件事' })).toBeInTheDocument()
@@ -172,17 +183,17 @@ test('2bU6 截图读取中不能切到问', async () => {
   await mount(); await typeWrite('原话')
   fireEvent.click(screen.getByRole('button', { name: '截图' }))
   await act(async () => { reading() })
-  expect(screen.getByRole('tab', { name: '问' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '切换到问模式' })).toBeDisabled()
   await tabOn(writeBox())
   expect(screen.queryByRole('textbox', { name: '问 AI' })).toBeNull()
-  fireEvent.click(screen.getByRole('tab', { name: '问' }))
+  fireEvent.click(screen.getByRole('button', { name: '切换到问模式' }))
   expect(screen.getByRole('textbox', { name: '记一件事' })).toHaveValue('原话')
 })
 
 test('2bU7 问模式和问答进行中没有截图按钮', async () => {
   await mount()
   expect(screen.getByRole('button', { name: '截图' })).toBeInTheDocument()
-  expect(screen.getByText('截图只读文字，不存附件')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '截图' })).toHaveAttribute('title', '框选屏幕一块区域，让 AI 读出文字；只读文字，不存附件')
   await tabOn(writeBox())
   expect(screen.queryByRole('button', { name: '截图' })).toBeNull()
   expect(screen.queryByText('截图只读文字，不存附件')).toBeNull()
@@ -253,7 +264,7 @@ test('2bU12 依据列表限高滚动，焦点环留在内边距里', () => {
   expect(askCss).toMatch(/\.ask-sources\s*\{[^}]*max-height:\s*360px/)
   expect(askCss).toMatch(/\.ask-sources\s*\{[^}]*overflow-y:\s*auto/)
   expect(askCss).toMatch(/\.ask-sources\s*\{[^}]*padding:\s*6px\s+14px\s+12px/)
-  expect(askCss).toMatch(/\.ask-sources :focus-visible\s*\{[^}]*outline-offset:\s*1px/)
+  expect(askCss).toMatch(/\.ask-sources :focus-visible\s*\{[^}]*outline-offset:\s*2px/)
   expect(askCss).toMatch(/\.ask-sources li\s*\{[^}]*flex-wrap:\s*wrap/)
   expect(captureCss).toMatch(/\.qc\.mode-ask\s*\{[^}]*max-height:\s*720px/)
   expect(captureCss).toMatch(/\.qc\.mode-ask\s*\{[^}]*overflow:\s*hidden/)
