@@ -1,4 +1,6 @@
 import type { AutostartView } from '@core/types.ts'
+import { existsSync } from 'node:fs'
+import { win32 } from 'node:path'
 
 export interface LoginItem {
   name: string
@@ -19,6 +21,8 @@ export interface AutostartDeps {
   execPath: string
   env: { PORTABLE_EXECUTABLE_DIR?: string; PORTABLE_EXECUTABLE_FILE?: string }
   name: string
+  /** 文件系统边界可注入；安装包的 NSIS 卸载程序与主程序同目录。 */
+  fileExists?: (path: string) => boolean
   /** Electron 只枚举匹配路径的条目；只读本应用 HKCU Run 值以发现搬动后的旧路径。 */
   readRegisteredPath(): Promise<string | null>
 }
@@ -31,10 +35,22 @@ export class AutostartService {
   private readonly deps: AutostartDeps
   private cached: AutostartView | null
   private readSeq = 0
+  private portable(): boolean {
+    const d = this.deps
+    if (d.env.PORTABLE_EXECUTABLE_DIR) return true
+    if (!d.app.isPackaged || d.platform !== 'win32') return false
+    // win.executableName 优先于 productName；主程序与 NSIS 卸载程序共用 PRODUCT_FILENAME。
+    const uninstall = win32.join(win32.dirname(d.execPath), `Uninstall ${win32.basename(d.execPath, '.exe')}.exe`)
+    try { return !(d.fileExists ?? existsSync)(uninstall) }
+    catch {
+      // 无法确认安装态时保守展示便携提示；不影响登录项状态查询。
+      return true
+    }
+  }
   constructor(deps: AutostartDeps) {
     this.deps = deps
     this.cached = !deps.app.isPackaged || deps.platform !== 'win32'
-      ? { supported: false, on: false, state: 'off', portable: Boolean(deps.env.PORTABLE_EXECUTABLE_DIR) }
+      ? { supported: false, on: false, state: 'off', portable: this.portable() }
       : null
   }
 
@@ -51,7 +67,7 @@ export class AutostartService {
 
   private async read(): Promise<AutostartView> {
     const d = this.deps
-    const portable = Boolean(d.env.PORTABLE_EXECUTABLE_DIR)
+    const portable = this.portable()
     if (!d.app.isPackaged || d.platform !== 'win32') {
       return { supported: false, on: false, state: 'off', portable }
     }

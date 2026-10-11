@@ -217,11 +217,12 @@ describe('G-1 提醒日期统一', () => {
     else expect(screen.getByText(`${label} 截止`)).toBeInTheDocument()
   })
 
-  test('合并卡的非相对日期章跨年带年份', async () => {
-    reminderApi({ kind: 'missed', cardId: 'date-missed', rows: [{ itemId: item.id, text: item.text, type: item.type, domain: 'work', done: false,
+  test('F1 合并卡非今天提醒直接显示本机月日与时间', async () => {
+    reminderApi({ kind: 'missed', snooze: ['10 分钟后'], cardId: 'date-missed', rows: [{ itemId: item.id, text: item.text, type: item.type, domain: 'work', done: false,
       remindAt: '2025-12-31 09:00:00', remindMs: Date.parse('2025-12-31T09:00:00+08:00'), over24h: true }] })
     await act(async () => { render(<ReminderApp />) })
-    expect(screen.getByText('09:00')).toHaveAttribute('title', '2025/12/31')
+    const local = new Date(Date.parse('2025-12-31T09:00:00+08:00'))
+    expect(document.querySelector('.mrow .at')).toHaveTextContent(`${local.getMonth() + 1}月${local.getDate()}日 ${String(local.getHours()).padStart(2, '0')}:00`)
   })
 
   test('早上汇总只列未到期旧安排，不生成截止红字（F-S4）', async () => {

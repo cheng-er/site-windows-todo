@@ -325,6 +325,7 @@ export class ReminderService {
       if (rows.length === 0) { this.#pump(); return }
       this.#show({
         kind: 'missed', cardId: this.#nextCardId(), rows,
+        snooze: loadReminderSettings(this.#d.db).snooze.map(o => snoozeLabel(o, this.#now())),
       })
       return
     }

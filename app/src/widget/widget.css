@@ -246,20 +246,19 @@ body { margin: 0; overflow: hidden; }
 .wdg .boot { flex: 1; display: grid; place-items: center; color: var(--ink3); font-size: 12px; }
 
 /* ── 窄宽度（窗口宽 < 360，渲染稿 ④）────────────────────────
- * 收起「打开主窗口」和归属切换（沿用上次选择），月历标题省略年份，
+ * 收起「打开主窗口」，归属切换保留；月历标题省略年份，
  * 日期圆缩小，事项行高仍为 28px。 */
 .wdg.narrow .wopen { display: none; }
-.wdg.narrow .dom { display: none; }
-/* 归属收起后月历的 .bar 只剩空壳（未完成计数只在四象限出）——整条收掉不留空白 */
-.wdg.narrow .bar:not(:has(.cnt)) { display: none; }
 .wdg.narrow .mg .d { height: 26px; }
 .wdg.narrow .mg .d span { width: 22px; height: 22px; }
 .wdg.narrow .mg .d.r span::after { bottom: 1.5px; }
 .wdg.narrow .mg .wd { height: 18px; line-height: 18px; }
 .wdg.narrow .r { height: 28px; gap: 4px; }
 .wdg.narrow .bar { height: 30px; }
-/* 窄宽度收紧格内边距；时间仍为单段文字，标题至少保留 6 个汉字。 */
+/* 窄宽度收紧格内边距；日期标签完整保留，标题先省略。 */
 .wdg.narrow .qc { padding-left: 10px; padding-right: 6px; }
+.wdg.narrow .r .t { min-width: 0; }
+.wdg.narrow .c { flex: none; max-width: none; overflow: visible; }
 
 /* 通用按钮焦点与贴边行/日期的内圈；输入若引入则只换墨色边框。 */
 .wdg button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }

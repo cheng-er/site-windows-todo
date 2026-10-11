@@ -42,6 +42,7 @@ function fakeSystem() {
   }))
   const setLoginItemSettings = vi.fn((s: { openAtLogin: boolean }) => { registered = s.openAtLogin })
   const svc = new AutostartService({
+    fileExists: () => true,
     app: { isPackaged: true, getLoginItemSettings, setLoginItemSettings },
     platform: 'win32', execPath: EXE, env: {}, name: NAME, readRegisteredPath: vi.fn(async () => null),
   })

@@ -7,17 +7,16 @@
  *   · 1～5 选「稍后」档位，Esc/关闭 = 知道了，Enter = 完成；
  *   · **卡片不抢焦点**——窗口 showInactive 弹出，没焦点的窗口本就收不到按键；
  *     这里照样显式查焦点：按键只有在窗口聚焦后才可能进来；
- *   · **得到焦点后 600ms 内不吃键**——用户点击聚焦的瞬间可能在惯性敲字，
- *     头几个键若是它的尾巴就直接误触了；每次出新卡同样重计守卫；
- *   · 守卫期内卡片上**所有按钮 disabled**（r2-D5）——Tab 聚焦 + Enter/空格
- *     这类走按钮自身激活的路径也吃不到动作，守卫结束恢复。
+ *   · **卡片显示后 600ms 内不吃键及指针**；显示满 600ms 后首次主动点击直接生效；
+ *   · 新卡显示期内所有按钮 disabled；键盘按 max(显示, 得焦)+600ms 守卫，
+ *     捕获阶段取消按键，包括按钮原生 Enter/空格，得焦不延长指针禁用。
  *     守卫结束后 1～5/Esc 不受卡内焦点位置影响；按钮上的 Enter/空格保留原生激活。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@core/client.ts'
 import type { MissedReminder, MorningSummary, ReminderCardView } from '@core/reminder-card.ts'
-import { addDays, businessDateTimeParts, diffDays, todayKey } from '@core/domain/date.ts'
+import { addDays, businessDateTimeParts, diffDays } from '@core/domain/date.ts'
 import { md, today } from '../lib/date'
 import {
   createIpcTransport, hasBridge, onReminderCard, reportReminderHeight,
@@ -29,7 +28,7 @@ import { daySummaryParts } from '../lib/day-summary'
 
 /** 窗口四周的透明出血——与 main reminder-service 的 CARD_BLEED / reminder.css 的 body margin 同步改 */
 const BLEED = 12
-/** 弹出/得到焦点后多少毫秒不吃键盘（§3.1 + r1/r2-D5：同期所有按钮 disabled） */
+/** 卡片显示后多少毫秒拦截键盘与指针（同期所有按钮 disabled）。 */
 const KEY_GUARD_MS = 600
 
 const DOMAIN_TEXT = { work: '工程', daily: '日常' } as const
@@ -39,14 +38,14 @@ const hm = (ms: number): string => {
   return `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`
 }
 
-/** 合并卡的日期章：今天 / 昨天 / 前天 / M·D */
-const dayLabel = (ms: number): string => {
-  const day = todayKey(ms)
-  const t = today()
-  if (day === t) return '今天'
-  if (day === addDays(t, -1)) return '昨天'
-  if (day === addDays(t, -2)) return '前天'
-  return md(day, t)
+/** 错过提醒按本机时区显示日期，跨午夜/夏令时按日历日比较。 */
+const missedTime = (ms: number): string => {
+  const date = new Date(ms), now = new Date(), yesterday = new Date(now)
+  yesterday.setDate(now.getDate() - 1)
+  const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear()
+    && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+  const prefix = sameDay(date, now) ? '' : sameDay(date, yesterday) ? '昨天 ' : `${date.getMonth() + 1}月${date.getDate()}日 `
+  return `${prefix}${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
 export default function ReminderApp() {
@@ -59,17 +58,15 @@ export default function ReminderApp() {
   const [view, setView] = useState<ReminderCardView>({ kind: 'none' })
   const cardRef = useRef<HTMLDivElement>(null)
   const shownAtRef = useRef(0)
-  /* 返工 r1：窗口不抢焦点；focusedRef/focusedAtRef 供键盘守卫判断。 */
+  /* 窗口不抢焦点；键盘仍须显式聚焦。 */
   const focusedRef = useRef(document.hasFocus())
-  /* 0 = 还没聚过焦。挂载时若已聚焦（通知点击那种），守卫靠弹出时刻那一侧。 */
   const focusedAtRef = useRef(0)
-  /* r2-D5：守卫期内所有按钮 disabled。守卫截止 = max(弹出, 得焦) + 600ms。 */
+  /* 按钮禁用只按显示时刻起算，失焦再聚焦不延长。 */
   const [guarded, setGuarded] = useState(false)
   const guardTimerRef = useRef<number | null>(null)
-  /** 按守卫截止时刻武装一次按钮禁用；已过期就不动（不缩也不延）。
-   *  得焦瞬间立即禁——终验复现是「得焦后 4ms Tab+Enter」，迟一拍就漏掉这条路径。 */
+  /** 按显示时刻设置按钮禁用与恢复。 */
   const armGuard = useCallback(() => {
-    const left = KEY_GUARD_MS - (Date.now() - Math.max(shownAtRef.current, focusedAtRef.current))
+    const left = KEY_GUARD_MS - (Date.now() - shownAtRef.current)
     if (left <= 0) return
     if (guardTimerRef.current !== null) window.clearTimeout(guardTimerRef.current)
     setGuarded(true)
@@ -79,7 +76,6 @@ export default function ReminderApp() {
     const onFocus = (): void => {
       focusedRef.current = true
       focusedAtRef.current = Date.now()
-      armGuard()
     }
     const onBlur = (): void => {
       focusedRef.current = false
@@ -91,7 +87,7 @@ export default function ReminderApp() {
       window.removeEventListener('blur', onBlur)
       if (guardTimerRef.current !== null) window.clearTimeout(guardTimerRef.current)
     }
-  }, [armGuard])
+  }, [])
 
   /* main 推送的视图是事实源；首帧再主动拉一次 state 兜底（窗口重载后恢复当前卡）。 */
   const receive = useCallback((v: ReminderCardView) => { setSnoozing(false); setActionError(null); setView(v) }, [])
@@ -103,7 +99,7 @@ export default function ReminderApp() {
   }, [client])
 
   /* 每次出新卡（或同一张再响换帧）重设键盘守卫 + 按钮禁用（r2-D5）。 */
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (view.kind !== 'none') {
       shownAtRef.current = Date.now()
       armGuard()
@@ -139,9 +135,10 @@ export default function ReminderApp() {
     const onKey = (e: KeyboardEvent): void => {
       if (view.kind === 'none') return
       /* 没焦点的窗口本不该收到按键；显式再查一层，把规则钉在代码里 */
-      if (!focusedRef.current) return
-      /* 守卫从「弹出」和「得焦」里晚的那个起算 */
-      if (Date.now() - Math.max(shownAtRef.current, focusedAtRef.current) < KEY_GUARD_MS) return
+      if (!focusedRef.current || Date.now() - Math.max(shownAtRef.current, focusedAtRef.current) < KEY_GUARD_MS) {
+        // 同时阻止浏览器把 Enter/空格转为按钮点击；不禁用已可用的指针按钮。
+        e.preventDefault(); e.stopImmediatePropagation(); return
+      }
       if (snoozing && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); cancelSnooze(); return }
       if (e.key === 'Escape' && e.target instanceof Element && e.target.closest('.row-menu')) return
       /* r4-D5-R：只放行按钮的原生激活键；数字键和 Esc 属于整张卡片。 */
@@ -240,8 +237,8 @@ function MissedCard({ view, act, guarded }: {
       <h3 className="big">错过了 {view.rows.length} 条提醒</h3>
       <p className="mnote">电脑关着或睡眠时到点的，合并成这一条，逐条处理。</p>
       <div className="mrows">
-        {view.rows.map((r, i) => (
-          <MissedRow key={`${r.itemId}@${r.remindAt}`} row={r} first={i === 0} act={act} guarded={guarded} />
+        {view.rows.map(r => (
+          <MissedRow key={`${r.itemId}@${r.remindAt}`} row={r} snooze={view.snooze[0]} act={act} guarded={guarded} />
         ))}
       </div>
       <div className="acts end">
@@ -251,12 +248,36 @@ function MissedCard({ view, act, guarded }: {
   )
 }
 
-function MissedRow({ row, first, act, guarded }: { row: MissedReminder; first: boolean; act: Act; guarded: boolean }) {
+function MissedRow({ row, snooze, act, guarded }: { row: MissedReminder; snooze: string | undefined; act: Act; guarded: boolean }) {
   const [menu, setMenu] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement>(null)
   const close = () => { setMenu(false); opener.current?.focus() }
-  useEffect(() => {
-    if (menu) menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
+  useLayoutEffect(() => {
+    if (!menu) return
+    const el = menuRef.current, button = opener.current, card = button?.closest('.rc')
+    if (!el || !button || !card) return
+    const position = () => {
+      const c = card.getBoundingClientRect(), b = button.getBoundingClientRect()
+      // 菜单浮在卡片内，12px 留给阴影；上下均放不下时贴按钮左侧，避开 ⋯。
+      el.style.maxHeight = `${Math.max(0, c.height - 24)}px`
+      el.style.maxWidth = `${Math.max(0, c.width - 24)}px`
+      let h = el.getBoundingClientRect().height
+      const below = c.bottom - 12 - b.bottom, above = b.top - c.top - 12
+      const direction = below >= h ? 'down' : above >= h ? 'up' : 'left'
+      if (direction === 'left') {
+        el.style.maxWidth = `${Math.max(0, b.left - c.left - 18)}px`
+        h = el.getBoundingClientRect().height
+      }
+      const desiredTop = (direction === 'down' ? b.bottom : direction === 'up' ? b.top - h : b.top) - c.top
+      const desiredLeft = (direction === 'left' ? b.left - 6 : b.right) - c.left - el.offsetWidth
+      el.style.top = `${Math.max(12, Math.min(desiredTop, c.height - 12 - h)) - card.clientTop}px`
+      el.style.left = `${Math.max(12, Math.min(desiredLeft, c.width - 12 - el.offsetWidth)) - card.clientLeft}px`
+      el.dataset.direction = direction
+    }
+    position()
+    el.querySelector<HTMLButtonElement>('button')?.focus()
+    window.addEventListener('resize', position)
+    return () => window.removeEventListener('resize', position)
   }, [menu])
   useEffect(() => {
     if (!menu) return
@@ -267,17 +288,17 @@ function MissedRow({ row, first, act, guarded }: { row: MissedReminder; first: b
     return () => document.removeEventListener('pointerdown', outside)
   }, [menu])
   return <div className="mrow">
-    <span className="at" title={dayLabel(row.remindMs)}>{hm(row.remindMs)}</span>
+    <span className="at">{missedTime(row.remindMs)}</span>
     <span className={`t${row.done ? ' done' : ''}`} title={row.text}>{row.text}</span>
     <span className="rowops">
       {!row.done && closable(row.type) && <button className="b sm soft" disabled={guarded}
         onClick={() => act('done', { itemId: row.itemId })}>{doneWord(row.type)}</button>}
       <button ref={opener} className="row-more" disabled={guarded} aria-label={`更多操作：${row.text}`} aria-expanded={menu}
         onClick={() => setMenu(!menu)}>⋯</button>
-      {menu && <div className={`row-menu${first ? ' down' : ''}`} ref={menuRef} role="group" aria-label={`操作：${row.text}`} onKeyDown={e => {
+      {menu && <div className="row-menu" ref={menuRef} role="group" aria-label={`操作：${row.text}`} onKeyDown={e => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
       }}>
-        {!row.done && <button disabled={guarded} onClick={() => act('snooze', { itemId: row.itemId, option: 0 })}>稍后</button>}
+        {!row.done && snooze && <button disabled={guarded} onClick={() => act('snooze', { itemId: row.itemId, option: 0 })}>稍后 {snooze}</button>}
         <button disabled={guarded} onClick={() => act('ack', { itemId: row.itemId })}>知道了</button>
         <button disabled={guarded} onClick={() => act('open', { itemId: row.itemId })}>在主窗口打开</button>
         <button disabled={guarded} onClick={close}>返回</button>
