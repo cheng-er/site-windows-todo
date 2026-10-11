@@ -662,7 +662,8 @@ describe('标题栏带 48', () => {
  *     .qops 右缘 W−32、内边距 4、按钮间 4，「↑ 重要」70、「↓ 不重要」82、「☀ 今天」56
  *   · 标题：flex:1 吃剩余，四象限另有 min-width 45%——titleBox 按这个模型算出标题矩形，
  *     natural 是不受 45% 下限托底时的宽（用来验「保底一直成立」）。 */
-describe('返工 r2 · 量宽替身：行尾段宽缓存（R1）与按钮层按行宽取舍（R2）', () => {
+// 量宽替身逐档重渲染，空闲约 2s，并行全套时可到 5s 以上；单独放宽超时，不改断言
+describe('返工 r2 · 量宽替身：行尾段宽缓存（R1）与按钮层按行宽取舍（R2）', { timeout: 20_000 }, () => {
   let removeCss: () => void
   beforeAll(() => { removeCss = injectAppCss() })
   afterAll(() => removeCss())
@@ -902,7 +903,7 @@ describe('返工 r2 · 量宽替身：行尾段宽缓存（R1）与按钮层按�
 
 /* ─────────────────────────────── 返工 r2 · R3：四象限 / 搜索的游走焦点 ─────────────────────────────── */
 
-describe('返工 r2 · R3 四象限和搜索：游走焦点，整页 Tab 停靠数不随行数增长', () => {
+describe('返工 r2 · R3 四象限和搜索：游走焦点，整页 Tab 停靠数不随行数增长', { timeout: 20_000 }, () => {
   const noop = () => {}
   const tabStops = (root: Element) => [...root.querySelectorAll<HTMLElement>('button, [tabindex], input, a[href]')]
     .filter(el => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled)
