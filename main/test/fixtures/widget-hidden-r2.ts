@@ -104,6 +104,7 @@ app.whenReady().then(async () => {
       getBounds: () => win!.getBounds() as Required<WidgetBounds>,
       setBounds: () => {},
       setAlwaysOnTop: () => {},
+      setOpacity: value => win!.setOpacity(value),
       webContents: win!.webContents,
     }
     const svc = new WidgetService({

@@ -233,6 +233,7 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
        * 都不该看见；probe 会拿 key 真发请求，更不能由远程发起。
        * 撤回与操作列表（P2 线 B）同样只给本机。 */
       'ai.configure', 'ai.ops', 'ai.probe', 'ai.settings', 'ai.undo',
+      'app.autostart.get', 'app.autostart.set',
       'ask.run',
       /* 页边 AI 助手（P2 线 D1）：payload 里有本机安排日/归属字段，
        * 返回的建议也只落本机 ui-prefs 缓存——不给远程。 */
@@ -273,7 +274,7 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
       'sync.configure', 'sync.runNow', 'sync.settings',
       /* 桌面组件（P4）整套 local-only：偏好/快捷键存在本机 meta，
        * 连同步协议里都没有它们——手机上没有组件这回事。 */
-      'widget.configure', 'widget.record', 'widget.settings',
+      'widget.configure', 'widget.hover', 'widget.record', 'widget.settings',
     ]
     const actual = Object.entries(METHODS)
       .filter(([, d]) => d.permission === 'local-only')

@@ -23,6 +23,14 @@ import type { Db } from '@core/db.ts'
 import { todayKey } from '@core/domain/date.ts'
 import type { SyncStatus } from './sync-scheduler.ts'
 import type { RemoteStatus } from '@core/remote/server.ts'
+import { AutostartService } from './autostart-service.ts'
+import { readRegisteredAutostartPath } from './autostart-windows.ts'
+import { APP_USER_MODEL_ID } from './user-data.ts'
+
+export const autostart = new AutostartService({
+  app, platform: process.platform, execPath: process.execPath, env: process.env,
+  name: APP_USER_MODEL_ID, readRegisteredPath: readRegisteredAutostartPath,
+})
 
 export interface TrayDeps {
   db: Db
@@ -38,6 +46,7 @@ export interface TrayDeps {
   openUnanswered?: () => void
   /** 桌面组件勾选项（P4）。没接（拒开态）时菜单项灰着。 */
   widget?: { toggle(): void; isOpen(): boolean }
+  autostart?: Pick<AutostartService, 'get' | 'set' | 'getCached'>
   /** 任务栏深浅从哪读。不给就读注册表（`REGISTRY_TASKBAR_TONE`）；测试注入假的。 */
   taskbarTone?: TaskbarToneSource
 }
@@ -46,11 +55,13 @@ type IconState = TrayIconState
 
 /** 数据变更 → 托盘计数重查的合并窗口（B01）：连续写攒到 300ms 一起查，上限仍远小于 1s。 */
 const COUNTS_REFRESH_MS = 300
+const AUTOSTART_MENU_WAIT_MS = 300
 
 export class AppTray {
   readonly #deps: TrayDeps
   readonly #tone: TaskbarToneSource
   #tray: Tray | null = null
+  #menu: Menu | null = null
   #sync: SyncStatus | null = null
   #remote: RemoteStatus | null = null
   /** 「没回应」标记数。>0 时图标用红点态、菜单多一条「看没回应的提醒」。 */
@@ -60,6 +71,7 @@ export class AppTray {
   #recheckTimer: ReturnType<typeof setTimeout> | null = null
   /** 数据变更后重查「今天 / 已逾期」的合并定时器（1.4.3 修复C / B01）。 */
   #countsTimer: ReturnType<typeof setTimeout> | null = null
+  #autostartReadFailed = false
   /** 防抖窗口里攒下的触发原因，只用来打日志。 */
   readonly #recheckReasons = new Set<string>()
   /** 异步读的序号：先发后到的旧结果不许盖掉新结果。 */
@@ -94,6 +106,8 @@ export class AppTray {
       if (this.#deps.interceptRaise?.()) return
     })
 
+    // 右键菜单打开时重建，系统设置或设置页改动后立即显示真实状态。
+    this.#tray.on('right-click', () => { void this.#openContextMenu() })
     this.refresh()
   }
 
@@ -106,6 +120,7 @@ export class AppTray {
     this.#recheckSeq++          // 还在路上的读取结果作废
     this.#tray?.destroy()
     this.#tray = null
+    this.#menu = null
   }
 
   /**
@@ -181,6 +196,27 @@ export class AppTray {
      * 所以失败只在托盘图标上标一个红点，菜单里写清楚原因。 */
   }
 
+  async #openContextMenu(): Promise<void> {
+    const currentTray = this.#tray
+    const service = this.#deps.autostart ?? autostart
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const read = service.get().then(() => {
+      this.#autostartReadFailed = false
+    }, error => {
+      this.#autostartReadFailed = true
+      console.error('开机自启状态读取失败', error)
+    })
+    try {
+      await Promise.race([read, new Promise<void>(resolve => {
+        timer = setTimeout(resolve, AUTOSTART_MENU_WAIT_MS)
+      })])
+    } finally { clearTimeout(timer) }
+    // 超时使用缓存，迟到的成功结果仍由服务更新缓存；销毁后不再弹菜单。
+    if (!currentTray || this.#tray !== currentTray) return
+    this.refresh()
+    if (this.#menu) currentTray.popUpContextMenu(this.#menu)
+  }
+
   refresh(): void {
     if (!this.#tray) return
     const s = this.#sync
@@ -192,6 +228,8 @@ export class AppTray {
      * 这里只看真实同步结果，不看图标当前是什么态。 */
     const failed = s?.lastOutcome === 'FAILURE'
     const remote = this.#remote
+    const autostartService = this.#deps.autostart ?? autostart
+    const autostartState = autostartService.getCached()
 
     const items: Electron.MenuItemConstructorOptions[] = [
       { label: '闪记', enabled: false },
@@ -290,11 +328,27 @@ export class AppTray {
         enabled: !!this.#deps.widget,
         click: () => { this.#deps.widget?.toggle(); this.refresh() },
       },
+      {
+        label: '开机自动启动', type: 'checkbox',
+        enabled: !this.#autostartReadFailed && (autostartState?.supported ?? false), checked: autostartState?.on ?? false,
+        click: async () => {
+          try {
+            await autostartService.set({ on: !(autostartService.getCached()?.on ?? false) })
+            this.#autostartReadFailed = false
+          } catch (error) {
+            console.error('开机自启设置失败', error)
+          }
+          this.refresh()
+        },
+      },
+      ...(this.#autostartReadFailed ? [{ label: '开机自启状态读取失败', enabled: false }]
+        : autostartState ? [] : [{ label: '开机自启状态尚未读取', enabled: false }]),
       { type: 'separator' },
       { label: '退出', click: () => this.#deps.quit() },
     ]
 
-    this.#tray.setContextMenu(Menu.buildFromTemplate(items))
+    // Windows 已挂 setContextMenu 时不发 right-click；保留菜单引用并手动弹出，才能每次现查。
+    this.#menu = Menu.buildFromTemplate(items)
     /* tooltip 两态都写：同步失败与没回应互不覆盖（r2-D7「两者都要显示」） */
     const tip = [
       '闪记',
@@ -478,21 +532,10 @@ export function icon(taskbar: TrayTaskbar, state: IconState): NativeImage {
 
 /* ── 开机自启 ────────────────────────────────────────────────── */
 
-export function setAutostart(on: boolean): void {
-  /* 开发态不设 —— 那会把 `electron.exe` 注册成开机启动项，
-   * 而它启动起来没有我们的代码，只是个空壳。踩过一次就知道多难查。 */
-  if (!app.isPackaged) return
-  app.setLoginItemSettings({
-    openAtLogin: on,
-    /* 自启时收进托盘，不弹窗口。
-     * 开机时一堆窗口同时弹出来是很烦的事，而这个应用常驻托盘本来就够用。 */
-    args: on ? ['--hidden'] : [],
-  })
-}
+export function setAutostart(on: boolean) { return autostart.set({ on }) }
 
 export function isAutostartOn(): boolean {
-  if (!app.isPackaged) return false
-  return app.getLoginItemSettings().openAtLogin
+  return autostart.getCached()?.on ?? false
 }
 
 /** 本次启动是不是开机自启拉起来的（那时不该弹窗口）。 */

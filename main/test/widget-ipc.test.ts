@@ -75,7 +75,7 @@ function harness(opts: { widget?: StubWin; rpc?: { dispatch: (...a: unknown[]) =
     callWidget, sendOpenItem, sendOpenMain, callAppRpc, sendCancelRecognition, sendCaptureOpenItem }
 }
 
-test.each(['items.list', 'items.undoDone'])('组件窗调白名单方法 %s → 进同一个 registry', async (method) => {
+test.each(['items.list', 'items.undoDone', 'widget.hover'])('组件窗调白名单方法 %s → 进同一个 registry', async (method) => {
   const h = harness()
   const params = method === 'items.undoDone' ? { id: 'item', token: { updatedAtMs: 1, statusUpdatedAtMs: 1 } } : undefined
   const env = await h.callWidget(h.widget, method, params) as { ok: boolean; value: unknown }
@@ -83,7 +83,7 @@ test.each(['items.list', 'items.undoDone'])('组件窗调白名单方法 %s → 
   expect(h.dispatch).toHaveBeenCalledWith(method, params, 'local', undefined)
 })
 
-test.each(['items.create', 'sync.configure', 'remote.configure', 'app.quit', '__proto__'])(
+test.each(['items.create', 'sync.configure', 'remote.configure', 'app.quit', 'app.autostart.get', 'app.autostart.set', '__proto__'])(
   '白名单外的方法（%s）→ FORBIDDEN，不碰 dispatch',
   async (method) => {
     const h = harness()

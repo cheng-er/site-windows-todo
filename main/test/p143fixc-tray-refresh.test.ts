@@ -49,13 +49,14 @@ const h = vi.hoisted(() => {
   }
   return {
     Image, Tray,
+    build: (items: typeof menu) => { menu = items; menuBuilds++; return items },
     labels: () => menu.map(m => m.label),
     menuBuilds: () => menuBuilds,
   }
 })
 vi.mock('electron', () => ({
   safeStorage: { isEncryptionAvailable: () => true, encryptString: (s: string) => Buffer.from(s), decryptString: (b: Uint8Array) => Buffer.from(b).toString() },
-  app: { isPackaged: false }, Tray: h.Tray, Menu: { buildFromTemplate: (items: unknown) => items },
+  app: { isPackaged: false }, Tray: h.Tray, Menu: { buildFromTemplate: h.build },
   nativeTheme: { on() {}, off() {} }, nativeImage: { createEmpty: () => new h.Image() },
 }))
 

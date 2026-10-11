@@ -89,6 +89,7 @@ class StubWin implements WidgetWindowLike {
   getBounds(): Rect { return { ...this.bounds } }
   setBounds(b: WidgetBounds): void { this.bounds = { ...this.bounds, ...b } }
   setAlwaysOnTop(): void {}
+  setOpacity(): void {}
   webContents = {
     send: (ch: string, payload?: unknown): void => {
       /* widget-preload.ts：app:changed 放行数字（1.4.4 删了 widget:theme 通道） */

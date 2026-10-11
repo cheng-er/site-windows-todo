@@ -21,6 +21,7 @@ import { hasBridge } from './ipc-transport'
 import { today } from './date'
 
 export interface UiPrefs {
+  closeAction?: 'tray' | 'quit'
   checkup?: CheckupPrefs
   /** 页边 AI 助手的当日缓存（P2 线 D1）：结果、采纳顺序、忽略。 */
   assist?: AssistPrefs
@@ -59,9 +60,10 @@ export async function loadUiPrefs(): Promise<UiPrefsSnapshot> {
   }
 }
 
-type StringKey = 'page' | 'view' | 'domain' | 'mydayView'
+type StringKey = 'page' | 'view' | 'domain' | 'mydayView' | 'closeAction'
 
 const VALID: Record<StringKey, ReadonlySet<string>> = {
+  closeAction: new Set(['tray', 'quit']),
   page: new Set(['myday', 'quad', 'calendar', 'all', 'stats', 'find', 'settings', 'list']),
   view: new Set(['myday', 'today', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE']),
   domain: new Set(['work', 'daily', 'all']),
