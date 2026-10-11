@@ -8,10 +8,10 @@
 
 import type { Item } from '../types'
 import { closable } from '../types'
-import { DOMAIN_LABEL, myDaySort, quadrant, reminderDay } from '../lib/item'
+import { DOMAIN_LABEL, myDaySort, quadrant } from '../lib/item'
 import { addDays, addMonths, diffDays, md, parse, weekOf } from '../lib/date'
 import { widgetDays } from '../lib/days'
-import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
+import { businessDateTimeParts, todayKey } from '@core/domain/date.ts'
 
 export { DOMAIN_LABEL }
 export type { DomainSel } from '../lib/item'
@@ -68,21 +68,13 @@ export function dayList(items: Item[], day: string, t: string): Item[] {
 }
 
 /* ── 行小标 ─────────────────────────────────────────────────
- * 四格行：截止（沙漏，逾期/今天用警示色）+ 提醒（铃铛+时间，非今天补日期）。
- * 某日列表行：截止 / 安排 / 铃铛+时间——写的是「为什么它在那天」。 */
+ * 四格行：单个时间词，仅逾期用赭红。
+ * 某日列表行：灰字「截止 / 安排 / 记录」，说明事项为何落在那天。 */
 export interface RowChip {
-  kind: 'due' | 'plan' | 'remind'
-  icon: 'due' | 'sun' | 'bell'
+  kind: 'due' | 'plan'
   text: string
-  /** 警示色（逾期/今天截止） */
+  /** 警示色（仅逾期） */
   hot?: boolean
-}
-
-function hmOf(remindAt: string | undefined): string | null {
-  const inst = remindAt ? parseReminderInstant(remindAt) : null
-  if (inst === null) return null
-  const p = businessDateTimeParts(inst)
-  return `${p.hour}:${String(p.minute).padStart(2, '0')}`
 }
 
 /** I3：行小标的短日期——今天 / 明天 / 一周内「周X」 / 同年「M/D」 / 跨年「YYYY/M/D」。
@@ -95,38 +87,22 @@ export function shortDay(day: string, t: string): string {
   return md(day, t)
 }
 
-/** 四格行的小标：截止与提醒的语义、警示色不变，只是日期一律短格式（I3）。 */
+/** 行尾只保留一个时间词：截止优先，其次安排；只有逾期着赭红。 */
 export function quadChips(it: Item, t: string): RowChip[] {
-  const chips: RowChip[] = []
-  const due = it.dueAt
-  if (due) {
-    chips.push({
-      kind: 'due', icon: 'due',
-      text: due < t ? `逾期${diffDays(due, t)}天` : shortDay(due, t),
-      hot: due <= t,
-    })
-  }
-  const day = reminderDay(it)
-  const hm = hmOf(it.remindAt)
-  if (day && hm) {
-    chips.push({ kind: 'remind', icon: 'bell', text: day === t ? hm : `${shortDay(day, t)} ${hm}` })
-  }
-  return chips
+  const day = it.dueAt ?? it.myDayDate
+  if (!day) return []
+  const overdue = !!it.dueAt && it.dueAt < t
+  return [{ kind: it.dueAt ? 'due' : 'plan',
+    text: overdue ? `逾期 ${diffDays(day, t)} 天` : shortDay(day, t), hot: overdue }]
 }
 
-/** 某日列表行的小标：这条事为什么落在那天。 */
-export function dayChips(it: Item, day: string, t: string): RowChip[] {
-  const chips: RowChip[] = []
-  if (it.dueAt === day) {
-    chips.push({ kind: 'due', icon: 'due', text: '截止', hot: it.dueAt <= t })
-  }
-  if (closable(it.type) && it.myDayDate === day) {
-    chips.push({ kind: 'plan', icon: 'sun', text: '哪天做' })
-  }
-  const rday = reminderDay(it)
-  const hm = hmOf(it.remindAt)
-  if (rday === day && hm) chips.push({ kind: 'remind', icon: 'bell', text: hm })
-  return chips
+/** 某日列表行尾是灰字，说明这条事为何落在那天；多个原因合为一段。 */
+export function dayChips(it: Item, day: string, _t: string): RowChip[] {
+  const parts: string[] = []
+  if (it.dueAt === day) parts.push('截止')
+  if (closable(it.type) && it.myDayDate === day) parts.push('安排')
+  if (!closable(it.type)) parts.push('记录')
+  return parts.length ? [{ kind: it.dueAt === day ? 'due' : 'plan', text: parts.join(' · ') }] : []
 }
 
 /* ── 月历 ─────────────────────────────────────────────────── */
@@ -137,7 +113,7 @@ export interface MonthCell {
   n: number
   /** 是不是这个月（不是 → .o 淡掉） */
   cur: boolean
-  /** 今天（.t 实心圆） */
+  /** 今天（.t 浅底圆） */
   isToday: boolean
 }
 
@@ -198,5 +174,4 @@ export function businessToday(nowMs = Date.now()): string {
 }
 
 /* todayKey 是 core 的稳定入口；包一层只是因为调用点都不想记偏移的事。 */
-import { todayKey } from '@core/domain/date.ts'
 function todayKeyOf(nowMs: number): string { return todayKey(nowMs) }

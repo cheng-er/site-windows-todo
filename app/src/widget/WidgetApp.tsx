@@ -134,23 +134,10 @@ function WRow({ it, t, ctx, day, struck, busy, onToggle, onOpen }: {
         <span className="rec" title="记录" role="img" aria-label="记录"><Icon name="rec" size="xs" /></span>
       )}
       {it.type === 'SITE_ISSUE' && (
-        <span className="wn" title="问题" role="img" aria-label="问题"><Icon name="warn" size="xs" /></span>
+        <span className={`wn${it.severity === 'high' ? ' high' : ''}`} title="问题" role="img" aria-label="问题" />
       )}
       <span className={`t${done ? ' x' : ''}`} title={it.text}>{it.text}</span>
-      {chips.map(c => c.kind === 'remind' ? (
-        /* .rem：窄宽度下整条隐藏（widget.css）；.ct 是省略号的落点（I3） */
-        <span key={c.kind} className="c rem" title={`提醒 ${c.text}`}>
-          <Icon name="bell" size="xs" /><span className="ct">{c.text}</span>
-        </span>
-      ) : ctx === 'day' ? (
-        <span key={c.kind} className={`tag${c.hot ? ' red' : ''}`}>
-          {c.kind === 'due' ? '截止' : '安排'}
-        </span>
-      ) : (
-        <span key={c.kind} className={`c${c.hot ? ' red' : ''}`} title={c.text}>
-          <Icon name={c.icon} size="xs" /><span className="ct">{c.text}</span>
-        </span>
-      ))}
+      {chips.map(c => <span key={c.kind} className={`c${c.hot ? ' red' : ''}`} title={c.text}><span className="ct">{c.text}</span></span>)}
     </div>
   )
 }
@@ -443,7 +430,6 @@ export default function WidgetApp() {
       onMouseLeave={() => { void call('widget.hover', { inside: false }) }}>
       {/* 顶栏：整条可拖 */}
       <header className="tb">
-        <span className="logo" aria-hidden="true" />
         <div className="seg" role="group" aria-label="视图">
           {(['quad', 'month'] as const).map(v => (
             <button key={v} type="button" className={view.view === v ? 'on' : ''}

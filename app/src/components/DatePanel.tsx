@@ -76,8 +76,8 @@ export function MonthGrid({ value, planDate, dueAt, min, onPick, onEnter, autoFo
 }
 
 const CLOCKS = [null, '09:00', '14:00', 'custom'] as const
-export function DatePanel({ item, initialDraft, initialMode = 'plan', readonlyDue = false, confirmLabel = '完成', onCommit, onCancel, onDraftChange }: {
-  item: DateValues; initialMode?: 'plan' | 'due'; readonlyDue?: boolean; confirmLabel?: string
+export function DatePanel({ item, initialDraft, initialMode = 'plan', onCommit, onCancel, onDraftChange }: {
+  item: DateValues; initialMode?: 'plan' | 'due'
   initialDraft?: DateDraft
   onCommit(draft: DateDraft, original: DateEditContext): Promise<boolean> | boolean | void; onCancel(): void
   onDraftChange?(draft: DateDraft): void
@@ -173,7 +173,7 @@ export function DatePanel({ item, initialDraft, initialMode = 'plan', readonlyDu
       }
     }}>
     <fieldset disabled={saving} className="dp-fields">
-    {showDue && !readonlyDue && <div className="dp-mode segment" role="group" aria-label="改哪一个日期">
+    {showDue && <div className="dp-mode segment" role="group" aria-label="改哪一个日期">
       <button type="button" aria-pressed={mode === 'plan'} onClick={() => setMode('plan')}>哪天做<small>{draft.planDate ? dayLabel(draft.planDate) : '以后再说'}</small></button>
       <button type="button" aria-pressed={mode === 'due'} onClick={() => setMode('due')}>截止日<small className={conflict ? 'red' : ''}>{draft.dueAt ? dayLabel(draft.dueAt) : '未设'}</small></button>
     </div>}
@@ -220,16 +220,15 @@ export function DatePanel({ item, initialDraft, initialMode = 'plan', readonlyDu
           }}>就定在 {p ? md(p.date) : ''}</button>}
       </span></div>}
       {conflict && <div className="dp-warn" role="status" aria-live="polite"><Icon name="due" size="xs" /><span>截止日 {dayLabel(draft.dueAt!)}，早于哪天做 {md(draft.planDate!)}。
-        {!readonlyDue && <button type="button" className="act" onClick={() => { markEdited('dueAt'); void apply({ ...draft, dueAt: draft.planDate }) }}>把截止日挪到 {md(draft.planDate!)}…</button>}
+        <button type="button" className="act" onClick={() => { markEdited('dueAt'); void apply({ ...draft, dueAt: draft.planDate }) }}>把截止日挪到 {md(draft.planDate!)}…</button>
       </span></div>}
     </> : <div className="dp-note"><Icon name="due" size="xs" /><span>截止日那天还没做完，会自动列进「我的一天」。{item.dueAt && '往后挪或清除截止日，要写延期说明。'}</span></div>}
     {invalid && <div role="status" className="dp-hint red">{past ? '这个钟点已经过了' : '请输入合法钟点'}</div>}
     <div className="dp-foot">
-      {readonlyDue ? <span className="dp-hint">{draft.dueAt && <><Icon name="due" size="xs" />截止日 {dayLabel(draft.dueAt)} · 要改到主窗口</>}</span>
-        : mode === 'due' ? <span className="dp-hint">点「哪天做」切回去</span>
+      {mode === 'due' ? <span className="dp-hint">点「哪天做」切回去</span>
         : draft.dueAt ? <span className="fb"><button type="button" onClick={() => { setShowDue(true); setMode('due') }}><Icon name="due" size="xs" />截止日 {dayLabel(draft.dueAt)}</button><button type="button" aria-label="清除截止日" onClick={() => update({ ...draft, dueAt: null }, 'dueAt')}>×</button></span>
         : <button type="button" className="tbb" onClick={() => { setShowDue(true); setMode('due') }}><Icon name="plus" size="xs" />添加截止日</button>}
-      <span className="grow" /><button type="button" className="b sm ghost" onClick={onCancel}>取消</button><button type="button" className="b sm pri" disabled={invalid} onClick={() => { void apply() }}>{confirmLabel}</button>
+      <span className="grow" /><button type="button" className="b sm ghost" onClick={onCancel}>取消</button><button type="button" className="b sm pri" disabled={invalid} onClick={() => { void apply() }}>完成</button>
     </div>
     </fieldset>
     {failed && <div role="alert" className="dp-hint red">保存失败，草稿保留，请重试</div>}

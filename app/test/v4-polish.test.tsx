@@ -234,10 +234,10 @@ test('7 搜索标签命中与摘要一致；不相关词无命中', async () => 
 
 test('8 随手记日常提示只含 Alt+1 与 Alt+3；工程保留 Alt+2', async () => {
   prefs.domain = 'daily'; render(<CaptureApp />); await flush()
-  expect(document.querySelector('.qc-hint')).toHaveTextContent('Alt+1 / Alt+3 切换类型')
+  expect(document.querySelector('.qc-hint')).toHaveTextContent('↵ 识别Esc 收起')
   expect(document.querySelector('.qc-hint')).not.toHaveTextContent('Alt+2')
-  fireEvent.click(screen.getByRole('button', { name: '工程', exact: true })); await flush()
-  expect(document.querySelector('.qc-hint')).toHaveTextContent('Alt+1 / Alt+2 / Alt+3 切换类型')
+  fireEvent.click(screen.getByRole('button', { name: '归属', exact: true })); fireEvent.click(screen.getByRole('button', { name: '工程', exact: true })); await flush()
+  expect(document.querySelector('.qc-hint')).not.toHaveTextContent('Alt+')
 })
 
 const settings = () => ({ sync: null, syncStatus: null,

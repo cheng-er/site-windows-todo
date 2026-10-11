@@ -187,7 +187,7 @@ describe('G7 控件状态齐全', () => {
   test.each([
     '.sn', '.side-ctx .ni', '.side-ctx .je', '.side-ctx .mg .d', '.side-ctx .mh .chev',
     '.ib', '.linkish', '.ctx-item',
-    '.sheet .log', '.b', '.segment button', '.row-menu', '.later button', '.rc-h .r button', '.toggle',
+    '.sheet .log', '.b', '.segment button', '.row-menu', '.rc .snooze-menu button', '.rc-h .r button', '.toggle',
     '.tbb', '.side-sync',
   ])('%s 有悬停和按下两态', sel => {
     const all = selectors()
@@ -674,7 +674,7 @@ describe('r2 全站输入框清点：每一个输入框 / 文本域都归到一�
    * 就地编辑框、带框输入框两组的规则由上面 r1-M1 / r1-A1 / r2-N1 锁；容器画圈的由修复单 7-2 与 r2 F2 的测试锁。 */
   const INVENTORY: Record<string, string[]> = {
     'App.tsx': ['容器画圈：.find-search（找回搜索框）'],
-    'capture/CaptureApp.tsx': ['容器即框：.qc-in（随手记主输入，整张小窗就是它的框）', '就地编辑：.qc .fg-title'],
+    'capture/CaptureApp.tsx': ['容器即框：.qc-in（随手记主输入，整张小窗就是它的框）', '就地编辑：单条 .qc .fg-title', '就地编辑：多条展开 .qc .fg-title'],
     'components/BatchBar.tsx': ['带框（深色栏）：.bbar .bbar-name input'],
     'components/DelayDialog.tsx': ['带框：.dlg .ta'],
     'components/DetailPane.tsx': ['就地编辑：.detail-title textarea', '就地编辑：.note-area', '就地编辑：.step-row input'],

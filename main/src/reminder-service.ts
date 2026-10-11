@@ -20,7 +20,7 @@ import {
   snoozeLabel, unansweredIds,
   type MissedReminder, type PendingReminder, type ReminderCardView, type SnoozeOption,
 } from '@core/reminders.ts'
-import { businessDateTimeParts, normalizeReminderInstant } from '@core/domain/date.ts'
+import { businessDateTimeParts } from '@core/domain/date.ts'
 import { TYPE_LABEL, type ItemDomain } from '@core/types.ts'
 
 /** 卡片窗的窄接口——真窗口在 reminder-window.ts，测试里是桩。 */
@@ -494,7 +494,7 @@ export class ReminderService {
    * 卡片动作。陈旧 cardId（上一张卡的迟到点击）直接忽略——
    * 幂等，不报错，免得双击/连点把后续卡误操作掉。
    */
-  act(input: { cardId: string; action: string; itemId?: string; option?: number; id?: string; planDate?: string | null; remindAt?: string | null }): { ok: boolean } {
+  act(input: { cardId: string; action: string; itemId?: string; option?: number }): { ok: boolean } {
     const cur = this.#current
     if (!cur || cur.cardId !== input.cardId) return { ok: true }
     const db = this.#d.db
@@ -511,30 +511,6 @@ export class ReminderService {
     if (cur.req.kind === 'due' && cur.view.kind === 'due') {
       const itemId = cur.view.item.itemId
       switch (input.action) {
-        case 'reschedule': {
-          if (input.id !== itemId || input.planDate === undefined || input.remindAt === undefined) throw new Error('改日参数不完整')
-          const it = cardItem(db, itemId)
-          if (!it || !it.closable || it.status === 'DONE' || it.remindAt !== cur.view.item.remindAt) return { ok: false }
-          const reminder = input.remindAt === null ? null : normalizeReminderInstant(input.remindAt)
-          // 无改动的孤立提醒可以原样提交；清空计划却另带提醒的矛盾请求不能静默修正。
-          const unchangedOrphan = it.planDate === null && reminder !== null && Date.parse(reminder) === Date.parse(it.remindAt!)
-          if (input.planDate === null && reminder !== null && !unchangedOrphan) throw new Error('以后再说必须取消提醒')
-          db.tx(() => {
-            if (it.planDate !== input.planDate || (input.planDate === null && reminder === null && it.remindAt)) {
-              this.#d.items.setPlanDate(itemId, input.planDate!)
-            }
-            const afterPlan = cardItem(db, itemId)!
-            if ((afterPlan.remindAt ? Date.parse(afterPlan.remindAt) : null) !== (reminder ? Date.parse(reminder) : null)) {
-              this.#d.items.patch(itemId, { remindAt: reminder })
-            }
-            dropPending(db, itemId)
-            removeSnooze(db, itemId)
-            clearUnanswered(db, [itemId])
-          })
-          this.#syncTrayDot()
-          this.#d.broadcast()
-          return done()
-        }
         case 'done': {
           /* r2-D1：「完成」是设为完成，不是切换——点卡那一刻重查，
            * 显示期间已被主界面/同步完成的不许 toggle 回 OPEN。 */
@@ -579,6 +555,9 @@ export class ReminderService {
           addSnooze(db, { itemId: row.itemId, untilMs: resolveSnooze(opt, now), remindAt: row.remindAt })
           break
         }
+        case 'open':
+          this.#d.focusItem(row.itemId)
+          break
         case 'ack':
           break
         default:

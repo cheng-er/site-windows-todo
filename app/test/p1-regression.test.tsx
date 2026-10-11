@@ -213,15 +213,15 @@ describe('G-1 提醒日期统一', () => {
         remindAt: '2026-09-30 08:00:00', remindMs: Date.now(), closable: true },
     })
     await act(async () => { render(<ReminderApp />) })
-    expect(screen.getByText(`${label} 做`)).toBeInTheDocument()
-    expect(screen.getByText(`${label} 截止`)).toBeInTheDocument()
+    if (date < '2026-09-30') expect(document.querySelector('.overdue')).toHaveTextContent(/^逾期 \d+ 天$/)
+    else expect(screen.getByText(`${label} 截止`)).toBeInTheDocument()
   })
 
   test('合并卡的非相对日期章跨年带年份', async () => {
     reminderApi({ kind: 'missed', cardId: 'date-missed', rows: [{ itemId: item.id, text: item.text, type: item.type, domain: 'work', done: false,
       remindAt: '2025-12-31 09:00:00', remindMs: Date.parse('2025-12-31T09:00:00+08:00'), over24h: true }] })
     await act(async () => { render(<ReminderApp />) })
-    expect(screen.getByText('2025/12/31')).toBeInTheDocument()
+    expect(screen.getByText('09:00')).toHaveAttribute('title', '2025/12/31')
   })
 
   test('早上汇总只列未到期旧安排，不生成截止红字（F-S4）', async () => {
