@@ -419,24 +419,20 @@ describe('延期记录与统计', () => {
 /* ─────────────────────────────── 初验修 #1：日志只列今天和以前 ─────────────────────────────── */
 
 describe('日志只看回顾', () => {
-  test('索引栏日志不列将来的日子（将来的只在月历打点）', async () => {
-    /* 返工 r2-(b)：靠文件级 FIXED_TODAY 钉在月中——真实日期在月末时明天跨月，
-     * 月历网格里「明天」落在次月补位格（class o）上，断言找错格子 → 假失败。 */
+  test('1.4.4 B3：侧栏不再列日志和月历；将来的安排从日历页点日期进我的一天看', async () => {
+    /* 原断言「索引栏日志不列将来的日子、月历给明天打点」随侧栏日志与月历一起撤掉（B3 侧栏只留
+     * 域切换、五个页面、设置和同步状态）。留下的回归：侧栏里没有日志行/月历格，
+     * 明天的安排不出现在今天的纸页上，要看得从日历页点「明天」的日期数字进去。
+     * 靠文件级 FIXED_TODAY 钉在月中——明天不跨月。 */
     await mydayReady()
-    /* v4：原索引栏并进侧栏的 .side-ctx */
-    const idx = within(document.querySelector<HTMLElement>('.side-ctx')!)
-    const entries = [...document.querySelectorAll<HTMLElement>('.side-ctx .je')]
-    expect(entries.length).toBeGreaterThan(0)
-    /* 明天有安排（报下周劳务实名制人数）——打点可以，日志行不能有它 */
+    expect(document.querySelector('.side-ctx')).toBeNull()
+    expect(document.querySelectorAll('.je, .mg .d')).toHaveLength(0)
+    expect(screen.queryByText('报下周劳务实名制人数')).toBeNull()
     const tomorrow = addDays(today(), 1)
-    const tm = `${Number(tomorrow.slice(5, 7))}/${Number(tomorrow.slice(8, 10))}`
-    expect(entries.every(e => !e.querySelector('b')!.textContent!.includes(tm))).toBe(true)
-    /* 但月历上明天的点还在 */
-    const cells = [...document.querySelectorAll<HTMLElement>('.side-ctx .mg .d')]
-    const tomorrowCell = cells.find(c =>
-      !c.classList.contains('o') && c.querySelector('.num')?.textContent === String(Number(tomorrow.slice(8, 10))))
-    expect(tomorrowCell?.classList.contains('r')).toBe(true)
-    void idx
+    fireEvent.click(screen.getByRole('button', { name: '日历' }))
+    fireEvent.click(await screen.findByRole('button',
+      { name: `在我的一天查看 ${Number(tomorrow.slice(5, 7))} 月 ${Number(tomorrow.slice(8, 10))} 日` }))
+    await waitFor(() => expect(screen.getByText('报下周劳务实名制人数')).toBeTruthy())
   })
 })
 

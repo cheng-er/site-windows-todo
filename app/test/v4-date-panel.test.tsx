@@ -499,8 +499,13 @@ test.each([true, false])('§3 没回应=%s：详情及行尾保持账本标记�
       onToggle={noop} onStatus={noop} onDelete={noop} onOpenPhoto={noop} onClose={noop} />
   </>)
   expect(!!container.querySelector('.mark-unans')).toBe(unanswered)
-  expect(!!container.querySelector('.row .amber')).toBe(unanswered)
-  expect(container.querySelector('.row')?.textContent).toContain('10/6 18:30')
+  /* 1.4.4 B3：行尾是文字段——没回应写成「提醒没回应」一段（不染色）；
+   * 时间词只取一个，有截止取截止，提醒不再另占一段（提醒钟点在详情里仍在） */
+  const unans = container.querySelector('.row .row-meta [data-k="unans"]')
+  expect(!!unans).toBe(unanswered)
+  if (unans) { expect(unans).toHaveTextContent('提醒没回应'); expect(unans).not.toHaveClass('red') }
+  expect(container.querySelector('.row [data-k="due"]')).toBeTruthy()
+  expect(container.querySelector('.row [data-k="rm"]')).toBeNull()
   expect(container.querySelector('.pr-rem')?.textContent).toBe('18:30')
 })
 

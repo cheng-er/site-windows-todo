@@ -4,11 +4,11 @@ import { TYPE_OPTION } from '../lib/type-options'
 import type { SavedFilter } from '../lib/filter'
 import type { AllView } from '../lib/nav'
 import { isComposing } from '../lib/ime'
-import { addDays, addMonths, parse, today } from '../lib/date'
 import { Icon, type IconName } from './icons'
 
-/* 侧栏的「本页上下文」段（v4 .side-ctx）：只有「全部事项」和「我的一天」两页有，
- * 由 Sidebar 包进 .side-ctx 里。v3 的 nav.idx 外壳、.ih 标题、.fold「收起这一栏」
+/* 侧栏的「本页上下文」段（v4 .side-ctx）：1.4.4 B3 起只有「全部事项」有，
+ * 由 Sidebar 包进 .side-ctx 里。我的一天的月历与记录列表撤掉（看别的日子走日历页，
+ * 记录在全部事项里按类型筛）。v3 的 nav.idx 外壳、.ih 标题、.fold「收起这一栏」
  * 都随侧栏合并删掉了（§9.2 S1）。 */
 
 function Item({ icon, label, count, on, onClick }: {
@@ -104,88 +104,6 @@ export function AllIndex({
             }} />
         </div>
       )}
-    </>
-  )
-}
-
-/* ============================================================
- * 我的一天 · 侧栏上下文：月历与记录
- * ============================================================ */
-const WEEK_CH = '日一二三四五六'
-const WEEK_HEAD = ['一', '二', '三', '四', '五', '六', '日'] as const
-
-/** 日志行：有安排或记录的一天，摘要先摆那天的记录标题，没有记录才摆安排的待办。 */
-export interface JournalEntry { day: string; titles: string[] }
-
-/** 「我的一天」的侧栏上下文：上半月是历，下半是记录。
- *
- *  月历里今天是个实心圆（.t），有安排或有记录的日子在圆内数字下方画点（.r），
- *  正在看的那天描一圈（.on）——三个状态可以同时叠在一天上。
- *  记录只摆最近几天，作用是「昨天干了啥、前天干了啥」一眼回去。 */
-export function MydayIndex({ day, marked, journal, onDay }: {
-  /** 正在看的那一天 */
-  day: string
-  /** 有安排或有记录的日期集合（画点用） */
-  marked: ReadonlySet<string>
-  journal: JournalEntry[]
-  onDay: (d: string) => void
-}) {
-  const t = today()
-  const [cursor, setCursor] = useState(() => day.slice(0, 7) + '-01')
-  /* 点记录跳到别的月份时，月历得跟过去——不然选中的日子在屏幕外。 */
-  const [seenDay, setSeenDay] = useState(day)
-  if (seenDay !== day) {
-    setSeenDay(day)
-    setCursor(day.slice(0, 7) + '-01')
-  }
-
-  const first = parse(cursor)
-  const lead = (first.getDay() + 6) % 7 // 周一起头
-  const daysInMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()
-  const cells: string[] = [
-    ...Array.from({ length: lead }, (_, i) => addDays(cursor, -(lead - i))),
-    ...Array.from({ length: daysInMonth }, (_, i) => addDays(cursor, i)),
-  ]
-  while (cells.length % 7) cells.push(addDays(cells[cells.length - 1], 1))
-
-  return (
-    <>
-      <div className="mh">
-        <b className="num">{first.getFullYear()} 年 {first.getMonth() + 1} 月</b>
-        <span>
-          <button type="button" className="chev" onClick={() => setCursor(addMonths(cursor, -1))} aria-label="上个月">
-            <Icon name="chevL" size="xs" />
-          </button>
-          <button type="button" className="chev" onClick={() => setCursor(addMonths(cursor, 1))} aria-label="下个月">
-            <Icon name="chev" size="xs" />
-          </button>
-        </span>
-      </div>
-      <div className="mg" role="grid" aria-label="选择要看的日子">
-        {WEEK_HEAD.map(w => <i key={w} className="w">{w}</i>)}
-        {cells.map(d => (
-          <button type="button" key={d} role="gridcell"
-            className={`d${d.slice(0, 7) !== cursor.slice(0, 7) ? ' o' : ''}${d === t ? ' t' : ''}${marked.has(d) ? ' r' : ''}${d === day ? ' on' : ''}`}
-            aria-pressed={d === day}
-            title={d === t ? '今天' : marked.has(d) ? '有安排或记录' : undefined}
-            onClick={() => onDay(d)}>
-            <span className="num">{Number(d.slice(8, 10))}</span>
-          </button>
-        ))}
-      </div>
-      {/* m13/I7：没有记录的日子不摆空「记录」标题 */}
-      {journal.length > 0 && <div className="side-sec">记录</div>}
-      {journal.map(j => (
-        <button type="button" key={j.day}
-          className={`je${j.day === day ? ' on' : ''}`}
-          aria-pressed={j.day === day}
-          onClick={() => onDay(j.day)}>
-          <b>{j.day === t
-            ? `今天 ${Number(j.day.slice(5, 7))}/${Number(j.day.slice(8, 10))}`
-            : `${Number(j.day.slice(5, 7))}/${Number(j.day.slice(8, 10))} 周${WEEK_CH[parse(j.day).getDay()]}`}</b>
-          <span>{j.titles.join('；')}</span>
-        </button>
-      ))}
     </>
   )
 }

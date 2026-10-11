@@ -34,7 +34,8 @@ const listProps=():ComponentProps<typeof ListPane>=>({view:'myday',title:'我的
 test('非当天空态显示这一天没有安排，隐藏要做/筛选/多选', () => {
   render(<ListPane {...listProps()}/>);
   expect(screen.getByText('这一天没有安排')).toBeInTheDocument()
-  expect(screen.getByText('可在左侧月历切换日期。')).toBeInTheDocument()
+  /* 1.4.4 B3：侧栏月历撤掉，提示改指向日历页 */
+  expect(screen.getByText('可在「日历」里点日期，切换要看的日子。')).toBeInTheDocument()
   expect(screen.queryByText('要做')).toBeNull()
   expect(screen.queryByRole('button',{name:/筛选|多选/})).toBeNull()
 })

@@ -17,11 +17,11 @@ beforeEach(() => { removeCss = injectAppCss() })
 afterEach(() => { cleanup(); removeCss() })
 
 describe('v4 b4 · 弹层与对话框', () => {
-  test('B4-C0 产品令牌提供 6 / 10px 圆角（1.4.4 三档，--r-lg 并进 --r-md）与 40px 标题带', () => {
+  test('B4-C0 产品令牌提供 6 / 10px 圆角（1.4.4 三档，--r-lg 并进 --r-md）与 48px 标题带（1.4.4 B3：40 → 48）', () => {
     expect(declared(document.documentElement, '--r-sm')).toBe('6px')
     expect(declared(document.documentElement, '--r-md')).toBe('10px')
     expect(declared(document.documentElement, '--r-lg')).toBe('var(--r-md)')
-    expect(declared(document.documentElement, '--tb-h')).toBe('40px')
+    expect(declared(document.documentElement, '--tb-h')).toBe('48px')
   })
 
   test('B4-C10 筛选弹层外框 = 基座外框（R2：不再 content-box + translate 补偿）', () => {

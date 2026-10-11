@@ -56,9 +56,9 @@ export function resolveNav(prefs: UiPrefs): { page: Page; view: AllView; mydayVi
   return { page: resolved, view, mydayView }
 }
 
-/** 侧栏有「本页上下文」段的页面：我的一天是月历＋记录，全部是视图与清单。
- *  其余页面（含设置——批次 1 起设置索引撤掉）这一段不渲染，换成一块留白。 */
-export const hasSideCtx = (p: Page): boolean => p === 'all' || p === 'myday'
+/** 侧栏有「本页上下文」段的页面：只有「全部事项」（视图与清单）。
+ *  1.4.4 B3：我的一天的月历＋记录撤掉；其余页面（含设置）这一段不渲染，换成一块留白。 */
+export const hasSideCtx = (p: Page): boolean => p === 'all'
 
 /** 会打开详情的页面 */
 export const showsDetail = (p: Page): boolean =>
