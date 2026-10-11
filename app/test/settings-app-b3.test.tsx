@@ -54,7 +54,7 @@ test('设置入口保留原页与上下文，记住分组、恢复焦点，提�
   expect(document.querySelector('.app-shell')).toHaveClass('page-all')
   expect(document.querySelector('.side-ctx')).toBeTruthy()
   await waitFor(() => expect(calls).toContain('reminders.settings'))
-  fireEvent.click(within(dialog()).getByRole('button', { name: '备份与导出' }))
+  fireEvent.click(within(dialog()).getByRole('button', { name: '备份与数据' }))
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(document.activeElement).toBe(button)

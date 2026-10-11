@@ -1713,6 +1713,10 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         reminder={reminderSettingsQ.data ?? null} onReminderConfigure={onReminderConfigure}
         captureClient={backend.kind === 'ipc' ? backend.client : null}
         aiClient={backend.kind === 'ipc' ? backend.client : null}
+        /* 1.4.4 B5b：开机自启、关闭方式只在本机窗口可调 */
+        systemClient={backend.kind === 'ipc' ? backend.client : null}
+        /* 设置关掉后才落定的失败（如补发的不透明度尾值）走全局提示 */
+        onNotice={toast}
       />}
 
       {viewerItem && (

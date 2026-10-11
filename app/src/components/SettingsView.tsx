@@ -1,7 +1,7 @@
 import { syncStatusText } from '@core/sync/status-text.ts'
 import { ConfirmDialog } from './Popover'
 import { showDangerSettings } from '../lib/dev-flags'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Row, Toggle } from './settings-ui'
 import logoUrl from '../assets/eclipse-ring-32.svg'
 
@@ -67,6 +67,8 @@ import type { AppClient } from '@core/client.ts'
 import { captureShortcutProblem } from '@core/types.ts'
 import { comboFromKey } from '../capture/logic'
 import { AiSection } from './AiSettings'
+import { GeneralSection, WidgetAppearance, type WidgetWrite, type WidgetWriteOutcome } from './SettingsSystem'
+import type { WidgetSettingsView } from '@core/types.ts'
 
 /** 构建期由 vite 注入（见 vite.config.ts 的 define）。 */
 declare const __APP_VERSION__: string
@@ -165,8 +167,8 @@ export function SettingsView({
   templates, onTemplateApply, onTemplateDelete, remote, onRemoteConfigure,
   backup, onBackup, onOpenBackupDirectory, onAbandonPendingDelivery,
   reminder, onReminderConfigure,
-  captureClient, aiClient,
-  dataClient, backupSectionOpen, onBackupStatusChanged,
+  captureClient, aiClient, systemClient,
+  dataClient, backupSectionOpen, onBackupStatusChanged, onNotice,
 }: {
   sync: SyncSettingsView | null
   syncStatus: SyncStatusView | null
@@ -192,6 +194,9 @@ export function SettingsView({
   captureClient?: AppClient | null
   /** AI 设置（P2 线 A）走的本机通道。null/不传 = 远程页，整节只读说明。 */
   aiClient?: AppClient | null
+  /** 1.4.4 B5b：开机自启、关闭方式走的本机通道（app.autostart.* / app.getUiState / app.setUiState）。
+   *  null/不传 = 远程页，「常规」只显示「只在这台电脑上可调」。 */
+  systemClient?: AppClient | null
   /** 数据完整性通道（1.4.3 C 批：data.check / export.dataPackage / backup.recheck /
    *  backup.latestChecked，全部 local-only）。null/不传 = 远程页——入口整组不出现。 */
   dataClient?: AppClient | null
@@ -199,6 +204,9 @@ export function SettingsView({
   backupSectionOpen?: boolean
   /** 核实完成等需要刷新 `backup.status` 时回调宿主。 */
   onBackupStatusChanged?: () => void
+  /** 全局提示（宿主的 toast）。设置已经关掉后才落定的失败——例如关设置时补发的不透明度尾值——
+   *  本节已经不在了，只能走这里告诉用户（1.4.4 B5b 返工 r1 I-2）。 */
+  onNotice?: (text: string) => void
 }) {
   const syncOn = sync?.enabled ?? false
   /* 默认按「闸是关着的」渲染：设置还没拉回来的那一帧，
@@ -360,18 +368,12 @@ export function SettingsView({
         body={`手机端已 ${Math.floor(stuck.sinceMs / 3_600_000)} 小时没有确认收到。重新发送后，如果手机其实已经收到，会再收到一次；改动不会丢失。${stuck.backlogTrusted === true && stuck.backlog > 0 ? `后面还有 ${stuck.backlog} 条改动在等待。` : ''}`}
         onCancel={() => setResendConfirm(false)} onConfirm={() => { setResendConfirm(false); onAbandonPendingDelivery?.() }} />}
 
-        <section className="set-group" id="set-general">
-          <h2>常规</h2>
-          {/* 1.4.4 B1：主题行随深色主题一起删掉；托盘、开机自启两行说明临时挪到这里，免得「常规」空页。B5 重做成「启动 / 关闭」两组。 */}
-          <div className="set-card">
-          <Row label="点 ✕ 会收进托盘，从托盘菜单退出" />
-          <Row label="开机自动启动：请在 Windows 设置 › 启动应用里设置" />
-          </div>
-        </section>
+        {/* 1.4.4 B5b：「启动 / 关闭」两组接手 B1 临时挪进来的两句说明（托盘、开机自启），照方向稿 N02。 */}
+        <GeneralSection client={systemClient ?? null} />
 
         {/* ── 同步：最常动的一组，放最前 ────────────────────── */}
         <section className="set-group" id="set-sync">
-          <h2>与手机同步</h2>
+          <h2>同步</h2>
           <div className="set-card">
           <Row label="与手机同步" hint="通过 123 云盘与手机交换改动">
             <Toggle on={syncOn} onChange={setSyncOn} label="与手机同步" />
@@ -500,9 +502,9 @@ export function SettingsView({
           </div>
         </section>
 
-        {/* ── 备份与导出 ──────────────────────────────────── */}
+        {/* ── 备份与数据 ──────────────────────────────────── */}
         <section className="set-group" id="set-backup">
-          <h2>备份与导出</h2>
+          <h2>备份与数据</h2>
           <div className="set-card">
           <Row label="立即备份" hint="每天也会自动备一份，保留最近 14 份">
             <button className="btn" disabled={!backup || backup.running} onClick={onBackup}>
@@ -623,7 +625,7 @@ export function SettingsView({
              * reminder 为 null（远程页/还没拉回来）时整节禁用——
              * 不留「点了没反应」的假开关。 ── */}
         <section className="set-group" id="set-remind">
-          <h2>提醒与系统</h2>
+          <h2>提醒</h2>
           <div className="set-callout">
             以下设置只对这台电脑生效。手机端的提醒需要在手机上单独设置。
           </div>
@@ -703,7 +705,7 @@ export function SettingsView({
 
         {/* ── 远程访问 ────────────────────────────────────── */}
         <section className="set-group" id="set-remote">
-          <h2>用手机浏览器打开</h2>
+          <h2>远程访问</h2>
           <div className="set-card">
           <Row label="允许其他设备访问" hint="同一个 Wi-Fi 下，别的设备用浏览器就能打开这台电脑上的界面。默认关闭">
             <Toggle on={remote?.running ?? false}
@@ -880,6 +882,16 @@ export function SettingsView({
               </>
             )}
           </Fold>
+          </div>
+        </section>
+
+        {/* ── 高级（1.4.4 B5b）：AI、同步协议细节，开发期另有危险操作 ── */}
+        <section className="set-group" id="set-advanced">
+          <h2>高级</h2>
+          <div className="set-card">
+          <AiSection client={aiClient ?? null} />
+          <div className="set-part" id="set-protocol">
+          <h3 className="set-sub">同步协议</h3>
           {/* T7：协议开关和状态单独收进「了解更多」，默认收起；
               同步页只留异常提示。写入、同步中禁用的行为不变。 */}
           <Fold summary={<>了解更多　<span className="set-muted">同步协议与连接细节</span></>}>
@@ -901,28 +913,24 @@ export function SettingsView({
             </Row>
           </Fold>
           </div>
-        </section>
-
-        {/* ── 危险操作 ────────────────────────────────────── */}
-        {showDangerSettings() && <section className="set-group danger-group" id="set-danger">
-          <h2>危险操作</h2>
+          {showDangerSettings() && <div className="set-part danger-group" id="set-danger">
+          <h3 className="set-sub">危险操作</h3>
           <div className="set-callout warn">
             下面两项会动生产数据。<b>任何时刻只能有一个程序写这个库</b>——
             执行前确认旧版电脑端没有开着。
           </div>
-          <div className="set-card">
           <Row label="从旧库重新导入" hint="会清空当前库后重建" danger>
             <span className="set-muted">开发占位，请勿覆盖当前数据库</span>
           </Row>
           <Row label="从备份恢复" hint="选一份备份覆盖当前库" danger>
             <span className="set-muted">开发占位；请退出应用后按文档手工恢复</span>
           </Row>
+          </div>}
           </div>
-        </section>}
+        </section>
 
         <CaptureSection client={captureClient ?? null} />
-        <WidgetSection client={captureClient ?? null} />
-        <AiSection client={aiClient ?? null} />
+        <WidgetSection client={captureClient ?? null} onNotice={onNotice} />
     </>
   )
   return groups
@@ -962,7 +970,11 @@ function formatBytes(bytes: number): string {
 function useShortcutRecorder<V extends { accelerator: string | null; status: string }>(
   client: AppClient | null,
   method: 'capture.record' | 'widget.record',
-  apply: (v: V) => void,
+  apply: (v: V, ticket?: number) => void,
+  /** 可选：发出录制写入时领一张版本票，回包连票一起交给 apply（桌面组件节用它统一读写版本号）。 */
+  begin?: () => number,
+  /** 桌面组件的 RPC 写失败走全局通知；随手记沿用录制行提示。 */
+  onFailure?: () => void,
 ) {
   const [recording, setRecording] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
@@ -970,7 +982,9 @@ function useShortcutRecorder<V extends { accelerator: string | null; status: str
   const busy = useRef(false)
   /* apply 是调用处现写的 lambda，存 ref——不让它进 effect 依赖里反复拆装监听 */
   const applyRef = useRef(apply)
-  useEffect(() => { applyRef.current = apply })
+  const beginRef = useRef(begin)
+  const failureRef = useRef(onFailure)
+  useEffect(() => { applyRef.current = apply; beginRef.current = begin; failureRef.current = onFailure })
 
   useEffect(() => {
     if (!recording || !client) return
@@ -979,10 +993,11 @@ function useShortcutRecorder<V extends { accelerator: string | null; status: str
       if (why) { setMsg({ ok: false, text: why }); return }
       if (busy.current) return
       busy.current = true
+      const ticket = beginRef.current?.()
       void client.mutate<{ ok: boolean; message?: string; settings: V }>(
         method, { accelerator: combo })
         .then(r => {
-          applyRef.current(r.settings)
+          applyRef.current(r.settings, ticket)
           if (r.ok) {
             setRecording(false)
             setMsg({ ok: true, text: `已换成 ${combo}，立即生效` })
@@ -990,7 +1005,10 @@ function useShortcutRecorder<V extends { accelerator: string | null; status: str
             setMsg({ ok: false, text: `${combo} 没注册上，换一个` })
           }
         })
-        .catch(() => setMsg({ ok: false, text: '没录上，再试一次' }))
+        .catch(() => {
+          if (failureRef.current) failureRef.current()
+          else setMsg({ ok: false, text: '没录上，再试一次' })
+        })
         .finally(() => { busy.current = false })
     }
     /* 这一轮（从第一个修饰键按下到全部松开）见过哪些修饰键、有没有见到普通键 */
@@ -1135,70 +1153,105 @@ function CaptureSection({ client }: { client: AppClient | null }) {
   )
 }
 
-/* ── 桌面组件（P4）─────────────────────────────────────────────
- * 照随手记那节的写法：唤起快捷键（显示 + 重新录制）、显示/隐藏、置顶。
+/* ── 桌面组件（P4；1.4.4 B5b 照方向稿 N03 重排）────────────────
+ * 显示/置顶 → 外观（不透明度、鼠标移上去时恢复不透明）→ 快捷键（开合桌面组件）。
  * 偏好存在 main 的 meta（widget_prefs / widget_shortcut），只在本机、不同步；
  * 读写走 widget.settings / widget.configure / widget.record（全是 local-only）。 */
 
-interface WidgetSettingsViewLite {
-  accelerator: string | null
-  status: 'ok' | 'all-taken' | 'taken'
+type WidgetSettingsViewLite = WidgetSettingsView & {
   view: 'quad' | 'month'
   domain: 'work' | 'daily' | 'all'
   pinned: boolean
   open: boolean
 }
 
-function WidgetSection({ client }: { client: AppClient | null }) {
+function WidgetSection({ client, onNotice }: { client: AppClient | null; onNotice?: (text: string) => void }) {
   const [view, setView] = useState<WidgetSettingsViewLite | null>(null)
-  const rec = useShortcutRecorder<WidgetSettingsViewLite>(client, 'widget.record', v => setView(v))
+  const alive = useRef(true)
+  /* 返工 r3：同一 renderer 发往主进程的 widget 请求按发送顺序同步取快照。
+   * settings/configure/record 共用递增序号；只采用比最后已采用回包更新的快照。
+   * 主进程链路核实见交付说明；IPC 的 await 在同步 dispatch 之后，不交错读写。 */
+  const sequence = useRef(0)
+  const lastApplied = useRef(0)
+  const nextSequence = useCallback((): number => ++sequence.current, [])
+  const accept = useCallback((ticket: number, v: WidgetSettingsViewLite): WidgetWriteOutcome => {
+    if (!alive.current || !(ticket > lastApplied.current)) return 'stale'
+    lastApplied.current = ticket
+    setView(prev => (prev ? { ...prev, ...v } : v))
+    return 'applied'
+  }, [])
+
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
+
+  const load = useCallback((): void => {
+    if (!client) return
+    const ticket = nextSequence()
+    void client.request<WidgetSettingsViewLite>('widget.settings')
+      .then(v => { accept(ticket, v) })
+      .catch(() => { /* 读失败保留最后确认过的视图，不提示、不重试。 */ })
+  }, [client, nextSequence, accept])
+
+  /* onNotice 每次渲染可能更新，迟到的失败用最新回调。 */
+  const noticeRef = useRef(onNotice)
+  useEffect(() => { noticeRef.current = onNotice })
+  const rec = useShortcutRecorder<WidgetSettingsViewLite>(client, 'widget.record',
+    (v, ticket) => { if (ticket !== undefined) accept(ticket, v) }, nextSequence,
+    () => { noticeRef.current?.('没录上，再试一次') })
 
   useEffect(() => {
     if (!client) return
-    let alive = true
-    const load = (): void => {
-      void client.request<WidgetSettingsViewLite>('widget.settings')
-        .then(v => { if (alive) setView(v) })
-        .catch(() => { /* 拿不到就显示「只在这台电脑上可调」 */ })
-    }
     load()
     /* 组件被托盘/快捷键/✕ 开合、图钉切置顶，主进程都会广播 change——
      * 订阅它重读 widget.settings，开关才跟得上实际状态（r2-I6）。卸载退订。 */
-    const off = client.subscribe(load)
-    return () => { alive = false; off() }
-  }, [client])
+    return client.subscribe(load)
+  }, [client, load])
+
+  /** 所有 configure 共用序号和采用规则；写失败统一走全局提示，不补偿读取。 */
+  const write = useCallback<WidgetWrite>((patch, failText) => {
+    if (!client) return Promise.resolve<WidgetWriteOutcome>('failed')
+    const ticket = nextSequence()
+    return client.mutate<WidgetSettingsViewLite>('widget.configure', patch).then(
+      (v): WidgetWriteOutcome => accept(ticket, v),
+      (): WidgetWriteOutcome => {
+        noticeRef.current?.(failText)
+        return 'failed'
+      })
+  }, [client, nextSequence, accept])
 
   const configure = (patch: { pinned?: boolean; open?: boolean }): void => {
-    if (!client) return
-    void client.mutate<WidgetSettingsViewLite>('widget.configure', patch)
-      .then(setView)
-      .catch(() => rec.fail('桌面组件设置没能保存'))
+    void write(patch, '桌面组件设置没能保存')
   }
 
+  /* 快捷键正常时不配说明（照稿）；被占用/没注册上才说。 */
   const hint = view?.status === 'all-taken'
     ? '默认快捷键被占用了，请录一个'
     : view?.status === 'taken' && view.accelerator
       ? `${view.accelerator} 这次没注册上（可能被别的软件占用），请重录一个`
-      : '在任何软件里按下，开合桌面组件'
+      : undefined
 
   return (
     <section className="set-group" id="set-widget">
       <h2>桌面组件</h2>
       <div className="set-card">
-      <Row label="开合快捷键" hint={hint}>
-        <ShortcutRow view={view} recording={rec.recording} onToggle={rec.toggle} />
-      </Row>
-      <ShortcutMsg msg={rec.msg} />
-      <Row label="显示桌面组件" hint="四象限/月历小窗；关掉了托盘菜单也能再叫出来">
+      <Row label="显示桌面组件" hint="在桌面上显示四象限或月历。">
         {client && view ? (
           <Toggle on={view.open} onChange={on => configure({ open: on })} label="显示桌面组件" />
         ) : <span className="set-value set-muted">只在这台电脑上可调</span>}
       </Row>
-      <Row label="总在最前" hint="置顶时盖在别的窗口上面；组件上的图钉是同一个开关">
+      <Row label="总在最前">
         {client && view ? (
           <Toggle on={view.pinned} onChange={on => configure({ pinned: on })} label="总在最前" />
         ) : <span className="set-value set-muted">只在这台电脑上可调</span>}
       </Row>
+      <WidgetAppearance ready={client !== null && view !== null} view={view} write={write} />
+      <h3 className="set-sub">快捷键</h3>
+      <Row label="开合桌面组件" hint={hint}>
+        <ShortcutRow view={view} recording={rec.recording} onToggle={rec.toggle} />
+      </Row>
+      <ShortcutMsg msg={rec.msg} />
       </div>
     </section>
   )

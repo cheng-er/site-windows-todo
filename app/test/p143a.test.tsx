@@ -216,7 +216,7 @@ describe('N3 JSON 导出提示文案', () => {
     await mountApp({ page: 'all' })
     fireEvent.click(screen.getByRole('button', { name: '设置' }))
     const dlg = await screen.findByRole('dialog')
-    fireEvent.click(within(dlg).getByRole('button', { name: '备份与导出' }))
+    fireEvent.click(within(dlg).getByRole('button', { name: '备份与数据' }))
     await waitFor(() => expect(dlg).toHaveAttribute('data-section', 'backup'))
     expect(within(dlg).getByText(/JSON 是事项快照（不含历史和同步记录，完整备份请用「备份」）/)).toBeTruthy()
   })

@@ -309,13 +309,14 @@ export function AiSection({ client }: { client: AppClient | null }) {
   )
 
   return (
-    <section className="set-group" id="set-ai">
-      <h2>AI</h2>
+    /* 1.4.4 B5b：AI 收进「设置 › 高级」，作为高级卡里的第一段（不再单独成组、不再自带卡）。 */
+    <div className="set-part" id="set-ai">
+      <h3 className="set-sub">AI</h3>
       <div className="set-callout ai-note">
         <p>AI 用于随手记识别、安排今天的先后顺序、四象限体检和回答问题。未添加 AI 服务时，不会向外发送任何内容，这些功能改用内置规则。</p>
         <p>密钥加密保存在这台电脑上，不同步。AI 只提供草稿和建议，写入前都需要你确认；AI 带来的改动可以整批撤销。此规则不可更改。</p>
       </div>
-      <div className="set-card">
+      <div className="set-ai-body">
         {!client ? (
           <Row label="AI 设置"><span className="set-value set-muted">只在这台电脑上可调</span></Row>
         ) : !view ? (
@@ -502,6 +503,6 @@ export function AiSection({ client }: { client: AppClient | null }) {
           </Fragment>
         )}
       </div>
-    </section>
+    </div>
   )
 }

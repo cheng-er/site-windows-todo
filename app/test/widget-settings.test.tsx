@@ -4,7 +4,7 @@
  *   · 组件被托盘/快捷键/✕ 开合、图钉切置顶——主进程广播 change → 本节重读
  *     widget.settings 刷新开关（probe-settings 的正式版）；
  *   · 卸载退订——之后的广播不再碰到这一节；
- *   · 保存失败有提示，不吞（r2-N3：随手记「默认记到」与组件设置同一条规矩）。
+ *   · 保存失败有提示，不吞（r3：组件走全局 onNotice；随手记沿用节内提示）。
  */
 import { act, fireEvent, render, within } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
@@ -115,14 +115,17 @@ describe('桌面组件一节', () => {
   })
 
   test('组件设置写失败 → 提示「桌面组件设置没能保存」，开关不留假态', async () => {
-    const { unmount } = render(<SettingsView {...props()} captureClient={client} />)
+    const notice = vi.fn()
+    const { unmount } = render(<SettingsView {...props()} captureClient={client} onNotice={notice} />)
     await act(async () => {})
     const sec = widgetSection()
+    const reads = settingsCalls()
     failNextMutate = 'widget.configure'
     await act(async () => {
       fireEvent.click(within(sec).getByRole('switch', { name: '总在最前' }))
     })
-    expect(within(sec).getByRole('alert')).toHaveTextContent('桌面组件设置没能保存')
+    expect(notice).toHaveBeenCalledExactlyOnceWith('桌面组件设置没能保存')
+    expect(settingsCalls()).toBe(reads) // 写失败也不补偿读取
     /* 失败后 view 没被本地乐观改（旧值还在） */
     expect(within(sec).getByRole('switch', { name: '总在最前' })).toHaveAttribute('aria-checked', 'false')
     unmount()

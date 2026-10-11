@@ -12,7 +12,7 @@ import type { Item } from '@core/types.ts'
 import App from '../src/App'
 import CaptureApp from '../src/capture/CaptureApp'
 import ReminderApp from '../src/reminder/ReminderApp'
-import { SettingsDialog } from '../src/components/SettingsDialog'
+import { SettingsDialog, type SettingsSection } from '../src/components/SettingsDialog'
 import { setToday } from '../src/lib/date'
 import { checkupDismissed, checkupHiddenToday, resetCheckupMemory } from '../src/lib/quad'
 import type { UiPrefs } from '../src/lib/ui-prefs'
@@ -245,24 +245,31 @@ test('8 随手记日常提示只含 Alt+1 与 Alt+3；工程保留 Alt+2', async
 const settings = () => ({ sync: null, syncStatus: null,
   onSyncConfigure: vi.fn(), onSyncNow: vi.fn(), onExport: vi.fn(), templates: [],
   onTemplateApply: vi.fn(), onTemplateDelete: vi.fn(), remote: null, onRemoteConfigure: vi.fn() })
-test('9 两项系统行为是说明文字，均无开关或已开启/未开启状态', () => {
-  render(<SettingsDialog {...settings()} section="remind" onSectionChange={vi.fn()} onClose={vi.fn()} />)
-  for (const label of ['点 ✕ 会收进托盘，从托盘菜单退出', '开机自动启动：请在 Windows 设置 › 启动应用里设置']) {
-    const row = screen.getByText(label).closest('.set-row')!
+test('9 常规 › 启动 / 关闭用最终文案（1.4.4 B5b 接手 B1 的两句说明）；没有本机通道时不放假开关', () => {
+  render(<SettingsDialog {...settings()} section="general" onSectionChange={vi.fn()} onClose={vi.fn()} />)
+  for (const label of ['开机自动启动', '点窗口的关闭按钮时']) {
+    const row = screen.getByText(label, { selector: '.set-label' }).closest('.set-row')!
     expect(row.querySelector('button, input, [role="switch"]')).toBeNull()
+    expect(row).toHaveTextContent('只在这台电脑上可调')
     expect(row).not.toHaveTextContent('已开启'); expect(row).not.toHaveTextContent('未开启')
   }
+  expect(screen.getByText('登录 Windows 后在托盘里静默启动，不弹窗口。')).toBeInTheDocument()
+  expect(screen.getByText('收进托盘后，提醒和随手记照常可用。')).toBeInTheDocument()
+  expect(screen.queryByText('点 ✕ 会收进托盘，从托盘菜单退出')).toBeNull()
+  expect(screen.queryByText('开机自动启动：请在 Windows 设置 › 启动应用里设置')).toBeNull()
   expect(screen.getByRole('button', { name: '关闭设置' })).toBeEnabled()
 })
 test('10 危险组默认不渲染；仅开发且显式开关时可见，正式模式即使开关打开也隐藏', () => {
-  const view = render(<SettingsDialog {...settings()} section="danger" onSectionChange={vi.fn()} onClose={vi.fn()} />)
+  const view = render(<SettingsDialog {...settings()} section={'danger' as SettingsSection} onSectionChange={vi.fn()} onClose={vi.fn()} />)
   expect(document.querySelector('#set-danger')).toBeNull(); expect(screen.queryByText('尚未实现', { exact: false })).toBeNull()
   expect(screen.getByRole('dialog')).toHaveAttribute('data-section', 'general')
   vi.stubEnv('DEV', true); vi.stubEnv('VITE_SHOW_DANGER_SETTINGS', '1')
-  view.rerender(<SettingsDialog {...settings()} section="danger" onSectionChange={vi.fn()} onClose={vi.fn()} />)
+  view.rerender(<SettingsDialog {...settings()} section={'danger' as SettingsSection} onSectionChange={vi.fn()} onClose={vi.fn()} />)
   expect(document.querySelector('#set-danger')).toBeTruthy()
+  /* 1.4.4 B5b：危险操作不再单独成组，收在「高级」里 */
+  expect(document.querySelector('#set-danger')!.closest('section')!.id).toBe('set-advanced')
   vi.stubEnv('DEV', false)
-  view.rerender(<SettingsDialog {...settings()} section="danger" onSectionChange={vi.fn()} onClose={vi.fn()} />)
+  view.rerender(<SettingsDialog {...settings()} section={'danger' as SettingsSection} onSectionChange={vi.fn()} onClose={vi.fn()} />)
   expect(document.querySelector('#set-danger')).toBeNull()
 })
 

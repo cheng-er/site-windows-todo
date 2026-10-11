@@ -1,24 +1,25 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, type ComponentProps, type KeyboardEvent } from 'react'
-import { showDangerSettings } from '../lib/dev-flags'
+﻿import { Fragment, useEffect, useLayoutEffect, useRef, type ComponentProps, type KeyboardEvent } from 'react'
 import { SettingsView } from './SettingsView'
-import { Icon, type IconName } from './icons'
+import { Icon } from './icons'
 import { pushEscape } from '../lib/esc-stack'
 import { useModalFocus } from '../lib/modal-focus'
 
-export type SettingsSection = 'general' | 'capture' | 'widget' | 'remind' | 'ai' | 'sync' | 'remote' | 'backup' | 'templates' | 'status' | 'danger'
+/* 1.4.4 B5b：10 个分类，顺序与名称照方向稿 N02 / N03（main.html 设置部分）。
+ * 原「AI」并入「高级」，开发期的「危险操作」也收进「高级」里（仍只在开发且显式开关时渲染）。
+ * 导航不再带图标，分类名只用文字。 */
+export type SettingsSection = 'general' | 'capture' | 'widget' | 'remind' | 'sync' | 'backup' | 'templates' | 'remote' | 'status' | 'advanced'
 
-const SETTINGS_SECTIONS: { key: SettingsSection; label: string; icon: IconName; cls?: string }[] = [
-  { key: 'general', label: '常规', icon: 'gear' },
-  { key: 'capture', label: '随手记', icon: 'pencil' },
-  { key: 'widget', label: '桌面组件', icon: 'pin' },
-  { key: 'remind', label: '提醒与系统', icon: 'bell' },
-  { key: 'ai', label: 'AI', icon: 'spark', cls: 'ai' },
-  { key: 'sync', label: '与手机同步', icon: 'phone' },
-  { key: 'remote', label: '用手机浏览器打开', icon: 'wifi' },
-  { key: 'backup', label: '备份与导出', icon: 'cloud' },
-  { key: 'templates', label: '模板', icon: 'all' },
-  { key: 'status', label: '运行状态', icon: 'folder' },
-  { key: 'danger', label: '危险操作', icon: 'warn', cls: 'danger' },
+const SETTINGS_SECTIONS: { key: SettingsSection; label: string }[] = [
+  { key: 'general', label: '常规' },
+  { key: 'capture', label: '随手记' },
+  { key: 'widget', label: '桌面组件' },
+  { key: 'remind', label: '提醒' },
+  { key: 'sync', label: '同步' },
+  { key: 'backup', label: '备份与数据' },
+  { key: 'templates', label: '模板' },
+  { key: 'remote', label: '远程访问' },
+  { key: 'status', label: '运行状态' },
+  { key: 'advanced', label: '高级' },
 ]
 
 type SettingsDialogProps = ComponentProps<typeof SettingsView> & {
@@ -29,7 +30,7 @@ type SettingsDialogProps = ComponentProps<typeof SettingsView> & {
 }
 
 export function SettingsDialog({ section, onSectionChange, onClose, ...settings }: SettingsDialogProps) {
-  const sections = SETTINGS_SECTIONS.filter(group => group.key !== 'danger' || showDangerSettings())
+  const sections = SETTINGS_SECTIONS
   const currentSection = sections.some(group => group.key === section) ? section : 'general'
   const dialogRef = useRef<HTMLDivElement>(null)
   const currentNavButtonRef = useRef<HTMLButtonElement>(null)
@@ -57,14 +58,14 @@ export function SettingsDialog({ section, onSectionChange, onClose, ...settings 
           <h2>设置</h2>
           {sections.map(group => (
             <Fragment key={group.key}>
-              {/* 分隔线在「运行状态」前 —— 按 key 钉，不按下标钉，
-                  加节才不会让线悄悄挪走（P2 线 A 加 AI 时踩过这个坑） */}
+              {/* 分隔（留白）在「运行状态」前 —— 按 key 钉，不按下标钉，
+                  加节才不会让它悄悄挪走（P2 线 A 加 AI 时踩过这个坑） */}
               {group.key === 'status' && <div className="sep" />}
               <button type="button" ref={currentSection === group.key ? currentNavButtonRef : undefined}
-                className={`sn${currentSection === group.key ? ' on' : ''}${group.cls ? ` ${group.cls}` : ''}`}
+                className={`sn${currentSection === group.key ? ' on' : ''}`}
                 aria-current={currentSection === group.key ? 'true' : undefined}
                 onClick={() => onSectionChange(group.key)}>
-                <Icon name={group.icon} size="s" /><span className="label">{group.label}</span>
+                <span className="label">{group.label}</span>
               </button>
             </Fragment>
           ))}
