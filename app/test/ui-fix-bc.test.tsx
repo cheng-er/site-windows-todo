@@ -46,17 +46,26 @@ const renderDetail = (item: Item) => render(
 )
 
 describe('1 图标与符号', () => {
-  test('1-1 类型图标：grid 居中，问题红色', () => {
-    const { container } = renderRow({ ...base, type: 'SITE_ISSUE' })
-    const ty = container.querySelector('.ty.p')!
-    expect(cs(ty).display).toBe('grid')
-    expect(cs(ty).color).toBe('var(--red)')
+  /* 1.4.4 B3：行上去掉类型图标和旗标。问题改由行首外侧 6px 圆点表示（严重度高赭红、其余 ink3），
+   * 标题改回吃剩余宽（行尾靠右贴边，L4）。 */
+  test('1-1 问题行首外侧圆点：6px、绝对定位不占行宽；严重度高赭红，其余 ink3', () => {
+    const { container } = renderRow({ ...base, type: 'SITE_ISSUE', severity: 'high' })
+    expect(container.querySelector('.ty')).toBeNull()
+    const dot = container.querySelector('.idot')!
+    expect(dot).toHaveClass('hi')
+    expect(cs(dot).position).toBe('absolute')
+    expect(cs(dot).width).toBe('6px')
+    expect(cs(dot).height).toBe('6px')
+    expect(cs(dot).background).toBe('var(--red)')
+    const mid = renderRow({ ...base, id: 'bc-2', type: 'SITE_ISSUE', severity: 'mid' }).container.querySelector('.idot')!
+    expect(mid).not.toHaveClass('hi')
+    expect(cs(mid).background).toBe('var(--ink3)')
   })
 
-  test('1-2 旗标紧跟标题：标题不吃剩余宽，旗标 -4px 贴近', () => {
+  test('1-2 不再画旗标：标题吃剩余宽，行尾不伸缩', () => {
     const { container } = renderRow({ ...base, priority: 'high' })
-    expect(cs(container.querySelector('.row-title')!).flexGrow).toBe('0')
-    expect(cs(container.querySelector('.row-flag')!).marginLeft).toBe('-4px')
+    expect(container.querySelector('.row-flag')).toBeNull()
+    expect(cs(container.querySelector('.row-title')!).flexGrow).toBe('1')
   })
 
   test('1-3 翻页用图标，不用 ‹ › 字符', () => {
@@ -116,7 +125,8 @@ describe('3 框选符号', () => {
 describe('4 对齐和节奏', () => {
   test('4-2 缩略图和标题对齐，和下一行留距', () => {
     const { container } = renderRow({ ...base, photos: ['2026-09-29/原图/bc-1/01.png'] })
-    expect(cs(container.querySelector('.row-thumbs')!).margin).toBe('0px 0px 8px 26px')
+    /* 1.4.4 B3：标题起点 = 勾选框 17 + 间距 12 = 29px */
+    expect(cs(container.querySelector('.row-thumbs')!).margin).toBe('0px 0px 8px 29px')
   })
 
   test('4-3 日历、统计的说明进标题栏带副标题（.tb-sub），不再是贴着内容的眉题/副行', () => {

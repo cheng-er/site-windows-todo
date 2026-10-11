@@ -25,6 +25,7 @@ import { dueText, today } from '../lib/date'
 import { DOMAIN_LABEL, doneWord, md, type DomainSel } from '../lib/item'
 import { isRemotePage } from '../lib/http-transport'
 import { CompletionButton } from './CompletionButton'
+import { EmptyState } from './EmptyState'
 import { Icon } from './icons'
 import type { MenuAt } from './ItemRow'
 
@@ -116,6 +117,9 @@ export function FindView({
   const [typeF, setTypeF] = useState<CanonicalType | 'all'>('all')
   const [since, setSince] = useState<SearchSince>('all')
   const [incDone, setIncDone] = useState(false)
+  /* 返工 r2 · R3：游走焦点（同普通列表）——整页结果只有一个行停靠点：上次聚焦的命中行 → 选中事项的第一条命中 → 第一条。
+   * 键用命中键（同一事项可能出现在几个分组里）。 */
+  const [focusKey, setFocusKey] = useState<string | null>(null)
 
   /* 日常域没有「问题」：筛选项按归属过滤；从工程切到日常时残留的
      SITE_ISSUE 选择按「全部」生效——入口看不见了，筛选不许静默留着
@@ -198,6 +202,27 @@ export function FindView({
     .map(g => ({ ...g, hits: hits.filter(h => h.field === g.f) }))
     .filter(g => g.hits.length > 0)
   const itemCount = new Set(hits.map(h => h.item.id)).size
+  const hitKey = (h: SearchHit, idx: number) => `${h.item.id}-${h.field}-${idx}`
+  const flatHits = groups.flatMap(g => g.hits.map((h, i) => ({ key: hitKey(h, i), id: h.item.id })))
+  const currentKey = (focusKey && flatHits.some(x => x.key === focusKey) ? focusKey : null)
+    ?? flatHits.find(x => x.id === selectedId)?.key
+    ?? flatHits[0]?.key ?? null
+  /* ↑/↓ 在命中行之间移焦点，Home / End 到头尾；只移焦点不改选中（Enter 仍打开详情） */
+  const onHitsKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+    const row = (e.target as HTMLElement).closest<HTMLElement>('.hit[data-hit-key]')
+    if (!row) return
+    const cur = flatHits.findIndex(x => x.key === row.dataset['hitKey'])
+    const to = e.key === 'ArrowDown' ? cur + 1 : e.key === 'ArrowUp' ? cur - 1
+      : e.key === 'Home' ? 0 : e.key === 'End' ? flatHits.length - 1 : null
+    if (to === null) return
+    e.preventDefault()
+    const key = flatHits[Math.max(0, Math.min(flatHits.length - 1, to))]?.key
+    if (!key) return
+    setFocusKey(key)
+    const target = [...e.currentTarget.querySelectorAll<HTMLElement>('.hit[data-hit-key]')].find(r => r.dataset['hitKey'] === key)
+    target?.focus()
+  }
   const other = domain === 'work' ? 'daily' : 'work'
 
   const lead = (it: Item) => closable(it.type)
@@ -226,14 +251,18 @@ export function FindView({
 
   const hitRow = (h: SearchHit, idx: number) => {
     const it = h.item
+    const key = hitKey(h, idx)
+    const current = key === currentKey
     return (
       <div
-        key={`${it.id}-${h.field}-${idx}`}
+        key={key}
         className={`hit${pendingIds.has(it.id) ? ' pending' : ''}`}
         data-item-id={it.id}
+        data-hit-key={key}
         role="option"
         aria-selected={selectedId === it.id}
-        tabIndex={0}
+        tabIndex={current ? 0 : -1}
+        onFocus={() => setFocusKey(key)}
         onClick={() => onSelect(it.id)}
         onContextMenu={e => { e.preventDefault(); onMenu(it.id, menuAt(e)) }}
         onKeyDown={e => {
@@ -252,7 +281,8 @@ export function FindView({
           {h.field !== 'title' && !staleSnippets.has(h) && <div className="s">{marked(h.snippet, q)}</div>}
           {meta(h)}
         </div>
-        <button type="button" className="row-menu" tabIndex={-1}
+        {/* 返工 r2 · R3：游走焦点——只有当前命中行的 ⋯ 在 Tab 顺序里（tabIndex 0），其余 -1；聚焦时显出 */}
+        <button type="button" className="row-menu" tabIndex={current ? 0 : -1}
           aria-label={`${it.text} 的更多操作`} title="更多操作"
           onClick={e => { e.stopPropagation(); onMenu(it.id, menuAt(e)) }}>
           <Icon name="more" size="s" />
@@ -262,7 +292,7 @@ export function FindView({
   }
 
   return (
-    <div className="find-body" aria-busy={stale ? 'true' : undefined}>
+    <div className="find-body" aria-busy={stale ? 'true' : undefined} onKeyDown={onHitsKeyDown}>
       {/* 筛选行：类型 chips + 时间 chips + 「包括已完成」开关 */}
       <div className="find-filters">
         <span className="ff-lab">类型</span>
@@ -293,9 +323,9 @@ export function FindView({
       </div>
 
       {!q ? (
-        <p className="rsum find-hint">{firstUse
-          ? '还没有可搜索的事项'
-          : '输入关键字，搜索标题、步骤、备注、标签和时间线。按 Esc 清空。'}</p>
+        firstUse
+          ? <EmptyState className="find-hint" title="还没有可搜索的事项" />
+          : <p className="rsum find-hint">输入关键字，搜索标题、步骤、备注、标签和时间线。按 Esc 清空。</p>
       ) : (
         <>
           <div className="rsum">
@@ -313,12 +343,11 @@ export function FindView({
             </div>
           )}
           {groups.length === 0 && failed && (
-            <div className="empty-state find-empty"><strong>搜索没有完成</strong>
-              <button type="button" className="btn" disabled={isFetching} onClick={() => void refetch()}>重试</button>
-            </div>
+            <EmptyState className="find-empty" title="搜索没有完成"
+              action={{ label: '重试', onClick: () => void refetch(), disabled: isFetching }} />
           )}
           {groups.length === 0 && !r.isPending && !failed && (
-            <div className="empty-state find-empty"><strong>没有找到「{q}」</strong>试试其他关键字，或打开「包括已完成」。</div>
+            <EmptyState className="find-empty" title={`没有找到「${q}」`} hint="试试其他关键字，或打开「包括已完成」。" />
           )}
           {groups.map(g => (
             <div key={g.f} role="group" aria-label={`${g.label}命中`}>

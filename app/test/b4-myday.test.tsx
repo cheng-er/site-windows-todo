@@ -5,6 +5,7 @@
  *   · 「要做」＝哪天做等于所看那天，加今天到期/逾期及未来当天到期，四象限排序
  *   · 之前安排只在今天出现；到期事项已经在要做，不重复；都挪到今天不动截止
  *   · 索引栏月历画点 + 日志最近 7 天，点哪天纸页换哪天，「回到今天」只在非当天出现
+ *     （1.4.4 B3：侧栏月历与日志撤掉，改从日历页点日期数字进我的一天看那天）
  *   · 旧偏好 view=today 落到我的一天（v3-shell.test.tsx 已覆盖）
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -48,7 +49,20 @@ const rail = () => within(screen.getByRole('navigation', { name: '页面' }))
 const railBtn = (name: string) => rail().getByRole('button', { name })
 /* v4 S2：页面标题在标题栏带；「正在看哪天」的日期是内容区的 .greet */
 const h1 = () => document.querySelector<HTMLElement>('.greet')!
+/* 全部事项页的侧栏上下文（视图与保存的清单）仍在 */
 const sideCtx = () => within(document.querySelector<HTMLElement>('.side-ctx')!)
+/** 1.4.4 B3：侧栏月历撤掉后，看别的日子 = 日历页点那天的日期数字（回到我的一天、切到那天） */
+async function openDay(date: string) {
+  fireEvent.click(railBtn('日历'))
+  await waitFor(() => expect(document.querySelector('.calview')).toBeTruthy())
+  const monthGap = (Number(date.slice(0, 4)) - Number(today().slice(0, 4))) * 12
+    + Number(date.slice(5, 7)) - Number(today().slice(5, 7))
+  for (let i = 0; i < Math.abs(monthGap); i++)
+    fireEvent.click(screen.getByRole('button', { name: monthGap < 0 ? '上个月' : '下个月' }))
+  fireEvent.click(screen.getByRole('button',
+    { name: `在我的一天查看 ${Number(date.slice(5, 7))} 月 ${Number(date.slice(8, 10))} 日` }))
+  await waitFor(() => expect(h1()).toHaveTextContent(dayTitle(date)))
+}
 const rows = () => [...document.querySelectorAll<HTMLElement>('.listpane-rows .row[data-item-id]')]
 const rowTexts = () => rows().map(r => r.querySelector('.row-title')!.textContent)
 const seg = () => screen.getByRole('group', { name: '归属' })
@@ -204,9 +218,9 @@ describe('我的一天页', () => {
       '整理本周监理例会纪要',
       '给监理回电话',
     ])
-    /* 重要的事行里带旗标，不分组标题 */
+    /* 不分组标题。1.4.4 B3：行上去掉图标与旗标（高优先级只决定排序和四象限分格，不再画旗） */
     const first = rows()[0]!
-    expect(first.querySelector('.row-flag')).toBeTruthy()
+    expect(first.querySelector('.row-flag, .ty')).toBeNull()
     expect(document.querySelector('.listpane-rows .group-head')).toBeNull()
   })
 
@@ -282,36 +296,52 @@ describe('我的一天页', () => {
 
 /* ─────────────────────────────── 索引栏：月历和日志 ─────────────────────────────── */
 
-describe('我的一天侧栏上下文（v4：原索引栏并进 .side-ctx）', () => {
-  const idx = () => sideCtx()
-
-  test('月历：今天实心、有安排或记录的日子画点、可翻月', async () => {
+describe('看别的日子（1.4.4 B3：侧栏月历与日志撤掉，入口改在日历页）', () => {
+  test('我的一天侧栏只剩域切换和页面：没有月历、日志；日历页今天格的日期数字可点', async () => {
     await mydayReady()
-    expect(idx().getByRole('button', { name: '上个月' })).toBeInTheDocument()
-    expect(idx().getByRole('button', { name: '下个月' })).toBeInTheDocument()
-    const todayCell = document.querySelector('.side-ctx .mg .d.t')!
+    expect(document.querySelector('.side-ctx')).toBeNull()
+    expect(document.querySelectorAll('.mg, .je')).toHaveLength(0)
+    fireEvent.click(railBtn('日历'))
+    await waitFor(() => expect(document.querySelector('.calview')).toBeTruthy())
+    expect(screen.getByRole('button', { name: '上个月' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '下个月' })).toBeInTheDocument()
+    const todayCell = document.querySelector<HTMLElement>('.cd.t')!
     expect(todayCell).toBeTruthy()
-    /* 明天有安排（报下周劳务实名制人数）→ 画点 */
-    const tomorrow = addDays(today(), 1)
-    const cells = [...document.querySelectorAll<HTMLElement>('.side-ctx .mg .d')]
-    const marked = cells.filter(c => c.classList.contains('r'))
-      .map(c => c.querySelector('.num')!.textContent)
-    expect(marked.length).toBeGreaterThan(0)
-    void tomorrow
+    expect(within(todayCell).getByRole('button', { name: /^在我的一天查看/ }).getAttribute('title')).toMatch(/^在我的一天查看这一天/)
   })
 
-  test('点月历上的明天 → 纸页换成那天；「回到今天」回来', async () => {
+  /* 返工 r1（S1 裁定保留）：原侧栏月历「有安排的日子画点」的等价断言，搬到日历页——
+   * 明天有安排（报下周劳务实名制人数，myDayDate=明天、没有截止）→ 明天格有 .pl 灰点 */
+  test('日历页：有「哪天做」落在这天的日子画安排灰点（替代原侧栏月历标点）', async () => {
+    await mydayReady()
+    fireEvent.click(railBtn('日历'))
+    await waitFor(() => expect(document.querySelector('.calview')).toBeTruthy())
+    const tomorrow = addDays(today(), 1)
+    if (tomorrow.slice(0, 7) !== today().slice(0, 7)) fireEvent.click(screen.getByRole('button', { name: '下个月' }))
+    const cell = screen.getByRole('button', { name: `在我的一天查看 ${Number(tomorrow.slice(5, 7))} 月 ${Number(tomorrow.slice(8, 10))} 日` }).closest('.cd')!
+    expect(cell).toHaveClass('pl')
+    expect(cell.querySelector('.dn-go')).toHaveAttribute('title', '在我的一天查看这一天（有安排）')
+    const all = await transport.send('items.list', {}) as Item[]
+    const plannedDays = new Set(all.filter(it => it.type !== 'WORK_NOTE' && it.myDayDate).map(it => it.myDayDate!))
+    /* 画点的格子都对应真有「哪天做」的日子；没有安排的格子不画 */
+    const marked = [...document.querySelectorAll<HTMLElement>('.cd.pl .dn-go')].map(b => b.getAttribute('aria-label')!)
+    expect(marked.length).toBeGreaterThan(0)
+    for (const label of marked) {
+      const [, m, d] = label.match(/(\d+) 月 (\d+) 日/)!
+      expect([...plannedDays].some(k => Number(k.slice(5, 7)) === Number(m) && Number(k.slice(8, 10)) === Number(d)), label).toBe(true)
+    }
+    expect(document.querySelectorAll('.cd:not(.pl)').length).toBeGreaterThan(0)
+  })
+
+  test('日历页点明天的日期 → 回到我的一天、纸页换成那天；「回到今天」回来', async () => {
     /* 返工 r2-(b) 同款：业务日一跨月，「明天」的号数（次月 1 号）会撞本月
      * 同名格 → 点到 9/1 而不是 10/1。钉月中固定日，断言不放宽。 */
     setToday('2026-02-10')
     try {
       await mydayReady()
       const tomorrow = addDays(today(), 1)
-      const cells = [...document.querySelectorAll<HTMLElement>('.side-ctx .mg .d')]
-      const tcell = cells.find(c =>
-        !c.classList.contains('o') && c.querySelector('.num')!.textContent === String(Number(tomorrow.slice(8, 10))))!
-      fireEvent.click(tcell)
-      await waitFor(() => expect(h1()).toHaveTextContent(dayTitle(tomorrow)))
+      await openDay(tomorrow)
+      expect(railBtn('我的一天')).toHaveAttribute('aria-current', 'page')
       /* 那天的「要做」是劳务实名制 */
       await waitFor(() => expect(rowTexts()).toEqual(['B 区柱混凝土蜂窝，需凿除重浇', '提交 8 月进度款报审表', '报下周劳务实名制人数']))
       /* 导语只在当天出现 */
@@ -327,19 +357,18 @@ describe('我的一天侧栏上下文（v4：原索引栏并进 .side-ctx）', (
     }
   })
 
-  test('日志最近 7 天、日期+标题顿号连排；点一条换纸页', async () => {
+  test('回看过去：日历页昨天格列着那天的记录，点日期数字换成昨天的纸页', async () => {
+    /* 原「侧栏日志最近 7 天」随侧栏一起撤掉；回看过去的入口是日历页（记录按记录日期上格） */
     await mydayReady()
-    const entries = [...document.querySelectorAll<HTMLElement>('.side-ctx .je')]
-    expect(entries.length).toBeGreaterThan(0)
-    expect(entries.length).toBeLessThanOrEqual(7)
-    /* 最近一条是明天（有安排）；今天那条带「今天」前缀 */
-    expect(entries.some(e => e.querySelector('b')!.textContent!.startsWith('今天'))).toBe(true)
-    /* 点昨天那条（有「监理巡场记录」），纸页换成昨天 */
     const yesterday = addDays(today(), -1)
-    const e = entries.find(e =>
-      e.querySelector('b')!.textContent!.includes(`${Number(yesterday.slice(5, 7))}/${Number(yesterday.slice(8, 10))}`))!
-    expect(e.textContent).toContain('监理巡场记录')
-    fireEvent.click(e)
+    fireEvent.click(railBtn('日历'))
+    await waitFor(() => expect(document.querySelector('.calview')).toBeTruthy())
+    if (yesterday.slice(0, 7) !== today().slice(0, 7))
+      fireEvent.click(screen.getByRole('button', { name: '上个月' }))
+    const dn = screen.getByRole('button',
+      { name: `在我的一天查看 ${Number(yesterday.slice(5, 7))} 月 ${Number(yesterday.slice(8, 10))} 日` })
+    expect(dn.closest('.cd')!.textContent).toContain('监理巡场记录')
+    fireEvent.click(dn)
     await waitFor(() => expect(h1()).toHaveTextContent(dayTitle(yesterday)))
     /* 昨天的记录节里看得到巡场记录 */
     await waitFor(() => expect(document.querySelector('.logs')?.textContent).toContain('监理巡场记录'))

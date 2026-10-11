@@ -121,7 +121,7 @@ describe('G-3 大列表约束', () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
     const widths = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(50)
     const view = render(<div className="row-line"><span className="row-title">长标题</span>
-      <RowMeta chips={[{ key: 'due', label: '今天截止' }, { key: 'rm', label: '09:00' }, { key: 'dom', label: '工程' }]} rowContent="屏外行" />
+      <RowMeta segs={[{ key: 'due', label: '今天截止' }, { key: 'rm', label: '09:00' }, { key: 'dom', label: '工程' }]} rowContent="屏外行" />
     </div>)
     const row = view.container.querySelector('.row-line')!
     expect(widths).not.toHaveBeenCalled()
@@ -131,15 +131,17 @@ describe('G-3 大列表约束', () => {
     })
     intersect(true)
     expect(widths).toHaveBeenCalled()
-    expect(view.container.querySelector('.more')).toHaveTextContent('+2')
+    /* 1.4.4 B3：不再出「+N」——260 宽预算 260−117−12=131，露两段，被丢的「工程」进行尾 title */
+    expect(view.container.querySelectorAll('.ms')).toHaveLength(2)
+    expect(view.container.querySelector('.row-meta')).toHaveAttribute('title', '今天截止 · 09:00 · 工程')
     intersect(false)
     widths.mockClear()
     width = 800
     fireEvent(window, new Event('resize'))
     expect(widths).not.toHaveBeenCalled()
     intersect(true)
-    expect(view.container.querySelector('.more')).toBeNull()
-    expect(view.container.querySelectorAll('.cl')).toHaveLength(3)
+    expect(view.container.querySelector('.row-meta')).not.toHaveAttribute('title')
+    expect(view.container.querySelectorAll('.ms')).toHaveLength(3)
     view.unmount()
     expect(targets.size).toBe(0)
   })

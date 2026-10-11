@@ -61,8 +61,12 @@ const newSection = (label = '今天新记') => screen.queryByRole('listbox', { n
 const todo = () => screen.getByRole('listbox', { name: '我的一天' })
 const ids = (root: Element) => [...root.querySelectorAll<HTMLElement>('.row')].map(row => row.dataset.itemId)
 const row = (id: string) => document.querySelector<HTMLElement>(`.row[data-item-id="${id}"]`)!
-const goDay = (number: number) => fireEvent.click([...document.querySelectorAll<HTMLButtonElement>('.mg .d:not(.o)')]
-  .find(cell => cell.textContent === String(number))!)
+/* 1.4.4 B3：侧栏月历撤掉，换日改走日历页——点 10 月 n 日的日期数字回到我的一天并切到那天 */
+const goDay = async (number: number) => {
+  fireEvent.click(within(screen.getByRole('navigation', { name: '页面' })).getByRole('button', { name: '日历' }))
+  fireEvent.click(await screen.findByRole('button', { name: `在我的一天查看 10 月 ${number} 日` }))
+  await waitFor(() => expect(document.querySelector('.greet')).toHaveTextContent(`10月${number}日`))
+}
 
 test('新记逐项筛选：问题/待办、上海创建日、未闭环、无安排日；截止日与来源不限', async () => {
   const nullPlan = item('null-plan')
@@ -76,6 +80,9 @@ test('新记逐项筛选：问题/待办、上海创建日、未闭环、无安�
     item('tomorrow', { createdAtMs: Date.parse('2026-10-03T12:00:00+08:00') }),
     item('planned-today', { myDayDate: DAY }), item('planned-other', { myDayDate: '2026-10-05' }),
   ])
+  /* 1.4.4 B3：默认露 4 条，其余在「展开其余」后面 */
+  expect(ids(newSection()!)).toEqual(['task', 'issue', 'follow', 'due'])
+  fireEvent.click(screen.getByRole('button', { name: '展开其余 3 条' }))
   expect(ids(newSection()!)).toEqual(['task', 'issue', 'follow', 'due', 'pc', 'null-plan', 'empty-plan'])
   expect(ids(todo())).toEqual(['overdue', 'planned-today'])
   expect(document.querySelector('.logs')).toHaveTextContent('note')
@@ -115,7 +122,7 @@ test('都加到今天只写当前归属的新记条目，排除已有安排/闭�
 test('看过去的日子不列今天新记，也没有加到这天入口', async () => {
   await mount(['first', 'second'].map(id => item(id, { createdAtMs: Date.parse('2026-10-01T12:00:00+08:00') })))
   expect(newSection()).toBeNull()
-  goDay(1)
+  await goDay(1)
   expect(newSection('这天新记')).toBeNull()
   expect(screen.queryByRole('button', { name: '加到这天' })).toBeNull()
   expect(planWrites).toEqual([])
@@ -127,7 +134,7 @@ test('上海 23:59/00:01 分别归前后两天，不受电脑时区或 businessD
     item('after-midnight', { businessDate: '2026-10-01', createdAtMs: Date.parse('2026-10-02T00:01:00+08:00') }),
   ])
   expect(ids(newSection()!)).toEqual(['after-midnight'])
-  goDay(1)
+  await goDay(1)
   expect(newSection('这天新记')).toBeNull()
   expect(ids(todo())).toEqual([])
 })
@@ -140,22 +147,27 @@ test('空新记不渲染整节；原要做空状态保留', async () => {
   expect(screen.getByText('今天还没有安排')).toBeInTheDocument()
 })
 
-test('新记位于便签之后、要做之前，按创建时间排列；方向键顺序与屏幕相同', async () => {
+test('新记位于要做之后（1.4.4 B3），按创建时间排列；方向键顺序与屏幕相同', async () => {
   await mount([item('later', { createdAtMs: NOON + 1 }), item('earlier'),
     item('planned', { myDayDate: DAY }), item('carried', { myDayDate: '2026-10-01' })])
   expect(ids(newSection()!)).toEqual(['earlier', 'later'])
   const headings = [...document.querySelectorAll('.listpane-myday h2,.listpane-myday h4')].map(h => h.textContent)
   expect(headings[0]).toContain('之前安排、还没做完的')
-  expect(headings[1]).toContain('今天新记')
-  expect(headings[2]).toContain('要做')
+  expect(headings[1]).toContain('要做')
+  expect(headings[2]).toContain('今天新记')
+  /* 新记不再是描边盒 */
+  expect(newSection()!.closest('.new-grp')).toBeTruthy()
+  expect(newSection()!.closest('.sticky')).toBeNull()
   expect([...document.querySelectorAll('.listpane-myday .row[tabindex="0"]')]).toHaveLength(1)
-  act(() => row('earlier').focus())
+  act(() => row('planned').focus())
+  fireEvent.keyDown(row('planned'), { key: 'ArrowDown' })
+  expect(row('earlier')).toHaveFocus()
   fireEvent.keyDown(row('earlier'), { key: 'ArrowDown' })
   expect(row('later')).toHaveFocus()
-  fireEvent.keyDown(row('later'), { key: 'ArrowDown' })
+  fireEvent.keyDown(row('later'), { key: 'ArrowUp' })
+  expect(row('earlier')).toHaveFocus()
+  fireEvent.keyDown(row('earlier'), { key: 'ArrowUp' })
   expect(row('planned')).toHaveFocus()
-  fireEvent.keyDown(row('planned'), { key: 'ArrowUp' })
-  expect(row('later')).toHaveFocus()
 })
 
 test('新记进入详情对账范围，打开和加入后详情不会被反手关闭', async () => {
@@ -179,10 +191,11 @@ test('Shift 区间和全选覆盖新记与要做；页头及输入框不被行�
   act(() => all.focus())
   fireEvent.keyDown(all, { key: 'ArrowDown' })
   expect(all).toHaveFocus()
-  fireEvent.click(row('first'))
-  fireEvent.click(row('planned'), { shiftKey: true })
+  /* 1.4.4 B3：屏幕顺序是 要做(planned) → 新记(first, second)，区间按屏幕顺序取 */
+  fireEvent.click(row('planned'))
+  fireEvent.click(row('second'), { shiftKey: true })
   expect([...document.querySelectorAll('.listpane-myday .row.checked')].map(el => (el as HTMLElement).dataset.itemId))
-    .toEqual(['first', 'second', 'planned'])
+    .toEqual(['planned', 'first', 'second'])
   fireEvent.click(screen.getByRole('button', { name: '取消选择' }))
   fireEvent.click(screen.getByRole('button', { name: '全选本页 3 条' }))
   expect(document.querySelectorAll('.listpane-myday .row.checked')).toHaveLength(3)
@@ -203,7 +216,7 @@ test('手机记录按 businessDate 进入记录和日历，而非创建日，不
   await mount([note])
   expect(document.querySelector('.logs')).toBeNull()
   expect(newSection()).toBeNull()
-  goDay(1)
+  await goDay(1)
   await waitFor(() => expect(document.querySelector('.logs')).toHaveTextContent('mobile-note'))
   const view = render(<CalendarView items={[note]} selectedId={null} onSelect={() => {}} />)
   const chip = within(view.container).getByRole('button', { name: 'mobile-note' })

@@ -7,7 +7,6 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import App from '../src/App'
 import { DetailPane, type DraftStore } from '../src/components/DetailPane'
-import { MydayIndex } from '../src/components/IndexPane'
 import { Popover } from '../src/components/Popover'
 import { setToday, today } from '../src/lib/date'
 import { createMockTransport } from '../src/lib/mock-transport'
@@ -188,14 +187,7 @@ describe('m13 空分组不渲染标题', () => {
     expect(screen.getByText('操作记录')).toBeTruthy()
   })
 
-  test('侧栏没有记录 → 不出现「记录」小节标题；有了才出现', () => {
-    const { rerender } = render(
-      <MydayIndex day="2026-09-30" marked={new Set()} journal={[]} onDay={noop} />)
-    expect(screen.queryByText('记录')).toBeNull()
-    rerender(<MydayIndex day="2026-09-30" marked={new Set()}
-      journal={[{ day: '2026-09-30', titles: ['一条记录'] }]} onDay={noop} />)
-    expect(screen.getByText('记录')).toBeTruthy()
-  })
+  /* 1.4.4 B3：「侧栏没有记录 → 不出现『记录』小节标题」随侧栏日志（MydayIndex）一起撤掉，用例删除 */
 })
 
 /* ── R2：弹层外框与统一定位一致 ─────────────────────────────── */

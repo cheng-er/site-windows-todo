@@ -19,6 +19,17 @@
 .cd.o .dn { color: var(--fieldline); }
 /* 数字字面居中和圆角共用 date-panel.css 的圆内数字规则。 */
 .cd.t .dn span { min-width: 22px; height: 22px; padding: 0 5px; background: var(--btn); color: var(--btnfg); }
+/* 1.4.4 B3：日期数字可点——在我的一天查看这一天（侧栏月历撤掉后的入口） */
+.cd .dn-go { display: inline-flex; align-items: center; height: 22px; padding: 0; border-radius: var(--r-full); color: inherit; font: inherit; cursor: pointer; }
+/* 圆内数字居中与 date-panel.css 的月历数字同一套（block + text-box-trim），非今天的格悬停才显圆 */
+.cd .dn-go > span { display: block; min-width: 22px; height: 22px; padding: 0 5px; border-radius: var(--r-full); text-align: center; align-content: center; line-height: 1; text-box-trim: trim-both; text-box-edge: cap alphabetic; text-indent: var(--month-text-indent); }
+.cd:not(.t) .dn-go:hover > span { background: var(--hover); color: var(--ink); }
+.cd:not(.t) .dn-go:active > span { background: var(--selbg); }
+/* 有安排的日子（返工 r1 · S1）：日期数字下方 3px 灰点，画法同桌面组件月历（圆内底部居中）；今天反色，月外减淡 */
+.cd.pl .dn span { position: relative; }
+.cd.pl .dn span::after { content: ''; position: absolute; bottom: 1px; left: 50%; margin-left: -1.5px; width: 3px; height: 3px; border-radius: var(--r-full); background: var(--ink3); }
+.cd.t.pl .dn span::after { background: var(--btnfg); }
+.cd.o.pl .dn span::after { opacity: .5; }
 .ce { color: var(--ink); text-align: left; width: 100%; height: 20px; display: flex; align-items: center; gap: 5px; padding: 0 4px; margin: 0 -4px; border-radius: var(--r-xs); font-size: 12px; white-space: nowrap; overflow: hidden; box-sizing: content-box; }
 .ce i { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--ink3); }
 .ce.red i { background: var(--red); }

@@ -89,8 +89,10 @@ const mount = async () => { render(<App />); await flush(); expect(document.quer
 const row = (id: string) => document.querySelector<HTMLElement>(`.row[data-item-id="${id}"]`)!
 const ids = () => [...screen.getByRole('listbox', { name: '我的一天' }).querySelectorAll<HTMLElement>('.row')].map(el => el.dataset.itemId)
 const menu = (id: string) => fireEvent.contextMenu(row(id), { clientX: 400, clientY: 250 })
+/* 1.4.4 B3：侧栏月历撤掉，换日改走日历页——点 10 月 n 日的日期数字回到我的一天并切到那天 */
 const day = async (number: number) => {
-  fireEvent.click([...document.querySelectorAll<HTMLButtonElement>('.mg .d:not(.o)')].find(el => el.textContent === String(number))!)
+  fireEvent.click(within(screen.getByRole('navigation', { name: '页面' })).getByRole('button', { name: '日历' })); await flush()
+  fireEvent.click(screen.getByRole('button', { name: `在我的一天查看 10 月 ${number} 日` }))
   await flush()
 }
 const page = async (name: string) => {
@@ -382,7 +384,7 @@ test.each([1, 3])('A-G4 看 10/%i 后切四象限，右键按今天，切回保�
   fireEvent.click(screen.getByRole('menuitem', { name: '移出今天' })); await flush()
   expect(h.svc.get(id).myDayDate).toBeUndefined()
   fireEvent.click(screen.getByRole('button', { name: '列表', exact: true })); await flush()
-  expect(document.querySelector('.mg .d[aria-pressed="true"]')).toHaveTextContent(String(viewed))
+  expect(document.querySelector('.greet')).toHaveTextContent(`10月${viewed}日`)
 })
 
 test.each(['2026-10-01', DAY, '2026-10-03', undefined])('F-G3 移出今天截止 %s：清计划提醒，仅到期仍列出时提示', async dueAt => {
@@ -565,6 +567,8 @@ test('F-G3 取消提醒写失败时不提示已经移出成功', async () => {
   menu(id)
   fireEvent.click(screen.getByRole('menuitem', { name: '移出今天' })); await flush()
   expect(h.svc.get(id).myDayDate).toBe(DAY); expect(h.svc.get(id).remindAt).toBe(new Date(DAY + 'T14:00:00+08:00').toISOString())
-  expect(row(id)).toHaveTextContent('14:00')
+  /* 1.4.4 B3：行尾时间词只取一个（有截止取截止），提醒钟点不再写在行上；用数据断言提醒仍在、行仍在要做 */
+  expect(ids()).toContain(id)
+  expect(row(id).querySelector('[data-k="due"]')).toHaveTextContent('今天截止')
   expect(document.querySelector('.toast-stack')).not.toHaveTextContent('已移出；截止已到，仍会列在要做里')
 })

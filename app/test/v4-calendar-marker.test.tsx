@@ -1,10 +1,8 @@
 import { cleanup, render } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
-import { MydayIndex } from '../src/components/IndexPane'
 import { MonthGrid } from '../src/components/DatePanel'
 import { setToday } from '../src/lib/date'
 import { cs, declared, injectAppCss } from './css-cascade'
-import glyphs from './calendar-glyph-metrics.json'
 
 let removeCss: () => void
 beforeAll(() => { removeCss = injectAppCss() })
@@ -20,61 +18,8 @@ function px(value: string): number {
 
 afterEach(() => { cleanup(); setToday(null) })
 
-const states = [
-  ['普通有事', '2026-10-03', '.d.r:not(.t):not(.on)'],
-  ['选中有事', '2026-10-01', '.d.r.on:not(.t)'],
-  ['今天有事', '2026-10-01', '.d.r.t:not(.on)'],
-  ['今天且选中有事', '2026-10-02', '.d.r.t.on'],
-] as const
-
-/* 1.4.4 起只有浅色一套：原来按两种主题各跑一遍 */
-test.each(states.map(state => [...state]))(
-  '%s：侧栏圆点外接框距圆边和居中数字字形至少 1px', (_name, day, selector) => {
-  setToday('2026-10-02')
-  const { container } = render(<div className="side-ctx">
-    <MydayIndex day={day} marked={new Set(['2026-10-01', '2026-10-02'])}
-      journal={[]} onDay={() => {}} />
-  </div>)
-  const button = container.querySelector(selector)!
-  const circle = button.querySelector('span')!
-  const cellStyle = cs(button)
-  const circleStyle = cs(circle)
-  // 支持圆点相对于日期格或日期圆定位；旧的贴底定位必须被几何断言抓住。
-  const innerDot = cs(circle, '::after')
-  const dotInCircle = innerDot.position === 'absolute'
-  const dot = dotInCircle ? innerDot : cs(button, '::after')
-  expect(dot.content).toMatch(/^(['"])\1$/)
-  expect(dot.position).toBe('absolute')
-  expect(dot.left).toBe('50%')
-  expect(circleStyle.boxSizing).toBe('border-box')
-  expect(cellStyle.placeItems).toBe('center')
-  expect(circleStyle.alignContent).toBe('center')
-  if (dotInCircle) expect(circleStyle.position).toBe('relative')
-  expect(px(cellStyle.height)).toBe(28)
-  const diameter = px(circleStyle.height)
-  expect(px(circleStyle.width)).toBe(diameter)
-  const radius = diameter / 2
-  const parentHeight = dotInCircle ? diameter : px(cellStyle.height)
-  const bottom = parentHeight / 2 - px(dot.bottom)
-  const top = bottom - px(dot.height)
-  const left = px(dot.marginLeft)
-  const right = left + px(dot.width)
-  const farthestCorner = Math.max(...[left, right].flatMap(x =>
-    [top, bottom].map(y => Math.hypot(x, y))))
-  expect(radius - farthestCorner, '侧栏圆点到圆边的安全距离').toBeGreaterThanOrEqual(1)
-  // jsdom 不渲染字体：使用本机打包 Chromium 实测的字形，而不是把行框当字形。
-  // 字面裁剪后基线更靠上；用未裁剪字体行框的基线作字形底部的保守上界。
-  // 所有 1～31、普通/600 字重都检查；交付时再检查真实截图像素，不能只靠 measureText。
-  expect(declared(document.documentElement, '--sans').split(',').map(font => font.trim()))
-    .toEqual(glyphs.fontFamily.split(',').map(font => font.trim()))
-  expect(px(cs(container.querySelector('.mg')!).fontSize)).toBe(glyphs.fontSize)
-  const baseline = diameter / 2
-    + (glyphs.fontBox.ascent - glyphs.fontBox.descent) / 2 + glyphs.rasterBaselineOffset
-  const dotTop = radius + top
-  for (const sample of glyphs.samples[button.classList.contains('t') ? '600' : '400']) {
-    expect(dotTop - (baseline + sample.descent), `${sample.text} 的字形与圆点间距`).toBeGreaterThanOrEqual(1)
-  }
-})
+/* 1.4.4 B3：侧栏迷你月历（MydayIndex）撤掉，「侧栏圆点外接框」四个状态的用例随之删除；
+ * 日期面板的月历圆点仍按原几何断言检查。 */
 
 test.each([false, true])(
   '今天截止=%s：面板圆点外接框距圆边、今天描圈内沿至少 1px', todayDue => {

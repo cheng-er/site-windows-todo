@@ -11,13 +11,13 @@ import type { Item } from '../src/types'
 import { ItemRow } from '../src/components/ItemRow'
 import { MydayHeader } from '../src/components/MydayHeader'
 import { TbContext } from '../src/components/TbContext'
-import { MydayIndex, AllIndex } from '../src/components/IndexPane'
+import { AllIndex } from '../src/components/IndexPane'
 import { RemoteLogin } from '../src/components/RemoteLogin'
 import { SettingsView } from '../src/components/SettingsView'
 import { FilterPopover } from '../src/components/FilterPopover'
 import { PhotoImage } from '../src/components/PhotoImage'
 import { setToday } from '../src/lib/date'
-import { cs, declared, injectAppCss } from './css-cascade'
+import { cs, injectAppCss } from './css-cascade'
 import { assertSingleLightTheme, tokenContrast } from './light-tokens'
 
 let removeCss: () => void
@@ -184,8 +184,9 @@ describe('G7 控件状态齐全', () => {
    * 归属切换从 .top-controls .seg 变成 .side-dom（复用 .segment 规则，不另立选择器）；
    * 右上角主题按钮随 §13 D4 撤掉；索引「展开这一栏」换成侧栏的 .ib；
    * 筛选小标从按钮变成 .fb 里的小 ×（本批无交互态，不再断言 hover/active）。 */
+  /* 1.4.4 B3：侧栏日志（.je）和迷你月历（.mg .d / .mh .chev）撤掉，从清单里拿掉 */
   test.each([
-    '.sn', '.side-ctx .ni', '.side-ctx .je', '.side-ctx .mg .d', '.side-ctx .mh .chev',
+    '.sn', '.side-ctx .ni',
     '.ib', '.linkish', '.ctx-item',
     '.sheet .log', '.b', '.segment button', '.row-menu', '.rc .snooze-menu button', '.rc-h .r button', '.toggle',
     '.tbb', '.side-sync',
@@ -236,28 +237,38 @@ describe('G7 控件状态齐全', () => {
 /* ── 列表行 ─────────────────────────────────────────────── */
 
 describe('G1 / G2 行尾「⋯」与选中态', () => {
-  test('⋯ 左侧渐隐，不硬切小标；底色跟随行状态', () => {
+  /* 1.4.4 B3 返工 r1：原「⋯ 左侧渐隐底压住小标」会把行尾压成半个字（终验已知待改第三条）。
+   * 改为行尾整段让位：按钮不画渐隐底，按钮出现时行尾补 --acts-w 右内边距、.ms-ao 段整段藏掉。 */
+  test('⋯ 不画渐隐底压字；选中行 ⋯ 可见、可点，行尾按按钮宽度让位', () => {
     const { container } = renderRow({ ...base, dueAt: '2026-09-29' }, { selected: true })
     const menu = container.querySelector('.row-menu')!
-    expect(cs(menu).background).toBe('var(--selbg)')
-    expect(cs(menu).boxShadow).toMatch(/var\(--selbg\)/)
-    const plain = renderRow({ ...base, id: 'pl-2' }).container.querySelector('.row-menu')!
-    expect(cs(plain).boxShadow).toMatch(/var\(--hover\)/)
+    expect(cs(menu).boxShadow || 'none').toBe('none')
+    expect(cs(menu).opacity).toBe('1')
+    expect(cs(menu).pointerEvents).toBe('auto')
+    expect(cs(container.querySelector('.row-meta')!).paddingRight).toBe('var(--acts-w, 0px)')
+    const plain = renderRow({ ...base, id: 'pl-2' }).container
+    expect(cs(plain.querySelector('.row-menu')!).boxShadow || 'none').toBe('none')
+    expect(cs(plain.querySelector('.row-menu')!).opacity).toBe('0')
+    expect(cs(plain.querySelector('.row-meta')!).paddingRight || '0px').toBe('0px')
   })
 
-  test('四象限的悬浮操作钮与 ⋯ 拼成一段，同样渐隐', () => {
+  test('四象限的悬浮操作钮与 ⋯ 拼成一段，同样不画渐隐底', () => {
     const { container } = render(<div className="sheet"><div className="qrow row"><div className="qops" /><button className="row-menu" /></div></div>)
     const ops = container.querySelector('.qops')!
     expect(cs(ops).right).toBe('32px')
-    expect(cs(ops).boxShadow).toMatch(/var\(--hover\)/)
+    expect(cs(ops).boxShadow || 'none').toBe('none')
   })
 
-  test('选中 / 勾选行的中性小标用 raise 底，状态小标保留淡底', () => {
+  test('选中 / 勾选行的行尾仍是纯文字：不铺底，逾期只换字色（1.4.4 B3 小标改为文字段）', () => {
     const { container } = renderRow({ ...base, steps: [{ id: 's', text: 'a', done: false }] }, { selected: true })
-    const chip = container.querySelector('.row-meta .c')!
-    expect(cs(chip).background).toBe('var(--raise)')
-    const red = renderRow({ ...base, id: 'pl-3', type: 'SITE_ISSUE', severity: 'high' }, { selected: true }).container.querySelector('.row-meta .c.red')!
-    expect(cs(red).background).toBe('color-mix(in srgb, var(--chip) 50%, var(--raise))')
+    const seg = container.querySelector('.row-meta .ms')!
+    expect(seg).toHaveTextContent('0/1')
+    expect(container.querySelector('.row-meta .c')).toBeNull()
+    expect(cs(seg).background || 'none').toMatch(/^(none|transparent)$/)
+    expect(cs(seg).color).toBe('var(--ink3)')
+    const red = renderRow({ ...base, id: 'pl-3', dueAt: '2026-09-01' }, { checked: true }).container.querySelector('.row-meta .ms.red')!
+    expect(cs(red).color).toBe('var(--red)')
+    expect(cs(red).background || 'none').toMatch(/^(none|transparent)$/)
   })
 
   test('选中行拿到焦点仍是选中色（不退回悬停色）', () => {
@@ -267,9 +278,10 @@ describe('G1 / G2 行尾「⋯」与选中态', () => {
 })
 
 describe('S2 照片缩略图对齐标题起点', () => {
-  test('v4 带类型图标的行也按设计稿缩进 26px，覆盖旧 app.css 缩进', () => {
+  test('问题行也按标题起点缩进 29px（1.4.4 B3：去掉类型图标后，勾选框 17 + 间距 12）', () => {
     const { container } = renderRow({ ...base, type: 'SITE_ISSUE', photos: ['photo.png'] })
-    expect(cs(container.querySelector('.row-thumbs')!).marginLeft).toBe('26px')
+    expect(container.querySelector('.ty')).toBeNull()
+    expect(cs(container.querySelector('.row-thumbs')!).marginLeft).toBe('29px')
   })
 })
 
@@ -348,17 +360,7 @@ describe('G10 浮窗阴影装得下出血', () => {
 
 /* ── 单个界面 ─────────────────────────────────────────── */
 
-describe('S1 我的一天索引月历', () => {
-  test('每个日格的数字都是 24px 圆框（v4 侧栏月历；正在看的那天描圈是正圆）', () => {
-    /* 月历挂在侧栏的 .side-ctx 段里（容器类是这段规则的作用域） */
-    const { container } = render(<div className="side-ctx">
-      <MydayIndex day="2026-09-15" marked={new Set(['2026-09-29'])} journal={[]} onDay={noop} />
-    </div>)
-    const on = container.querySelector('.mg .d.on span')!
-    expect(declared(document.documentElement, cs(on).width.slice(4, -1))).toBe('24px')
-    expect(declared(document.documentElement, cs(on).height.slice(4, -1))).toBe('24px')
-  })
-})
+/* S1「我的一天索引月历 24px 圆框」随侧栏月历一起撤掉（1.4.4 B3），用例删除 */
 
 describe('S3 / S4 筛选', () => {
   test('生效的条件胶囊用实底，和「+ 筛选」空按钮分开', () => {
@@ -573,23 +575,22 @@ describe('r1-A3 减少动态：按下缩放也收掉', () => {
 })
 
 describe('r1 还能更好 1 / 3 / 4', () => {
-  test('⋯ 渐隐至少 22px，四象限浮钮仍为 24px', () => {
-    for (const want of ['.sheet .row-menu', '.sheet .qrow .qops']) {
-      const r = rulesOf('styles/v3.css').find(x => x.sel.includes(want) && x.decls['box-shadow'])
-      const fade = r!.decls['box-shadow']!.split(',').map(layer => layer.trim().split(/\s+/).map(parseFloat))
-        .find(([, , blur]) => blur! > 0)
-      expect(fade, want).toBeDefined()
-      expect(Math.abs(fade![0]!), want).toBeGreaterThanOrEqual(22)
-      if (want.includes('qops')) expect(Math.abs(fade![0]!)).toBe(24)
+  /* 返工 r1：原「⋯ 渐隐至少 22px / 四象限 24px」随渐隐底一起撤掉，改钉「三种浮动操作区都不画渐隐底」 */
+  test('⋯、「加到今天」、四象限浮钮都不画渐隐底（行尾让位，不靠底色压字）', () => {
+    for (const want of ['.sheet .row-menu', '.sheet .row-acts', '.sheet .qrow .qops']) {
+      const shadows = rulesOf('styles/v3.css').filter(x => x.sel.includes(want) && x.decls['box-shadow'])
+        .filter(x => !/none/.test(x.decls['box-shadow']!))
+      expect(shadows.map(x => x.sel), want).toEqual([])
     }
   })
-  test.each([{}, { selected: true }, { checked: true }])('R1 hover / focus-within 不改变行尾小标盒子声明 %j', extra => {
+  /* 返工 r1：悬停 / 行内焦点 / 选中时行尾要给按钮让位——只多一个 padding-right: var(--acts-w)，其余盒子声明不变 */
+  test.each([{}, { selected: true }, { checked: true }])('R1 hover / focus-within 只给行尾补让位内边距，其余盒子声明不变 %j', extra => {
     const { container } = renderRow({ ...base, tags: ['施工'], dueAt: '2026-09-29' }, extra)
     const row = container.querySelector('.row')!
     const meta = container.querySelector('.row-meta')!
     const properties = ['width', 'height', 'minWidth', 'maxWidth', 'flex', 'margin', 'marginLeft',
       'marginRight', 'padding', 'paddingLeft', 'paddingRight', 'position', 'left', 'right', 'gap']
-    const box = () => Object.fromEntries(properties.map(prop => [prop, cs(meta)[prop]]))
+    const box = () => Object.fromEntries(properties.filter(p => p !== 'padding' && p !== 'paddingRight').map(prop => [prop, cs(meta)[prop]]))
     const before = box()
     // jsdom 不做悬停布局：仅把状态伪类映射成测试标记，仍匹配真实组件和完整 CSS 层叠。
     const matches = meta.matches.bind(meta)
@@ -599,6 +600,7 @@ describe('r1 还能更好 1 / 3 / 4', () => {
       for (const state of ['hover', 'focus-within']) {
         row.classList.add(`r1-${state}`)
         expect(box(), state).toEqual(before)
+        expect(cs(meta).paddingRight, state).toBe('var(--acts-w, 0px)')
         row.classList.remove(`r1-${state}`)
       }
     } finally {
@@ -619,20 +621,7 @@ describe('r1 还能更好 1 / 3 / 4', () => {
     expect(r?.decls['background']).toBe('var(--mark)')
     expect(r?.decls['color']).toBe('var(--ink)')
   })
-  test('索引月历悬停也是正圆，和今天 / 选中同形（v4：.side-ctx 里，侧栏悬停色）', () => {
-    const rules = rulesOf('styles/v3.css')
-    expect(rules.find(r => r.sel.includes('.side-ctx .mg .d:hover span'))?.decls['background']).toBe('var(--side-hover)')
-    expect(rules.find(r => r.sel.includes('.side-ctx .mg .d:hover'))?.decls['background']).toBe('transparent')
-  })
-  test('S6 今天且有记录的圆点在日期圆内，统一 4px 并使用反色令牌', () => {
-    const { container } = render(<nav className="side-ctx"><div className="mg"><button className="d t r"><span>2</span></button></div></nav>)
-    const dot = cs(container.querySelector('.d span')!, '::after')
-    expect(declared(document.documentElement, dot.bottom.slice(4, -1))).toBe('2px')
-    expect(declared(document.documentElement, dot.width.slice(4, -1))).toBe('4px')
-    expect(declared(document.documentElement, dot.height.slice(4, -1))).toBe('4px')
-    expect(declared(document.documentElement, dot.marginLeft.slice(4, -1))).toBe('-2px')
-    expect(dot.background).toBe('var(--btnfg)')
-  })
+  /* 「索引月历悬停正圆」「S6 今天且有记录的圆点」随侧栏月历撤掉（1.4.4 B3），用例删除 */
 })
 
 /* ══ 返工 r2（补验 N1：还有两个输入框不在聚焦约定里）════════════════════ */

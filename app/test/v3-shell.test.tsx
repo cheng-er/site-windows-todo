@@ -89,7 +89,9 @@ afterEach(() => {
 
 test('S7 本页上下文是以页面名称标记的导航地标，收起后不渲染', async () => {
   await ready()
-  expect(screen.getByRole('navigation', { name: '我的一天' })).toHaveClass('side-ctx')
+  /* 1.4.4 B3：我的一天的侧栏上下文（月历、日志）撤掉，只有全部事项还有视图与清单 */
+  expect(screen.queryByRole('navigation', { name: '我的一天' })).toBeNull()
+  expect(document.querySelector('.side-ctx')).toBeNull()
   fireEvent.click(railBtn('全部事项'))
   expect(screen.getByRole('navigation', { name: '全部事项' })).toHaveClass('side-ctx')
   fireEvent.click(railBtn('收起侧栏'))

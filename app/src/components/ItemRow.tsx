@@ -1,12 +1,13 @@
 import { memo } from 'react'
 import type { Item, ViewKey } from '../types'
-import { SEVERITY_LABEL, closable } from '../types'
-import { dueText, today, type Bucket } from '../lib/date'
-import { doneWord, whenChip, repeatLabel } from '../lib/item'
+import { closable } from '../types'
+import type { Bucket } from '../lib/date'
+import { doneWord } from '../lib/item'
+import { issueDotLabel, rowTail } from '../lib/row-tail'
 import { CompletionButton } from './CompletionButton'
 import { Icon, IconCheck } from './icons'
 import { PhotoThumb } from './PhotoImage'
-import { RowMeta, type MetaChip } from './RowMeta'
+import { RowMeta } from './RowMeta'
 
 type RowView = ViewKey | 'search' | 'filter'
 
@@ -14,14 +15,16 @@ type RowView = ViewKey | 'search' | 'filter'
 export interface RowMods { ctrl: boolean; shift: boolean }
 export interface MenuAt { x: number; y: number }
 
-/** 智能列表里才标类型——在「问题」列表里每行都挂个问题图标是噪声 */
+/** 智能列表里才写类型字——在「问题」列表里每行都写「问题」是噪声 */
 const showsTypeTag = (v: RowView) =>
   v === 'myday' || v === 'plan' || v === 'all'
   || v === 'search' || v === 'filter'
 
-/* 事项行（v4）：高 36、圆角 6；悬停 --hover，选中 --selbg。
- * 从左到右：勾选框（多选时换成圆圈，二者不同时出现）→ 类型标记 → 标题 → 重要旗 → 行尾小标 → ⋯。
- * 行尾只放小标；⋯ 只在悬停或行内有焦点时出现，只用键盘也能操作。
+/* 事项行（1.4.4 B3）：高 40、圆角 6；悬停 --hover，选中 --selbg。
+ * 从左到右：勾选框（多选时换成圆圈，二者不同时出现；记录是同宽空位）→ 标题 → 行尾一段提示灰文字。
+ * 问题行在行首外侧多一个 6px 圆点（严重度高赭红），不占标题起点。
+ * 「加到今天」和 ⋯ 浮在行尾上，只在悬停、选中、行内有焦点时出现（透明度 + pointer-events，
+ * 仍在 DOM 和 Tab 顺序里），出现与否不挪动任何东西。
  * 带照片的行在标题下面多一排缩略图——点缩略图直接开照片查看器。 */
 export const ItemRow = memo(function ItemRow({
   item, view, group, dateGrouped = false, selected, pending, selecting, checked,
@@ -88,17 +91,12 @@ export const ItemRow = memo(function ItemRow({
     return { x: Math.min(r.right - 12, window.innerWidth - 200), y: r.top + r.height / 2 }
   }
 
-  /** 多选态下左槽换成圆圈（v3 .pk）；否则问题/待办是方形勾选框、记录是日期。
-   *  分节页里日期章与段首重复，左槽留空占位（宽度与勾选框一致），不塞别的图标。 */
+  /** 多选态下左槽换成圆圈（v3 .pk）；否则问题/待办是方形勾选框。
+   *  记录没有勾选框：左槽留同宽空位，标题起点与待办对齐（L5）；记录日期挪进行尾文字。 */
   const leftSlot = selecting ? (
     <span className={`row-check pk${checked ? ' on' : ''}`} aria-hidden="true"><IconCheck /></span>
   ) : isNote ? (
-    <div className="row-date" aria-hidden={dateGrouped || undefined}>
-      {!dateGrouped && <>
-        <b>{Number(item.businessDate.slice(8, 10))}</b>
-        <i>{Number(item.businessDate.slice(5, 7))}月</i>
-      </>}
-    </div>
+    <div className="row-date" aria-hidden="true" />
   ) : (
     <CompletionButton
       done={done}
@@ -109,45 +107,18 @@ export const ItemRow = memo(function ItemRow({
     />
   )
 
-  /* 类型标记：问题是红色警告图标，记录是 rec，待办不标 */
-  const glyph = !showsTypeTag(view) ? null
-    : item.type === 'SITE_ISSUE' ? <span className="ty p" title="问题" role="img" aria-label="问题"><Icon name="warn" size="s" /></span>
-    : item.type === 'WORK_NOTE' ? <span className="ty" title="记录" role="img" aria-label="记录"><Icon name="rec" size="s" /></span>
-    : null
-
-  /* 行尾小标（修复单 13-1）：按优先级排——截止日 → 提醒 → 严重度 → 其余。
-   * 放不下的由 RowMeta 从后往前收成「+N」，和四象限同一个函数。逾期、今天截止用红，其余中性。 */
-  const chips: MetaChip[] = []
-  if (!isNote) {
-    const due = done ? null : dueText(item.dueAt, group)
-    const openSteps = item.steps?.filter(s => !s.done).length ?? 0
-    if (due) {
-      const earlier = !!item.myDayDate && item.dueAt! < item.myDayDate
-      const hot = due.overdue || item.dueAt === today() || earlier
-      const automatic = view === 'myday' && !!viewDay && item.myDayDate !== viewDay && item.dueAt! <= viewDay
-      chips.push({ key: 'due', cls: `num plain due${hot ? ' red' : ''}${due.overdue ? ' overdue' : ''}`, label: due.text, icon: 'due',
-        title: automatic ? '截止到了，自动列进我的一天' : earlier ? `截止早于哪天做 ${item.myDayDate!.slice(5).replace('-', '/')}` : due.text })
-    }
-    for (const chip of whenChip(item, view === 'myday' ? viewDay : undefined)) chips.push({ ...chip, cls: 'num plain' })
-    /* 「提醒没回应」跟在提醒小标后面：没有它的话单看这个标看不出是没回应 */
-    if (unanswered) chips.push({ key: 'unans', cls: 'amber', label: '没回应', icon: 'bell' })
-    if (item.type === 'SITE_ISSUE' && item.severity) {
-      chips.push({ key: 'sev', cls: item.severity === 'high' ? 'red' : undefined, label: `严重 ${SEVERITY_LABEL[item.severity]}` })
-    }
-    if (item.status === 'FOLLOW_UP') chips.push({ key: 'st', label: '跟进中' })
-    /* 叫法（修复单 6-4）：待办说「完成」，问题说「闭环」 */
-    if (done) chips.push({ key: 'closed', cls: 'green', label: item.type === 'SITE_ISSUE' ? '已闭环' : '已完成' })
-    if (item.type === 'SITE_ISSUE' && item.category) chips.push({ key: 'cat', label: item.category })
-    if (item.steps?.length) chips.push({ key: 'stp', cls: 'num', label: `${item.steps.length - openSteps}/${item.steps.length} 步骤` })
-    if (item.repeat) chips.push({ key: 'rp', label: repeatLabel(item.repeat), icon: 'repeat' })
-    /* 标签拼成一枚，限宽省略；全文放 title */
-    if (item.tags.length) {
-      const tagText = item.tags.map(t => `#${t}`).join(' ')
-      chips.push({ key: 'tg', cls: 'tags plain', label: tagText, title: tagText })
-    }
-  }
-  const rowSig = JSON.stringify([item.text, item.type, item.status, item.priority, item.dueAt, item.remindAt, item.myDayDate, viewDay,
-    item.severity, item.category, item.steps?.length, item.tags, item.repeat, unanswered, group, view, actionLabel])
+  /* 行尾文字（lib/row-tail）：步骤 → 时间词 → 类型 → 分类 → 状态 → 其余；只有逾期赭红。
+   * 放不下由 RowMeta 从后往前丢、被丢的进 title，和四象限同一个函数。 */
+  const segs = rowTail(item, {
+    typeTag: showsTypeTag(view),
+    viewDay: view === 'myday' ? viewDay : undefined,
+    myday: view === 'myday',
+    unanswered,
+    dateGrouped,
+  })
+  void group
+  const rowSig = JSON.stringify([item.text, item.type, item.status, item.dueAt, item.remindAt, item.myDayDate, viewDay,
+    item.severity, item.category, item.steps?.length, item.tags, item.repeat, unanswered, view, actionLabel])
 
   return (
     <div
@@ -183,26 +154,32 @@ export const ItemRow = memo(function ItemRow({
     >
       <div className="row-line">
         {leftSlot}
-        {glyph}
+        {item.type === 'SITE_ISSUE' && (
+          <span className={`idot${item.severity === 'high' ? ' hi' : ''}`} role="img"
+            aria-label={issueDotLabel(item)} title={issueDotLabel(item)} />
+        )}
         {aiOrder !== undefined && !done && <span className="aino" title={`AI 建议第 ${aiOrder} 个做`}>{aiOrder}</span>}
         <div className="row-title" title={item.text}>{item.text}</div>
-        {item.priority === 'high' && !done && (
-          <span className="row-flag" title="高优先级" role="img" aria-label="高优先级"><Icon name="flagF" size="xs" /></span>
+        <RowMeta segs={segs} rowContent={rowSig} />
+        {/* 触控板没有右键——⋯ 是同一菜单的可见入口。1.4.4 B3 返工 r1：⋯ 和「加到今天」同一套焦点策略——
+            所在行是当前可聚焦行（游走 tabindex）时 tabIndex 0，Tab 到它时 :focus-within 让按钮显出来；
+            其余行 -1，Tab 环不会变长。ContextMenu 键 / Shift+F10 仍是菜单的键盘入口。 */}
+        {onAction ? (
+          <span className="row-acts">
+            <button type="button" className="tbb tool" disabled={pending || selecting}
+              tabIndex={focusable ? 0 : -1}
+              onClick={e => { e.stopPropagation(); onAction(item.id) }}>{actionLabel}</button>
+            <button type="button" className="tbb icon" tabIndex={focusable ? 0 : -1}
+              aria-label={`${item.text} 的更多操作`} title="更多操作"
+              onClick={e => { e.stopPropagation(); onMenu(item.id, menuAt(e)) }}
+            ><Icon name="more" size="s" /></button>
+          </span>
+        ) : (
+          <button type="button" className="row-menu" tabIndex={focusable ? 0 : -1}
+            aria-label={`${item.text} 的更多操作`} title="更多操作"
+            onClick={e => { e.stopPropagation(); onMenu(item.id, menuAt(e)) }}
+          ><Icon name="more" size="s" /></button>
         )}
-        <RowMeta chips={chips} rowContent={rowSig} />
-        {onAction && chips.length === 0 && <span className="grow" aria-hidden="true" />}
-        {onAction && <button type="button" className="tbb tool" disabled={pending || selecting}
-          tabIndex={focusable ? 0 : -1}
-          onClick={e => { e.stopPropagation(); onAction(item.id) }}>{actionLabel}</button>}
-        {/* 触控板没有右键——⋯ 是同一菜单的可见入口。tabIndex -1：键盘走 ContextMenu 键，
-            不让它变成第二个 tab 停靠点。 */}
-        <button
-          className={onAction ? 'tbb icon' : 'row-menu'}
-          tabIndex={-1}
-          aria-label={`${item.text} 的更多操作`}
-          title="更多操作"
-          onClick={e => { e.stopPropagation(); onMenu(item.id, menuAt(e)) }}
-        ><Icon name="more" size="s" /></button>
       </div>
 
       {item.photos.length > 0 && (

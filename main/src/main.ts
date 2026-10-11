@@ -907,7 +907,7 @@ function once(win: BrowserWindow): Promise<void> {
 const WINDOW_BG = '#f8f7f5'
 /** 标题栏带底色与系统按钮符号色：与 tokens.css 的 --bg / --ink2 对应 */
 const TITLEBAR_COLOR = { color: WINDOW_BG, symbolColor: '#55514a' } as const
-const TITLEBAR_H = 40   // = tokens.css --tb-h
+const TITLEBAR_H = 48   // = tokens.css --tb-h（1.4.4 B3：40 → 48）
 
 function titleBarOverlay(): Electron.TitleBarOverlayOptions {
   /* opt S4：系统按钮区比标题栏带矮 1px，让出带底那条 1px 分隔线。

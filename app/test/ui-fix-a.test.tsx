@@ -168,17 +168,15 @@ describe('12 滚动：主区随内容长高、详情不跟列表滚走、侧栏�
   })
 })
 
-describe('13-1 行尾小标：按优先级露出、放不下收成「+N」，和四象限同一个函数', () => {
-  /* jsdom 没有布局：只替身几何读数（行宽、每枚小标宽、标题自然宽），其余走真实组件 */
-  const layout = (rowW: number, chipW: (el: HTMLElement) => number, titleW = 120) => {
+describe('13-1 行尾文字：按顺序露出、放不下从后往前丢（1.4.4 B3：小标改成一段提示灰文字），和四象限同一个函数', () => {
+  /* jsdom 没有布局：只替身几何读数（行宽、每段文字宽、标题自然宽），其余走真实组件 */
+  const layout = (rowW: number, segW: (el: HTMLElement) => number, titleW = 120) => {
     const ow = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!.get!
     const cw = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')!.get!
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
-      if (this.matches('.row-meta .c.more')) return 34
-      if (this.matches('.row-meta .c')) return chipW(this)
+      if (this.matches('.row-meta .ms')) return segW(this)
       if (this.matches('.row-title')) return titleW
       if (this.matches('.row-box')) return 17
-      if (this.matches('.ty, .row-flag')) return 16
       return ow.call(this) as number
     })
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
@@ -186,11 +184,12 @@ describe('13-1 行尾小标：按优先级露出、放不下收成「+N」，和
     })
   }
   afterEach(() => { vi.restoreAllMocks() })
+  const segs = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('.row-meta > .ms')]
 
-  test('样式：标题只占文字宽（旗标紧跟）、小标区不伸缩；⋯ 浮在行右端不占行宽', () => {
+  test('样式：标题吃掉剩余宽度（截断与否行尾不挪，L4）、行尾不伸缩靠右；⋯ 浮在行右端不占行宽', () => {
     const { container } = renderRow(baseItem)
     const title = container.querySelector('.row-title')!
-    expect(cs(title).flexGrow).toBe('0')
+    expect(cs(title).flexGrow).toBe('1')
     expect(cs(title).flexShrink).toBe('1')
     const meta = container.querySelector('.row-meta')!
     expect(cs(meta).flexGrow).toBe('0')
@@ -199,73 +198,65 @@ describe('13-1 行尾小标：按优先级露出、放不下收成「+N」，和
     expect(cs(container.querySelector('.row-menu')!).position).toBe('absolute')
   })
 
-  test('顺序是 截止日 → 提醒 → 严重度 → 其余；标签限宽 160、省略号、全文在 title', () => {
+  test('顺序：时间词（截止优先于提醒，只取一个）→ 问题 → 分类 → 状态 → 标签；标签限宽 160、省略号、全文在 title', () => {
     const { container } = renderRow({
       ...baseItem, severity: 'high', category: '安全', dueAt: '2026-09-20',
       remindAt: '2026-09-29T15:00:00+08:00', status: 'FOLLOW_UP',
     })
-    const chips = [...container.querySelectorAll<HTMLElement>('.row-meta > .c')]
-    const keys = chips.map(c => c.textContent!)
-    expect(keys[0]).toMatch(/逾期|\//)          /* 截止日 */
-    expect(keys[1]).toContain('15:00')           /* 提醒 */
-    expect(keys[2]).toBe('严重 高')              /* 严重度 */
-    const tags = chips.at(-1)!
-    expect(tags).toHaveClass('tags')
+    const keys = segs(container).map(c => c.textContent!)
+    expect(keys).toEqual(['逾期 9 天', '问题', '安全', '跟进中', baseItem.tags.map(t => `#${t}`).join(' ')])
+    /* 有截止就不显示提醒；严重度不再成段（交给行首圆点） */
+    expect(container.querySelector('.row-meta')!.textContent).not.toContain('15:00')
+    expect(container.querySelector('.row-meta')!.textContent).not.toContain('严重')
+    const tags = segs(container).at(-1)!
     expect(tags).toHaveAttribute('title', baseItem.tags.map(t => `#${t}`).join(' '))
     expect(cs(tags).maxWidth).toBe('160px')
-    const inner = tags.querySelector('.cl')!
-    expect(cs(inner).textOverflow).toBe('ellipsis')
-    expect(cs(inner).overflow).toBe('hidden')
+    expect(cs(tags).textOverflow).toBe('ellipsis')
+    expect(cs(tags).overflow).toBe('hidden')
   })
 
-  test('窄行：从后往前收成「+N」，截止/提醒/严重度留下，被收的写进 title；标题保底 45%', async () => {
-    /* 行宽 400：标题保底 180，勾选框 17 + 类型 16 + 间距 12×3 → 小标预算 400−180−69 = 151 */
-    layout(400, () => 44)
+  test('窄行：从后往前丢段，不出「+N」，被丢的写进行尾 title；标题保底 45%', async () => {
+    /* 行宽 400：标题保底 180，勾选框 17 + 间距 12×2 → 文字预算 400−180−41 = 179；每段 60 → 露两段 */
+    layout(400, () => 60)
     const { container } = renderRow({
-      ...baseItem, severity: 'high', category: '安全', dueAt: '2026-09-20',
-      remindAt: '2026-09-29T15:00:00+08:00',
+      ...baseItem, severity: 'high', category: '安全', dueAt: '2026-09-20', status: 'FOLLOW_UP',
     })
     act(() => { window.dispatchEvent(new Event('resize')) })
-    await waitFor(() => expect(container.querySelector('.row-meta .c.more')).toBeTruthy())
-    const shown = [...container.querySelectorAll<HTMLElement>('.row-meta > .c:not(.more)')].map(c => c.textContent)
-    /* 44×2 + 6 + 6 + 34 = 134 ≤ 151，第三枚放不下（44×3+6×3+34=184） */
-    expect(shown).toHaveLength(2)
-    expect(shown[1]).toContain('15:00')
-    const more = container.querySelector<HTMLElement>('.row-meta .c.more')!
-    expect(more.textContent).toBe('+3')
-    expect(more.title).toContain('严重 高')
-    expect(more.title).toContain('安全')
+    await waitFor(() => expect(segs(container)).toHaveLength(2))
+    expect(segs(container).map(c => c.textContent)).toEqual(['逾期 9 天', '问题'])
+    expect(container.textContent).not.toMatch(/\+\d/)
+    const meta = container.querySelector<HTMLElement>('.row-meta')!
+    expect(meta.title).toContain('安全')
+    expect(meta.title).toContain('跟进中')
+    expect(meta.title).toContain('#一号楼')
   })
 
-  test('返工 r1：标题再长也只保底 45%，放得下的小标必须显示', async () => {
-    /* 行宽 400、标题自然宽 600：旧口径标题先占位，小标全被挤成 +N；
-       新口径预算 = 400 − 180 − 69 = 151，照样露两枚 */
-    layout(400, () => 44, 600)
+  test('返工 r1：标题再长也只保底 45%，放得下的段必须显示', async () => {
+    layout(400, () => 60, 600)
     const { container } = renderRow({
       ...baseItem, severity: 'high', category: '安全', dueAt: '2026-09-20',
-      remindAt: '2026-09-29T15:00:00+08:00',
     })
     act(() => { window.dispatchEvent(new Event('resize')) })
-    await waitFor(() => expect(container.querySelector('.row-meta .c.more')?.textContent).toBe('+3'))
-    const shown = [...container.querySelectorAll<HTMLElement>('.row-meta > .c:not(.more)')].map(c => c.textContent)
-    expect(shown).toHaveLength(2)
-    expect(shown[0]).toMatch(/逾期/)
+    await waitFor(() => expect(segs(container)).toHaveLength(2))
+    expect(segs(container)[0]!.textContent).toMatch(/逾期/)
   })
 
-  test('宽行：全部放下，不出「+N」（没有空白占位——小标区只包住露出来的那几枚）', async () => {
+  test('宽行：全部放下，行尾不挂 title（没有被丢的段）', async () => {
     layout(900, () => 44)
     const { container } = renderRow({ ...baseItem, severity: 'high', dueAt: '2026-09-20' })
     act(() => { window.dispatchEvent(new Event('resize')) })
-    await waitFor(() => expect(container.querySelectorAll('.row-meta > .c').length).toBe(3))
-    expect(container.querySelector('.row-meta .c.more')).toBeNull()
+    await waitFor(() => expect(segs(container)).toHaveLength(3))
+    expect(container.querySelector('.row-meta')!.hasAttribute('title')).toBe(false)
   })
 
-  test('四象限用的是同一个组件，没有第二份量宽逻辑', () => {
+  test('四象限用的是同一个组件与同一份拼接，没有第二份量宽逻辑', () => {
     const quad = readFileSync(join(process.cwd(), 'app', 'src', 'components', 'QuadView.tsx'), 'utf8')
-    expect(quad).toContain("import { RowMeta, type MetaChip } from './RowMeta'")
+    expect(quad).toContain("import { RowMeta } from './RowMeta'")
+    expect(quad).toContain("import { issueDotLabel, rowTail } from '../lib/row-tail'")
     expect(quad).not.toMatch(/function QRowMeta/)
     const row = readFileSync(join(process.cwd(), 'app', 'src', 'components', 'ItemRow.tsx'), 'utf8')
-    expect(row).toContain("import { RowMeta, type MetaChip } from './RowMeta'")
+    expect(row).toContain("import { RowMeta } from './RowMeta'")
+    expect(row).toContain("import { issueDotLabel, rowTail } from '../lib/row-tail'")
   })
 })
 

@@ -38,6 +38,13 @@ ul { list-style: none; }
 }
 .app.startup-failure .startup-card { margin: auto; }
 .startup-loading { color: var(--ink2); font-size: 13px; }
+/* 启动骨架（1.4.4 B3 · I2）：与正式外壳同一套 .side / .tb / .sheet，只把内容换成骨架条 */
+.startup-skel .side-tb b { color: var(--ink3); }
+.startup-skel .skel-side { display: flex; flex-direction: column; gap: 14px; padding: 12px 22px; }
+.startup-skel .skel-side i { display: block; height: 12px; border-radius: var(--r-xs); background: var(--chip); animation: pulse 1.2s ease-in-out infinite; }
+.startup-skel .skel-side i:first-child { height: 24px; margin-bottom: 6px; }
+.startup-skel .skel-side i:nth-child(2n) { width: 70%; }
+@media (prefers-reduced-motion: reduce) { .startup-skel .skel-side i { animation: none; } }
 .startup-card {
   width: min(100%, 520px); padding: 28px 28px 22px; border-radius: var(--r-lg);
   background: var(--raise); border: 1px solid var(--fline); box-shadow: var(--shadow);
