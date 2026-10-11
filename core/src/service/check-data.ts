@@ -4,6 +4,7 @@ import { parseReminderInstant } from '../domain/date.ts'
 import { EXPECTED_SCHEMA_VERSION } from '../open-app-db.ts'
 import { existsSync } from 'node:fs'
 import { isValidDeliveryId } from '../sync/protocol.ts'
+import type { StampDiagnostics } from './stamp-repair.ts'
 
 export interface DataIssue {
   table: string
@@ -17,6 +18,8 @@ export interface DataCheckResult {
   ok: boolean
   totalIssues: number
   issues: DataIssue[]
+  /** 本机 data.check 由 main 附带的只读历史共享戳诊断。 */
+  stampDiagnostics?: StampDiagnostics
 }
 export interface DataCheckOptions { maxIssues?: number; immutable?: boolean }
 type Row = Record<string, unknown>

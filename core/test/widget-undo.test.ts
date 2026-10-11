@@ -1,11 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { makeHarness, countRows } from './helpers.ts'
-import type { Item } from '../src/types.ts'
+import type { Item, DoneToken } from '../src/types.ts'
 import { ingestUplink } from '../src/sync/ingest.ts'
 import { RpcError } from '../src/rpc.ts'
 
-type Token = { updatedAtMs: number; statusUpdatedAtMs: number }
+type Token = DoneToken
 type Completed = { item: Item; undoToken?: Token }
 type Undone = { outcome: 'restored' | 'conflict'; item?: Item }
 const complete = (h: ReturnType<typeof makeHarness>, id: string) =>
@@ -23,7 +24,10 @@ test('条件撤销：匹配完成令牌恢复 OPEN，并广播新 revision', () 
   try {
     const id = h.seed()
     const done = complete(h, id)
-    assert.deepEqual(done.undoToken, { updatedAtMs: done.item.updatedAtMs, statusUpdatedAtMs: done.item.statusUpdatedAtMs })
+    assert.deepEqual(done.undoToken, {
+      localEditId: h.db.get<{ n: number }>('SELECT MAX(id) AS n FROM edit_log WHERE item_id=?', id)!.n,
+      itemVersion: createHash('sha256').update(JSON.stringify(h.db.get('SELECT * FROM items WHERE id=?', id))).digest('hex'),
+    })
     const result = undo(h, id, done.undoToken!)
     assert.equal(result.outcome, 'restored')
     assert.equal(result.item!.status, 'OPEN')
@@ -63,7 +67,7 @@ test('条件撤销：重复事项仍 OPEN，不返回令牌，伪造当前令牌
     assert.equal(done.item.status, 'OPEN')
     assert.equal(done.undoToken, undefined)
     const before = snapshot(h, id)
-    assert.equal(undo(h, id, { updatedAtMs: done.item.updatedAtMs, statusUpdatedAtMs: done.item.statusUpdatedAtMs }).outcome, 'conflict')
+    assert.equal(undo(h, id, h.svc.doneToken(id)).outcome, 'conflict')
     assert.deepEqual(snapshot(h, id), before)
   } finally { h.db.close() }
 })
@@ -79,7 +83,7 @@ test('条件撤销：与普通取消完成同一领域写入，倒退时钟仍�
     const result = undo(guarded, b, done.undoToken!)
     assert.deepEqual(result.item, expected.item)
     assert.ok(result.item!.statusUpdatedAtMs > done.item.statusUpdatedAtMs)
-    assert.ok(result.item!.updatedAtMs > done.item.updatedAtMs)
+    assert.equal(result.item!.updatedAtMs, done.item.updatedAtMs)
     for (const table of ['timeline', 'edit_log', 'sync_outbox']) {
       assert.deepEqual(guarded.db.all(`SELECT * FROM ${table}`), normal.db.all(`SELECT * FROM ${table}`))
     }

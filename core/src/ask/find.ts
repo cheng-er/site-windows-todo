@@ -1,5 +1,6 @@
 import { addDays, todayKey } from '../domain/date.ts'
 import { itemHits } from '../service/search.ts'
+import { localUpdatedAt } from '../service/mapper.ts'
 import type { ItemService } from '../service/items.ts'
 import type { Item, SearchHit } from '../types.ts'
 import type { AskQuery } from './contracts.ts'
@@ -8,7 +9,7 @@ import type { AskQuery } from './contracts.ts'
 export const askHitMatcher = itemHits
 export interface AskMatch { item: Item; hits: SearchHit[] }
 const dateValue = (it: Item, field: NonNullable<AskQuery['dateField']>): string | undefined =>
-  field === 'planDate' ? it.myDayDate : field === 'updatedAtMs' ? todayKey(it.updatedAtMs) : it[field]
+  field === 'planDate' ? it.myDayDate : field === 'updatedAtMs' ? todayKey(localUpdatedAt(it)) : it[field]
 const overdue = (it: Item, today: string): boolean => it.type !== 'WORK_NOTE' && it.status !== 'DONE' && !!it.dueAt && it.dueAt < today
 export const askOverdue = overdue
 export function askComparator(query: AskQuery, today: string): (a: AskMatch, b: AskMatch) => number {
@@ -16,7 +17,7 @@ export function askComparator(query: AskQuery, today: string): (a: AskMatch, b: 
     : it.type !== 'WORK_NOTE' && it.status !== 'DONE' && !!it.dueAt && it.dueAt >= today && it.dueAt <= addDays(today, 7) ? 1
       : it.priority === 'high' ? 2 : 3
   return ({ item: a }, { item: b }) => {
-    if (query.sort === 'updatedAtMs') return b.updatedAtMs - a.updatedAtMs || a.id.localeCompare(b.id)
+    if (query.sort === 'updatedAtMs') return localUpdatedAt(b) - localUpdatedAt(a) || a.id.localeCompare(b.id)
     if (query.sort) {
       const av = dateValue(a, query.sort), bv = dateValue(b, query.sort)
       const order = av === bv ? 0 : av === undefined ? 1 : bv === undefined ? -1 : av.localeCompare(bv)
@@ -25,7 +26,7 @@ export function askComparator(query: AskQuery, today: string): (a: AskMatch, b: 
       const order = rank(a) - rank(b)
       if (order) return order
     }
-    return b.updatedAtMs - a.updatedAtMs || a.id.localeCompare(b.id)
+    return localUpdatedAt(b) - localUpdatedAt(a) || a.id.localeCompare(b.id)
   }
 }
 export function findAskItems(svc: Pick<ItemService, 'search' | 'list'>, q: AskQuery, today: string): AskMatch[] {

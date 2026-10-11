@@ -17,6 +17,8 @@ export interface ItemRow {
   created_by: string
   created_at_ms: number
   updated_at_ms: number
+  /** 查询投影，非 items 表列。 */
+  local_updated_at_ms?: number | null
   status_updated_at_ms: number
   due_at: string | null
   due_updated_at_ms: number | null
@@ -54,8 +56,18 @@ function jsonOr<T>(raw: string | null | undefined, fallback: T): T {
 
 const undef = <T>(v: T | null): T | undefined => (v === null ? undefined : v)
 
+/** 利用已有 (item_id, at_ms) 索引取本机审计时间，不新增 schema 列。 */
+export const LOCAL_UPDATED_PROJECTION = "(SELECT MAX(at_ms) FROM edit_log WHERE item_id = i.id AND source <> 'maintenance') AS local_updated_at_ms"
+
+/** 展示更新时间独立于内容 LWW；旧内存对象没有投影时仍可使用现有字段版本。 */
+export function localUpdatedAt(item: Item): number {
+  return Math.max(item.createdAtMs, item.updatedAtMs, item.statusUpdatedAtMs,
+    item.dueUpdatedAtMs ?? 0, item.remindUpdatedAtMs ?? 0,
+    item.domainUpdatedAtMs ?? 0, item.myDayUpdatedAtMs ?? 0, item.localUpdatedAtMs ?? 0)
+}
+
 export function rowToItem(r: ItemRow, timeline: TimelineEntry[] = []): Item {
-  return {
+  const item: Item = {
     id: r.id,
     type: r.canonical_type as Item['type'],
     status: r.canonical_status as Item['status'],
@@ -64,6 +76,7 @@ export function rowToItem(r: ItemRow, timeline: TimelineEntry[] = []): Item {
     createdBy: r.created_by,
     createdAtMs: r.created_at_ms,
     updatedAtMs: r.updated_at_ms,
+    localUpdatedAtMs: r.local_updated_at_ms ?? undefined,
     statusUpdatedAtMs: r.status_updated_at_ms,
     dueAt: undef(r.due_at),
     dueUpdatedAtMs: undef(r.due_updated_at_ms),
@@ -88,6 +101,8 @@ export function rowToItem(r: ItemRow, timeline: TimelineEntry[] = []): Item {
     myDayOutboundPaused: r.my_day_outbound_paused,
     timeline,
   }
+  item.localUpdatedAtMs = localUpdatedAt(item)
+  return item
 }
 
 /** Item 的字段名 → items 的列名。

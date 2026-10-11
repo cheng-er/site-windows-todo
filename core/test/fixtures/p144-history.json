@@ -1,0 +1,1690 @@
+{
+  "baseCommit": "72291fa82d7cfdd16275c14bf6c5828266fee436",
+  "cases": {
+    "RV-R2": {
+      "id": "phone-r2",
+      "t1": 1770000001000,
+      "restore": 1770000001000,
+      "retry": {
+        "schema_version": "1.0",
+        "protocol_version": "1.1",
+        "capabilities": {
+          "canonical_three_types": true,
+          "canonical_three_statuses": true,
+          "field_presence": true,
+          "tombstones": true
+        },
+        "recent_closed": [],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "business_date": "2026-02-01",
+            "created_at_ms": 1000,
+            "text": "手机t1正文",
+            "updated_at_ms": 1770000001000,
+            "status_updated_at_ms": 1000,
+            "category": "安全",
+            "photos": [
+              "2026-02-01/原图/phone-r2/r2.jpg"
+            ]
+          }
+        ]
+      },
+      "nowMs": 1770000003000,
+      "tables": {
+        "edit_log": [
+          {
+            "id": 1,
+            "at_ms": 1770000002000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "severity",
+            "op": "set",
+            "old_value": null,
+            "new_value": "high",
+            "result": null,
+            "batch_id": "b-1"
+          },
+          {
+            "id": 2,
+            "at_ms": 1770000002000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "updatedAtMs",
+            "op": "set",
+            "old_value": "1770000001000",
+            "new_value": "1770000002000",
+            "result": null,
+            "batch_id": "b-1"
+          }
+        ],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "text": "手机t1正文",
+            "business_date": "2026-02-01",
+            "created_by": "sj",
+            "created_at_ms": 1000,
+            "updated_at_ms": 1770000002000,
+            "status_updated_at_ms": 1000,
+            "due_at": null,
+            "due_updated_at_ms": null,
+            "remind_at": null,
+            "remind_updated_at_ms": null,
+            "photos": "[]",
+            "category": "安全",
+            "result": null,
+            "closed_at_ms": null,
+            "closed_by": null,
+            "promoted_to": null,
+            "promoted_from": null,
+            "origin_ref": null,
+            "archived": 0,
+            "sync_rev": 0,
+            "sj_last_status": null,
+            "severity": "high",
+            "priority": null,
+            "tags": "[]",
+            "next_steps": "[]",
+            "note": null,
+            "my_day_date": null,
+            "repeat_rule": null,
+            "domain": "work",
+            "domain_updated_at_ms": 0,
+            "domain_updated_by": "pc",
+            "domain_asserted": 0,
+            "my_day_updated_at_ms": 0,
+            "my_day_updated_by": "pc",
+            "my_day_asserted": 0,
+            "my_day_outbound_paused": 0
+          }
+        ],
+        "meta": [
+          {
+            "k": "schema_version",
+            "v": "3"
+          },
+          {
+            "k": "protocol_version",
+            "v": "1.1"
+          },
+          {
+            "k": "contract_version",
+            "v": "2"
+          }
+        ],
+        "mobile_counterparts": [
+          {
+            "local_item_id": "phone-r2",
+            "mobile_item_id": "phone-r2",
+            "observed_at_ms": 1770000003000,
+            "source": "uplink"
+          }
+        ],
+        "mobile_tombstones": [],
+        "reminder_fired": [],
+        "saved_filters": [],
+        "sync_local_snooze": [],
+        "sync_outbox": [],
+        "sync_v2_conflicts": [],
+        "sync_v2_deliveries": [],
+        "sync_v2_entries": [],
+        "sync_v2_events": [],
+        "sync_v2_hold": [],
+        "sync_v2_paused": [],
+        "sync_v2_projection": [],
+        "sync_v2_rejections": [],
+        "sync_v2_snapshots": [],
+        "timeline": [
+          {
+            "id": 1,
+            "item_id": "phone-r2",
+            "at_ms": 1770000002000,
+            "action": "note",
+            "content": "严重度改为 high",
+            "event_id": "tl-2"
+          }
+        ]
+      }
+    },
+    "RV-R3": {
+      "id": "phone-r2",
+      "t1": 1770000001000,
+      "restore": 1770000001000,
+      "retry": {
+        "schema_version": "1.0",
+        "protocol_version": "1.1",
+        "capabilities": {
+          "canonical_three_types": true,
+          "canonical_three_statuses": true,
+          "field_presence": true,
+          "tombstones": true
+        },
+        "recent_closed": [],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "business_date": "2026-02-01",
+            "created_at_ms": 1000,
+            "text": "手机离线新正文",
+            "updated_at_ms": 1770000002000,
+            "status_updated_at_ms": 1000,
+            "category": "安全"
+          }
+        ]
+      },
+      "nowMs": 1770000004000,
+      "tables": {
+        "edit_log": [
+          {
+            "id": 1,
+            "at_ms": 1770000003000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "tags",
+            "op": "set",
+            "old_value": "[]",
+            "new_value": "[\"RV\"]",
+            "result": null,
+            "batch_id": "b-1"
+          },
+          {
+            "id": 2,
+            "at_ms": 1770000003000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "updatedAtMs",
+            "op": "set",
+            "old_value": "1770000001000",
+            "new_value": "1770000003000",
+            "result": null,
+            "batch_id": "b-1"
+          }
+        ],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "text": "手机t1正文",
+            "business_date": "2026-02-01",
+            "created_by": "sj",
+            "created_at_ms": 1000,
+            "updated_at_ms": 1770000003000,
+            "status_updated_at_ms": 1000,
+            "due_at": null,
+            "due_updated_at_ms": null,
+            "remind_at": null,
+            "remind_updated_at_ms": null,
+            "photos": "[]",
+            "category": "安全",
+            "result": null,
+            "closed_at_ms": null,
+            "closed_by": null,
+            "promoted_to": null,
+            "promoted_from": null,
+            "origin_ref": null,
+            "archived": 0,
+            "sync_rev": 0,
+            "sj_last_status": null,
+            "severity": null,
+            "priority": null,
+            "tags": "[\"RV\"]",
+            "next_steps": "[]",
+            "note": null,
+            "my_day_date": null,
+            "repeat_rule": null,
+            "domain": "work",
+            "domain_updated_at_ms": 0,
+            "domain_updated_by": "pc",
+            "domain_asserted": 0,
+            "my_day_updated_at_ms": 0,
+            "my_day_updated_by": "pc",
+            "my_day_asserted": 0,
+            "my_day_outbound_paused": 0
+          }
+        ],
+        "meta": [
+          {
+            "k": "schema_version",
+            "v": "3"
+          },
+          {
+            "k": "protocol_version",
+            "v": "1.1"
+          },
+          {
+            "k": "contract_version",
+            "v": "2"
+          }
+        ],
+        "mobile_counterparts": [
+          {
+            "local_item_id": "phone-r2",
+            "mobile_item_id": "phone-r2",
+            "observed_at_ms": 1770000004000,
+            "source": "uplink"
+          }
+        ],
+        "mobile_tombstones": [],
+        "reminder_fired": [],
+        "saved_filters": [],
+        "sync_local_snooze": [],
+        "sync_outbox": [],
+        "sync_v2_conflicts": [],
+        "sync_v2_deliveries": [],
+        "sync_v2_entries": [],
+        "sync_v2_events": [],
+        "sync_v2_hold": [],
+        "sync_v2_paused": [],
+        "sync_v2_projection": [],
+        "sync_v2_rejections": [],
+        "sync_v2_snapshots": [],
+        "timeline": [
+          {
+            "id": 1,
+            "item_id": "phone-r2",
+            "at_ms": 1770000003000,
+            "action": "note",
+            "content": "改标签",
+            "event_id": "tl-2"
+          }
+        ]
+      }
+    },
+    "RV-R4": {
+      "id": "phone-r2",
+      "t1": 1770000001000,
+      "restore": 1770000003000,
+      "retry": {
+        "schema_version": "1.0",
+        "protocol_version": "1.1",
+        "capabilities": {
+          "canonical_three_types": true,
+          "canonical_three_statuses": true,
+          "field_presence": true,
+          "tombstones": true
+        },
+        "recent_closed": [],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "business_date": "2026-02-01",
+            "created_at_ms": 1000,
+            "text": "手机后改",
+            "updated_at_ms": 1770000003000,
+            "status_updated_at_ms": 1000,
+            "category": "安全",
+            "photos": [
+              "2026-02-01/原图/phone-r2/r2.jpg"
+            ]
+          }
+        ]
+      },
+      "nowMs": 1770000004000,
+      "tables": {
+        "edit_log": [
+          {
+            "id": 1,
+            "at_ms": 1770000002000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "severity",
+            "op": "set",
+            "old_value": null,
+            "new_value": "low",
+            "result": null,
+            "batch_id": "b-1"
+          },
+          {
+            "id": 2,
+            "at_ms": 1770000002000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "updatedAtMs",
+            "op": "set",
+            "old_value": "1770000001000",
+            "new_value": "1770000002000",
+            "result": null,
+            "batch_id": "b-1"
+          },
+          {
+            "id": 3,
+            "at_ms": 1770000004000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "note",
+            "op": "set",
+            "old_value": null,
+            "new_value": "RV",
+            "result": null,
+            "batch_id": "b-3"
+          },
+          {
+            "id": 4,
+            "at_ms": 1770000004000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "updatedAtMs",
+            "op": "set",
+            "old_value": "1770000003000",
+            "new_value": "1770000004000",
+            "result": null,
+            "batch_id": "b-3"
+          }
+        ],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "text": "手机后改",
+            "business_date": "2026-02-01",
+            "created_by": "sj",
+            "created_at_ms": 1000,
+            "updated_at_ms": 1770000004000,
+            "status_updated_at_ms": 1000,
+            "due_at": null,
+            "due_updated_at_ms": null,
+            "remind_at": null,
+            "remind_updated_at_ms": null,
+            "photos": "[]",
+            "category": "安全",
+            "result": null,
+            "closed_at_ms": null,
+            "closed_by": null,
+            "promoted_to": null,
+            "promoted_from": null,
+            "origin_ref": null,
+            "archived": 0,
+            "sync_rev": 0,
+            "sj_last_status": null,
+            "severity": "low",
+            "priority": null,
+            "tags": "[]",
+            "next_steps": "[]",
+            "note": "RV",
+            "my_day_date": null,
+            "repeat_rule": null,
+            "domain": "work",
+            "domain_updated_at_ms": 0,
+            "domain_updated_by": "pc",
+            "domain_asserted": 0,
+            "my_day_updated_at_ms": 0,
+            "my_day_updated_by": "pc",
+            "my_day_asserted": 0,
+            "my_day_outbound_paused": 0
+          }
+        ],
+        "meta": [
+          {
+            "k": "schema_version",
+            "v": "3"
+          },
+          {
+            "k": "protocol_version",
+            "v": "1.1"
+          },
+          {
+            "k": "contract_version",
+            "v": "2"
+          }
+        ],
+        "mobile_counterparts": [
+          {
+            "local_item_id": "phone-r2",
+            "mobile_item_id": "phone-r2",
+            "observed_at_ms": 1770000003000,
+            "source": "uplink"
+          }
+        ],
+        "mobile_tombstones": [],
+        "reminder_fired": [],
+        "saved_filters": [],
+        "sync_local_snooze": [],
+        "sync_outbox": [],
+        "sync_v2_conflicts": [],
+        "sync_v2_deliveries": [],
+        "sync_v2_entries": [],
+        "sync_v2_events": [],
+        "sync_v2_hold": [],
+        "sync_v2_paused": [],
+        "sync_v2_projection": [],
+        "sync_v2_rejections": [],
+        "sync_v2_snapshots": [],
+        "timeline": [
+          {
+            "id": 1,
+            "item_id": "phone-r2",
+            "at_ms": 1770000002000,
+            "action": "note",
+            "content": "严重度改为 low",
+            "event_id": "tl-2"
+          },
+          {
+            "id": 2,
+            "item_id": "phone-r2",
+            "at_ms": 1770000004000,
+            "action": "note",
+            "content": "备注改为 RV",
+            "event_id": "tl-4"
+          }
+        ]
+      }
+    },
+    "RV-D-mixed": {
+      "id": "phone-r2",
+      "t1": 1770000001000,
+      "restore": 1770000001000,
+      "retry": {
+        "schema_version": "1.0",
+        "protocol_version": "1.1",
+        "capabilities": {
+          "canonical_three_types": true,
+          "canonical_three_statuses": true,
+          "field_presence": true,
+          "tombstones": true
+        },
+        "recent_closed": [],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "business_date": "2026-02-01",
+            "created_at_ms": 1000,
+            "text": "手机t1正文",
+            "updated_at_ms": 1770000001000,
+            "status_updated_at_ms": 1000,
+            "category": "安全",
+            "photos": [
+              "2026-02-01/原图/phone-r2/r2.jpg"
+            ]
+          }
+        ]
+      },
+      "nowMs": 1770000002000,
+      "tables": {
+        "edit_log": [
+          {
+            "id": 1,
+            "at_ms": 1770000002000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "text",
+            "op": "set",
+            "old_value": "手机t1正文",
+            "new_value": "电脑正文",
+            "result": null,
+            "batch_id": "b-1"
+          },
+          {
+            "id": 2,
+            "at_ms": 1770000002000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "severity",
+            "op": "set",
+            "old_value": null,
+            "new_value": "high",
+            "result": null,
+            "batch_id": "b-1"
+          },
+          {
+            "id": 3,
+            "at_ms": 1770000002000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "updatedAtMs",
+            "op": "set",
+            "old_value": "1770000001000",
+            "new_value": "1770000002000",
+            "result": null,
+            "batch_id": "b-1"
+          }
+        ],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "text": "电脑正文",
+            "business_date": "2026-02-01",
+            "created_by": "sj",
+            "created_at_ms": 1000,
+            "updated_at_ms": 1770000002000,
+            "status_updated_at_ms": 1000,
+            "due_at": null,
+            "due_updated_at_ms": null,
+            "remind_at": null,
+            "remind_updated_at_ms": null,
+            "photos": "[]",
+            "category": "安全",
+            "result": null,
+            "closed_at_ms": null,
+            "closed_by": null,
+            "promoted_to": null,
+            "promoted_from": null,
+            "origin_ref": null,
+            "archived": 0,
+            "sync_rev": 0,
+            "sj_last_status": null,
+            "severity": "high",
+            "priority": null,
+            "tags": "[]",
+            "next_steps": "[]",
+            "note": null,
+            "my_day_date": null,
+            "repeat_rule": null,
+            "domain": "work",
+            "domain_updated_at_ms": 0,
+            "domain_updated_by": "pc",
+            "domain_asserted": 0,
+            "my_day_updated_at_ms": 0,
+            "my_day_updated_by": "pc",
+            "my_day_asserted": 0,
+            "my_day_outbound_paused": 0
+          }
+        ],
+        "meta": [
+          {
+            "k": "schema_version",
+            "v": "3"
+          },
+          {
+            "k": "protocol_version",
+            "v": "1.1"
+          },
+          {
+            "k": "contract_version",
+            "v": "2"
+          }
+        ],
+        "mobile_counterparts": [
+          {
+            "local_item_id": "phone-r2",
+            "mobile_item_id": "phone-r2",
+            "observed_at_ms": 1770000001000,
+            "source": "uplink"
+          }
+        ],
+        "mobile_tombstones": [],
+        "reminder_fired": [],
+        "saved_filters": [],
+        "sync_local_snooze": [],
+        "sync_outbox": [
+          {
+            "id": 1,
+            "at_ms": 1770000002000,
+            "event": "create",
+            "item_id": "phone-r2",
+            "payload": "{\"reason\":\"edit\"}",
+            "delivered": 1,
+            "event_id": "pce-b-3"
+          }
+        ],
+        "sync_v2_conflicts": [],
+        "sync_v2_deliveries": [],
+        "sync_v2_entries": [],
+        "sync_v2_events": [],
+        "sync_v2_hold": [],
+        "sync_v2_paused": [],
+        "sync_v2_projection": [],
+        "sync_v2_rejections": [],
+        "sync_v2_snapshots": [],
+        "timeline": [
+          {
+            "id": 1,
+            "item_id": "phone-r2",
+            "at_ms": 1770000002000,
+            "action": "note",
+            "content": "改标题、严重度改为 high",
+            "event_id": "tl-2"
+          }
+        ]
+      }
+    },
+    "RV-D-content-local": {
+      "id": "phone-r2",
+      "t1": 1770000001000,
+      "restore": 1770000001000,
+      "retry": {
+        "schema_version": "1.0",
+        "protocol_version": "1.1",
+        "capabilities": {
+          "canonical_three_types": true,
+          "canonical_three_statuses": true,
+          "field_presence": true,
+          "tombstones": true
+        },
+        "recent_closed": [],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "business_date": "2026-02-01",
+            "created_at_ms": 1000,
+            "text": "手机t1正文",
+            "updated_at_ms": 1770000001000,
+            "status_updated_at_ms": 1000,
+            "category": "安全",
+            "photos": [
+              "2026-02-01/原图/phone-r2/r2.jpg"
+            ]
+          }
+        ]
+      },
+      "nowMs": 1770000003000,
+      "tables": {
+        "edit_log": [
+          {
+            "id": 1,
+            "at_ms": 1770000002000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "text",
+            "op": "set",
+            "old_value": "手机t1正文",
+            "new_value": "电脑正文",
+            "result": null,
+            "batch_id": "b-1"
+          },
+          {
+            "id": 2,
+            "at_ms": 1770000002000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "updatedAtMs",
+            "op": "set",
+            "old_value": "1770000001000",
+            "new_value": "1770000002000",
+            "result": null,
+            "batch_id": "b-1"
+          },
+          {
+            "id": 3,
+            "at_ms": 1770000003000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "severity",
+            "op": "set",
+            "old_value": null,
+            "new_value": "high",
+            "result": null,
+            "batch_id": "b-4"
+          },
+          {
+            "id": 4,
+            "at_ms": 1770000003000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "updatedAtMs",
+            "op": "set",
+            "old_value": "1770000002000",
+            "new_value": "1770000003000",
+            "result": null,
+            "batch_id": "b-4"
+          }
+        ],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "text": "电脑正文",
+            "business_date": "2026-02-01",
+            "created_by": "sj",
+            "created_at_ms": 1000,
+            "updated_at_ms": 1770000003000,
+            "status_updated_at_ms": 1000,
+            "due_at": null,
+            "due_updated_at_ms": null,
+            "remind_at": null,
+            "remind_updated_at_ms": null,
+            "photos": "[]",
+            "category": "安全",
+            "result": null,
+            "closed_at_ms": null,
+            "closed_by": null,
+            "promoted_to": null,
+            "promoted_from": null,
+            "origin_ref": null,
+            "archived": 0,
+            "sync_rev": 0,
+            "sj_last_status": null,
+            "severity": "high",
+            "priority": null,
+            "tags": "[]",
+            "next_steps": "[]",
+            "note": null,
+            "my_day_date": null,
+            "repeat_rule": null,
+            "domain": "work",
+            "domain_updated_at_ms": 0,
+            "domain_updated_by": "pc",
+            "domain_asserted": 0,
+            "my_day_updated_at_ms": 0,
+            "my_day_updated_by": "pc",
+            "my_day_asserted": 0,
+            "my_day_outbound_paused": 0
+          }
+        ],
+        "meta": [
+          {
+            "k": "schema_version",
+            "v": "3"
+          },
+          {
+            "k": "protocol_version",
+            "v": "1.1"
+          },
+          {
+            "k": "contract_version",
+            "v": "2"
+          }
+        ],
+        "mobile_counterparts": [
+          {
+            "local_item_id": "phone-r2",
+            "mobile_item_id": "phone-r2",
+            "observed_at_ms": 1770000001000,
+            "source": "uplink"
+          }
+        ],
+        "mobile_tombstones": [],
+        "reminder_fired": [],
+        "saved_filters": [],
+        "sync_local_snooze": [],
+        "sync_outbox": [
+          {
+            "id": 1,
+            "at_ms": 1770000002000,
+            "event": "create",
+            "item_id": "phone-r2",
+            "payload": "{\"reason\":\"edit\"}",
+            "delivered": 1,
+            "event_id": "pce-b-3"
+          }
+        ],
+        "sync_v2_conflicts": [],
+        "sync_v2_deliveries": [],
+        "sync_v2_entries": [],
+        "sync_v2_events": [],
+        "sync_v2_hold": [],
+        "sync_v2_paused": [],
+        "sync_v2_projection": [],
+        "sync_v2_rejections": [],
+        "sync_v2_snapshots": [],
+        "timeline": [
+          {
+            "id": 1,
+            "item_id": "phone-r2",
+            "at_ms": 1770000002000,
+            "action": "note",
+            "content": "改标题",
+            "event_id": "tl-2"
+          },
+          {
+            "id": 2,
+            "item_id": "phone-r2",
+            "at_ms": 1770000003000,
+            "action": "note",
+            "content": "严重度改为 high",
+            "event_id": "tl-5"
+          }
+        ]
+      }
+    },
+    "RV-D-middle": {
+      "id": "phone-r2",
+      "t1": 1770000001000,
+      "restore": 1770000001000,
+      "retry": {
+        "schema_version": "1.0",
+        "protocol_version": "1.1",
+        "capabilities": {
+          "canonical_three_types": true,
+          "canonical_three_statuses": true,
+          "field_presence": true,
+          "tombstones": true
+        },
+        "recent_closed": [],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "business_date": "2026-02-01",
+            "created_at_ms": 1000,
+            "text": "手机t1正文",
+            "updated_at_ms": 1770000001000,
+            "status_updated_at_ms": 1000,
+            "category": "安全",
+            "photos": [
+              "2026-02-01/原图/phone-r2/r2.jpg"
+            ]
+          }
+        ]
+      },
+      "nowMs": 1770000004000,
+      "tables": {
+        "edit_log": [
+          {
+            "id": 1,
+            "at_ms": 1770000002000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "severity",
+            "op": "set",
+            "old_value": null,
+            "new_value": "high",
+            "result": null,
+            "batch_id": "b-1"
+          },
+          {
+            "id": 2,
+            "at_ms": 1770000002000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "updatedAtMs",
+            "op": "set",
+            "old_value": "1770000001000",
+            "new_value": "1770000002000",
+            "result": null,
+            "batch_id": "b-1"
+          },
+          {
+            "id": 3,
+            "at_ms": 1770000003000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "text",
+            "op": "set",
+            "old_value": "手机t1正文",
+            "new_value": "电脑正文",
+            "result": null,
+            "batch_id": "b-3"
+          },
+          {
+            "id": 4,
+            "at_ms": 1770000003000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "updatedAtMs",
+            "op": "set",
+            "old_value": "1770000002000",
+            "new_value": "1770000003000",
+            "result": null,
+            "batch_id": "b-3"
+          },
+          {
+            "id": 5,
+            "at_ms": 1770000004000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "tags",
+            "op": "set",
+            "old_value": "[]",
+            "new_value": "[\"RV\"]",
+            "result": null,
+            "batch_id": "b-6"
+          },
+          {
+            "id": 6,
+            "at_ms": 1770000004000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "updatedAtMs",
+            "op": "set",
+            "old_value": "1770000003000",
+            "new_value": "1770000004000",
+            "result": null,
+            "batch_id": "b-6"
+          }
+        ],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "text": "电脑正文",
+            "business_date": "2026-02-01",
+            "created_by": "sj",
+            "created_at_ms": 1000,
+            "updated_at_ms": 1770000004000,
+            "status_updated_at_ms": 1000,
+            "due_at": null,
+            "due_updated_at_ms": null,
+            "remind_at": null,
+            "remind_updated_at_ms": null,
+            "photos": "[]",
+            "category": "安全",
+            "result": null,
+            "closed_at_ms": null,
+            "closed_by": null,
+            "promoted_to": null,
+            "promoted_from": null,
+            "origin_ref": null,
+            "archived": 0,
+            "sync_rev": 0,
+            "sj_last_status": null,
+            "severity": "high",
+            "priority": null,
+            "tags": "[\"RV\"]",
+            "next_steps": "[]",
+            "note": null,
+            "my_day_date": null,
+            "repeat_rule": null,
+            "domain": "work",
+            "domain_updated_at_ms": 0,
+            "domain_updated_by": "pc",
+            "domain_asserted": 0,
+            "my_day_updated_at_ms": 0,
+            "my_day_updated_by": "pc",
+            "my_day_asserted": 0,
+            "my_day_outbound_paused": 0
+          }
+        ],
+        "meta": [
+          {
+            "k": "schema_version",
+            "v": "3"
+          },
+          {
+            "k": "protocol_version",
+            "v": "1.1"
+          },
+          {
+            "k": "contract_version",
+            "v": "2"
+          }
+        ],
+        "mobile_counterparts": [
+          {
+            "local_item_id": "phone-r2",
+            "mobile_item_id": "phone-r2",
+            "observed_at_ms": 1770000001000,
+            "source": "uplink"
+          }
+        ],
+        "mobile_tombstones": [],
+        "reminder_fired": [],
+        "saved_filters": [],
+        "sync_local_snooze": [],
+        "sync_outbox": [
+          {
+            "id": 1,
+            "at_ms": 1770000003000,
+            "event": "create",
+            "item_id": "phone-r2",
+            "payload": "{\"reason\":\"edit\"}",
+            "delivered": 1,
+            "event_id": "pce-b-5"
+          }
+        ],
+        "sync_v2_conflicts": [],
+        "sync_v2_deliveries": [],
+        "sync_v2_entries": [],
+        "sync_v2_events": [],
+        "sync_v2_hold": [],
+        "sync_v2_paused": [],
+        "sync_v2_projection": [],
+        "sync_v2_rejections": [],
+        "sync_v2_snapshots": [],
+        "timeline": [
+          {
+            "id": 1,
+            "item_id": "phone-r2",
+            "at_ms": 1770000002000,
+            "action": "note",
+            "content": "严重度改为 high",
+            "event_id": "tl-2"
+          },
+          {
+            "id": 2,
+            "item_id": "phone-r2",
+            "at_ms": 1770000003000,
+            "action": "note",
+            "content": "改标题",
+            "event_id": "tl-4"
+          },
+          {
+            "id": 3,
+            "item_id": "phone-r2",
+            "at_ms": 1770000004000,
+            "action": "note",
+            "content": "改标签",
+            "event_id": "tl-7"
+          }
+        ]
+      }
+    },
+    "RV-ingest-after": {
+      "id": "phone-r2",
+      "t1": 1770000001000,
+      "restore": 1770000001000,
+      "retry": {
+        "schema_version": "1.0",
+        "protocol_version": "1.1",
+        "capabilities": {
+          "canonical_three_types": true,
+          "canonical_three_statuses": true,
+          "field_presence": true,
+          "tombstones": true
+        },
+        "recent_closed": [],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "business_date": "2026-02-01",
+            "created_at_ms": 1000,
+            "text": "手机t1正文",
+            "updated_at_ms": 1770000001000,
+            "status_updated_at_ms": 1000,
+            "category": "安全",
+            "photos": [
+              "2026-02-01/原图/phone-r2/r2.jpg"
+            ]
+          }
+        ]
+      },
+      "nowMs": 1770000003000,
+      "tables": {
+        "edit_log": [
+          {
+            "id": 1,
+            "at_ms": 1770000002000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "severity",
+            "op": "set",
+            "old_value": null,
+            "new_value": "high",
+            "result": null,
+            "batch_id": "b-1"
+          },
+          {
+            "id": 2,
+            "at_ms": 1770000002000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "updatedAtMs",
+            "op": "set",
+            "old_value": "1770000001000",
+            "new_value": "1770000002000",
+            "result": null,
+            "batch_id": "b-1"
+          }
+        ],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "text": "手机后来正文",
+            "business_date": "2026-02-01",
+            "created_by": "sj",
+            "created_at_ms": 1000,
+            "updated_at_ms": 1770000003000,
+            "status_updated_at_ms": 1000,
+            "due_at": null,
+            "due_updated_at_ms": null,
+            "remind_at": null,
+            "remind_updated_at_ms": null,
+            "photos": "[]",
+            "category": "安全",
+            "result": null,
+            "closed_at_ms": null,
+            "closed_by": null,
+            "promoted_to": null,
+            "promoted_from": null,
+            "origin_ref": null,
+            "archived": 0,
+            "sync_rev": 0,
+            "sj_last_status": null,
+            "severity": "high",
+            "priority": null,
+            "tags": "[]",
+            "next_steps": "[]",
+            "note": null,
+            "my_day_date": null,
+            "repeat_rule": null,
+            "domain": "work",
+            "domain_updated_at_ms": 0,
+            "domain_updated_by": "pc",
+            "domain_asserted": 0,
+            "my_day_updated_at_ms": 0,
+            "my_day_updated_by": "pc",
+            "my_day_asserted": 0,
+            "my_day_outbound_paused": 0
+          }
+        ],
+        "meta": [
+          {
+            "k": "schema_version",
+            "v": "3"
+          },
+          {
+            "k": "protocol_version",
+            "v": "1.1"
+          },
+          {
+            "k": "contract_version",
+            "v": "2"
+          }
+        ],
+        "mobile_counterparts": [
+          {
+            "local_item_id": "phone-r2",
+            "mobile_item_id": "phone-r2",
+            "observed_at_ms": 1770000003000,
+            "source": "uplink"
+          }
+        ],
+        "mobile_tombstones": [],
+        "reminder_fired": [],
+        "saved_filters": [],
+        "sync_local_snooze": [],
+        "sync_outbox": [],
+        "sync_v2_conflicts": [],
+        "sync_v2_deliveries": [],
+        "sync_v2_entries": [],
+        "sync_v2_events": [],
+        "sync_v2_hold": [],
+        "sync_v2_paused": [],
+        "sync_v2_projection": [],
+        "sync_v2_rejections": [],
+        "sync_v2_snapshots": [],
+        "timeline": [
+          {
+            "id": 1,
+            "item_id": "phone-r2",
+            "at_ms": 1770000002000,
+            "action": "note",
+            "content": "严重度改为 high",
+            "event_id": "tl-2"
+          }
+        ]
+      }
+    },
+    "RV-ingest-middle": {
+      "id": "phone-r2",
+      "t1": 1770000001000,
+      "restore": 1770000001000,
+      "retry": {
+        "schema_version": "1.0",
+        "protocol_version": "1.1",
+        "capabilities": {
+          "canonical_three_types": true,
+          "canonical_three_statuses": true,
+          "field_presence": true,
+          "tombstones": true
+        },
+        "recent_closed": [],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "business_date": "2026-02-01",
+            "created_at_ms": 1000,
+            "text": "手机t1正文",
+            "updated_at_ms": 1770000001000,
+            "status_updated_at_ms": 1000,
+            "category": "安全",
+            "photos": [
+              "2026-02-01/原图/phone-r2/r2.jpg"
+            ]
+          }
+        ]
+      },
+      "nowMs": 1770000004000,
+      "tables": {
+        "edit_log": [
+          {
+            "id": 1,
+            "at_ms": 1770000002000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "severity",
+            "op": "set",
+            "old_value": null,
+            "new_value": "high",
+            "result": null,
+            "batch_id": "b-1"
+          },
+          {
+            "id": 2,
+            "at_ms": 1770000002000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "updatedAtMs",
+            "op": "set",
+            "old_value": "1770000001000",
+            "new_value": "1770000002000",
+            "result": null,
+            "batch_id": "b-1"
+          },
+          {
+            "id": 3,
+            "at_ms": 1770000004000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "note",
+            "op": "set",
+            "old_value": null,
+            "new_value": "后续本地",
+            "result": null,
+            "batch_id": "b-3"
+          },
+          {
+            "id": 4,
+            "at_ms": 1770000004000,
+            "source": "ui",
+            "item_id": "phone-r2",
+            "field": "updatedAtMs",
+            "op": "set",
+            "old_value": "1770000003000",
+            "new_value": "1770000004000",
+            "result": null,
+            "batch_id": "b-3"
+          }
+        ],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "text": "手机后来正文",
+            "business_date": "2026-02-01",
+            "created_by": "sj",
+            "created_at_ms": 1000,
+            "updated_at_ms": 1770000004000,
+            "status_updated_at_ms": 1000,
+            "due_at": null,
+            "due_updated_at_ms": null,
+            "remind_at": null,
+            "remind_updated_at_ms": null,
+            "photos": "[]",
+            "category": "安全",
+            "result": null,
+            "closed_at_ms": null,
+            "closed_by": null,
+            "promoted_to": null,
+            "promoted_from": null,
+            "origin_ref": null,
+            "archived": 0,
+            "sync_rev": 0,
+            "sj_last_status": null,
+            "severity": "high",
+            "priority": null,
+            "tags": "[]",
+            "next_steps": "[]",
+            "note": "后续本地",
+            "my_day_date": null,
+            "repeat_rule": null,
+            "domain": "work",
+            "domain_updated_at_ms": 0,
+            "domain_updated_by": "pc",
+            "domain_asserted": 0,
+            "my_day_updated_at_ms": 0,
+            "my_day_updated_by": "pc",
+            "my_day_asserted": 0,
+            "my_day_outbound_paused": 0
+          }
+        ],
+        "meta": [
+          {
+            "k": "schema_version",
+            "v": "3"
+          },
+          {
+            "k": "protocol_version",
+            "v": "1.1"
+          },
+          {
+            "k": "contract_version",
+            "v": "2"
+          }
+        ],
+        "mobile_counterparts": [
+          {
+            "local_item_id": "phone-r2",
+            "mobile_item_id": "phone-r2",
+            "observed_at_ms": 1770000003000,
+            "source": "uplink"
+          }
+        ],
+        "mobile_tombstones": [],
+        "reminder_fired": [],
+        "saved_filters": [],
+        "sync_local_snooze": [],
+        "sync_outbox": [],
+        "sync_v2_conflicts": [],
+        "sync_v2_deliveries": [],
+        "sync_v2_entries": [],
+        "sync_v2_events": [],
+        "sync_v2_hold": [],
+        "sync_v2_paused": [],
+        "sync_v2_projection": [],
+        "sync_v2_rejections": [],
+        "sync_v2_snapshots": [],
+        "timeline": [
+          {
+            "id": 1,
+            "item_id": "phone-r2",
+            "at_ms": 1770000002000,
+            "action": "note",
+            "content": "严重度改为 high",
+            "event_id": "tl-2"
+          },
+          {
+            "id": 2,
+            "item_id": "phone-r2",
+            "at_ms": 1770000004000,
+            "action": "note",
+            "content": "备注改为 后续本地",
+            "event_id": "tl-4"
+          }
+        ]
+      }
+    },
+    "RV-AI": {
+      "id": "phone-r2",
+      "t1": 1770000001000,
+      "restore": 1770000001000,
+      "retry": {
+        "schema_version": "1.0",
+        "protocol_version": "1.1",
+        "capabilities": {
+          "canonical_three_types": true,
+          "canonical_three_statuses": true,
+          "field_presence": true,
+          "tombstones": true
+        },
+        "recent_closed": [],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "business_date": "2026-02-01",
+            "created_at_ms": 1000,
+            "text": "手机t1正文",
+            "updated_at_ms": 1770000001000,
+            "status_updated_at_ms": 1000,
+            "category": "安全",
+            "photos": [
+              "2026-02-01/原图/phone-r2/r2.jpg"
+            ]
+          }
+        ]
+      },
+      "nowMs": 1770000002000,
+      "tables": {
+        "edit_log": [
+          {
+            "id": 1,
+            "at_ms": 1770000001000,
+            "source": "ai",
+            "item_id": "it-1",
+            "field": null,
+            "op": "create",
+            "old_value": null,
+            "new_value": "AI草稿",
+            "result": "{\"provider\":\"test-provider\",\"model\":\"test-model\",\"initial\":{\"canonical_type\":\"WORK_TASK\",\"canonical_status\":\"OPEN\",\"text\":\"AI草稿\",\"business_date\":\"2026-02-02\",\"created_by\":\"pc\",\"created_at_ms\":1770000001000,\"due_at\":null,\"remind_at\":null,\"photos\":\"[]\",\"category\":null,\"result\":null,\"closed_at_ms\":null,\"closed_by\":null,\"promoted_to\":null,\"promoted_from\":null,\"origin_ref\":null,\"archived\":0,\"severity\":null,\"priority\":null,\"tags\":\"[]\",\"next_steps\":\"[]\",\"note\":null,\"my_day_date\":null,\"repeat_rule\":null,\"domain\":\"work\"},\"timelineId\":1}",
+            "batch_id": "r2-ai-create"
+          },
+          {
+            "id": 2,
+            "at_ms": 1770000001000,
+            "source": "ai",
+            "item_id": "it-1",
+            "field": "domain",
+            "op": "set",
+            "old_value": "work",
+            "new_value": "daily",
+            "result": "{\"provider\":\"test-provider\",\"model\":\"test-model\",\"timelineId\":2}",
+            "batch_id": "r2-ai-create"
+          },
+          {
+            "id": 3,
+            "at_ms": 1770000001000,
+            "source": "ai",
+            "item_id": "it-1",
+            "field": "domainUpdatedAtMs",
+            "op": "set",
+            "old_value": "1770000001000",
+            "new_value": "1770000001001",
+            "result": "{\"provider\":\"test-provider\",\"model\":\"test-model\",\"timelineId\":2}",
+            "batch_id": "r2-ai-create"
+          },
+          {
+            "id": 4,
+            "at_ms": 1770000001000,
+            "source": "ai",
+            "item_id": "it-1",
+            "field": "domainUpdatedBy",
+            "op": "set",
+            "old_value": "pc",
+            "new_value": "pc",
+            "result": "{\"provider\":\"test-provider\",\"model\":\"test-model\",\"timelineId\":2}",
+            "batch_id": "r2-ai-create"
+          },
+          {
+            "id": 5,
+            "at_ms": 1770000001000,
+            "source": "ai",
+            "item_id": "it-1",
+            "field": "domainAsserted",
+            "op": "set",
+            "old_value": "1",
+            "new_value": "1",
+            "result": "{\"provider\":\"test-provider\",\"model\":\"test-model\",\"timelineId\":2}",
+            "batch_id": "r2-ai-create"
+          },
+          {
+            "id": 6,
+            "at_ms": 1770000002000,
+            "source": "ai",
+            "item_id": "it-1",
+            "field": "priority",
+            "op": "set",
+            "old_value": "normal",
+            "new_value": "high",
+            "result": "{\"provider\":\"test-provider\",\"model\":\"test-model\",\"timelineId\":3}",
+            "batch_id": "r2-ai-edit"
+          },
+          {
+            "id": 7,
+            "at_ms": 1770000002000,
+            "source": "ai",
+            "item_id": "it-1",
+            "field": "updatedAtMs",
+            "op": "set",
+            "old_value": "1770000001000",
+            "new_value": "1770000002000",
+            "result": "{\"provider\":\"test-provider\",\"model\":\"test-model\",\"timelineId\":3}",
+            "batch_id": "r2-ai-edit"
+          }
+        ],
+        "items": [
+          {
+            "id": "phone-r2",
+            "canonical_type": "SITE_ISSUE",
+            "canonical_status": "OPEN",
+            "text": "手机t1正文",
+            "business_date": "2026-02-01",
+            "created_by": "sj",
+            "created_at_ms": 1000,
+            "updated_at_ms": 1770000001000,
+            "status_updated_at_ms": 1000,
+            "due_at": null,
+            "due_updated_at_ms": null,
+            "remind_at": null,
+            "remind_updated_at_ms": null,
+            "photos": "[]",
+            "category": "安全",
+            "result": null,
+            "closed_at_ms": null,
+            "closed_by": null,
+            "promoted_to": null,
+            "promoted_from": null,
+            "origin_ref": null,
+            "archived": 0,
+            "sync_rev": 0,
+            "sj_last_status": null,
+            "severity": null,
+            "priority": null,
+            "tags": "[]",
+            "next_steps": "[]",
+            "note": null,
+            "my_day_date": null,
+            "repeat_rule": null,
+            "domain": "work",
+            "domain_updated_at_ms": 0,
+            "domain_updated_by": "pc",
+            "domain_asserted": 0,
+            "my_day_updated_at_ms": 0,
+            "my_day_updated_by": "pc",
+            "my_day_asserted": 0,
+            "my_day_outbound_paused": 0
+          },
+          {
+            "id": "it-1",
+            "canonical_type": "WORK_TASK",
+            "canonical_status": "OPEN",
+            "text": "AI草稿",
+            "business_date": "2026-02-02",
+            "created_by": "pc",
+            "created_at_ms": 1770000001000,
+            "updated_at_ms": 1770000002000,
+            "status_updated_at_ms": 1770000001000,
+            "due_at": null,
+            "due_updated_at_ms": null,
+            "remind_at": null,
+            "remind_updated_at_ms": null,
+            "photos": "[]",
+            "category": null,
+            "result": null,
+            "closed_at_ms": null,
+            "closed_by": null,
+            "promoted_to": null,
+            "promoted_from": null,
+            "origin_ref": null,
+            "archived": 0,
+            "sync_rev": 0,
+            "sj_last_status": null,
+            "severity": null,
+            "priority": "high",
+            "tags": "[]",
+            "next_steps": "[]",
+            "note": null,
+            "my_day_date": null,
+            "repeat_rule": null,
+            "domain": "daily",
+            "domain_updated_at_ms": 1770000001001,
+            "domain_updated_by": "pc",
+            "domain_asserted": 1,
+            "my_day_updated_at_ms": 1770000001000,
+            "my_day_updated_by": "pc",
+            "my_day_asserted": 1,
+            "my_day_outbound_paused": 0
+          }
+        ],
+        "meta": [
+          {
+            "k": "schema_version",
+            "v": "3"
+          },
+          {
+            "k": "protocol_version",
+            "v": "1.1"
+          },
+          {
+            "k": "contract_version",
+            "v": "2"
+          }
+        ],
+        "mobile_counterparts": [
+          {
+            "local_item_id": "phone-r2",
+            "mobile_item_id": "phone-r2",
+            "observed_at_ms": 1770000001000,
+            "source": "uplink"
+          }
+        ],
+        "mobile_tombstones": [],
+        "reminder_fired": [],
+        "saved_filters": [],
+        "sync_local_snooze": [],
+        "sync_outbox": [
+          {
+            "id": 1,
+            "at_ms": 1770000001000,
+            "event": "create",
+            "item_id": "it-1",
+            "payload": "{\"reason\":\"new\"}",
+            "delivered": 1,
+            "event_id": "pce-b-3"
+          },
+          {
+            "id": 2,
+            "at_ms": 1770000001000,
+            "event": "domain",
+            "item_id": "it-1",
+            "payload": "{\"domain\":\"daily\",\"domain_updated_at_ms\":1770000001001,\"domain_updated_by\":\"pc\"}",
+            "delivered": 1,
+            "event_id": "pce-b-5"
+          }
+        ],
+        "sync_v2_conflicts": [],
+        "sync_v2_deliveries": [],
+        "sync_v2_entries": [],
+        "sync_v2_events": [],
+        "sync_v2_hold": [],
+        "sync_v2_paused": [],
+        "sync_v2_projection": [],
+        "sync_v2_rejections": [],
+        "sync_v2_snapshots": [],
+        "timeline": [
+          {
+            "id": 1,
+            "item_id": "it-1",
+            "at_ms": 1770000001000,
+            "action": "create",
+            "content": "创建",
+            "event_id": "tl-2"
+          },
+          {
+            "id": 2,
+            "item_id": "it-1",
+            "at_ms": 1770000001000,
+            "action": "note",
+            "content": "归属改为日常",
+            "event_id": "tl-4"
+          },
+          {
+            "id": 3,
+            "item_id": "it-1",
+            "at_ms": 1770000002000,
+            "action": "note",
+            "content": "优先级改为 high",
+            "event_id": "tl-6"
+          }
+        ]
+      }
+    }
+  }
+}

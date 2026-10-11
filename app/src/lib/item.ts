@@ -2,12 +2,12 @@
 
 export { inDayTodo, inDayCarried } from '@core/domain/day-pools.ts'
 
-import type { CanonicalStatus, Item, RepeatRule, TimelineEntry } from '../types'
-import { STATUS_LABEL, closable } from '../types'
+import type { Item, RepeatRule, TimelineEntry } from '../types'
+import { closable } from '../types'
 import {
   businessDateTimeParts, parseReminderInstant, reminderForPlan,
 } from '@core/domain/date.ts'
-import { addDays, addMonths, dayLabel, md, today } from './date'
+import { addDays, dayLabel, md, today } from './date'
 
 let seq = 0
 const uid = () => `t${Date.now().toString(36)}${(seq++).toString(36)}`
@@ -27,66 +27,6 @@ export const repeatLabel = (r: RepeatRule): string =>
   : r.kind === 'monthly' ? '每月'
   : r.kind === 'yearly' ? '每年'
   : `每 ${r.everyDays} 天`
-
-/** 按重复规则推进一次。基准是「已到期的那一天和今天里较晚的一个」——
- *  离线几天回来只算下一次，不补历史实例（Todoist / MS To Do 的做法）。 */
-export function advanceDue(due: string | undefined, rule: RepeatRule): string {
-  const base = due && due > today() ? due : today()
-  switch (rule.kind) {
-    case 'daily':   return addDays(base, 1)
-    case 'weekly':  return addDays(base, 7)
-    case 'monthly': return addMonths(base, 1)
-    case 'yearly':  return addMonths(base, 12)
-    case 'custom':  return addDays(base, Math.max(1, rule.everyDays))
-  }
-}
-
-/** 点圆圈。
- *  - 普通事项：OPEN/FOLLOW_UP ⇄ DONE，可撤销，不填结果、不二次确认
- *  - 带重复的待办：完成时不落 DONE，而是把 due 推到下一次并回到未闭环，id 不变
- *  记录（WORK_NOTE）不该走到这里——它没有圆圈。 */
-export function toggleDone(item: Item): Item {
-  const now = Date.now()
-
-  if (item.status !== 'DONE' && item.repeat && item.type === 'WORK_TASK') {
-    const next = advanceDue(item.dueAt, item.repeat)
-    return {
-      ...item,
-      dueAt: next,
-      updatedAtMs: now,
-      // 重复推进不是生命周期变化，不抬 statusUpdatedAtMs
-      steps: item.steps?.map(s => ({ ...s, done: false })),
-      timeline: push(item, 'status', `完成一次，下次 ${next}`),
-    }
-  }
-
-  const to = item.status === 'DONE' ? 'OPEN' : 'DONE'
-  return {
-    ...item,
-    status: to,
-    updatedAtMs: now,
-    statusUpdatedAtMs: now, // 撤销也要抬升，否则同步侧会被旧戳盖回去
-    timeline: push(item, 'status', to === 'DONE' ? '闭环' : '撤销闭环'),
-  }
-}
-
-/** 显式设状态。三态都能到——手机端会发 FOLLOW_UP 过来，界面必须够得着。
- *  任何生命周期变化都抬 statusUpdatedAtMs，它独立于 updatedAtMs（协议要求）。 */
-export function setStatus(item: Item, to: CanonicalStatus): Item {
-  if (item.status === to) return item
-  const now = Date.now()
-  return {
-    ...item,
-    status: to,
-    updatedAtMs: now,
-    statusUpdatedAtMs: now,
-    timeline: push(item, 'status', `状态改为${STATUS_LABEL[to]}`),
-  }
-}
-
-export function setField<K extends keyof Item>(item: Item, key: K, value: Item[K]): Item {
-  return { ...item, [key]: value, updatedAtMs: Date.now() }
-}
 
 /** 「安排在这一天」。安排日就是 my_day_date——普通日期语义，
  *  不再「次日自动失效」（P1 批次 4）。判定用业务日，不看机器时区。 */
@@ -112,7 +52,7 @@ export function reminderDay(item: Item): string | null {
 /** 改安排日的乐观补丁——和 core domain 的 setPlanDate 同一份规则：
  *  同日提醒跟着挪，异日提醒保留，清空哪天做一起取消。权威结果以 main 返回为准。 */
 export function planDatePatch(item: Item, date: string | undefined): Item {
-  const next: Partial<Item> = { myDayDate: date, updatedAtMs: Date.now(),
+  const next: Partial<Item> = { myDayDate: date, localUpdatedAtMs: Date.now(),
     remindAt: reminderForPlan(item.remindAt, item.myDayDate, date) }
   return { ...item, ...next, timeline: push(item, 'note', date ? `哪天做改为 ${date}` : '取消哪天做') }
 }
@@ -192,7 +132,7 @@ export interface DelayInput {
 
 /** 截止日延期的乐观补丁；延期记录等权威返回。 */
 export function delayPatch(item: Item, args: DelayInput): Item {
-  const next: Partial<Item> = { dueAt: args.toDue ?? undefined, updatedAtMs: Date.now() }
+  const next: Partial<Item> = { dueAt: args.toDue ?? undefined, localUpdatedAtMs: Date.now() }
   const content = JSON.stringify({
     fromDue: item.dueAt ?? null, toDue: args.toDue,
     reason: args.reason, note: args.note.trim(), trigger: args.trigger,

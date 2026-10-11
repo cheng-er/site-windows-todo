@@ -167,7 +167,8 @@ describe('P2 写库走同步 v2', () => {
     assert.equal(item.myDayUpdatedAtMs, before.myDayUpdatedAtMs)
     assert.equal(item.dueUpdatedAtMs, before.dueUpdatedAtMs)
     assert.equal(item.remindUpdatedAtMs, before.remindUpdatedAtMs)
-    assert.ok(item.updatedAtMs > before.updatedAtMs)
+    assert.equal(item.updatedAtMs, before.updatedAtMs)
+    assert.ok(item.localUpdatedAtMs! > before.localUpdatedAtMs!)
   })
 
   test('问答完成事项：close 出箱并抬 status 版本', t => {

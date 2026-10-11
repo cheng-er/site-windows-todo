@@ -67,6 +67,10 @@ export interface Item {
   createdBy: string
   createdAtMs: number
   updatedAtMs: number
+  /** 本机展示/排序用的更新时间，由既有审计与字段版本推导；不落列、不同步。 */
+  localUpdatedAtMs?: number
+  /** 本机 RPC 读取 DONE 时附带的条件撤销令牌；不落库、不参与同步或文件导出。 */
+  doneToken?: DoneToken
 
   /* ── 版本戳：三个，各管各的 ───────────────────────────────────
    * 协议做字段级 LWW，每个可独立变更的同步字段都有自己的版本戳。
@@ -334,8 +338,10 @@ export const WIDGET_DEFAULT_SHORTCUTS = ['Ctrl+Alt+D'] as const
 
 /** 一次完成的权威版本；只用于条件撤销，不持久化、不参与同步。 */
 export interface DoneToken {
-  updatedAtMs: number
-  statusUpdatedAtMs: number
+  /** 审计序号能识别同毫秒、回拨时钟以及修改后恢复原值。 */
+  localEditId: number
+  /** 事项行摘要覆盖共享/独立版本及等戳照片；不在令牌中携带正文、备注。 */
+  itemVersion: string
 }
 
 export interface UndoDoneResult {

@@ -135,7 +135,7 @@ const escapeMd = (s: string): string => s.replace(/\r?\n/g, ' ').replace(/^([-*#
 /** 事项快照——只有列表映射出来的字段，不含时间线、edit_log、同步账本与 meta；
  * 要完整数据用「备份」。JSON 目前也不能导回程序。（S01 文案修正；全量数据包是 C 批的事） */
 export function toJson(items: readonly Item[]): string {
-  return JSON.stringify(items.map(item => ({ ...item, domain: item.domain ?? 'work', myDayDate: item.myDayDate ?? null })), null, 2)
+  return JSON.stringify(items.map(({ doneToken: _token, ...item }) => ({ ...item, domain: item.domain ?? 'work', myDayDate: item.myDayDate ?? null })), null, 2)
 }
 
 /** 可读时间固定使用业务时区，并保留秒和毫秒。 */

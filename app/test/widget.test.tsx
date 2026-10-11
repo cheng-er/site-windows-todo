@@ -21,7 +21,13 @@ import { calendarCellDay, sidebarDays, widgetDays } from '../src/lib/days'
 import { toggleDone as domainToggleDone } from '@core/domain/item.ts'
 import type { Item } from '../src/types'
 import { closable } from '../src/types'
-import type { WidgetSettingsView } from '@core/types.ts'
+import type { DoneToken, WidgetSettingsView } from '@core/types.ts'
+import { createHash } from 'node:crypto'
+
+function tokenFor(item: Item): DoneToken {
+  const { doneToken: _token, ...state } = item
+  return { localEditId: item.timeline.length, itemVersion: createHash('sha256').update(JSON.stringify(state)).digest('hex') }
+}
 
 /* jsdom 没有 ResizeObserver——给个能当场回报宽度的假的，测窄布局用。 */
 class FakeRO {
@@ -108,7 +114,7 @@ function mount(items = fixture(), prefs = makePrefs()): Rig {
       switch (method) {
         case 'widget.settings': return { ok: true, value: rig.prefs }
         case 'widget.hover': return { ok: true, value: { ok: true } }
-        case 'items.list': return { ok: true, value: rig.items }
+        case 'items.list': return { ok: true, value: rig.items.map(x => x.status === 'DONE' ? { ...x, doneToken: tokenFor(x) } : x) }
         case 'items.toggleDone': {
           const id = (params as { id: string }).id
           const cur = rig.items.find(x => x.id === id)
@@ -119,15 +125,15 @@ function mount(items = fixture(), prefs = makePrefs()): Rig {
             const ch = domainToggleDone(cur, { nowMs: Date.now(), today: T, writer: 'pc' })
             const next = { ...cur, ...ch.patch }
             rig.items = rig.items.map(x => x.id === id ? next : x)
-            return { ok: true, value: { item: next, ...(next.status === 'DONE' ? { undoToken: { updatedAtMs: next.updatedAtMs, statusUpdatedAtMs: next.statusUpdatedAtMs } } : {}) } }
+            return { ok: true, value: { item: next, ...(next.status === 'DONE' ? { undoToken: tokenFor(next) } : {}) } }
           } catch {
             return { ok: false, code: 'DOMAIN', message: '领域拒绝' }
           }
         }
         case 'items.undoDone': {
-          const { id, token } = params as { id: string; token: { updatedAtMs: number; statusUpdatedAtMs: number } }
+          const { id, token } = params as { id: string; token: DoneToken }
           const cur = rig.items.find(x => x.id === id)
-          if (!cur || cur.status !== 'DONE' || cur.updatedAtMs !== token.updatedAtMs || cur.statusUpdatedAtMs !== token.statusUpdatedAtMs) {
+          if (!cur || cur.status !== 'DONE' || tokenFor(cur).localEditId !== token.localEditId || tokenFor(cur).itemVersion !== token.itemVersion) {
             return { ok: true, value: { outcome: 'conflict', item: cur } }
           }
           const next = { ...cur, ...domainToggleDone(cur, { nowMs: Date.now(), today: T }).patch }
@@ -350,7 +356,7 @@ describe('r3 条件撤销竞争与响应延迟', () => {
     fireEvent.click(screen.getByRole('button', { name: '撤销' }))
     await waitFor(() => expect(document.querySelector('.toast')).toHaveTextContent('状态已变化，未撤销'))
     expect(rig.items.find(x => x.id === done.id)!.status).toBe('OPEN')
-    expect(callsOf(rig, 'items.undoDone')[0]!.params).toEqual({ id: done.id, token: { updatedAtMs: done.updatedAtMs, statusUpdatedAtMs: done.statusUpdatedAtMs } })
+    expect(callsOf(rig, 'items.undoDone')[0]!.params).toEqual({ id: done.id, token: tokenFor(done) })
     expect(callsOf(rig, 'items.list').length).toBeGreaterThan(reads)
   })
 

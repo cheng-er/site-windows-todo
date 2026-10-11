@@ -4,6 +4,7 @@ import type { ItemService } from '../service/items.ts'
 import type { AskSource, AskUsage } from './contracts.ts'
 import { askRecord } from './query.ts'
 import { askOverdue, type AskMatch } from './find.ts'
+import { localUpdatedAt } from '../service/mapper.ts'
 import { allowedAskTimeline, askTimelineHits } from './timeline.ts'
 
 export const ANSWER_SCHEMA: AskSchema = {
@@ -27,7 +28,7 @@ export function askPayload(matches: AskMatch[], keywords: readonly string[], sco
   const items = matches.map(({ item: it, hits }) => {
     const out: Record<string, unknown> = {
       id: it.id, type: it.type, domain: it.domain, status: it.status, priority: it.priority ?? 'normal', overdue: askOverdue(it, today),
-      businessDate: it.businessDate, createdAtMs: it.createdAtMs, updatedAtMs: it.updatedAtMs, statusUpdatedAtMs: it.statusUpdatedAtMs,
+      businessDate: it.businessDate, createdAtMs: it.createdAtMs, updatedAtMs: localUpdatedAt(it), statusUpdatedAtMs: it.statusUpdatedAtMs,
       planDate: it.myDayDate ?? null, dueAt: it.dueAt ?? null, dueUpdatedAtMs: it.dueUpdatedAtMs ?? null,
       remindAt: it.remindAt ?? null, remindUpdatedAtMs: it.remindUpdatedAtMs ?? null, closedAtMs: it.closedAtMs ?? null,
     }
