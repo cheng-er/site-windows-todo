@@ -12,6 +12,7 @@ import { dirname, extname, join } from 'node:path'
 import { openAppDb } from '@core/app-db.ts'
 import type { Db } from '@core/db.ts'
 import { BackupService } from '@core/backup.ts'
+import { diagnoseSharedStamps, repairSharedStamps } from '@core/service/stamp-repair.ts'
 import { checkDataFile } from '@core/service/check-data.ts'
 import { exportDataPackage } from '@core/service/data-package.ts'
 import { PhotoCacheService } from '@core/photo-cache.ts'
@@ -121,7 +122,7 @@ function main(): void {
      *
      * **它绝不写云盘**：闸关着时直接拒跑，见 `syncCheck()`。 */
     if (process.env['SYNCCHECK'] === '1') {
-      const result = openDatabase()
+      const result = await openDatabase()
       if (result.ok) await syncCheck(result.boot)
       /* **`app.quit()` 而不是 `app.exit()`**：后者立刻杀进程，
        * Chromium 可能正在写 `Local State`（safeStorage 的密钥就在里面）。
@@ -135,7 +136,7 @@ function main(): void {
      * 它跟数据库成败无关：库坏了照样要记住窗口在哪儿。 */
     uiState = new UiStateStore(app.getPath('userData'))
 
-    const bootResult = openDatabase()
+    const bootResult = await openDatabase()
     boot = bootResult.ok ? bootResult.boot : null
     const dbPath = bootResult.ok ? bootResult.boot.dbPath : bootResult.failure.dbPath
     let sessionBlock = bootResult.ok ? undefined : bootResult.failure.upgradeBlocked
@@ -451,7 +452,7 @@ function notifyChange(revision: number): void {
   tray?.scheduleCountsRefresh()
 }
 
-function openDatabase(): BootResult {
+async function openDatabase(): Promise<BootResult> {
   const dbPath = join(app.getPath('userData'), 'data.db')
   // immutable 探针先排除本版/新库；旧库才核对原文件字节，不能先开 WAL 改变哈希。
   const upgradeBlocked = readStartupDatabaseUpgradeBlock(dbPath)
@@ -504,6 +505,14 @@ function openDatabase(): BootResult {
       nowMs: clock.nowMs,
       today: clock.today,
     })
+    // 窗口、远程入口和同步调度尚未启动；在线备份成功后才回退历史污染戳。
+    try {
+      const stampRepair = await repairSharedStamps({ db, nowMs: clock.nowMs, backup: () => backup.run('manual') })
+      if (stampRepair.outcome === 'backup_failed') console.error('历史共享戳修复未执行：', stampRepair.error)
+    } catch (error) {
+      // 修复事务自己回滚且不落标记；启动继续，下次启动可以重试。
+      console.error('历史共享戳修复失败，下次启动重试：', error)
+    }
     const photoDir = join(app.getPath('userData'), '照片')
     const photoCache = new PhotoCacheService({
       cacheDir: photoDir,
@@ -582,8 +591,8 @@ function openDatabase(): BootResult {
       /* 数据完整性（1.4.3 C 批）。两条都碰本机文件——RPC 侧已是 local-only，
        * 远程调用在 registry 就被 FORBIDDEN，走不到这里。 */
       data: {
-        /* 只读检查活动库：另开只读连接，不经过业务 Db 句柄。 */
-        check: () => checkDataFile(dbPath),
+        /* 完整性检查另开只读连接；戳诊断只读查询业务句柄，不执行修复。 */
+        check: () => ({ ...checkDataFile(dbPath), stampDiagnostics: diagnoseSharedStamps(db) }),
         exportPackage: () => saveDataPackage({
           defaultName: `闪记-完整数据包-${clock.today()}.zip`,
           exportPackage: target => exportDataPackage({

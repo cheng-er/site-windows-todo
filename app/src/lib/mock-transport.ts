@@ -19,9 +19,10 @@ import { ClientError } from '@core/client.ts'
 import type { Item, SearchParams } from '@core/types.ts'
 import { closable } from '@core/types.ts'
 import {
-  setStatus, toggleDone, toggleMyDay, setPlanDate, setDomain, delay as delayItem,
-  DomainError, type DelayArgs, type ItemChange,
+  setStatus, toggleDone, toggleMyDay, setPlanDate, setDomain, patchItem, delay as delayItem,
+  DomainError, type DelayArgs, type ItemChange, type ItemPatch,
 } from '@core/domain/item.ts'
+import { localUpdatedAt } from '@core/service/mapper.ts'
 import { searchItemList } from '@core/service/search.ts'
 import { seed, type Scenario } from '../mock/data'
 
@@ -60,6 +61,9 @@ export function createMockTransport(opts: MockOptions): Transport {
     return it
   }
 
+  const doneToken = (it: Item) => ({ localEditId: it.timeline.length,
+    itemVersion: JSON.stringify(it) })
+
   /** 把 domain 算出的 patch 落到内存数组上。真实现落的是 SQLite，规则是同一份——
    *  timeline 一条也照推（延期记录就靠它出现在 items.delays 里）。 */
   const apply = (id: string, compute: (it: Item, env: { nowMs: number; today: string }) => ItemChange) => {
@@ -75,6 +79,7 @@ export function createMockTransport(opts: MockOptions): Transport {
       throw e
     }
     const after = { ...before, ...change.patch } as Item
+    after.localUpdatedAtMs = Math.max(env.nowMs, localUpdatedAt(after))
     after.timeline = [...before.timeline,
       { id: `tl-mock-${++mockSeq}`, atMs: env.nowMs, action: change.timeline.action, content: change.timeline.content }]
     items = items.map(x => (x.id === id ? after : x))
@@ -97,10 +102,12 @@ export function createMockTransport(opts: MockOptions): Transport {
             out = out.filter(it =>
               it.text.toLowerCase().includes(q) || (it.note ?? '').toLowerCase().includes(q))
           }
-          return out
+          return out.map(it => it.status === 'DONE' ? { ...it, doneToken: doneToken(it) } : it)
         }
-        case 'items.get':
-          return find(p['id']!)
+        case 'items.get': {
+          const it = find(p['id']!)
+          return it.status === 'DONE' ? { ...it, doneToken: doneToken(it) } : it
+        }
         /* 找回页扩展搜索（批次 5）。语义不重写——直接调 core 那份
          * `searchItemList`，假数据和真 SQL 预筛走的是同一个判定。 */
         case 'items.search': {
@@ -118,8 +125,17 @@ export function createMockTransport(opts: MockOptions): Transport {
             all: items.length,
           }
         }
-        case 'items.toggleDone':
-          return notify(apply(p['id']!, toggleDone))
+        case 'items.toggleDone': {
+          const result = apply(p['id']!, toggleDone)
+          return notify(result.item.status === 'DONE' ? { ...result, undoToken: doneToken(result.item) } : result)
+        }
+        case 'items.undoDone': {
+          const input = params as { id: string; token: { localEditId: number; itemVersion: string } }
+          const it = find(input.id), token = doneToken(it)
+          if (it.status !== 'DONE' || token.localEditId !== input.token.localEditId || token.itemVersion !== input.token.itemVersion)
+            return { outcome: 'conflict', item: it, revision }
+          return notify({ ...apply(input.id, toggleDone), outcome: 'restored' })
+        }
         case 'items.setStatus':
           return notify(apply(p['id']!, (it, env) => setStatus(it, p['status'] as never, env)))
         case 'items.toggleMyDay':
@@ -158,15 +174,7 @@ export function createMockTransport(opts: MockOptions): Transport {
         }
         case 'items.patch': {
           const { id, ...rest } = params as Record<string, unknown> & { id: string }
-          const before = find(id)
-          nowMs += 1
-          const normalized = { ...rest }
-          for (const key of ['dueAt', 'remindAt', 'repeat'] as const) {
-            if (Object.hasOwn(normalized, key) && normalized[key] === null) normalized[key] = undefined
-          }
-          const after = { ...before, ...normalized, updatedAtMs: nowMs } as Item
-          items = items.map(x => (x.id === id ? after : x))
-          return notify({ item: after, revision: ++revision })
+          return notify(apply(id, (it, env) => patchItem(it, rest as ItemPatch, env)))
         }
         case 'items.delete': {
           find(p['id']!)
@@ -183,8 +191,7 @@ export function createMockTransport(opts: MockOptions): Transport {
               if (op === 'delete') { find(id); items = items.filter(x => x.id !== id) }
               else if (op === 'status') apply(id, (it, env) => setStatus(it, status as never, env))
               else if (op === 'priority') {
-                find(id)
-                items = items.map(x => (x.id === id ? { ...x, priority } as Item : x))
+                apply(id, (it, env) => patchItem(it, { priority: (priority ?? 'normal') as Item['priority'] }, env))
               } else if (op === 'myDay') {
                 /* 加到今天＝setPlanDate(今天)：提醒平移、NO_CHANGE 语义跟真服务同一份 */
                 apply(id, (it, env) => setPlanDate(it, opts.today(), env))

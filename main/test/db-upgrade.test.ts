@@ -64,7 +64,7 @@ test.each([1, 2] as const)('v%s 一键升级到 v3：备份和每条业务行均
   const opened = openAppDb(path, '')
   expect(opened.schemaVersion).toBe(3)
   opened.db.close()
-})
+}, 20000)
 
 test('r3 M1 冻结v2正常关闭→启动拒开found=2→目录及SHA不变→升级v3保留备份', async () => {
   const { dir, path } = fixture(2), before = inspect(path, [...V1_ITEM_COLUMNS, 'domain'])

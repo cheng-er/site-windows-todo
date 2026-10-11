@@ -350,7 +350,7 @@ export default function WidgetApp() {
     const id = it.id
     if (doneMarks.has(id)) { void undoDone(id); return }
     if (it.status === 'DONE') {
-      void undoDone(id, { title: it.text, token: { updatedAtMs: it.updatedAtMs, statusUpdatedAtMs: it.statusUpdatedAtMs } })
+      void undoDone(id, { title: it.text, token: it.doneToken })
       return
     }
     if (!beginWrite(id)) return
@@ -364,7 +364,7 @@ export default function WidgetApp() {
           showInfo(`「${it.text}」没能完成`)
           return
         }
-        const after = result.item
+        const after = result.undoToken ? { ...result.item, doneToken: result.undoToken } : result.item
         setItems(list => list.map(x => x.id === id ? after : x))
         if (after.status !== 'DONE') {
           clearMark(id)

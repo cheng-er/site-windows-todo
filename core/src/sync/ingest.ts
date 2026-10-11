@@ -389,10 +389,9 @@ function applyRepeatAdvance(
         status_updated_at_ms = ?,
         due_at = ?,
         due_updated_at_ms = ?,
-        result = NULL, closed_at_ms = NULL, closed_by = NULL,
-        updated_at_ms = ?
+        result = NULL, closed_at_ms = NULL, closed_by = NULL
      WHERE id = ?`,
-    statusStamp, nextDue, dueStamp, now, row.id,
+    statusStamp, nextDue, dueStamp, row.id,
   )
 
   /* 两条 outbox 事件缺一不可：

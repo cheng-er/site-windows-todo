@@ -195,18 +195,17 @@ describe('AI 来源审计', () => {
     h.rpc.dispatch('items.toggleMyDay', { id: item.id })
     h.rpc.dispatch('items.delete', { id: item.id })
     const base = { at_ms: 1_770_000_000_000, source: 'ui', item_id: 'it-1', result: null }
-    // 同步 v2：安排日不抬共享 updatedAtMs，改记 my_day 版本和伴生字段。
+    // 本地优先级不再生成内容版本审计；安排日仍只记独立版本和伴生字段。
     // batch_id 会跳过时间线 id 和出箱 event_id 用掉的序号。
     assert.deepEqual(h.db.all<Record<string, unknown>>('SELECT * FROM edit_log ORDER BY id').map(row => ({ ...row })), [
       { ...base, id: 1, field: null, op: 'create', old_value: null, new_value: '人工事项', batch_id: 'b-4' },
       { ...base, id: 2, field: 'priority', op: 'set', old_value: 'normal', new_value: 'high', batch_id: 'b-5' },
-      { ...base, id: 3, field: 'updatedAtMs', op: 'set', old_value: '1770000000000', new_value: '1770000000001', batch_id: 'b-5' },
-      { ...base, id: 4, field: 'myDayDate', op: 'set', old_value: null, new_value: '2026-02-02', batch_id: 'b-7' },
-      { ...base, id: 5, field: 'myDayUpdatedAtMs', op: 'set', old_value: '1770000000000', new_value: '1770000000001', batch_id: 'b-7' },
-      { ...base, id: 6, field: 'myDayUpdatedBy', op: 'set', old_value: 'pc', new_value: 'pc', batch_id: 'b-7' },
-      { ...base, id: 7, field: 'myDayAsserted', op: 'set', old_value: '1', new_value: '1', batch_id: 'b-7' },
-      { ...base, id: 8, field: 'myDayOutboundPaused', op: 'set', old_value: '0', new_value: '0', batch_id: 'b-7' },
-      { ...base, id: 9, field: null, op: 'delete', old_value: '人工事项', new_value: null, batch_id: 'b-11' },
+      { ...base, id: 3, field: 'myDayDate', op: 'set', old_value: null, new_value: '2026-02-02', batch_id: 'b-7' },
+      { ...base, id: 4, field: 'myDayUpdatedAtMs', op: 'set', old_value: '1770000000000', new_value: '1770000000001', batch_id: 'b-7' },
+      { ...base, id: 5, field: 'myDayUpdatedBy', op: 'set', old_value: 'pc', new_value: 'pc', batch_id: 'b-7' },
+      { ...base, id: 6, field: 'myDayAsserted', op: 'set', old_value: '1', new_value: '1', batch_id: 'b-7' },
+      { ...base, id: 7, field: 'myDayOutboundPaused', op: 'set', old_value: '0', new_value: '0', batch_id: 'b-7' },
+      { ...base, id: 8, field: null, op: 'delete', old_value: '人工事项', new_value: null, batch_id: 'b-11' },
     ])
   })
 
@@ -334,7 +333,7 @@ describe('AI 整批撤回', () => {
     assert.equal(h.svc.list().length, 1)
   })
 
-  test('按日志新到旧撤回同一字段的多次调用，版本戳继续单调递增', t => {
+  test('按日志新到旧撤回同一本地字段的多次调用，共享戳不变', t => {
     const h = harness(t)
     const id = h.seed()
     h.rpc.dispatch('items.patch', { id, priority: 'high', ...envelope })
@@ -343,7 +342,7 @@ describe('AI 整批撤回', () => {
     const before = h.svc.get(id).updatedAtMs
     assert.deepEqual(undo(h), { undone: 3, skipped: [] })
     assert.equal(h.svc.get(id).priority, 'normal')
-    assert.ok(h.svc.get(id).updatedAtMs > before)
+    assert.equal(h.svc.get(id).updatedAtMs, before)
     const rows = h.db.all<{ source: string; batch_id: string }>("SELECT * FROM edit_log WHERE source = 'ui'")
     assert.equal(new Set(rows.map(r => r.batch_id)).size, 1)
   })
@@ -690,10 +689,12 @@ describe('返工 r1：列表故障隔离与全部跳过', () => {
       const h = harness(t)
       save(h)
       const id = h.seed()
+      // 优先级不再有 generated 版本行；用安排日独立版本覆盖伴生审计损坏。
       h.rpc.dispatch('items.patch', { id, priority: 'high', __ai: { ...origin, opId: 'broken-op' } })
+      h.rpc.dispatch('items.setPlanDate', { id, date: '2026-02-03', __ai: { ...origin, opId: 'broken-op' } })
       if (corruption === 'unsupported') h.db.run("UPDATE edit_log SET field = 'futureField' WHERE batch_id = ? AND field = 'priority'", 'broken-op')
       else h.db.run('UPDATE edit_log SET result = ? WHERE batch_id = ? AND field = ?',
-        corruption.endsWith('null') ? null : 'not-json', 'broken-op', corruption.startsWith('first-') ? 'priority' : 'updatedAtMs')
+        corruption.endsWith('null') ? null : 'not-json', 'broken-op', corruption.startsWith('first-') ? 'priority' : 'myDayUpdatedAtMs')
       const before = snapshot(h.db)
       const list = ops(h)
       assert.equal(list.length, 2)

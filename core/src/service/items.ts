@@ -10,6 +10,7 @@
 
 import type { Db } from '../db.ts'
 import { isDeepStrictEqual } from 'node:util'
+import { createHash } from 'node:crypto'
 import type {
   Item, TimelineEntry, CanonicalStatus, BatchOp, ItemDomain, Priority,
   SearchParams, SearchResult, CaptureDraftInput, DoneToken, UndoDoneResult,
@@ -21,7 +22,7 @@ import {
   DomainError, toggleDone, setStatus, toggleMyDay, setPlanDate, setDomain,
   patchItem, newItem, deleteItem, delay, type DelayArgs, type ItemPatch,
 } from '../domain/item.ts'
-import { rowToItem, FIELD_TO_COLUMN, toSqlValue, toLogValue, type ItemRow } from './mapper.ts'
+import { rowToItem, FIELD_TO_COLUMN, toSqlValue, toLogValue, LOCAL_UPDATED_PROJECTION, type ItemRow } from './mapper.ts'
 import { isDateKey, normalizeReminderInstant } from '../domain/date.ts'
 
 /** 时钟与 id 生成器由外部注入。
@@ -211,7 +212,7 @@ export class ItemService {
 
   // ── 读 ────────────────────────────────────────────────────
 
-  list(filter: { type?: string; status?: string; search?: string } = {}): Item[] {
+  list(filter: { type?: string; status?: string; search?: string } = {}, withDoneTokens = false): Item[] {
     const where: string[] = []
     const args: (string | number)[] = []
     if (filter.type) { where.push('canonical_type = ?'); args.push(filter.type) }
@@ -230,14 +231,30 @@ export class ItemService {
         "(text LIKE '%'||?||'%' OR COALESCE(note,'') LIKE '%'||?||'%' OR tags LIKE '%'||?||'%')")
       args.push(filter.search, filter.search, filter.search)
     }
-    const sql = `SELECT * FROM items${where.length ? ' WHERE ' + where.join(' AND ') : ''}`
+    const tokenJoin = withDoneTokens ? ` LEFT JOIN (
+      SELECT e.item_id, MAX(e.id) AS local_edit_id FROM edit_log e
+      JOIN items d ON d.id=e.item_id WHERE d.canonical_status='DONE' GROUP BY e.item_id
+    ) token ON token.item_id=i.id` : ''
+    const sql = `SELECT i.*, ${LOCAL_UPDATED_PROJECTION}${withDoneTokens ? ', COALESCE(token.local_edit_id, 0) AS local_edit_id' : ''}
+      FROM items i${tokenJoin}${where.length ? ' WHERE ' + where.join(' AND ') : ''}`
       + ' ORDER BY business_date DESC, created_at_ms DESC'
-    return this.#db.all<ItemRow>(sql, ...args).map(r => rowToItem(r))
+    return this.#db.all<ItemRow & { local_edit_id?: number }>(sql, ...args).map(r => {
+      const item = rowToItem(r)
+      if (withDoneTokens && item.status === 'DONE') {
+        // 只散列原始事项行，查询投影不得改变列表/详情的令牌合同。
+        const { local_updated_at_ms: _localUpdatedAtMs, local_edit_id, ...row } = r
+        item.doneToken = this.#doneTokenFromRow(row, local_edit_id!)
+      }
+      return item
+    })
   }
 
   get(id: string): Item {
     const row = this.#db.get<ItemRow>('SELECT * FROM items WHERE id = ?', id)
     if (!row) throw new DomainError('NOT_FOUND', '事项不存在')
+    row.local_updated_at_ms = this.#db.get<{ at_ms: number | null }>(
+      "SELECT MAX(at_ms) AS at_ms FROM edit_log WHERE item_id = ? AND source <> 'maintenance'", id,
+    )!.at_ms
     const timeline = this.#db.all<{ id: number; at_ms: number; action: string; content: string }>(
       'SELECT id, at_ms, action, content FROM timeline WHERE item_id = ? ORDER BY at_ms, id', id,
     ).map((t): TimelineEntry => ({
@@ -270,9 +287,22 @@ export class ItemService {
   toggleDone(id: string): WriteResult & { undoToken?: DoneToken } {
     const result = this.#apply(id, (item, env) => toggleDone(item, env))
     if (result.item.status !== 'DONE') return result
-    return { ...result, undoToken: {
-      updatedAtMs: result.item.updatedAtMs, statusUpdatedAtMs: result.item.statusUpdatedAtMs,
-    } }
+    return { ...result, undoToken: this.doneToken(id) }
+  }
+
+  /** 供本机 RPC 的 DONE 列表提供权威令牌，renderer 不铸造版本。 */
+  doneToken(id: string): DoneToken {
+    const row = this.#db.get<ItemRow>('SELECT * FROM items WHERE id=?', id)
+    if (!row) throw new DomainError('NOT_FOUND', '事项不存在')
+    const localEditId = this.#db.get<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM edit_log WHERE item_id=?', id)!.n
+    return this.#doneTokenFromRow(row, localEditId)
+  }
+
+  #doneTokenFromRow(row: ItemRow, localEditId: number): DoneToken {
+    return {
+      localEditId,
+      itemVersion: createHash('sha256').update(JSON.stringify(row)).digest('hex'),
+    }
   }
 
   /** BEGIN IMMEDIATE 保护读取、版本校验、普通取消完成写入的整个区间。 */
@@ -281,9 +311,10 @@ export class ItemService {
     const result = this.#db.tx(() => {
       const row = this.#db.get<ItemRow>('SELECT * FROM items WHERE id = ?', id)
       const current = row ? rowToItem(row) : undefined
+      const version = current ? this.doneToken(id) : undefined
       if (!current || current.status !== 'DONE'
-        || current.updatedAtMs !== token.updatedAtMs
-        || current.statusUpdatedAtMs !== token.statusUpdatedAtMs) {
+        || version?.localEditId !== token.localEditId
+        || version?.itemVersion !== token.itemVersion) {
         return { outcome: 'conflict' as const, item: current }
       }
       // 与普通取消完成共享领域与四表写入；stamp 铸造新戳，旧 DONE 无法 LWW 盖回。
@@ -739,7 +770,7 @@ export class ItemService {
         skipped.push({ itemId: row.item_id, field: row.field, reason: 'item_missing' })
       } else if (row.op === 'create') {
         const changed = this.#db.get(
-          "SELECT 1 FROM edit_log WHERE item_id = ? AND id > ? AND (source <> 'ai' OR batch_id IS NULL OR batch_id <> ?) LIMIT 1",
+          "SELECT 1 FROM edit_log WHERE item_id = ? AND id > ? AND source <> 'maintenance' AND (source <> 'ai' OR batch_id IS NULL OR batch_id <> ?) LIMIT 1",
           row.item_id, row.id, opId,
         )
         if (changed || !this.#creationUnchanged(row, rows)) skipped.push({ itemId: row.item_id, field: null, reason: 'changed_after_create' })

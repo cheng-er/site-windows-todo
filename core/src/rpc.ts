@@ -317,7 +317,7 @@ export const METHODS: Record<string, MethodDef> = {
       status: optional(oneOf(CANONICAL_STATUSES)),
       search: optional(str({ max: 200 })),
     }),
-    run: (svc, p: { type?: string; status?: string; search?: string }) => svc.items.list(p),
+    run: (svc, p: { type?: string; status?: string; search?: string }) => svc.items.list(p, true),
   },
 
   'items.get': {
@@ -325,7 +325,10 @@ export const METHODS: Record<string, MethodDef> = {
     kind: 'read',
     ai: 'read',
     parse: idParam,
-    run: (svc, p: { id: string }) => svc.items.get(p.id),
+    run: (svc, p: { id: string }) => {
+      const item = svc.items.get(p.id)
+      return item.status === 'DONE' ? { ...item, doneToken: svc.items.doneToken(item.id) } : item
+    },
   },
 
   'items.counts': {
@@ -348,9 +351,9 @@ export const METHODS: Record<string, MethodDef> = {
     kind: 'write',
     parse: object({
       id: str({ min: 1, max: 128 }),
-      token: object({ updatedAtMs: int({ min: 0 }), statusUpdatedAtMs: int({ min: 0 }) }),
+      token: object({ localEditId: int({ min: 0, max: Number.MAX_SAFE_INTEGER }), itemVersion: str({ min: 1 }) }),
     }),
-    run: (svc, p: { id: string; token: { updatedAtMs: number; statusUpdatedAtMs: number } }) => svc.items.undoDone(p.id, p.token),
+    run: (svc, p: { id: string; token: { localEditId: number; itemVersion: string } }) => svc.items.undoDone(p.id, p.token),
   },
 
   'items.setStatus': {

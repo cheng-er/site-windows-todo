@@ -21,7 +21,7 @@ import type {
   Item, ItemDomain, SearchField, SearchHit, SearchParams, SearchResult, TimelineEntry,
 } from '../types.ts'
 import { addDays, businessDateTimeParts } from '../domain/date.ts'
-import { rowToItem, type ItemRow } from './mapper.ts'
+import { rowToItem, LOCAL_UPDATED_PROJECTION, type ItemRow } from './mapper.ts'
 
 /* 查询只要 all()：用最小结构类型而不是 import db.ts——
  * 这文件会被 renderer（mock/远程回退）打进 bundle，app 的 tsconfig
@@ -204,7 +204,7 @@ export function searchItems(db: SearchDb, p: SearchParams, today: string): Searc
      * 解析 content 里的 reason/note；解析不出的退回原文兜底。
      * 这只是候选预筛——算不算命中仍由 itemHits 判，口径不漂移。 */
     const rows = db.all<ItemRow>(
-      `SELECT i.* FROM items i WHERE ${where}(
+      `SELECT i.*, ${LOCAL_UPDATED_PROJECTION} FROM items i WHERE ${where}(
          i.text ${like} OR COALESCE(i.note,'') ${like}
          OR (json_valid(i.tags) AND EXISTS (
               SELECT 1 FROM json_each(i.tags) je WHERE je.value ${like}))

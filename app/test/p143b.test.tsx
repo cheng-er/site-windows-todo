@@ -206,10 +206,10 @@ describe('「列表只剩已完成」空态说明（r1 / I-次要）', () => {
 
   test('我的一天：今天的都做完了 → 「今天的事都做完了」', async () => {
     const transport = createMockTransport({ scenario: 'normal', net: 'instant', today })
-    const all = await transport.send('items.list', {}) as { id: string; type: string; status: string }[]
+    const all = await transport.send('items.list', {}) as { id: string; type: string; status: string; myDayDate?: string }[]
     const task = all.find(it => it.type === 'WORK_TASK')!
     for (const it of all) if (it.id !== task.id) await transport.send('items.delete', { id: it.id })
-    await transport.send('items.patch', { id: task.id, myDayDate: '2026-09-30' })
+    if (task.myDayDate !== '2026-09-30') await transport.send('items.setPlanDate', { id: task.id, date: '2026-09-30' })
     if (task.status !== 'DONE') await transport.send('items.setStatus', { id: task.id, status: 'DONE' })
     await mountWith(transport, { page: 'myday' })
     await screen.findByText('今天的事都做完了')

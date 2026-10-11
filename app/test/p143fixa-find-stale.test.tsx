@@ -376,7 +376,7 @@ describe('1.4.3 修复 A · 搜索页不显示过期结果', () => {
     await act(async () => { await saving })
     /* 写入回包后，内容与当前一致的新备注片段可以先于 busy 出现；busy 要等当前版本的结果回来才去掉 */
     await waitFor(() => expect(busy()).toBeNull(), { timeout: 3000 })
-    expect(snipTexts()).toEqual(['明日新备注'])
+    expect(snipTexts()).toEqual(['明日新备注', '备注改为 明日新备注'])
     expect(body()).not.toContain('已口头通知架子班，明日复查。')
   })
 
