@@ -4,7 +4,7 @@
  *   · 分格/排序 = quadrant + myDaySort（logic.ts 转用）；
  *   · 归日 = 截止/哪天做/提醒日/记录日（logic.ts）；
  *   · 截止文案 = dueText；
- *   · 主题 = 主窗偏好推下来（widget:theme），system 归 matchMedia。
+ *   · 只有一套浅色主题（1.4.4），不接主题通道。
  *
  * 组件里只有三件能做的事：看、勾完成（可撤销）、点开进主窗。
  * 改重要、拖格、改日期一律不做——那是主窗口的活。
@@ -15,7 +15,6 @@ import type { Item } from '../types'
 import { closable } from '../types'
 import type { DoneToken, UndoDoneResult, WidgetPrefsPatch, WidgetSettingsView } from '@core/types.ts'
 import { Icon } from '../components/icons'
-import { applyTheme, resolveTheme, useSystemDark, type ThemePref } from '../lib/theme'
 import { widgetBridge, type Envelope } from './bridge'
 import {
   QUAD_NAME, QUAD_ORDER, businessToday, dayChips, dayList, dayListTitle,
@@ -162,8 +161,6 @@ export default function WidgetApp() {
   const [view, setView] = useState<WidgetSettingsView | null>(null)
   const [items, setItems] = useState<Item[]>([])
   const [t, setT] = useState(() => businessToday())
-  const [themePref, setThemePref] = useState<ThemePref>('system')
-  const systemDark = useSystemDark()
   /* 月历翻月与选日 */
   const [selDay, setSelDay] = useState(t)
   const [cursor, setCursor] = useState(monthOf(t))
@@ -199,7 +196,6 @@ export default function WidgetApp() {
   useEffect(() => {
     const b = widgetBridge()
     let offChange: (() => void) | undefined
-    let offTheme: (() => void) | undefined
     let active = true
     let dirty = false
     let refreshing = false
@@ -231,10 +227,7 @@ export default function WidgetApp() {
         if (list.value) setItems(list.value)
       } else console.error('组件数据刷新失败', list.reason)
       if (settings.status === 'fulfilled') {
-        if (settings.value) {
-          setView(settings.value)
-          setThemePref((settings.value.theme as ThemePref) ?? 'system')
-        }
+        if (settings.value) setView(settings.value)
       } else console.error('组件偏好刷新失败', settings.reason)
       refreshing = false
       scheduleRefresh()
@@ -258,7 +251,6 @@ export default function WidgetApp() {
           if (active && !isHidden() && !refreshing && dirty) void refresh()
         })
       })
-      offTheme = b.onTheme(pref => setThemePref(pref as ThemePref))
     }
     const onVis = (): void => {
       if (isHidden()) cancelScheduled()
@@ -272,16 +264,10 @@ export default function WidgetApp() {
       cancelScheduled()
       document.removeEventListener('visibilitychange', onVis)
       offChange?.()
-      offTheme?.()
       for (const tm of pending.values()) clearTimeout(tm)
       if (info) clearTimeout(info)
     }
   }, [applyBusinessDay])
-
-  /* 主题：偏好 + 系统深浅 → data-theme */
-  useEffect(() => {
-    applyTheme(resolveTheme(themePref, systemDark))
-  }, [themePref, systemDark])
 
   /* 跨日：到下一个 +08:00 子夜就换「今天」。隐藏/休眠让这个回调迟到或
    * 漏跑也不怕——恢复可见时 onRestored 会无查询校准一次（r1-I2）。 */

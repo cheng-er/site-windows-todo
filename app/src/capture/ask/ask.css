@@ -12,7 +12,7 @@
 .ask-panel .i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .ask-scope { margin-left: auto; font-size: 12px; opacity: .85; }
 .ask-panel .ask-close { padding: 0 6px; background: transparent; color: inherit; border-color: transparent; font-size: 20px; }
-.ask-input { display: block; resize: none; flex-shrink: 0; width: 100%; min-height: 70px; max-height: 180px; margin: 14px 0 4px; padding: 5px 2px; border: 0; background: transparent; color: inherit; font-family: inherit; font-size: 17px; line-height: 1.65; }
+.ask-input { display: block; resize: none; flex-shrink: 0; width: 100%; min-height: 70px; max-height: 180px; margin: 14px 0 4px; padding: 5px 2px; border: 0; background: transparent; color: inherit; font-family: inherit; font-size: 16px; line-height: 1.65; }
 .ask-input::placeholder { color: inherit; opacity: .55; }
 .ask-key-hint { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; opacity: .8; }
 .ask-key-hint kbd { padding: 0 3px; border: 1px solid currentColor; border-radius: 3px; font: inherit; }

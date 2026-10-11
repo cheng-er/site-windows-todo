@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openDb, type Db } from '@core/db.ts'
 import {
-  WidgetService, widgetWindowOptions, WIDGET_DEFAULT_SIZE, WIDGET_MIN,
+  WidgetService, widgetWindowOptions, WIDGET_DEFAULT_SIZE, WIDGET_MIN, WIDGET_WINDOW_BG,
   type WidgetBounds, type WidgetDeps, type WidgetWindowLike, type WidgetWinHandlers,
 } from '../src/widget-service.ts'
 import type { Rect } from '../src/ui-state.ts'
@@ -103,7 +103,6 @@ function makeRig(db = makeDb(), keys = new FakeKeys(), patch: Partial<WidgetDeps
     register: keys.register,
     unregister: keys.unregister,
     ownedElsewhere: a => keys.elsewhere.has(a),
-    themePref: () => 'system',
     onVisibility: () => { rig.notices++ },
     ...patch,
   })
@@ -374,9 +373,10 @@ describe('窗口选项（钉死任务单 §1）', () => {
       preload: '/p.cjs',
       bounds: { x: 10, y: 20, width: 420, height: 500 },
       pinned: false,
-      background: '#faf9f6',
+      background: WIDGET_WINDOW_BG,
     })
     expect(o).toMatchObject({
+      backgroundColor: '#f8f7f5',
       frame: false,
       transparent: false,
       resizable: true,
@@ -388,6 +388,17 @@ describe('窗口选项（钉死任务单 §1）', () => {
       minHeight: WIDGET_MIN.height,
     })
     expect(o).not.toHaveProperty('parent')
+  })
+
+  it('1.4.4：组件窗口底色与主窗口、tokens.css 的 --bg 同值（防启动闪色），只有一套', () => {
+    const tokens = readFileSync(join(__dirname, '../../app/src/styles/tokens.css'), 'utf8')
+    const bg = tokens.match(/--bg:\s*(#[0-9a-f]{6})\s*;/i)?.[1]
+    expect(bg).toBe('#f8f7f5')
+    expect(WIDGET_WINDOW_BG).toBe(bg)
+    const main = readFileSync(join(__dirname, '../src/main.ts'), 'utf8')
+    expect(main.match(/const WINDOW_BG = '(#[0-9a-f]{6})'/)?.[1]).toBe(bg)
+    expect(main).toMatch(/backgroundColor: WINDOW_BG,/)
+    expect(main).toMatch(/const TITLEBAR_COLOR = \{ color: WINDOW_BG, symbolColor: '#55514a' \}/)
   })
 })
 
@@ -434,7 +445,7 @@ it('冷启动恢复 open=true：按 main 赋值顺序，首次菜单勾选为 tr
   const start = source.indexOf('widgetSvc = startWidget({')
   const end = source.indexOf('const s = loadSettings', start)
   // 执行真实 main 装配语句，包括同步 start 通知和赋值后刷新。
-  const assemble = new Function('startWidget', 'tray', 'boot', 'DEV_URL', 'globalShortcut', 'uiState', 'nativeTheme', 'broadcastChange', 'BrowserWindow',
+  const assemble = new Function('startWidget', 'tray', 'boot', 'DEV_URL', 'globalShortcut', 'broadcastChange', 'BrowserWindow',
     `let widgetSvc = null; tray.readOpen = () => widgetSvc?.isOpen() ?? false; ${source.slice(start, end)}; return widgetSvc`)
   try {
     widgetSvc = assemble((d: WidgetDeps) => {
@@ -445,8 +456,8 @@ it('冷启动恢复 open=true：按 main 赋值顺序，首次菜单勾选为 tr
       })
       r.svc.start()
       return r.svc
-    }, tray, { db, bump: () => 1 }, undefined, { isRegistered: () => false }, null,
-    { shouldUseDarkColors: false }, () => {}, { getAllWindows: () => [] }) as WidgetService
+    }, tray, { db, bump: () => 1 }, undefined, { isRegistered: () => false },
+    () => {}, { getAllWindows: () => [] }) as WidgetService
     // 菜单在服务赋值后读取实际开合状态。
     expect(widgetSvc.isOpen()).toBe(true)
     expect(checked).toBe(true)

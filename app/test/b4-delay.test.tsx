@@ -99,7 +99,6 @@ beforeEach(() => {
   setToday(FIXED_TODAY)
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse(FIXED_TODAY + 'T12:00:00+08:00'))
   Element.prototype.scrollIntoView = function () {}
-  document.documentElement.removeAttribute('data-theme')
 })
 afterEach(() => {
   setToday(null)

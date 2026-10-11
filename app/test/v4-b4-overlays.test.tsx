@@ -17,9 +17,10 @@ beforeEach(() => { removeCss = injectAppCss() })
 afterEach(() => { cleanup(); removeCss() })
 
 describe('v4 b4 · 弹层与对话框', () => {
-  test('B4-C0 产品令牌提供 8 / 12px 圆角与 40px 标题带', () => {
-    expect(declared(document.documentElement, '--r-md')).toBe('8px')
-    expect(declared(document.documentElement, '--r-lg')).toBe('12px')
+  test('B4-C0 产品令牌提供 6 / 10px 圆角（1.4.4 三档，--r-lg 并进 --r-md）与 40px 标题带', () => {
+    expect(declared(document.documentElement, '--r-sm')).toBe('6px')
+    expect(declared(document.documentElement, '--r-md')).toBe('10px')
+    expect(declared(document.documentElement, '--r-lg')).toBe('var(--r-md)')
     expect(declared(document.documentElement, '--tb-h')).toBe('40px')
   })
 
@@ -96,7 +97,7 @@ describe('v4 b4 · 弹层与对话框', () => {
     expect(cs(stack).bottom).toBe('20px')
   })
 
-  test('B4-C4 toast 前置 16px 勾圈，失败为红色叹号圈，删除旧左色条', () => {
+  test('B4-C4 toast 前置 16px 勾圈（1.4.4 成功用提示灰），失败为赭红叹号圈，删除旧左色条', () => {
     const { container } = render(<div><div className="toast">成功</div><div className="toast err">失败</div></div>)
     const [ok, err] = [...container.querySelectorAll('.toast')]
     for (const el of [ok!, err!]) {
@@ -109,7 +110,7 @@ describe('v4 b4 · 弹层与对话框', () => {
       expect(cs(el, '::before').height).toBe('16px')
       expect(cs(el).animationName).toMatch(/^toast-in\b/)
     }
-    expect(cs(ok!, '::before').background).toBe('var(--green)')
+    expect(cs(ok!, '::before').background).toBe('var(--ink3)')
     expect(cs(err!, '::before').background).toBe('var(--red)')
     expect(cs(ok!, '::before').mask).toContain('M8 12.2l2.8 2.6L16.2 9.4')
     expect(cs(err!, '::before').maskImage).toContain('M12 7.5v5.5M12 16.4v.1')
@@ -152,7 +153,7 @@ describe('v4 b4 · 弹层与对话框', () => {
     expect(cs(container.querySelector('.strip-item')!).borderRadius).toBe('var(--r-xs)')
   })
 
-  test('B4-C7 筛选组沿用全局分段轨道与浮起选中格', () => {
+  test('B4-C7 筛选组沿用全局分段轨道与选中格（1.4.4 选中格不再投影）', () => {
     const { container } = render(<FilterPopover filter={{ types: ['WORK_TASK'] }} tags={['方案']} onChange={noop} onSave={noop} onClear={noop} />)
     const pop = container.querySelector('.filter-pop')!
     /* R2 起基座外框即定位宽（border-box），filter-pop 用 100% 填满内容格 */
@@ -161,7 +162,7 @@ describe('v4 b4 · 弹层与对话框', () => {
     const selected = pop.querySelector('[aria-pressed="true"]')!
     expect(cs(selected).background).toBe('var(--onbg)')
     expect(cs(selected).color).toBe('var(--ink)')
-    expect(cs(selected).boxShadow).toBe('var(--lift)')
+    expect(cs(selected).boxShadow).toBe('none')
     expect(cs(pop.querySelector('.picker-foot')!).margin).toBe('0px')
     expect(cs(pop.querySelector('.picker-note')!).margin).toBe('0px')
   })

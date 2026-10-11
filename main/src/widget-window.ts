@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import type { Db } from '@core/db.ts'
 import { trustWidgetWindow } from './ipc.ts'
 import {
-  WidgetService, widgetWindowOptions,
+  WidgetService, widgetWindowOptions, WIDGET_WINDOW_BG,
   type WidgetBounds, type WidgetWindowLike, type WidgetWinHandlers,
 } from './widget-service.ts'
 
@@ -29,33 +29,21 @@ export interface WidgetWiring {
   devUrl: string | undefined
   /** 本软件别的功能已经占着的全局快捷键（随手记） */
   ownedElsewhere: (accel: string) => boolean
-  /** 主窗主题偏好（'light'|'dark'|'system'）——推给组件页 */
-  themePref(): string
-  /** 系统当前是不是深色——窗口底色要已解析的色，免得首帧闪白 */
-  systemDark(): boolean
   /** 开合态变了——main 拿去刷托盘勾 */
   onVisibility?(): void
 }
 
-/** 主题 → 窗口底色。与 tokens.css 的 --canvas 同值。 */
-function windowBackground(themePref: string, systemDark: boolean): string {
-  const dark = themePref === 'dark' || (themePref === 'system' && systemDark)
-  return dark ? '#1c1a17' : '#faf9f6'
-}
-
 function createWidgetWindow(
   devUrl: string | undefined,
-  systemDark: boolean,
   handlers: WidgetWinHandlers,
   bounds: Required<WidgetBounds>,
   pinned: boolean,
-  themePref: string,
 ): WidgetWindowLike {
   const win = new BrowserWindow(widgetWindowOptions({
     preload: join(__dirname, 'widget-preload.cjs'),
     bounds,
     pinned,
-    background: windowBackground(themePref, systemDark),
+    background: WIDGET_WINDOW_BG,
   }))
 
   trustWidgetWindow(win)
@@ -69,7 +57,6 @@ function createWidgetWindow(
   win.on('moved', () => { if (!win.isDestroyed()) handlers.onMovedOrResized() })
   win.on('resized', () => { if (!win.isDestroyed()) handlers.onMovedOrResized() })
   win.on('closed', () => { handlers.onClosed() })
-  contents.on('did-finish-load', () => { if (!win.isDestroyed()) handlers.onLoad() })
 
   /* Alt+F4 / 系统给的无边框关闭 = 隐藏，不是销毁 */
   win.on('close', (e) => {
@@ -97,11 +84,10 @@ function createWidgetWindow(
 
 /** 起桌面组件：注册快捷键、按上次开合恢复。小窗懒建——第一次要显示才建。 */
 export function startWidget(d: WidgetWiring): WidgetService {
-  const themePref = d.themePref()
   const svc = new WidgetService({
     db: d.db,
     createWin: (h, bounds, pinned) =>
-      createWidgetWindow(d.devUrl, d.systemDark(), h, bounds, pinned, themePref),
+      createWidgetWindow(d.devUrl, h, bounds, pinned),
     workAreas: () => screen.getAllDisplays().map(dsp => dsp.workArea),
     primaryArea: () => screen.getPrimaryDisplay().workArea,
     watchDisplays: (cb) => {
@@ -121,7 +107,6 @@ export function startWidget(d: WidgetWiring): WidgetService {
     },
     unregister: (accel) => { globalShortcut.unregister(accel) },
     ownedElsewhere: d.ownedElsewhere,
-    themePref: d.themePref,
     onVisibility: d.onVisibility,
   })
   svc.start()

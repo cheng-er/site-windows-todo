@@ -45,20 +45,20 @@ const rulesOf = (file: string) => {
 const decl = (file: string, sel: string, prop: string): string | undefined =>
   rulesOf(file).find(r => r.sels.includes(sel) && prop in r.decls)?.decls[prop]
 
-describe('§8 卡片外壳：圆角 12（--r-lg）、--raise 底、--float 投影、1px --fline 边', () => {
-  test('产品令牌提供 12px 圆角及两主题浮窗投影', () => {
-    expect(decl('styles/tokens.css', ':root', '--r-lg')).toBe('12px')
-    for (const sel of [':root', ':root[data-theme="dark"]']) {
-      expect(decl('styles/tokens.css', sel, '--raise')).toBeTruthy()
-      expect(decl('styles/tokens.css', sel, '--float')).toBeTruthy()
-    }
+describe('§8 卡片外壳：圆角 --r-lg（1.4.4 起指向 --r-md = 10）、--raise 底、--float 投影、1px --fline 边', () => {
+  test('产品令牌提供 10px 圆角及浮窗投影（1.4.4 只有浅色一套）', () => {
+    expect(decl('styles/tokens.css', ':root', '--r-lg')).toBe('var(--r-md)')
+    expect(decl('styles/tokens.css', ':root', '--r-md')).toBe('10px')
+    expect(decl('styles/tokens.css', ':root', '--raise')).toBe('#fdfdfb')
+    expect(decl('styles/tokens.css', ':root', '--float')).toBeTruthy()
+    expect(read('styles/tokens.css')).not.toMatch(/:root\s*\[/)  /* 没有按属性切换的第二套 */
   })
 
   test('随手记 .qc 层叠结果', () => {
     const off = inject(CAPTURE_SHEETS)
     const { container } = render(<div className="qc" />)
     const qc = container.querySelector('.qc')!
-    expect(cs(qc).borderRadius).toBe('var(--r-lg)') /* = 12px（tokens §2.1） */
+    expect(cs(qc).borderRadius).toBe('var(--r-lg)') /* = --r-md 10px（1.4.4 设计令牌 §4） */
     expect(cs(qc).boxShadow).toBe('var(--float)')
     expect(cs(qc).background).toBe('var(--raise)')
     expect(cs(qc).border).toBe('1px solid var(--fline)')
@@ -111,7 +111,7 @@ describe('④ 段关键数值：随手记', () => {
     ['.qc-h img', 'width', '16px'],                       /* 顶栏应用标：设计稿是真图标 img，不是 v3 的色块标 */
     ['.qc-h b', 'font', '600 13px/1 var(--sans)'],        /* §3 宋体收敛清单：.qc-h b 改黑体 */
     ['.qc-h .sg button', 'height', '20px'],
-    ['.qc .qc-in', 'font', '17px/1.6 var(--sans)'],
+    ['.qc .qc-in', 'font', '16px/1.6 var(--sans)'],      /* 1.4.4：17 并进 16（随手记输入） */
     ['.qc .qc-in', 'margin-top', '8px'],
     ['.qc .send', 'width', '30px'], ['.qc .send', 'height', '30px'],
     ['.qc .send', 'border-radius', 'var(--r-sm)'],        /* = 6px，不再是大圆钮 */
@@ -140,9 +140,9 @@ describe('④ 段关键数值：提醒卡', () => {
   test.each([
     ['.rc-h', 'height', '26px'], ['.rc-h', 'font-size', '12px'],
     ['.rc-h .r button', 'width', '28px'], ['.rc-h .r button', 'border-radius', 'var(--r-sm)'],
-    ['.rc .tm', 'font', '600 30px/1.15 var(--serif)'],    /* §3：卡片时间 30px 宋体 */
-    ['.rc .tl', 'font-size', '17px'],
-    ['.rc h3.big', 'font', '600 22px/1.35 var(--serif)'], /* §3：大标题 22px 宋体 */
+    ['.rc .tm', 'font', '600 28px/1.15 var(--serif)'],    /* 1.4.4：30 并进 28；--serif 已指向 --sans */
+    ['.rc .tl', 'font-size', '16px'],                     /* 1.4.4：17 并进 16（提醒卡标题） */
+    ['.rc h3.big', 'font', '600 20px/1.35 var(--serif)'], /* 1.4.4：22 并进 20 */
     ['.rc .mnote', 'font-size', '13px'], ['.rc .mnote', 'line-height', '1.6'],
     ['.rc .mt', 'gap', '4px'], ['.rc .mt', 'margin-top', '8px'],
     ['.rc .acts', 'margin-top', '14px'],
@@ -154,7 +154,7 @@ describe('④ 段关键数值：提醒卡', () => {
     ['.focus-hint', 'font-size', '12px'],
     ['.mrow', 'gap', '10px'], ['.mrow', 'padding', '8px 0'],
     ['.mrow .at', 'width', '44px'], ['.mrow .at', 'font', '600 14px/1.3 var(--sans)'], /* §3：时间改黑体 */
-    ['.mrow .at small', 'font', '400 11px/1.4 var(--sans)'],
+    ['.mrow .at small', 'font', '400 12px/1.4 var(--sans)'],  /* 1.4.4：取消 11 档 */
     ['.mrow .t', 'font-size', '14px'], ['.mrow .rowops', 'gap', '4px'],
     ['.rsec', 'margin-top', '12px'], ['.rsec h5', 'font-size', '12px'], ['.rsec h5', 'font-weight', '600'],
     ['.nrow', 'min-height', '32px'], ['.nrow', 'font-size', '14px'],
@@ -168,8 +168,8 @@ describe('④ 段关键数值：提醒卡', () => {
 describe('保留项：行为性规则一条不许丢（§9.0 精神）', () => {
   test('随手记', () => {
     const rules = rulesOf('capture/capture.css')
-    /* 焦点圈 2px 墨色外扩（§7 统一约定） */
-    expect(decl('capture/capture.css', '.qc :focus-visible', 'outline')).toBe('2px solid var(--ink)')
+    /* 焦点圈 2px 外扩（§7 统一约定；1.4.4 颜色改 --ring，只在 :focus-visible 出现） */
+    expect(decl('capture/capture.css', '.qc :focus-visible', 'outline')).toBe('2px solid var(--ring)')
     /* 勾选框按下缩放在「减少动态效果」下关掉 */
     const media = rules.filter(r => /prefers-reduced-motion/.test(r.media))
     expect(media.find(r => r.sels.includes('.qc .bx:active'))?.decls['transform']).toBe('none')
@@ -186,7 +186,7 @@ describe('保留项：行为性规则一条不许丢（§9.0 精神）', () => {
     /* 守卫期（弹出 / 得焦 600ms）按钮 disabled 但不压暗——否则每次弹卡整张闪一下 */
     expect(decl('reminder/reminder.css', '.rc button:disabled', 'opacity')).toBe('1')
     /* 全局焦点圈与按钮复位保留 */
-    expect(decl('reminder/reminder.css', ':focus-visible', 'outline')).toBe('2px solid var(--ink)')
+    expect(decl('reminder/reminder.css', ':focus-visible', 'outline')).toBe('2px solid var(--ring)')
     expect(decl('reminder/reminder.css', 'body', 'user-select')).toBe('none')
     /* 「在主窗口打开」链接的悬停 / 按下态（设计稿只画了默认态） */
     expect(decl('reminder/reminder.css', '.rc-f .link:hover', 'background')).toBe('var(--hover)')

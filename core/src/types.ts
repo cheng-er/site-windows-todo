@@ -306,12 +306,10 @@ export interface WidgetPrefsPatch {
   open?: boolean
 }
 
-/** `widget.settings` 返回的视图：偏好 + 快捷键现状 + 主题（首屏要）。 */
+/** `widget.settings` 返回的视图：偏好 + 快捷键现状。 */
 export interface WidgetSettingsView extends WidgetPrefsPatch {
   accelerator: string | null
   status: 'ok' | 'all-taken' | 'taken'
-  /** 当前主题偏好（renderer 自己 resolve；system 由 matchMedia 决定） */
-  theme: string
   bounds?: { x: number; y: number; width: number; height: number }
 }
 

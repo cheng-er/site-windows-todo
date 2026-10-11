@@ -18,7 +18,7 @@ function px(value: string): number {
   return Number.parseFloat(value)
 }
 
-afterEach(() => { cleanup(); setToday(null); delete document.documentElement.dataset.theme })
+afterEach(() => { cleanup(); setToday(null) })
 
 const states = [
   ['普通有事', '2026-10-03', '.d.r:not(.t):not(.on)'],
@@ -27,9 +27,9 @@ const states = [
   ['今天且选中有事', '2026-10-02', '.d.r.t.on'],
 ] as const
 
-test.each(['light', 'dark'].flatMap(theme => states.map(state => [theme, ...state])))(
-  '%s / %s：侧栏圆点外接框距圆边和居中数字字形至少 1px', (theme, _name, day, selector) => {
-  document.documentElement.dataset.theme = theme
+/* 1.4.4 起只有浅色一套：原来按两种主题各跑一遍 */
+test.each(states.map(state => [...state]))(
+  '%s：侧栏圆点外接框距圆边和居中数字字形至少 1px', (_name, day, selector) => {
   setToday('2026-10-02')
   const { container } = render(<div className="side-ctx">
     <MydayIndex day={day} marked={new Set(['2026-10-01', '2026-10-02'])}
@@ -76,9 +76,8 @@ test.each(['light', 'dark'].flatMap(theme => states.map(state => [theme, ...stat
   }
 })
 
-test.each(['light', 'dark'].flatMap(theme => [false, true].map(todayDue => [theme, todayDue] as const)))(
-  '%s / 今天截止=%s：面板圆点外接框距圆边、今天描圈内沿至少 1px', (theme, todayDue) => {
-  document.documentElement.dataset.theme = theme
+test.each([false, true])(
+  '今天截止=%s：面板圆点外接框距圆边、今天描圈内沿至少 1px', todayDue => {
   setToday('2026-10-02')
   const { container } = render(<MonthGrid value="2026-10-03" planDate="2026-10-03"
     dueAt={todayDue ? '2026-10-02' : '2026-10-04'} autoFocus={false} onPick={() => {}} />)

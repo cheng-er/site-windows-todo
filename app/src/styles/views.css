@@ -16,14 +16,14 @@
 .cd { min-width: 0; height: 112px; padding: 4px 6px; overflow: hidden; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
 .cd.we { background: color-mix(in srgb, var(--side) 45%, var(--canvas)); }
 .cd .dn { height: 22px; margin: 0; display: flex; align-items: center; font: 600 12px/1 var(--sans); color: var(--ink2); font-variant-numeric: tabular-nums; }
-.cd.o .dn { color: var(--dim); }
+.cd.o .dn { color: var(--fieldline); }
 /* 数字字面居中和圆角共用 date-panel.css 的圆内数字规则。 */
 .cd.t .dn span { min-width: 22px; height: 22px; padding: 0 5px; background: var(--btn); color: var(--btnfg); }
 .ce { color: var(--ink); text-align: left; width: 100%; height: 20px; display: flex; align-items: center; gap: 5px; padding: 0 4px; margin: 0 -4px; border-radius: var(--r-xs); font-size: 12px; white-space: nowrap; overflow: hidden; box-sizing: content-box; }
 .ce i { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--ink3); }
 .ce.red i { background: var(--red); }
 .ce.done { color: var(--ink3); text-decoration: line-through; text-decoration-color: var(--box); }
-.ce.done i { background: var(--dim); }
+.ce.done i { background: var(--fieldline); }
 .ce.on { background: var(--selbg); font-weight: 600; }
 .ce:hover { background: var(--selbg); }
 .ce.more { color: var(--ink3); padding-left: 15px; }
@@ -41,21 +41,21 @@
 .legend { margin-left: auto; display: flex; gap: 14px; font-size: 12px; color: var(--ink2); }
 .legend-item { display: flex; align-items: center; gap: 6px; }
 .swatch { width: 10px; height: 10px; border-radius: 2px; }
-.swatch.s1 { background: var(--s1); }
-.swatch.s2 { background: var(--s2); }
+.swatch.s1 { background: var(--ink); }
+.swatch.s2 { background: var(--ink3); }
 .hbar-row { height: 30px; display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .hbar-label { width: 72px; flex: none; color: var(--ink2); display: flex; align-items: center; gap: 6px; }
 .hbar-track { flex: 1; height: 12px; }
-.hbar-fill { height: 100%; background: var(--s1); border-radius: 0 3px 3px 0; min-width: 2px; }
+.hbar-fill { height: 100%; background: var(--ink); border-radius: 0 3px 3px 0; min-width: 2px; }
 .hbar-value { width: 90px; flex: none; text-align: right; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .wbars { margin-top: 8px; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; align-items: end; height: 140px; border-bottom: 1px solid var(--rule); }
 .wcol { display: flex; flex-direction: column; height: 100%; min-width: 0; }
 .wbar-pair { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
 .wbar { width: 10px; border-radius: 3px 3px 0 0; position: relative; min-height: 2px; transition: filter var(--t-fast); }
-.wbar.s1 { background: var(--s1); }
-.wbar.s2 { background: var(--s2); }
-.wcol-label { padding-top: 4px; text-align: center; font-size: 11px; color: var(--ink3); }
-.wbar-tag { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); padding-bottom: 2px; font-size: 11px; color: var(--ink2); white-space: nowrap; }
+.wbar.s1 { background: var(--ink); }
+.wbar.s2 { background: var(--ink3); }
+.wcol-label { padding-top: 4px; text-align: center; font-size: 12px; color: var(--ink3); }
+.wbar-tag { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); padding-bottom: 2px; font-size: 12px; color: var(--ink2); white-space: nowrap; }
 .chart-note { margin-top: 6px; font-size: 12px; color: var(--ink2); }
 .chart-empty { padding: 12px 0; font-size: 12px; color: var(--ink3); }
 .stats-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -126,9 +126,9 @@
 .set-input:disabled { background: var(--chip); color: var(--ink3); border-color: var(--rule); cursor: default; }
 .path { font: 12px/1.4 var(--mono); background: var(--chip); padding: 2px 6px; border-radius: var(--r-xs); color: var(--ink2); }
 .set-callout { margin: 0 0 10px; padding: 8px 12px; border-radius: var(--r-sm); background: var(--side); border: 1px solid var(--rule); font-size: 12px; line-height: 1.6; color: var(--ink2); }
-.set-callout.err { color: var(--red); background: var(--redbg); border-color: transparent; }
+.set-callout.err { color: var(--red); background: var(--chip); border-color: transparent; }
 /* opt M3：产品设置里还有这几类（SettingsView.tsx），原稿没写，整段替换会丢 */
-.set-callout.warn { color: var(--ink); background: var(--amberbg); border-color: transparent; }
+.set-callout.warn { color: var(--ink); background: var(--chip); border-color: transparent; }
 .set-callout b { font-weight: 600; color: var(--ink); }
 .set-actions { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .set-value b { margin-left: 4px; font-weight: 600; color: var(--red); }
@@ -177,7 +177,7 @@
   min-width: 16px; height: 16px; padding: 0 3px; border-radius: var(--r-xs);
   border: 1px solid var(--fline); border-bottom-width: 2px;
   background: var(--sheet); color: var(--ink3);
-  font-size: 11px; display: inline-grid; place-items: center;
+  font-size: 12px; display: inline-grid; place-items: center;
 }
 .set-edit .snz { padding: 6px 0; }
 .set-fold-summary::-webkit-details-marker { display: none; }
@@ -196,7 +196,7 @@
   width: 28px; height: 28px; flex: none; border-radius: var(--r-sm);
   background: var(--aibg); border: 1px solid var(--ailine); color: var(--ai);
   display: inline-flex; align-items: center; justify-content: center;
-  font-size: 11px; font-weight: 600;
+  font-size: 12px; font-weight: 600;
 }
 .set-row.ai-prov .set-text { min-width: 0; }
 .ai-models { display: flex; flex-direction: column; gap: 2px; margin-top: 5px; }
@@ -217,24 +217,24 @@
 .ai-pick-block .ai-pick-v { flex: 1; text-align: left; }
 .ai-pick-block svg.i { margin-left: auto; flex: none; }
 .ai-pick-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ai-fld-note { display: block; margin-top: 3px; font-size: 11px; color: var(--ink3); line-height: 1.4; }
+.ai-fld-note { display: block; margin-top: 3px; font-size: 12px; color: var(--ink3); line-height: 1.4; }
 /* r2-6：「格式」分段默认铺满 1fr 列，灰底拉太宽——收窄到按钮自己的宽度 */
 .ai-fld > .segment { justify-self: start; }
-.ai-raw { display: block; margin-top: 1px; font-size: 11px; color: var(--ink3); }
+.ai-raw { display: block; margin-top: 1px; font-size: 12px; color: var(--ink3); }
 /* 顶部说明拆两段 + pretty 折行：1440 / 1024 下都不许孤字。
  * m12：balance + nowrap 凑出来的断点看着像硬换行——撤掉，交给 pretty 自动折行。 */
 .ai-note p { margin: 0; text-wrap: pretty; }
 .ai-note p + p { margin-top: 6px; }
 
 /* v4-opt ②：开关，保留产品 .knob 标记、悬停/按下/禁用态。 */
-.toggle, .tg { width: 34px; height: 20px; flex: none; position: relative; border-radius: var(--r-full); background: var(--dim); transition: background-color var(--t-fast); }
-/* I5：关着的开关轨道 --dim 只有 ~1.7:1——外描一圈 --fieldline，控件边界 ≥3:1 */
+.toggle, .tg { width: 34px; height: 20px; flex: none; position: relative; border-radius: var(--r-full); background: var(--sel); transition: background-color var(--t-fast); }
+/* I5：关着的开关轨道 --sel 和底色差得很小——外描一圈 --fieldline，控件边界 ≥3:1 */
 .toggle:not(.on), .tg:not(.on) { box-shadow: 0 0 0 1px var(--fieldline); }
 .toggle .knob, .tg::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--raise); box-shadow: var(--knob); transition: transform var(--t-base); }
 .toggle.on, .tg.on { background: var(--btn); }
 .toggle.on .knob, .tg.on::after { transform: translateX(14px); background: var(--btnfg); }
 .toggle:disabled, .tg:disabled { opacity: .45; cursor: default; pointer-events: none; }
-.toggle:hover, .tg:hover { background: color-mix(in srgb, var(--dim) 82%, var(--ink2)); }
-.toggle:active, .tg:active { background: color-mix(in srgb, var(--dim) 64%, var(--ink2)); }
+.toggle:hover, .tg:hover { background: color-mix(in srgb, var(--sel) 82%, var(--ink2)); }
+.toggle:active, .tg:active { background: color-mix(in srgb, var(--sel) 64%, var(--ink2)); }
 .toggle.on:hover, .tg.on:hover { background: color-mix(in srgb, var(--btn) 86%, var(--sheet)); }
 .toggle.on:active, .tg.on:active { background: color-mix(in srgb, var(--btn) 74%, var(--sheet)); }

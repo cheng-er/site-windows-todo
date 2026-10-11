@@ -9,11 +9,11 @@ import { cs, injectAppCss } from './css-cascade'
 let removeCss: () => void
 beforeAll(() => { removeCss = injectAppCss() })
 afterAll(() => removeCss())
-afterEach(() => { cleanup(); setToday(null); delete document.documentElement.dataset.theme })
+afterEach(() => { cleanup(); setToday(null) })
 
-test.each(['light', 'dark'].flatMap(theme => ['sidebar', 'panel', 'calendar'].map(surface => [theme, surface])))(
-  '%s / %s：月历数字不通过内边距让位，所有状态的行框保持居中', (theme, surface) => {
-  document.documentElement.dataset.theme = theme
+/* 1.4.4 起只有浅色一套：原来按两种主题各跑一遍，现在每个面只跑一遍 */
+test.each(['sidebar', 'panel', 'calendar'])(
+  '%s：月历数字不通过内边距让位，所有状态的行框保持居中', surface => {
   setToday('2026-10-02')
   const { container } = render(<>
     <div className="side-ctx"><MydayIndex day="2026-10-03" marked={new Set(['2026-10-02', '2026-10-03'])} journal={[]} onDay={() => {}} /></div>

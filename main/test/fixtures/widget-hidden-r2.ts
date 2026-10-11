@@ -3,7 +3,7 @@ import { app, BrowserWindow, ipcMain, screen } from 'electron'
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  WidgetService, widgetWindowOptions,
+  WidgetService, widgetWindowOptions, WIDGET_WINDOW_BG,
   type WidgetWindowLike, type WidgetWinHandlers, type WidgetBounds,
 } from '../../src/widget-service.ts'
 import { openDb, type Db } from '../../../core/src/db.ts'
@@ -40,7 +40,7 @@ const it = (p: Record<string, unknown>): Record<string, unknown> => ({
 let items: Record<string, unknown>[] = [it({ id: 'one', text: '原有事项', dueAt: TODAY })]
 let prefs: Record<string, unknown> = {
   accelerator: null, status: 'ok', view: 'month', domain: 'work',
-  pinned: false, open: true, theme: 'light',
+  pinned: false, open: true,
 }
 ipcMain.handle('widget:call', (_e, raw) => {
   const m = (raw as { method?: unknown })?.method
@@ -65,7 +65,7 @@ app.whenReady().then(async () => {
       preload: join(REPO, 'dist/main/widget-preload.cjs'),
       bounds: { x: 0, y: 0, width: 420, height: 500 },
       pinned: false,
-      background: '#faf9f6',
+      background: WIDGET_WINDOW_BG,
     }))
     win.on('show', () => { result.showEvents++ })
     win.on('focus', () => { result.focusEvents++ })
@@ -113,7 +113,6 @@ app.whenReady().then(async () => {
       primaryArea: () => screen.getPrimaryDisplay().workArea,
       register: () => true,
       unregister: () => {},
-      themePref: () => 'light',
       /* 照 main/src/main.ts:308–312：开合变化 → 托盘刷新 + app:changed 全窗广播 */
       onVisibility: () => { result.trayRefreshes++; win!.webContents.send('app:changed', ++result.rev) },
     })
@@ -132,7 +131,7 @@ app.whenReady().then(async () => {
 
     /* ② 隐藏中 5 次真实广播：仍 0 查询 */
     items = [...items, it({ id: 'latest', text: '隐藏最新事项', dueAt: TODAY, remindAt: '2026-10-09T09:30:00+08:00' })]
-    prefs = { ...prefs, domain: 'all', pinned: true, theme: 'dark' }
+    prefs = { ...prefs, domain: 'all', pinned: true }
     for (let i = 0; i < 5; i++) win.webContents.send('app:changed', ++result.rev)
     await wait(1600)
     const burst = await snap('hidden burst')
@@ -147,7 +146,8 @@ app.whenReady().then(async () => {
     check('恢复恰好补拉数据与设置各 1 次', n('items.list') === base0 + 1 && n('widget.settings') === baseS0 + 1,
       `list=${n('items.list')} settings=${n('widget.settings')}`)
     check('恢复显示最新数据', rst.body.includes('隐藏最新事项'))
-    check('恢复最新主题', await win.webContents.executeJavaScript(`document.documentElement.getAttribute('data-theme')`) === 'dark')
+    /* 1.4.4 删了主题：原「恢复最新主题」改核同一次补拉带回的最新置顶偏好 */
+    check('恢复最新偏好（置顶）', await win.webContents.executeJavaScript(`document.querySelector('button[aria-label="取消置顶"]')?.getAttribute('aria-pressed') === 'true'`) === true)
 
     /* ④ 再藏（真实 #hide）→ 模拟恢复（事件先到）：无变化 0 查询 */
     svc.hide()

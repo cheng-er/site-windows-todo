@@ -51,7 +51,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
   Element.prototype.scrollIntoView = () => {}
   h = makeHarness()
-  prefs = { page: 'myday', domain: 'all', theme: 'light' }; calls = []; failNextField = null
+  prefs = { page: 'myday', domain: 'all' }; calls = []; failNextField = null
   window.api = {
     request: async (method, params) => {
       calls.push({ method, params })
@@ -240,7 +240,7 @@ test('8 随手记日常提示只含 Alt+1 与 Alt+3；工程保留 Alt+2', async
   expect(document.querySelector('.qc-hint')).toHaveTextContent('Alt+1 / Alt+2 / Alt+3 切换类型')
 })
 
-const settings = () => ({ theme: 'light' as const, onTheme: vi.fn(), sync: null, syncStatus: null,
+const settings = () => ({ sync: null, syncStatus: null,
   onSyncConfigure: vi.fn(), onSyncNow: vi.fn(), onExport: vi.fn(), templates: [],
   onTemplateApply: vi.fn(), onTemplateDelete: vi.fn(), remote: null, onRemoteConfigure: vi.fn() })
 test('9 两项系统行为是说明文字，均无开关或已开启/未开启状态', () => {

@@ -90,8 +90,8 @@ function insertItem(db: Db, p: {
 class StubWin implements CardWindowLike {
   calls: string[] = []
   sent: ReminderCardView[] = []
-  /** 「reminder:theme」通道推过的主题偏好（r2-D4） */
-  themes: string[] = []
+  /** 推过的通道名（1.4.4：只应有 reminder:card，没有主题通道） */
+  channels: string[] = []
   loading = false
   destroyed = false
   visible = false
@@ -110,8 +110,8 @@ class StubWin implements CardWindowLike {
   }
   webContents = {
     send: (ch: string, p: unknown): void => {
-      if (ch === 'reminder:theme') this.themes.push(p as string)
-      else this.sent.push(p as ReminderCardView)
+      this.channels.push(ch)
+      this.sent.push(p as ReminderCardView)
     },
     isLoading: (): boolean => this.loading,
   }
@@ -675,23 +675,17 @@ describe('返工 r2（终验复现）', () => {
     expect(r.notifications).toHaveLength(0)
   })
 
-  /* D4：每次弹卡都把主窗当前主题偏好推下去；偏好变了再推一次。 */
-  it('r2-D4：弹卡推送当前主题偏好；pushTheme 跟随偏好变更', () => {
-    let pref = 'light'
-    const r2 = makeRig({ themePref: () => pref })
+  /* D4 原来锁「弹卡推主题偏好」；1.4.4 起只有浅色一套，卡片窗只收视图。 */
+  it('r2-D4（1.4.4）：弹卡和换下一张只推 reminder:card，不再有主题通道', () => {
+    const r2 = makeRig()
     insertItem(r2.db, { id: 'a', remindAt: REMIND_1MIN_AGO })
     r2.svc.tick()
-    expect(r2.wins[0]!.themes.at(-1)).toBe('light')
-    /* 主窗改成暖墨 → 服务被通知 → 卡片窗收到新偏好 */
-    pref = 'dark'
-    r2.svc.pushTheme()
-    expect(r2.wins[0]!.themes.at(-1)).toBe('dark')
-    /* 下一张卡再弹也读最新值 */
-    pref = 'system'
     insertItem(r2.db, { id: 'b', remindAt: REMIND_1MIN_AGO })
     r2.svc.act({ cardId: dueView(r2).cardId, action: 'ack' })
     r2.svc.tick()
-    expect(r2.wins[0]!.themes.at(-1)).toBe('system')
     expect(dueView(r2).item.itemId).toBe('b')
+    expect(r2.wins[0]!.channels.length).toBeGreaterThan(0)
+    expect(new Set(r2.wins[0]!.channels)).toEqual(new Set(['reminder:card']))
+    expect('pushTheme' in r2.svc).toBe(false)
   })
 })

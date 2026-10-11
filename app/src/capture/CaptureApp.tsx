@@ -28,7 +28,6 @@ import { captureShotAvailable, useCaptureShot } from './shot'
 import { createIpcTransport, hasBridge, onCaptureShow, openCaptureItem, reportCaptureHeight } from '../lib/ipc-transport'
 import { rpcErrorText } from '../lib/errors'
 import logoUrl from '../assets/eclipse-ring-32.svg'
-import { applyTheme, resolveTheme, useSystemDark, type ThemePref } from '../lib/theme'
 import { loadUiPrefs } from '../lib/ui-prefs'
 import { pushEscape } from '../lib/esc-stack'
 import { isComposing } from '../lib/ime'
@@ -107,12 +106,7 @@ export default function CaptureApp() {
   const stateRef = useRef(s)
   useLayoutEffect(() => { stateRef.current = s }, [s])
 
-  /* ── 主题：跟主窗口偏好，每次弹出时读一次；「跟随系统」再随系统实时换 ── */
-  const [themePref, setThemePref] = useState<ThemePref>('system')
-  const systemDark = useSystemDark()
-  useEffect(() => { applyTheme(resolveTheme(themePref, systemDark)) }, [themePref, systemDark])
-
-  /** 读主窗口偏好 + 随手记设置：定主题，没手动选过边时按「默认记到」重算。 */
+  /** 读主窗口偏好 + 随手记设置：没手动选过边时按「默认记到」重算。 */
   const refreshContext = useCallback(async (): Promise<void> => {
     const [snap, settings, aiSettings] = await Promise.all([
       loadUiPrefs(),
@@ -121,7 +115,6 @@ export default function CaptureApp() {
     ])
     setAiAvailable(captureAiAvailable(aiSettings))
     setShotAvailable(captureShotAvailable(aiSettings))
-    if (snap.prefs.theme) setThemePref(snap.prefs.theme)
     const side = initialSide(settings?.defaultSide ?? 'follow', snap.prefs.domain)
     setS(cur => (cur.sideManual || cur.side === side ? cur : stateForSide(cur, side)))
   }, [client])
@@ -686,7 +679,7 @@ function RowFields({ row, side, index, editing, setEditing, edit, changeType }: 
   )
 }
 
-/** 一行：左边字段名，右边是可点开的值。拿不准的值用 --unsure 底色，旁边小字写原因。 */
+/** 一行：左边字段名，右边是可点开的值。拿不准的值用 --chip 浅底，旁边小字写原因。 */
 function Field({ testId, k, text, unsure, why, icon, onClick, open }: {
   testId: string
   k: string

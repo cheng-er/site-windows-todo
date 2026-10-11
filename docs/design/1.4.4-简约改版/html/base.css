@@ -1,0 +1,98 @@
+/* 1.4.4 方向稿 · 设计令牌 + 基础组件（纯静态，不依赖仓库代码） */
+:root {
+  /* r1：柔和白单主题（不再有暖墨 / 跟随系统）。层次只靠很浅的灰阶，暖意极轻（R−B ≤ 6）。 */
+  /* 面：4 档 + 两个交互态 */
+  --bg:      #f8f7f5;   /* 主区、详情、主窗与桌面组件窗口底 */
+  --side:    #f1f0ed;   /* 侧栏、设置导航 */
+  --raise:   #fdfdfb;   /* 浮层、对话框、随手记、提醒卡、输入框底——近白，不用纯白 */
+  --sel:     #e6e4e0;   /* 选中（导航、行、今天的日期圆） */
+  --hover:   #ecebe7;   /* 悬停 */
+  --chip:    var(--hover); /* 分段轨道、浅底按钮：与悬停同值，实施时可合成一个令牌 */
+  /* 字：3 档 */
+  --ink:     #1f1e1b;
+  --ink2:    #55514a;
+  --ink3:    #69645c;
+  /* 线：1 种 + 控件边框 */
+  --line:    #e3e1dd;
+  --fieldline: #857f76;
+  /* 唯一语义色（只作文字色 / 确认删除按钮） */
+  --red:     #ad3f2a;
+  --onred:   #ffffff;
+  /* 主按钮 */
+  --btn:     #1f1e1b;  --btnfg: #fdfdfb;
+  --ring:    rgba(31, 30, 27, .40);
+  --shadow:  0 8px 24px -8px rgba(40, 34, 24, .16), 0 0 0 1px rgba(40, 34, 24, .07);
+  --scrim:   rgba(30, 26, 20, .22);
+  --knob:    0 1px 2px rgba(0, 0, 0, .2);
+
+  --sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  /* 字号 6 档 + 大数字 */
+  --fs-1: 12px; --fs-2: 13px; --fs-3: 14px; --fs-4: 16px; --fs-5: 20px; --fs-6: 24px; --fs-num: 28px;
+  /* 间距 */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
+  /* 圆角 3 档 */
+  --r1: 6px; --r2: 10px; --rf: 999px;
+  /* 尺寸 */
+  --ctl: 32px; --ctl-s: 28px; --row: 40px; --tb: 48px; --side-w: 232px; --detail-w: 380px;
+  --t1: 120ms; --t2: 180ms; --t3: 240ms; --ease: cubic-bezier(.2, 0, 0, 1);
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  font-family: var(--sans); font-size: var(--fs-3); line-height: 1.5; color: var(--ink);
+  background: var(--bg); -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+button { font: inherit; color: inherit; background: none; border: 0; cursor: default; }
+.muted { color: var(--ink2); }
+.faint { color: var(--ink3); }
+.red { color: var(--red); }
+.semi { font-weight: 600; }
+
+/* 图标：统一 16px / 1.5px 线性 */
+.ic { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* 按钮：三种，同高 32、同圆角 6 */
+.btn { height: var(--ctl); padding: 0 14px; border-radius: var(--r1); font-size: var(--fs-2); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.btn.primary { background: var(--btn); color: var(--btnfg); font-weight: 600; }
+.btn.soft { background: var(--chip); color: var(--ink); }
+.btn.ghost { color: var(--ink2); padding: 0 10px; }
+.btn.danger { background: var(--red); color: var(--onred); font-weight: 600; }
+.btn.s { height: var(--ctl-s); padding: 0 10px; }
+
+/* 分段：轨道 + 选中格换底，无投影 */
+.seg { display: inline-flex; background: var(--chip); border-radius: var(--r1); padding: 2px; gap: 2px; }
+.seg button { height: 28px; padding: 0 12px; border-radius: 5px; font-size: var(--fs-2); color: var(--ink2); }
+.seg button.on { background: var(--raise); color: var(--ink); font-weight: 600; }
+.seg.s button { height: 24px; padding: 0 10px; font-size: var(--fs-1); }
+
+/* 开关 */
+.sw { width: 36px; height: 20px; border-radius: var(--rf); background: var(--sel); position: relative; flex: none; box-shadow: inset 0 0 0 1px var(--fieldline); }
+.sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink3); }
+.sw.on { background: var(--btn); box-shadow: none; }
+.sw.on::after { left: 19px; background: var(--btnfg); box-shadow: var(--knob); }
+
+/* 勾选圈 */
+.ck { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--fieldline); flex: none; }
+.ck.done { background: var(--ink3); box-shadow: none; position: relative; }
+.ck.done::after { content: ""; position: absolute; left: 5px; top: 3px; width: 4px; height: 7px; border: solid var(--bg); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.box { width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--fieldline); flex: none; }
+.box.on { background: var(--btn); box-shadow: none; position: relative; }
+.box.on::after { content: ""; position: absolute; left: 5px; top: 2px; width: 4px; height: 8px; border: solid var(--btnfg); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+
+/* 键位提示：纯文字，不画框 */
+.kbd { font-size: var(--fs-1); color: var(--ink3); }
+/* 只装一个图标的 span：按 flex 居中，不要让 svg 落在文字基线上（否则 ⋯、× 会比同行文字高 2–3px） */
+span[data-ic] { display: inline-flex; align-items: center; }
+
+/* 浮层外壳：一套 */
+.surface { background: var(--raise); border-radius: var(--r2); box-shadow: var(--shadow); }
+
+/* 小圆点：问题严重度（高 = 红，其余 = 提示灰） */
+.dot { display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--ink3); flex: none; opacity: .7; }
+.dot.hi { background: var(--red); opacity: 1; }
+
+/* 窄窗：侧栏与详情各让一点，断点只有一个 */
+@media (max-width: 1279px) { :root { --side-w: 208px; --detail-w: 340px; } }

@@ -66,8 +66,6 @@ export interface ReminderDeps {
   broadcast: () => void
   /** 主屏工作区——卡片钉右下角 */
   workArea: () => { x: number; y: number; width: number; height: number }
-  /** 主窗当前主题偏好（'light' | 'dark' | 'system'）。每次弹卡都现读（r2-D4）。 */
-  themePref?: () => string
   nowMs?: () => number
   /** 轮询周期。测试传 0 手动驱动 tick。 */
   pollMs?: number
@@ -406,8 +404,6 @@ export class ReminderService {
     }
     const win = this.#ensureWin()
     this.#place(win)
-    /* r2-D4：每次弹卡都把主窗当前主题偏好推下去——偏好中途改过也跟随 */
-    this.#pushTheme()
     this.#push(view)
     /* 返工 r1：showInactive 不抢键盘焦点——用户正在别的软件里敲字时，
      * 弹卡不能吃他的输入。焦点由用户点击（或点系统通知）显式给出。 */
@@ -416,15 +412,6 @@ export class ReminderService {
     win.setAlwaysOnTop(true)
     /* r2-D6：附加通知三类卡都发（开关在 #notifyCard 外面统一读） */
     if (loadReminderSettings(this.#d.db).osNotify) this.#notifyCard(view)
-  }
-
-  /** 主窗当前主题偏好推到卡片窗（r2-D4）。偏好变更时由 main 侧调它。 */
-  pushTheme(): void { this.#pushTheme() }
-
-  #pushTheme(): void {
-    const win = this.#win
-    if (!win || win.isDestroyed() || win.webContents.isLoading()) return
-    win.webContents.send('reminder:theme', this.#d.themePref?.() ?? 'system')
   }
 
   /** 钉到工作区右下角：卡片右缘/下缘各留 EDGE，透明出血记在窗口尺寸里。 */
@@ -458,7 +445,7 @@ export class ReminderService {
   #ensureWin(): CardWindowLike {
     if (this.#win && !this.#win.isDestroyed()) return this.#win
     this.#win = this.#d.createWin({
-      onLoad: () => { this.#pushTheme(); if (this.#current) this.#push(this.#current.view) },
+      onLoad: () => { if (this.#current) this.#push(this.#current.view) },
       onHeight: (px) => this.setHeight(px),
       onClosed: () => {
         /* 窗口被销毁（Alt+F4 等外部路径）。「关掉卡片 = 知道了」：

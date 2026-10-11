@@ -61,7 +61,7 @@ test('S5 截止、提醒、标签去底，选中行的严重度和状态仍有�
   for (const c of container.querySelectorAll('.c.plain')) expect(cs(c).background).toBe('transparent')
   const severity = chips.find(c => c.textContent === '严重 高')!
   expect(severity).not.toHaveClass('plain')
-  expect(cs(severity).background).toBe('color-mix(in srgb, var(--redbg) 50%, var(--raise))')
+  expect(cs(severity).background).toBe('color-mix(in srgb, var(--chip) 50%, var(--raise))')
   expect(cs(chips.find(c => c.textContent === '跟进中')!).background).toBe('var(--raise)')
 })
 
@@ -93,8 +93,10 @@ test('批次 2 列表、按钮别名、分段、问候、KPI 数值匹配规格'
   }
   expect(b2Value(other.querySelector('.segment')!, 'border-radius')).toBe('6px')
   const greetFont = b2Value(other.querySelector('.greet')!, 'font')
-  expect(greetFont).toMatch(/^600 26px\/1\.3 "Noto Serif SC"/)
+  // 1.4.4：宋体栈取消，--serif 指向 --sans；26 档并进 24
+  expect(greetFont).toMatch(/^600 24px\/1\.3 "Segoe UI Variable Text"/)
   expect(greetFont).not.toContain('SimSun')
+  expect(greetFont).not.toContain('Noto Serif')
   expect(b2Value(other.querySelector('.kpi .v')!, 'font')).toMatch(/^600 28px\/1\.2 "Segoe UI/)
   expect(cs(other.querySelector('.sticky')!).background).toBe('transparent')
   expect(cs(other.querySelector('.segment button')!).pointerEvents).toBe('none')
@@ -135,8 +137,10 @@ test('§9.0 屏外渲染保留，估高改为 36/80，焦点取消裁剪和选�
   expect(css).toMatch(/\.sheet \.row\[data-item-id\]:focus-within\s*\{\s*content-visibility: visible;/)
   expect(css).toMatch(/\.sheet \.row\[aria-selected="true"\]:focus-within[^}]*background: var\(--selbg\)/)
   expect(css).toMatch(/\.sheet \.row:hover \.row-menu, \.sheet \.row:focus-within \.row-menu\s*\{ opacity: 1;/)
-  expect(css).toMatch(/\.sheet \.newl:focus-within[^}]*outline: 2px solid var\(--ink\); outline-offset: 2px;/)
-  expect(css).toMatch(/\.find-search:focus-within[^}]*outline: 2px solid var\(--ink\); outline-offset: 2px;/)
+  // 1.4.4 设计令牌 §7：输入框聚焦只把边框换成 --ink，不再叠外环
+  expect(css).toMatch(/\.sheet \.newl:focus-within\s*\{[^}]*border-color: var\(--ink\);/)
+  expect(css).toMatch(/\.find-search:focus-within\s*\{\s*border-color: var\(--ink\);\s*\}/)
+  expect(css).not.toMatch(/\.(?:newl|find-search)(?::focus-within|:has\([^)]*\))[^{]*\{[^}]*outline/)
   // jsdom 不可靠地匹配 :focus-within；用同优先级的测试类模拟此状态，仍按完整 CSS 层叠。
   const focusStyle = document.createElement('style')
   focusStyle.textContent = css.replaceAll(':focus-within', '.b2-test-focus-within')
@@ -161,13 +165,13 @@ test('§9.0 四象限 qops 保留绝对定位、键盘显示、900 隐藏和 32p
   expect(css).toMatch(/@media \(max-width: 900px\)\s*\{ \.sheet \.qrow \.qops \.b \{ display: none; \}/)
 })
 
-test('M6 骨架 12px/36px 节奏与 pulse 保留，减少动态效果停用，照片提示 11px', () => {
+test('M6 骨架 12px/36px 节奏与 pulse 保留，减少动态效果停用，照片提示 12px（1.4.4 取消 11 档）', () => {
   const { container } = render(<div><div className="skeleton"><i /><i /><i /></div><span className="photo-state" /></div>)
   const bar = container.querySelector('.skeleton i')!
   expect(cs(bar).height).toBe('12px')
   expect(cs(bar).margin).toBe('12px 0px 24px')
   expect(cs(bar).animation).toBe('pulse 1.2s ease-in-out infinite')
-  expect(cs(container.querySelector('.photo-state')!).fontSize).toBe('11px')
+  expect(cs(container.querySelector('.photo-state')!).fontSize).toBe('12px')
   const reduced: string[] = []
   postcss.parse(cssSource('v3.css')).walkAtRules('media', at => {
     if (at.params === '(prefers-reduced-motion: reduce)') at.walkRules(r => {
@@ -185,7 +189,7 @@ test('§9.0 行按下/保存/通知、完成和详情动画、读屏文字保留
     app.walkRules(r => { if (r.selectors.includes(selector)) r.walkDecls(d => { values[d.prop] = d.value }) })
     return values
   }
-  expect(rule('.row')['transition']).toContain('transform var(--motion-press)')
+  expect(rule('.row')['transition']).toContain('transform var(--motion-fast)')
   expect(rule('.row:active')['transform']).toBe('scale(.995)')
   expect(rule('.row.pending')['opacity']).toBe('.55')
   expect(rule('.row:focus-visible')['z-index']).toBe('1')
@@ -215,7 +219,8 @@ test('本批覆盖的 CSS 字号不含禁用档位，令牌引用只按产品 CS
       r.walkDecls(d => {
         if (!['font', 'font-size'].includes(d.prop)) return
         const value = resolveProduct(d.value)
-        if (/(?:^|\s)(?:10\.5|11\.5|12\.5|13\.5|15|16)px(?=\s|\/|$)/.test(value)) bad.push(`${name}: ${r.selector}: ${value}`)
+        // 1.4.4 档位 12 · 13 · 14 · 16 · 20 · 24 · 28：16 进档，11 / 17 / 22 / 26 / 30 出档
+        if (/(?:^|\s)(?:10\.5|11|11\.5|12\.5|13\.5|15|17|22|26|30)px(?=\s|\/|$)/.test(value)) bad.push(`${name}: ${r.selector}: ${value}`)
       })
     })
   }

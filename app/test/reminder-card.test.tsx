@@ -19,7 +19,6 @@ import ReminderApp from '../src/reminder/ReminderApp'
 import type { ReminderCardView } from '@core/reminder-card.ts'
 
 let cardCb: ((v: unknown) => void) | null = null
-let themeCb: ((p: unknown) => void) | null = null
 let stateView: ReminderCardView = { kind: 'none' }
 let acts: { cardId: string; action: string; itemId?: string; option?: number }[] = []
 let heights: number[] = []
@@ -47,7 +46,6 @@ const bindApi = (): void => {
     },
     subscribe: () => () => {},
     onReminderCard: cb => { cardCb = cb; return () => { cardCb = null } },
-    onReminderTheme: cb => { themeCb = cb; return () => { themeCb = null } },
     reportReminderHeight: (px: number) => { heights.push(px) },
   }
 }
@@ -88,7 +86,7 @@ const guardOff = async (): Promise<void> => {
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', FakeRO)
-  acts = []; heights = []; cardCb = null; themeCb = null; stateView = { kind: 'none' }
+  acts = []; heights = []; cardCb = null; stateView = { kind: 'none' }
   bindApi()
 })
 
@@ -420,34 +418,16 @@ describe('r2-D5：守卫期按钮 disabled', () => {
   })
 })
 
-/* ── 返工 r2-D4：卡片每次显示都用主窗当前主题偏好 ── */
-describe('r2-D4：主题跟随', () => {
-  test('main 推的偏好立即应用；跟随系统按 matchMedia 实时换', async () => {
-    const mqListeners = new Set<() => void>()
-    const mq = {
-      matches: false,
-      addEventListener: (_e: string, cb: () => void) => { mqListeners.add(cb) },
-      removeEventListener: (_e: string, cb: () => void) => { mqListeners.delete(cb) },
-    }
-    vi.stubGlobal('matchMedia', (_q: string) => mq)
+/* ── 返工 r2-D4 原来锁「卡片跟主窗主题」；1.4.4 起只有浅色一套 ── */
+describe('r2-D4（1.4.4）：只有浅色', () => {
+  test('卡片不读主题偏好、不写 <html> 主题标记、不监听系统深浅', async () => {
+    const mq = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }
+    vi.stubGlobal('matchMedia', vi.fn((_q: string) => mq))
     stateView = DUE
     render(<ReminderApp />)
     await screen.findByText('给监理打电话')
-    /* 入口加载时的默认偏好 system → 浅色（mq.matches=false） */
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light')
-    await act(async () => { themeCb?.('dark') })
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
-    await act(async () => { themeCb?.('light') })
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light')
-    /* 跟随系统：偏好 system + 系统切深 → 立即换，不用重载卡片页 */
-    await act(async () => { themeCb?.('system') })
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light')
-    mq.matches = true
-    await act(async () => { for (const cb of mqListeners) cb() })
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
-    mq.matches = false
-    await act(async () => { for (const cb of mqListeners) cb() })
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light')
+    expect({ ...document.documentElement.dataset }).toEqual({})
+    expect(mq.addEventListener).not.toHaveBeenCalled()
   })
 })
 
@@ -599,7 +579,6 @@ describe('r4-T1：卸载完成后才恢复测试依赖', () => {
     await teardown()
     expect(document.querySelector('.rc')).toBeNull()
     expect(cardCb).toBeNull()
-    expect(themeCb).toBeNull()
     expect(disconnectedWithDependencies).toBe(true)
     expect(vi.isFakeTimers()).toBe(false)
     expect(globalThis.ResizeObserver).not.toBe(TrackingRO)

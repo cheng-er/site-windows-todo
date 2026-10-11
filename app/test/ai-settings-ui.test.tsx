@@ -111,7 +111,7 @@ const client: AppClient = {
 }
 
 const props = () => ({
-  theme: 'light' as const, onTheme: vi.fn(), sync: null, syncStatus: null,
+  sync: null, syncStatus: null,
   onSyncConfigure: vi.fn(), onSyncNow: vi.fn(), onExport: vi.fn(),
   templates: [], onTemplateApply: vi.fn(), onTemplateDelete: vi.fn(),
   remote: null, onRemoteConfigure: vi.fn(),

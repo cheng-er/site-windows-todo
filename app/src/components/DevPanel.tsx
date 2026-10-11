@@ -14,14 +14,12 @@ import { SCENARIO_LABEL, type Scenario } from '../mock/data'
 import { NET_LABEL, type NetMode } from '../lib/mock-transport'
 
 export function DevPanel({
-  scenario, onScenario, net, onNet, theme, onTheme, today, onToday, onShapes,
+  scenario, onScenario, net, onNet, today, onToday, onShapes,
 }: {
   scenario: Scenario
   onScenario: (s: Scenario) => void
   net: NetMode
   onNet: (n: NetMode) => void
-  theme: 'light' | 'dark'
-  onTheme: (t: 'light' | 'dark') => void
   today: string
   onToday: (d: string) => void
   onShapes: () => void
@@ -67,14 +65,6 @@ export function DevPanel({
                   {NET_LABEL[n]}
                 </button>
               ))}
-            </div>
-          </div>
-
-          <div className="devpanel-group">
-            <div>主题</div>
-            <div className="segment">
-              <button aria-pressed={theme === 'light'} onClick={() => onTheme('light')}>浅色</button>
-              <button aria-pressed={theme === 'dark'} onClick={() => onTheme('dark')}>深色</button>
             </div>
           </div>
 

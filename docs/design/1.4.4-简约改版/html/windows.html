@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>方向稿 · 小窗</title>
+<link rel="stylesheet" href="base.css">
+<script src="common.js"></script>
+<style>
+  /* 假桌面底：只为看清小窗边缘与不透明度，不是任何真实屏幕 */
+  body { background: #c8c7c3; padding: 32px; }
+  .stage { display: flex; gap: 32px; align-items: flex-start; }
+  .cap { font-size: var(--fs-1); color: rgba(0,0,0,.55); margin-bottom: 8px; }
+
+  /* 随手记 */
+  .qc { width: 600px; padding: 16px 20px 12px; }
+  .qc .in { display: flex; gap: 12px; align-items: flex-start; }
+  .qc .in .ic { margin-top: 4px; color: var(--ink3); }
+  .qc .text { flex: 1; font-size: var(--fs-4); line-height: 1.6; min-height: 52px; }
+  .qc .text.ph { color: var(--ink3); }
+  .qc .bar { display: flex; align-items: center; gap: 16px; margin-top: 8px; font-size: var(--fs-2); color: var(--ink2); }
+  .qc .bar .sp { flex: 1; }
+  .qc .bar .pick { display: inline-flex; align-items: center; gap: 2px; }
+  .qc .bar .pick .ic { width: 12px; height: 12px; color: var(--ink3); }
+  .qc .res { margin-top: 12px; padding-top: 4px; }
+  .qc .res .it { display: flex; gap: 12px; align-items: center; height: 36px; }
+  .qc .res .it .m { margin-left: auto; font-size: var(--fs-2); color: var(--ink3); }
+
+  /* 提醒卡 */
+  .rc { width: 400px; padding: 20px; }
+  .rc .k { font-size: var(--fs-1); color: var(--ink3); display: flex; gap: 6px; align-items: center; }
+  .rc .k .ic { width: 14px; height: 14px; }
+  .rc .k .x { margin-left: auto; }
+  .rc h3 { margin-top: 8px; font-size: var(--fs-4); font-weight: 600; line-height: 1.4; }
+  .rc .meta { margin-top: 4px; font-size: var(--fs-2); color: var(--ink2); }
+  .rc .btns { margin-top: 20px; display: flex; gap: 8px; align-items: center; }
+  .rc .btns .sp { flex: 1; }
+  .rc .menu { margin-top: 8px; padding: 4px; width: 180px; margin-left: 62px; }
+  .rc .menu div { height: 30px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--r1); font-size: var(--fs-2); }
+  .rc .menu div span { margin-left: auto; color: var(--ink3); font-size: var(--fs-1); }
+  .rc .menu div.h { background: var(--hover); }
+  .rc.merged { width: 440px; }
+  .rc .li { display: flex; align-items: center; gap: 12px; height: 44px; }
+  .rc .li .tm { width: 40px; color: var(--ink3); font-size: var(--fs-2); }
+  .rc .li .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rc .li .ic { color: var(--ink3); }
+  .rc .list { margin-top: 12px; }
+
+  /* 桌面组件 */
+  /* 桌面组件是常驻的小窗口：底色同主窗口 --bg；随手记、提醒卡是临时浮起的，用 --raise */
+  .wd { width: 420px; height: 460px; display: flex; flex-direction: column; overflow: hidden; }
+  .wd.surface { background: var(--bg); }
+  .wd .hd { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 12px; }
+  .wd .hd .sp { flex: 1; }
+  .wd .hd .ic { color: var(--ink3); margin: 0 4px; }
+  .wd .dom { display: flex; gap: 14px; padding: 0 16px 8px; font-size: var(--fs-2); color: var(--ink3); }
+  .wd .dom b { color: var(--ink); font-weight: 600; }
+  .wd .dom span:last-child { margin-left: auto; }
+  .quad { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; position: relative; padding: 0 4px 4px; }
+  .quad::before { content: ""; position: absolute; left: 50%; top: 4px; bottom: 8px; width: 1px; background: var(--line); }
+  .quad::after { content: ""; position: absolute; top: 50%; left: 12px; right: 12px; height: 1px; background: var(--line); }
+  .cell { padding: 8px 10px; min-width: 0; }
+  .cell h5 { font-size: var(--fs-1); color: var(--ink3); font-weight: 600; display: flex; margin-bottom: 4px; }
+  .cell h5 span { margin-left: auto; font-weight: 400; }
+  .cell .r { display: flex; align-items: center; gap: 8px; height: 28px; font-size: var(--fs-2); }
+  .cell .r .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cell .r .m { font-size: var(--fs-1); color: var(--ink3); }
+  .cell .r .m.red { color: var(--red); }
+  .cell .ck { width: 14px; height: 14px; }
+  .cell { overflow: hidden; }
+  .cell .dot { margin-right: -2px; }
+  .cell.fade { -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+  .month .mh .btn { margin-left: 4px; font-weight: 400; }
+  .dayl h5 { display: flex; }
+  .dayl h5 span { margin-left: auto; font-weight: 400; }
+  .opacity-note { margin-top: 8px; font-size: var(--fs-1); color: rgba(0,0,0,.55); }
+  /* 桌面上随便几块「别的窗口」色块，用来看半透明 */
+  .desk { position: relative; }
+  .desk .blk { position: absolute; border-radius: 8px; }
+  .month { padding: 4px 12px 0; }
+  .month .mh { display: flex; align-items: center; height: 32px; font-weight: 600; }
+  .month .mh .sp { flex: 1; }
+  .month .mh .ic { color: var(--ink3); margin-left: 8px; }
+  .mg { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: var(--fs-2); row-gap: 2px; }
+  .mg .w { font-size: var(--fs-1); color: var(--ink3); height: 24px; line-height: 24px; }
+  .mg span { height: 30px; line-height: 30px; position: relative; }
+  .mg .o { color: var(--ink3); opacity: .6; }
+  .mg .td { font-weight: 600; }
+  .mg .td::before { content: ""; position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; background: var(--sel); z-index: -1; }
+  .mg .has::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: var(--ink3); }
+  .mg span { z-index: 0; }
+  .dayl { padding: 8px 16px; flex: 1; }
+  .dayl h5 { font-size: var(--fs-1); color: var(--ink3); font-weight: 600; margin-bottom: 2px; }
+  .dayl .r { display: flex; align-items: center; gap: 8px; height: 30px; font-size: var(--fs-2); }
+  .dayl .r .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dayl .r .m { font-size: var(--fs-1); color: var(--ink3); }
+  .dayl .r .m.red { color: var(--red); }
+</style>
+</head>
+<body>
+
+<!-- 随手记：有字 / 识别后 -->
+<div class="stage" data-show="w=capture">
+  <div>
+    <div class="cap">随手记 · 输入中</div>
+    <div class="qc surface">
+      <div class="in"><span data-ic="pen"></span><div class="text">明天上午9点提醒我复核B区3层柱钢筋隐蔽验收<br>临边防护栏杆缺失（3号楼西侧）</div></div>
+      <div class="bar"><span class="pick">工程 <svg class="ic" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></span><span class="pick">待办 <svg class="ic" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></span><span class="sp"></span><span class="kbd">↵ 识别</span><span class="kbd">Esc 收起</span></div>
+    </div>
+    <div class="cap" style="margin-top:28px">随手记 · 识别后</div>
+    <div class="qc surface">
+      <div class="in"><span data-ic="pen"></span><div class="text ph">明天上午9点提醒我复核B区3层柱钢筋隐蔽验收<br>临边防护栏杆缺失（3号楼西侧）</div></div>
+      <div class="res">
+        <div class="it"><span class="box on"></span><span>复核B区3层柱钢筋隐蔽验收</span><span class="m">待办 · 明天 09:00 提醒</span></div>
+        <div class="it"><span class="box on"></span><span>临边防护栏杆缺失（3号楼西侧）</span><span class="m">问题 · 安全</span></div>
+      </div>
+      <div class="bar"><span class="faint">工程</span><span class="sp"></span><button class="btn ghost s">返回修改</button><button class="btn primary s">保存 2 条</button></div>
+    </div>
+    <div class="cap" style="margin-top:28px">随手记 · 问（只换图标与占位字，不反色）</div>
+    <div class="qc surface">
+      <div class="in"><span data-ic="ask"></span><div class="text ph">问点什么…</div></div>
+      <div class="bar"><span class="pick">范围 工程</span><span class="sp"></span><span class="kbd">↵ 问一问</span><span class="kbd">Esc 收起</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- 提醒卡：单条（展开稍后菜单）/ 错过合并 -->
+<div class="stage" data-show="w=reminder">
+  <div>
+    <div class="cap">提醒卡片 · 到点单条（「稍后」展开）</div>
+    <div class="rc surface">
+      <div class="k"><span data-ic="bell"></span>提醒 · 10:02<span class="x" data-ic="x"></span></div>
+      <h3>整理本周安全检查整改通知单</h3>
+      <div class="meta">工程 · 今天截止</div>
+      <div class="btns"><button class="btn primary">完成</button><button class="btn soft">稍后 <svg class="ic" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></button><span class="sp"></span><button class="btn ghost">知道了</button></div>
+      <div class="menu surface">
+        <div class="h">10 分钟<span>1</span></div><div>30 分钟<span>2</span></div><div>1 小时<span>3</span></div><div>今晚 20:00<span>4</span></div><div>明早 9:00<span>5</span></div>
+      </div>
+    </div>
+  </div>
+  <div>
+    <div class="cap">提醒卡片 · 错过合并</div>
+    <div class="rc merged surface">
+      <div class="k"><span data-ic="bell"></span>错过的提醒<span class="x" data-ic="x"></span></div>
+      <h3>错过了 3 条提醒</h3>
+      <div class="meta">电脑关着或睡眠时到点的，合并成这一条，逐条处理。</div>
+      <div class="list">
+        <div class="li"><span class="tm">09:35</span><span class="t">核对钢筋进场复试报告</span><button class="btn soft s">完成</button><span data-ic="more"></span></div>
+        <div class="li"><span class="tm">09:16</span><span class="t">提交本周安全巡检记录</span><button class="btn soft s">完成</button><span data-ic="more"></span></div>
+        <div class="li"><span class="tm">08:51</span><span class="t">通知钢筋班组明早进场</span><button class="btn soft s">完成</button><span data-ic="more"></span></div>
+      </div>
+      <div class="btns"><span class="sp"></span><button class="btn ghost">剩下的都知道了</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- 桌面组件：四象限（85% 不透明）/ 月历 -->
+<div class="stage" data-show="w=widget">
+  <div>
+    <div class="cap">桌面组件 · 四象限 · 不透明度 85%</div>
+    <div class="desk">
+      <div class="blk" style="left:-16px;top:60px;width:240px;height:150px;background:#5b7a8c"></div>
+      <div class="blk" style="left:200px;top:250px;width:220px;height:160px;background:#a5714f"></div>
+      <div class="wd surface" style="opacity:.85;position:relative">
+        <div class="hd"><div class="seg s"><button class="on">四象限</button><button>月历</button></div><span class="sp"></span><span data-ic="open"></span><span data-ic="pin"></span><span data-ic="x"></span></div>
+        <div class="dom"><b>工程</b><span>日常</span><span>全部</span><span>未完成 17 条</span></div>
+        <div class="quad">
+          <div class="cell"><h5>重要且紧急<span>3</span></h5>
+            <div class="r"><span class="ck"></span><span class="t">提交 8 月份进度款申报表（PDF + Excel 两份）</span><span class="m red">逾期 3 天</span></div>
+            <div class="r"><span class="ck"></span><span class="t">复核三层顶板混凝土浇筑记录</span><span class="m">今天</span></div>
+            <div class="r"><span class="ck"></span><span class="t">Review BIM model clash report 并回复 MEP 分包的 RFI-0231</span><span class="m">今天</span></div></div>
+          <div class="cell"><h5>重要，不紧急<span>1</span></h5>
+            <div class="r"><span class="ck"></span><span class="t">给监理报送隐蔽工程验收申请</span></div></div>
+          <div class="cell"><h5>紧急，不重要<span>4</span></h5>
+            <div class="r"><span class="ck"></span><span class="t">编制3号楼机电预留洞口封堵方案并报监理与总包技术负责人确认</span><span class="m red">逾期 5 天</span></div>
+            <div class="r"><span class="ck"></span><span class="t">跟进塔吊维保到期</span><span class="m red">逾期 1 天</span></div>
+            <div class="r"><span class="ck"></span><span class="t">整理本周安全检查整改通知单</span><span class="m">今天</span></div>
+            <div class="r"><span class="ck"></span><span class="t">协调土建与安装交叉作业</span><span class="m">明天</span></div></div>
+          <div class="cell fade"><h5>不重要，不紧急<span>9</span></h5>
+            <div class="r"><span class="ck"></span><span class="t">打印下周进度计划并张贴到公示栏</span></div>
+            <div class="r"><span class="ck"></span><span class="dot hi"></span><span class="t">临边防护栏杆缺失（3号楼西侧）</span></div>
+            <div class="r"><span class="ck"></span><span class="dot"></span><span class="t">混凝土养护记录不全</span></div>
+            <div class="r"><span class="ck"></span><span class="t">更新分包单位人员进场登记表</span></div>
+            <div class="r"><span class="ck"></span><span class="t">申领下月劳保用品</span></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="opacity-note">鼠标移上去恢复 100%（设置 › 桌面组件）</div>
+  </div>
+  <div>
+    <div class="cap">桌面组件 · 月历 · 100%</div>
+    <div class="wd surface">
+      <div class="hd"><div class="seg s"><button>四象限</button><button class="on">月历</button></div><span class="sp"></span><span data-ic="open"></span><span data-ic="pin"></span><span data-ic="x"></span></div>
+      <div class="month">
+        <div class="mh">2026 年 10 月<span class="sp"></span><button class="btn soft s">今天</button><svg class="ic" viewBox="0 0 16 16"><path d="M10 4 6 8l4 4"/></svg><svg class="ic" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></svg></div>
+        <div class="mg">
+          <span class="w">一</span><span class="w">二</span><span class="w">三</span><span class="w">四</span><span class="w">五</span><span class="w">六</span><span class="w">日</span>
+          <span class="o">28</span><span class="o">29</span><span class="o">30</span><span>1</span><span>2</span><span>3</span><span>4</span>
+          <span>5</span><span class="has">6</span><span>7</span><span class="has">8</span><span class="has">9</span><span class="has">10</span><span class="td has">11</span>
+          <span class="has">12</span><span class="has">13</span><span class="has">14</span><span>15</span><span>16</span><span>17</span><span>18</span>
+          <span>19</span><span>20</span><span>21</span><span>22</span><span>23</span><span>24</span><span>25</span>
+        </div>
+      </div>
+      <div class="dayl"><h5>10月11日 周日 · 今天<span>4 条</span></h5>
+        <div class="r"><span class="ck"></span><span class="t">复核三层顶板混凝土浇筑记录</span><span class="m">截止 · 安排</span></div>
+        <div class="r"><span class="ck"></span><span class="t">Review BIM model clash report 并回复 MEP 分包的 RFI-0231</span><span class="m">截止</span></div>
+        <div class="r"><span class="ck"></span><span class="t">整理本周安全检查整改通知单</span><span class="m">截止</span></div>
+        <div class="r"><span class="ck" style="visibility:hidden"></span><span class="t">监理例会：下周塔吊拆除时间安排</span><span class="m">记录</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

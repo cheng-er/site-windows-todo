@@ -22,7 +22,7 @@ body { height: auto; background: transparent;
 }
 /* 复位只取元素级优先级（:where 不计分）——公共按钮 .b（controls.css）要压得过它 */
 :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
 /* 图标尺寸、按键提示、按钮（.b）在 controls.css，与主窗口同一份（打磨 G8）。
  * 守卫期（弹出 / 得焦后 600ms，r2-D5）所有按钮 disabled 防误触：这 0.6 秒不压暗，
@@ -33,9 +33,9 @@ body { height: auto; background: transparent;
 .c { height: 20px; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px 1px; border-radius: var(--r-xs);
   font-size: 12px; color: var(--ink2); background: var(--chip); white-space: nowrap; flex: none; }
 .c svg.i.xs { width: 12px; height: 12px; }
-.c.red { color: var(--red); background: var(--redbg); }
-.c.amber { color: var(--amber); background: var(--amberbg); }
-.c.green { color: var(--green); background: var(--greenbg); }
+.c.red { color: var(--red); background: var(--chip); }
+.c.amber { color: var(--ink2); background: var(--chip); }
+.c.green { color: var(--ink3); background: var(--chip); }
 
 .grow { flex: 1; }
 .mrows { margin-top: 6px; }
@@ -48,7 +48,7 @@ body { height: auto; background: transparent;
 .rc .acts.lead .b { padding-left: 12px; padding-right: 12px; }
 .rc-move .cal-head { display: flex; align-items: center; justify-content: space-between; height: 30px; font-size: 13px; font-weight: 600; }
 .rc-move .cal-head button { width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--r-xs); }
-.rc-move .cal-wd { display: grid; place-items: center; color: var(--ink3); font-size: 11px; }
+.rc-move .cal-wd { display: grid; place-items: center; color: var(--ink3); font-size: 12px; }
 .rc-move button:disabled { color: var(--ink3); }
 
 /* ── 卡片 ── */
@@ -63,10 +63,10 @@ body { height: auto; background: transparent;
   transition: background-color var(--t-fast), color var(--t-fast); }
 .rc-h .r button:hover { background: var(--hover); color: var(--ink); }
 .rc-h .r button:active { background: var(--selbg); }
-.rc .tm { margin-top: 6px; font: 600 30px/1.15 var(--serif); font-variant-numeric: tabular-nums; }
-.rc .tl { margin-top: 4px; font-size: 17px; font-weight: 600; line-height: 1.45; }
+.rc .tm { margin-top: 6px; font: 600 28px/1.15 var(--serif); font-variant-numeric: tabular-nums; }
+.rc .tl { margin-top: 4px; font-size: 16px; font-weight: 600; line-height: 1.45; }
 .rc .mt { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
-.rc h3.big { margin-top: 4px; font: 600 22px/1.35 var(--serif); }
+.rc h3.big { margin-top: 4px; font: 600 20px/1.35 var(--serif); }
 .rc .mnote { margin-top: 2px; font-size: 13px; line-height: 1.6; color: var(--ink2); }
 
 /* 按钮区的两种摆法：主操作在前的默认态，收尾靠右的 .end；提示字靠左顶开 */
@@ -78,7 +78,7 @@ body { height: auto; background: transparent;
 .later button { height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 3px; border-radius: var(--r-sm); border: 1px solid var(--fline); font-size: 12px; background: var(--raise);
   font-variant-numeric: tabular-nums; transition: background-color var(--t-fast), border-color var(--t-fast); }
-.later button:hover { background: var(--hover); border-color: var(--dim); }
+.later button:hover { background: var(--hover); border-color: var(--line); }
 .later button:active { background: var(--selbg); }
 
 .rc-f { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px;
@@ -92,7 +92,7 @@ body { height: auto; background: transparent;
 .mrow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
 .mrow:last-child { border-bottom: 0; }
 .mrow .at { width: 44px; flex: none; font: 600 14px/1.3 var(--sans); font-variant-numeric: tabular-nums; }
-.mrow .at small { display: block; font: 400 11px/1.4 var(--sans); color: var(--ink3); }
+.mrow .at small { display: block; font: 400 12px/1.4 var(--sans); color: var(--ink3); }
 .mrow .t { flex: 1; min-width: 0; font-size: 14px; }
 .mrow .t .tt { overflow-wrap: anywhere; }
 .mrow .t .c { margin: 3px 4px 0 0; }

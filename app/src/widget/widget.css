@@ -50,7 +50,7 @@ body { margin: 0; overflow: hidden; }
   font-size: 12px; padding: 3px 10px; border-radius: 5px; color: var(--ink2);
   background: transparent; border: 0; cursor: pointer; font-family: inherit;
 }
-.wdg .seg button.on { background: var(--onbg); color: var(--ink); box-shadow: var(--lift); font-weight: 600; }
+.wdg .seg button.on { background: var(--onbg); color: var(--ink); box-shadow: none; font-weight: 600; }
 .wdg .seg button:focus-visible { outline: 1.5px solid var(--ink2); outline-offset: -1px; }
 .wdg .sp { flex: 1; }
 
@@ -85,10 +85,10 @@ body { margin: 0; overflow: hidden; }
   background: var(--qb); display: flex; flex-direction: column;
   padding: 4px 8px; overflow: hidden;
 }
-.wdg .qc.q1 { --qb: var(--q1); --ql: var(--red); }
-.wdg .qc.q2 { --qb: var(--q2); --ql: var(--ink2); }
-.wdg .qc.q3 { --qb: var(--q3); --ql: var(--amber); }
-.wdg .qc.q4 { --qb: var(--q4); --ql: var(--dim); }
+.wdg .qc.q1 { --qb: var(--bg); --ql: var(--red); }
+.wdg .qc.q2 { --qb: var(--bg); --ql: var(--ink2); }
+.wdg .qc.q3 { --qb: var(--bg); --ql: var(--ink2); }
+.wdg .qc.q4 { --qb: var(--bg); --ql: var(--ink3); }
 .wdg .qh {
   height: 24px; flex: none; display: flex; align-items: center; gap: 6px;
   font: 600 12px/1 var(--sans); color: var(--ink);
@@ -105,7 +105,6 @@ body { margin: 0; overflow: hidden; }
 .wdg .ql {
   flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; position: relative;
   margin: 0 -4px; padding: 0 4px;
-  scrollbar-width: thin;
   /* 底部渐隐提示还有内容（渲染稿 .ql.more） */
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
           mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
@@ -154,7 +153,7 @@ body { margin: 0; overflow: hidden; }
 .wdg .r .t.x { color: var(--ink3); text-decoration: line-through; }
 .wdg .c {
   flex: 0 1 auto; min-width: 0; overflow: hidden;
-  font-size: 11px; color: var(--ink3); font-variant-numeric: tabular-nums;
+  font-size: 12px; color: var(--ink3); font-variant-numeric: tabular-nums;
   display: inline-flex; align-items: center; gap: 2px;
 }
 .wdg .c .ct { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -162,10 +161,10 @@ body { margin: 0; overflow: hidden; }
 .wdg .c.red { color: var(--red); }
 .wdg .tag {
   flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 11px; padding: 1px 5px; border-radius: 4px;
+  font-size: 12px; padding: 1px 5px; border-radius: 4px;
   background: var(--chip); color: var(--ink2);
 }
-.wdg .tag.red { background: var(--redbg); color: var(--red); }
+.wdg .tag.red { background: var(--chip); color: var(--red); }
 .wdg .empty { font-size: 12px; color: var(--ink3); padding: 4px 0; }
 
 /* ── 月历 ── */
@@ -194,7 +193,7 @@ body { margin: 0; overflow: hidden; }
    .t 今天实心圆 · .on 选中描边 · .r 有事项圆内点 · .o 非本月变淡。 */
 .wdg .mg { flex: none; display: grid; grid-template-columns: repeat(7, 1fr); padding: 0 10px; row-gap: 1px; }
 .wdg .mg .wd {
-  text-align: center; font-size: 11px; color: var(--ink3); height: 22px; line-height: 22px;
+  text-align: center; font-size: 12px; color: var(--ink3); height: 22px; line-height: 22px;
   font-style: normal;
 }
 .wdg .mg .d {
@@ -213,7 +212,7 @@ body { margin: 0; overflow: hidden; }
 .wdg .mg .d:hover span { background: var(--side-hover); }
 .wdg .mg .d.t:hover span { background: var(--btn); }
 .wdg .mg .d:focus-visible { outline: 1.5px solid var(--ink2); outline-offset: -1px; border-radius: 4px; }
-.wdg .mg .d.o { color: var(--dim); }
+.wdg .mg .d.o { color: var(--fieldline); }
 /* 今天：实心墨色圆（--btn 底 --btnfg 字） */
 .wdg .mg .d.t span { background: var(--btn); color: var(--btnfg); font-weight: 600; }
 /* 正在看的那天：描边圈；今天同时被选中时是双圈 */
@@ -222,7 +221,7 @@ body { margin: 0; overflow: hidden; }
 /* 有事项的日子：圆内底部一个 4px 点，点在圆框里面 */
 .wdg .mg .d.r span::after {
   content: ''; position: absolute; bottom: 2px; left: 50%; margin-left: -2px;
-  width: 4px; height: 4px; border-radius: 50%; background: var(--dot);
+  width: 4px; height: 4px; border-radius: 50%; background: var(--ink3);
 }
 .wdg .mg .d.t.r span::after { background: var(--btnfg); }
 .wdg .mg .d.o.r span::after { opacity: .5; }
@@ -237,7 +236,7 @@ body { margin: 0; overflow: hidden; }
 .wdg .dlh b { font-size: 12px; font-weight: 600; color: var(--ink); }
 .wdg .dlh i { font-style: normal; font-size: 12px; color: var(--ink3); }
 .wdg .dll {
-  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin;
+  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
   margin: 0 -4px; padding: 0 4px;
 }
 .wdg .dll .r { height: 28px; }

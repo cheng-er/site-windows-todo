@@ -37,7 +37,7 @@ const baseBackup = {
 }
 
 const view = (over: Partial<ComponentProps<typeof SettingsView>> = {}) => render(<SettingsView {...({
-  theme: 'light', onTheme: () => {}, sync: null, syncStatus: null,
+  sync: null, syncStatus: null,
   onSyncConfigure: () => {}, onSyncNow: () => {},
   onExport: vi.fn(async () => null), templates: [],
   onTemplateApply: () => {}, onTemplateDelete: () => {},
@@ -202,7 +202,7 @@ test('c2b-r1 N02 只报告且 status 实际未暂停时：不说「暂不自动�
   fireEvent.click(await screen.findByRole('button', { name: '重新核实备份' }))
   /* 结果回来之前状态已恢复可信（宿主刷新了 backup.status）。 */
   r.rerender(<SettingsView {...({
-    theme: 'light', onTheme: () => {}, sync: null, syncStatus: null,
+    sync: null, syncStatus: null,
     onSyncConfigure: () => {}, onSyncNow: () => {},
     onExport: vi.fn(async () => null), templates: [],
     onTemplateApply: () => {}, onTemplateDelete: () => {},

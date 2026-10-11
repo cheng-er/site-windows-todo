@@ -18,6 +18,7 @@ import { FilterPopover } from '../src/components/FilterPopover'
 import { PhotoImage } from '../src/components/PhotoImage'
 import { setToday } from '../src/lib/date'
 import { cs, declared, injectAppCss } from './css-cascade'
+import { assertSingleLightTheme, tokenContrast } from './light-tokens'
 
 let removeCss: () => void
 beforeAll(() => { removeCss = injectAppCss(); setToday('2026-09-29') })
@@ -79,57 +80,31 @@ describe('G9 颜色一律走令牌', () => {
   })
 })
 
-describe('G6 文字对比度（两个主题）', () => {
-  const tokens = read('styles/tokens.css')
-  const light = tokens.slice(0, tokens.indexOf(':root[data-theme="dark"] {'))
-  const dark = tokens.slice(tokens.indexOf(':root[data-theme="dark"] {'))
-  const pick = (block: string, name: string): string => {
-    const m = block.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6}|rgba\\([^)]*\\))`, 'i'))
-    if (!m) throw new Error(`没有 --${name}`)
-    return m[1]!
-  }
-  const rgb = (v: string): [number, number, number, number] => {
-    if (v.startsWith('#')) return [parseInt(v.slice(1, 3), 16), parseInt(v.slice(3, 5), 16), parseInt(v.slice(5, 7), 16), 1]
-    const [r, g, b, a] = v.slice(v.indexOf('(') + 1, -1).split(',').map(Number)
-    return [r!, g!, b!, a ?? 1]
-  }
-  /** 半透明底色按主题纸页铺底合成 */
-  const solid = (v: string, under: string): [number, number, number] => {
-    const [r, g, b, a] = rgb(v), [R, G, B] = rgb(under)
-    return [r * a + R * (1 - a), g * a + G * (1 - a), b * a + B * (1 - a)]
-  }
-  const lum = (c: [number, number, number]) => {
-    const [r, g, b] = c.map(v => v / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
-  }
-  const ratio = (a: [number, number, number], b: [number, number, number]) => {
-    const x = lum(a), y = lum(b)
-    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
-  }
-  const SURFACES = ['sheet', 'side', 'canvas', 'chip', 'hover', 'selbg', 'onbg', 'note', 'q1', 'q2', 'q3', 'q4']
-  test.each([['纸色', light], ['暖墨', dark]])('%s：--ink3 在会落它的底色上 ≥3:1，--ink2 ≥4.5:1', (_, block) => {
-    const sheet = pick(block, 'sheet')
+describe('G6 文字对比度（1.4.4 起只有浅色一套）', () => {
+  test('tokens.css 只剩浅色一套：没有深色覆盖段', () => {
+    expect(() => assertSingleLightTheme()).not.toThrow()
+  })
+  // 会落字的底：新令牌 + 组件里仍在用的旧名别名（别名解析到同一个值，照样逐个核）。
+  const SURFACES = ['bg', 'side', 'raise', 'sel', 'hover', 'chip', 'sheet', 'canvas', 'selbg', 'onbg', 'note']
+  test('浅色：--ink3 在会落它的底色上 ≥3:1，--ink2 ≥4.5:1', () => {
     const bad: string[] = []
     for (const s of SURFACES) {
-      const bg = solid(pick(block, s), sheet)
       // onbg 上的辅助计数使用 ink2；下一条组件层叠断言锁住这一前提。
       const ink = s === 'onbg' ? 'ink2' : 'ink3'
-      const r3 = ratio(solid(pick(block, ink), sheet), bg)
+      const r3 = tokenContrast(ink, s)
       if (r3 < (s === 'onbg' ? 4.5 : 3)) bad.push(`${ink}/${s}=${r3.toFixed(2)}`)
     }
     for (const s of SURFACES) {
-      const bg = solid(pick(block, s), sheet)
-      const r2 = ratio(solid(pick(block, 'ink2'), sheet), bg)
+      const r2 = tokenContrast('ink2', s)
       if (r2 < 4.5) bad.push(`ink2/${s}=${r2.toFixed(2)}`)
     }
     expect(bad).toEqual([])
   })
 
-  test.each([['纸色', light], ['暖墨', dark]])('%s：状态小标的字对自己的底 ≥4.5:1', (_, block) => {
-    const sheet = pick(block, 'sheet')
-    const bad = (['red', 'amber', 'green'] as const)
-      .map(c => [c, ratio(solid(pick(block, c), sheet), solid(pick(block, `${c}bg`), sheet))] as const)
-      .filter(([, r]) => r < 4.5).map(([c, r]) => `${c}=${r.toFixed(2)}`)
+  test('浅色：赭红文字（逾期、严重度高）在会落它的底上 ≥4.5:1（1.4.4 取消状态淡底，红只作文字色）', () => {
+    const bad = ['bg', 'side', 'raise', 'sel', 'hover', 'chip']
+      .map(s => [s, tokenContrast('red', s)] as const)
+      .filter(([, r]) => r < 4.5).map(([s, r]) => `red/${s}=${r.toFixed(2)}`)
     expect(bad).toEqual([])
   })
 
@@ -185,7 +160,7 @@ describe('G8 按钮、按键提示、分段选择只写一份', () => {
     expect(read('reminder/main.tsx')).toMatch(/import '\.\.\/styles\/controls\.css'/)
   })
 
-  test('主按钮悬停 / 按下用混色，不靠 filter 提亮（暖墨下提亮几乎看不出）', () => {
+  test('主按钮悬停 / 按下用混色，不靠 filter 提亮（原深色主题下提亮几乎看不出）', () => {
     const bad: string[] = []
     for (const f of SHEETS) {
       postcss.parse(readIf(f)).walkRules(r => {
@@ -237,7 +212,7 @@ describe('G7 控件状态齐全', () => {
   test('开关只有一套规则：设置页 .toggle 与找回页 .tg 同一份；禁用不靠内联', () => {
     const css = SHEETS.map(readIf).join('\n')
     expect(css).toMatch(/\.toggle,\s*\.tg\s*\{/)
-    render(<SettingsView theme="light" onTheme={noop} sync={{
+    render(<SettingsView sync={{
       enabled: true, baseUrl: '', dir: '', user: '', hasPassword: false, intervalMinutes: 2,
       encryptionAvailable: true, passwordUndecryptable: false, dryRunOnly: true, dryRunLocked: true, dryRunLockReason: 'soak',
     }} syncStatus={null} onSyncConfigure={noop} onSyncNow={noop} onExport={noop} templates={[]}
@@ -282,7 +257,7 @@ describe('G1 / G2 行尾「⋯」与选中态', () => {
     const chip = container.querySelector('.row-meta .c')!
     expect(cs(chip).background).toBe('var(--raise)')
     const red = renderRow({ ...base, id: 'pl-3', type: 'SITE_ISSUE', severity: 'high' }, { selected: true }).container.querySelector('.row-meta .c.red')!
-    expect(cs(red).background).toBe('color-mix(in srgb, var(--redbg) 50%, var(--raise))')
+    expect(cs(red).background).toBe('color-mix(in srgb, var(--chip) 50%, var(--raise))')
   })
 
   test('选中行拿到焦点仍是选中色（不退回悬停色）', () => {
@@ -412,7 +387,7 @@ describe('S5 我的一天视图切换', () => {
 })
 
 describe('S6 / S7 设置', () => {
-  const view = () => render(<SettingsView theme="light" onTheme={noop} sync={null} syncStatus={null}
+  const view = () => render(<SettingsView sync={null} syncStatus={null}
     onSyncConfigure={noop} onSyncNow={noop} onExport={vi.fn()} templates={[]} onTemplateApply={noop}
     onTemplateDelete={noop} remote={null} onRemoteConfigure={noop} />)
   test('导出是三个并排按钮，不塞进分段控件', () => {
@@ -544,17 +519,9 @@ describe('r1-M1 就地编辑框：标题、添加步骤、备注、随手记标�
     }
   })
 
-  test('两种主题下墨色框对输入底色、纸页 ≥3:1', () => {
-    const tokens = read('styles/tokens.css')
-    const light = tokens.slice(0, tokens.indexOf(':root[data-theme="dark"] {'))
-    const dark = tokens.slice(tokens.indexOf(':root[data-theme="dark"] {'))
-    const hex = (b: string, n: string) => b.match(new RegExp(`--${n}:\\s*(#[0-9a-f]{6})`, 'i'))![1]!
-    const lum = (h: string) => {
-      const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-      return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!
-    }
-    const ratio = (a: string, b: string) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
-    for (const b of [light, dark]) for (const bg of ['field', 'sheet']) expect(ratio(hex(b, 'ink'), hex(b, bg))).toBeGreaterThanOrEqual(3)
+  test('浅色：墨色框对输入底色、纸页 ≥3:1', () => {
+    assertSingleLightTheme()
+    for (const bg of ['field', 'sheet']) expect(tokenContrast('ink', bg)).toBeGreaterThanOrEqual(3)
   })
 })
 
@@ -576,7 +543,7 @@ describe('r1-A1 带框的普通输入框聚焦只留一层（墨色边），不�
 })
 
 describe('r1-A2 要读的句子、按钮文字不用 ink3', () => {
-  test('说明句不用 ink3：找回与轴说明 ink2，轴字号在 S1 档内，延期说明 amber', () => {
+  test('说明句不用 ink3：找回与轴说明 ink2，轴字号在 S1 档内，延期说明 ink2（1.4.4 取消琥珀）', () => {
     const { container } = render(<div>
       <div className="sheet">
         <div className="si"><span className="si-note">已过截止日</span></div>
@@ -588,9 +555,9 @@ describe('r1-A2 要读的句子、按钮文字不用 ink3', () => {
     for (const sel of ['.set-muted']) {
       expect(cs(container.querySelector(sel)!).color, sel).toMatch(/var\(--(ink2|text-2)\)/)
     }
-    expect(cs(container.querySelector('.si-note')!).color).toBe('var(--amber)')
+    expect(cs(container.querySelector('.si-note')!).color).toBe('var(--ink2)')
     for (const sel of ['.find-hint', '.qax small']) expect(cs(container.querySelector(sel)!).color).toBe('var(--ink2)')
-    expect(cs(container.querySelector('.qax small')!).fontSize).toBe('11px')
+    expect(cs(container.querySelector('.qax small')!).fontSize).toBe('12px')
   })
 })
 
@@ -687,19 +654,9 @@ describe('r2-N1 多选栏「存为模板」名字框：只留一层、圆角 r-s
       .flatMap(r => ['border', 'border-radius', 'padding', 'outline'].filter(p => p in r.decls).map(p => `${r.sel.join(',')} { ${p} }`))
     expect(bad).toEqual([])
   })
-  test('栏前景色对栏底 ≥3:1（两种主题 btnfg / btn）', () => {
-    const tokens = read('styles/tokens.css')
-    const light = tokens.slice(0, tokens.indexOf(':root[data-theme="dark"] {'))
-    const dark = tokens.slice(tokens.indexOf(':root[data-theme="dark"] {'))
-    const hex = (b: string, n: string) => b.match(new RegExp(`--${n}:\\s*(#[0-9a-f]{6})`, 'i'))![1]!
-    const lum = (h: string) => {
-      const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-      return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!
-    }
-    for (const b of [light, dark]) {
-      const x = lum(hex(b, 'btnfg')), y = lum(hex(b, 'btn'))
-      expect((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)).toBeGreaterThanOrEqual(3)
-    }
+  test('浅色：栏前景色对栏底 ≥3:1（btnfg / btn）', () => {
+    assertSingleLightTheme()
+    expect(tokenContrast('btnfg', 'btn')).toBeGreaterThanOrEqual(3)
   })
 })
 

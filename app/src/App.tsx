@@ -49,7 +49,6 @@ import { TbSlot } from './components/TbSlot'
 import { Icon } from './components/icons'
 import { detailLayout, detailWidth, NARROW_QUERY, resolveNav, showsDetail, type AllView, type Page, type MydayView } from './lib/nav'
 import { MydayHeader } from './components/MydayHeader'
-import { applyTheme, resolveTheme, systemPrefersDark, useSystemDark, type ThemePref } from './lib/theme'
 import { CalendarView } from './components/CalendarView'
 import { QuadView } from './components/QuadView'
 import { FindView } from './components/FindView'
@@ -194,8 +193,6 @@ function StartupGate() {
         })
         return
       }
-      /* 先铺主题再进业务树——少一帧浅色闪烁 */
-      applyTheme(resolveTheme(uiSnap.prefs.theme ?? 'system', systemPrefersDark()))
       restoreCheckupPrefs(uiSnap.prefs.checkup)
       restoreAssistPrefs(uiSnap.prefs.assist)
       setUi(uiSnap)
@@ -653,9 +650,6 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   // ── DevPanel ──
   const [scenario, setScenario] = useState<Scenario>('normal')
   const [net, setNet] = useState<NetMode>('instant')
-  const [theme, setTheme] = useState<ThemePref>(initialUi.prefs.theme ?? 'system')
-  const systemDark = useSystemDark()
-  const shownTheme = resolveTheme(theme, systemDark)
   const [todayOverride, setTodayOverride] = useState(todayKey())
   /* 「今天」被人为钉过（DevPanel 选的、测试 setToday 注入的）就永远以它为准，
    * 跨零点校准不再跟着墙上时间走。todayIsOverridden 只认人工覆写——
@@ -675,7 +669,6 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   /* 截止日延期请求按顺序确认；取消清空待确认请求。 */
   const [delayQueue, setDelayQueue] = useState<(DelayRequest & { conflict?: boolean })[]>([])
 
-  useEffect(() => { applyTheme(shownTheme) }, [shownTheme])
   useEffect(() => {
     const node = workRef.current
     if (!node) return
@@ -920,15 +913,15 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
 
   /* 界面偏好落盘：防抖合并，写失败也要让用户知道「没记住」而不是假记住。
    * 启动值不写回；旧 quad 页例外，需要一次回写规范化后的页面和视图。 */
-  const persistedRef = useRef({ theme, page: initialUi.prefs.page === 'quad' ? 'quad' : page, view, indexCollapsed, domain, mydayView, startCardDismissed })
+  const persistedRef = useRef({ page: initialUi.prefs.page === 'quad' ? 'quad' : page, view, indexCollapsed, domain, mydayView, startCardDismissed })
   useEffect(() => {
     const prev = persistedRef.current
-    if (prev.theme === theme && prev.page === page && prev.view === view
+    if (prev.page === page && prev.view === view
       && prev.indexCollapsed === indexCollapsed && prev.domain === domain && prev.mydayView === mydayView
       && prev.startCardDismissed === startCardDismissed) return
-    persistedRef.current = { theme, page, view, indexCollapsed, domain, mydayView, startCardDismissed }
-    saveUiPrefs({ theme, page, view, indexCollapsed, domain, mydayView, startCardDismissed }, toast)
-  }, [theme, page, view, indexCollapsed, domain, mydayView, startCardDismissed, toast])
+    persistedRef.current = { page, view, indexCollapsed, domain, mydayView, startCardDismissed }
+    saveUiPrefs({ page, view, indexCollapsed, domain, mydayView, startCardDismissed }, toast)
+  }, [page, view, indexCollapsed, domain, mydayView, startCardDismissed, toast])
 
   /* 日常归属下问题不出现：停在「问题」视图时切归属，一并挪到「全部」，
    * 不然那页只剩一个空壳入口还被藏着。 */
@@ -1667,7 +1660,6 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         templates={templates.data ?? []}
         onTemplateApply={id => act.applyTemplate(id, domain)} onTemplateDelete={act.deleteTemplate}
         remote={remoteUi.status} onRemoteConfigure={remoteUi.configure}
-        theme={theme} onTheme={setTheme}
         sync={syncUi.settings} syncStatus={syncUi.status}
         onSyncConfigure={syncUi.configure} onSyncNow={syncUi.runNow}
         onAcknowledge={syncUi.acknowledge}
@@ -1763,7 +1755,6 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           <DevPanel
             scenario={scenario} onScenario={setScenario}
             net={net} onNet={setNet}
-            theme={shownTheme} onTheme={setTheme}
             today={todayOverride} onToday={d => { manualToday.current = true; setToday(d); setTodayOverride(d) }}
             onShapes={() => setShapes(true)}
           />

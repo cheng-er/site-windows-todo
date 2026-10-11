@@ -108,7 +108,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .side-sync:hover { background: var(--side-hover); color: var(--ink2); }
 .side-sync:active { background: var(--side-on); }
 .side-sync[data-state="fail"] { color: var(--red); }
-.side-sync[data-state="warn"] { color: var(--amber); }
+.side-sync[data-state="warn"] { color: var(--ink2); }
 .side-sync[data-state="run"] svg.i { animation: sync-spin 1.2s linear infinite; }
 @keyframes sync-spin { to { transform: rotate(360deg); } }
 
@@ -127,7 +127,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .side-ctx .mh .chev:hover { background: var(--side-hover); color: var(--ink); }
 .side-ctx .mh .chev:active { background: var(--side-on); }
 .side-ctx .mg { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 0; text-align: center; font-size: var(--fs-xs); padding: 0 2px; }
-.side-ctx .mg .w { height: 22px; display: grid; place-items: center; font-size: var(--fs-2xs); font-style: normal; color: var(--ink3); }
+.side-ctx .mg .w { height: 22px; display: grid; place-items: center; font-size: var(--fs-xs); font-style: normal; color: var(--ink3); }
 .side-ctx .mg .d { position: relative; height: 28px; padding: 0; display: grid; place-items: center; color: var(--ink2); font-variant-numeric: tabular-nums; cursor: pointer; }
 /* 数字字面居中共用 date-panel.css 的圆内数字规则。 */
 .side-ctx .mg .d span { width: var(--month-sidebar-circle); height: var(--month-sidebar-circle); }
@@ -137,13 +137,13 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .side-ctx .mg .d.t:hover span { background: var(--btn); }
 .side-ctx .mg .d:active { background: transparent; }
 .side-ctx .mg .d:active span { background: var(--side-on); }
-.side-ctx .mg .d.o { color: var(--dim); }
+.side-ctx .mg .d.o { color: var(--fieldline); }
 .side-ctx .mg .d.t span { background: var(--btn); color: var(--btnfg); font-weight: 600; }
 /* 正在看的那天描一圈墨线；和今天的实心点能叠用 */
 .side-ctx .mg .d.on span { box-shadow: 0 0 0 1.5px var(--ink2); }
 .side-ctx .mg .d.t.on span { box-shadow: 0 0 0 1.5px var(--side), 0 0 0 3px var(--ink2); }
 /* 圆点独立定位，距侧栏圆底 2px；普通 / 选中 / 今天共用几何，不移动数字。 */
-.side-ctx .mg .d.r span::after { content: ''; position: absolute; bottom: var(--month-sidebar-dot-bottom); left: 50%; margin-left: var(--month-dot-half); width: var(--month-dot-size); height: var(--month-dot-size); border-radius: var(--r-full); background: var(--dot); }
+.side-ctx .mg .d.r span::after { content: ''; position: absolute; bottom: var(--month-sidebar-dot-bottom); left: 50%; margin-left: var(--month-dot-half); width: var(--month-dot-size); height: var(--month-dot-size); border-radius: var(--r-full); background: var(--ink3); }
 /* 今天的实心圆内使用反色点，尺寸与其余日期一致。 */
 .side-ctx .mg .d.t.r span::after { background: var(--btnfg); }
 .side-ctx .je { display: block; width: 100%; text-align: left; padding: 6px 10px; border-radius: var(--r-sm); transition: background-color var(--t-fast); cursor: pointer; }
@@ -192,7 +192,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .sheet .listpane { display: block; overflow: visible; min-height: 0; background: transparent; }
 /* 页头搬进标题栏带后（S2），内容区页头只剩问候语与导语 */
 .sheet .chart-title {
-  font: 600 17px/1.5 var(--sans); color: var(--ink);
+  font: 600 16px/1.5 var(--sans); color: var(--ink);
 }
 /* v4-opt ②：小标与列表；§9.0 产品规则保留。 */
 .sheet .c {
@@ -200,10 +200,10 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
   font-size: 12px; color: var(--ink2); background: var(--chip); white-space: nowrap; flex: none;
 }
 .sheet .c svg.i.xs { width: 12px; height: 12px; }
-.sheet .c.red { color: var(--red); background: var(--redbg); }
-.sheet .c.amber { color: var(--amber); background: var(--amberbg); }
-.sheet .c.green { color: var(--green); background: var(--greenbg); }
-.sheet .c.uns { color: var(--ink); background: var(--unsure); }
+.sheet .c.red { color: var(--red); background: var(--chip); }
+.sheet .c.amber { color: var(--ink2); background: var(--chip); }
+.sheet .c.green { color: var(--ink3); background: var(--chip); }
+.sheet .c.uns { color: var(--ink); background: var(--chip); }
 .sheet .c.more { color: var(--ink3); background: transparent; border: 1px dashed var(--fline); }
 .sheet .c.plain { background: transparent; padding: 0 2px; color: var(--ink3); }
 .sheet .c.plain.red { color: var(--red); background: transparent; }
@@ -232,7 +232,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .sheet .row-title { min-width: 0; flex: 0 1 auto; font-size: 14px; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet .row.done .row-title { color: var(--ink3); text-decoration: line-through; text-decoration-color: var(--box); }
 .sheet .row-meta { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; min-width: 0; flex-wrap: nowrap; }
-.sheet .row-flag { display: grid; flex: none; margin-left: -4px; color: var(--amber); }
+.sheet .row-flag { display: grid; flex: none; margin-left: -4px; color: var(--ink2); }
 .sheet .ty { display: grid; place-items: center; flex: none; color: var(--ink3); margin: 0 -2px; }
 .sheet .ty.p { color: var(--red); }
 .row-box { width: 16px; height: 16px; flex: none; border: 1.5px solid var(--box); border-radius: var(--r-xs); display: grid; place-items: center; color: var(--ink2); }
@@ -248,7 +248,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 }
 .sheet .row:hover .row-menu, .sheet .row:focus-within .row-menu { opacity: 1; }
 .sheet .row[aria-selected="true"] .row-menu { background: var(--selbg); box-shadow: -12px 0 0 0 var(--selbg), -24px 0 12px -4px var(--selbg); }
-.sheet .row-menu:hover { color: var(--ink); background: color-mix(in srgb, var(--selbg) 70%, var(--dim)); }
+.sheet .row-menu:hover { color: var(--ink); background: color-mix(in srgb, var(--selbg) 70%, var(--fieldline)); }
 .sheet .row-thumbs { display: flex; gap: 4px; margin: 0 0 8px 26px; }
 .sheet .row-thumbs .thumb { width: 48px; height: 36px; border-radius: var(--r-xs); }
 .sheet .row:has(.ty) .row-thumbs { margin-left: 26px; }
@@ -273,21 +273,22 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .sheet .row:focus-visible { box-shadow: none; }
 .sheet .row:focus-within { background: var(--hover); }
 .sheet .row[aria-selected="true"]:focus-within, .sheet .row.checked:focus-within { background: var(--selbg); }
-.sheet .row[aria-selected="true"] .row-meta .c.red:not(.plain), .sheet .row.checked .row-meta .c.red:not(.plain) { background: color-mix(in srgb, var(--redbg) 50%, var(--raise)); }
-.sheet .row[aria-selected="true"] .row-meta .c.green, .sheet .row.checked .row-meta .c.green { background: color-mix(in srgb, var(--greenbg) 50%, var(--raise)); }
-.sheet .row[aria-selected="true"] .row-meta .c.amber, .sheet .row.checked .row-meta .c.amber { background: color-mix(in srgb, var(--amberbg) 50%, var(--raise)); }
+.sheet .row[aria-selected="true"] .row-meta .c.red:not(.plain), .sheet .row.checked .row-meta .c.red:not(.plain) { background: color-mix(in srgb, var(--chip) 50%, var(--raise)); }
+.sheet .row[aria-selected="true"] .row-meta .c.green, .sheet .row.checked .row-meta .c.green { background: color-mix(in srgb, var(--chip) 50%, var(--raise)); }
+.sheet .row[aria-selected="true"] .row-meta .c.amber, .sheet .row.checked .row-meta .c.amber { background: color-mix(in srgb, var(--chip) 50%, var(--raise)); }
 .sheet .row-meta .c > .cl { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sheet .row-meta .c.tags { max-width: 160px; }
 .sheet .row-meta .c.more { font-variant-numeric: tabular-nums; }
-.sheet .row-date i { font-size: 11px; }
+.sheet .row-date i { font-size: 12px; }
 .row-box:hover svg { opacity: 1; }
 .row-box:active { transform: scale(.9); }
 .sheet .row.checked .row-menu, .sheet .hit[aria-selected="true"] .row-menu { background: var(--selbg); box-shadow: -12px 0 0 0 var(--selbg), -24px 0 12px -4px var(--selbg); }
-.row-menu:active, .sheet .row-menu:active { background: color-mix(in srgb, var(--selbg) 55%, var(--dim)); }
+.row-menu:active, .sheet .row-menu:active { background: color-mix(in srgb, var(--selbg) 55%, var(--fieldline)); }
 .sheet .newl input { min-width: 0; flex: 1; border: 0; background: transparent; }
 .find-search { scroll-margin: 8px; display: flex; align-items: center; gap: 8px; height: 38px; margin-top: 8px; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--fieldline); background: var(--field); color: var(--ink3); }
 .sheet .newl input:focus-visible { outline: 0; }
-.sheet .newl:focus-within { border-style: solid; border-color: var(--ink); outline: 2px solid var(--ink); outline-offset: 2px; background: var(--field); color: var(--ink); }
+.sheet .newl:focus-within { border-style: solid; border-color: var(--ink); background: var(--field); color: var(--ink); }
+/* 1.4.4 设计令牌 §7：输入框聚焦只把边框换成 --ink，不再叠外环（避免 S049 / S101 的双边框） */
 .sheet .listpane-rows:focus-visible { outline-offset: -2px; border-radius: var(--r-sm); }
 .sheet .stats-scroll { padding: 0; overflow: visible; }
 .sheet .set-group { scroll-margin-top: 24px; }
@@ -295,7 +296,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 /* I4：输入的文字用正文色；放大镜与占位符保持浅一档的 ink3 */
 .find-search input { min-width: 0; flex: 1; width: 100%; border: 0; background: transparent; outline: 0; font-size: 14px; color: var(--ink); }
 .find-search input::placeholder { color: var(--ink3); }
-.find-search:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+.find-search:focus-within { border-color: var(--ink); }
 .find-search input:focus-visible { outline: 0; }
 /* 详情栏（v4 §5.4）：停靠时是 .work 里 .maincol 右边的兄弟；放不下时变抽屉，
  * 从标题栏带下沿起贴右缘，遮罩同理——右上系统按钮永远不被遮。 */
@@ -305,7 +306,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .detail-host.drawer {
   position: absolute; top: var(--tb-h); right: 0; bottom: 0; z-index: 10;
   background: var(--sheet); border-left: 1px solid var(--fline); box-shadow: var(--pop);
-  animation: drawer-in var(--motion-state) var(--motion-emphasized);
+  animation: drawer-in var(--motion-state) var(--motion-standard);
 }
 .detail-host .detail-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 20px; }
 .detail-host .detail-title { padding: 0; display: flex; gap: 10px; align-items: flex-start; }
@@ -321,7 +322,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .detail-host .pr .v.red { color: var(--red); }
 .detail-host button.pr:hover { background: var(--hover); }
 .detail-host .pr .segment button { height: 22px; padding: 0 8px; font-size: 12px; }
-.detail-host .mark-unans { padding: 0 6px; height: 18px; display: inline-flex; align-items: center; border-radius: var(--r-xs); font-size: 11px; color: var(--amber); background: var(--amberbg); margin-left: 8px; white-space: nowrap; }
+.detail-host .mark-unans { padding: 0 6px; height: 18px; display: inline-flex; align-items: center; border-radius: var(--r-xs); font-size: 12px; color: var(--ink2); background: var(--chip); margin-left: 8px; white-space: nowrap; }
 .detail-host .dsec { margin-top: 18px; }
 .detail-host .dsec h4 { display: flex; align-items: baseline; gap: 6px; margin: 0 0 4px; font: 600 12px/1.5 var(--sans); color: var(--ink2); }
 .detail-host .dsec h4 small { font-weight: 400; font: 400 12px/1 var(--sans); color: var(--ink3); }
@@ -339,8 +340,8 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
   .detail-host .detail-scroll { padding: 14px 16px 16px; }
   .detail-host .photo-grid .thumb { height: 64px; }
 }
-.detail-host .dly { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin-top: 6px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--amberbg); font-size: 12px; }
-.detail-host .dly b { font-weight: 600; color: var(--amber); font-variant-numeric: tabular-nums; font-family: var(--sans); }
+.detail-host .dly { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin-top: 6px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--chip); font-size: 12px; }
+.detail-host .dly b { font-weight: 600; color: var(--ink2); font-variant-numeric: tabular-nums; font-family: var(--sans); }
 .detail-host .dly span { color: var(--ink2); }
 .detail-host .timeline-entry { display: flex; gap: 10px; padding: 4px 0; font-size: 12px; color: var(--ink2); }
 .detail-host .timeline-entry time { flex: none; color: var(--ink3); font-variant-numeric: tabular-nums; }
@@ -361,7 +362,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .detail-head button { -webkit-app-region: no-drag; }
 .detail-host .crumb { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: var(--fs-xs); color: var(--ink3); white-space: nowrap; }
 .detail-host .crumb b { font-weight: 400; color: var(--ink2); }
-.detail-host .pr .segment button svg { color: var(--amber); }
+.detail-host .pr .segment button svg { color: var(--ink2); }
 .detail-host .dly .dly-at { color: var(--ink3); font-size: 12px; }
 
 /* ── P1 批次 4：归属切换、我的一天页、月历/日志索引 ───────────────── */
@@ -386,13 +387,13 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 
 .sheet .sticky { margin-top: 16px; padding: 0 12px 6px; border-radius: var(--r-md); background: transparent; color: var(--ink); border: 1px solid var(--rule); }
 .sheet .sticky h4 { display: flex; align-items: center; gap: 6px; height: 36px; font: 600 13px/1 var(--sans); color: var(--ink); }
-.sheet .sticky h4 > svg.i { color: var(--amber); }
+.sheet .sticky h4 > svg.i { color: var(--ink2); }
 .sheet .sticky h4 small { font-weight: 400; font-size: 12px; color: var(--ink3); }
 .sheet .sticky h4 .tbb { margin-left: auto; margin-right: -6px; font-weight: 400; }
 .sheet .si { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 13px; color: var(--ink2); }
-.sheet .si .bx { width: 6px; height: 6px; flex: none; margin: 0 4px 0 5px; border: 0; border-radius: 50%; background: var(--dim); }
+.sheet .si .bx { width: 6px; height: 6px; flex: none; margin: 0 4px 0 5px; border: 0; border-radius: 50%; background: var(--fieldline); }
 .sheet .si .si-t { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sheet .si .si-note { flex: none; font-size: 12px; color: var(--amber); }
+.sheet .si .si-note { flex: none; font-size: 12px; color: var(--ink2); }
 .sheet .listpane-myday > .dn { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--ink3); }
 .sheet .listpane-myday > .dn svg { width: 14px; height: 14px; flex: none; stroke: currentColor; fill: none; stroke-width: 2.1; }
 .sheet .listpane-myday > .dn s { text-decoration-color: var(--box); }
@@ -404,23 +405,20 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .sheet .ph-n { margin-left: 6px; display: inline-flex; align-items: center; gap: 3px; color: var(--ink3); font-size: 12px; vertical-align: -1px; }
 .sheet .log:active { background: var(--selbg); }
 .sheet .log .lg-text { min-width: 0; }
-.sheet .tag { padding: 0 6px 1px; border-radius: var(--r-xs); font-size: 12px; color: var(--red); background: var(--redbg); }
+.sheet .tag { padding: 0 6px 1px; border-radius: var(--r-xs); font-size: 12px; color: var(--red); background: var(--chip); }
 .sheet .ph-n svg.i { width: 14px; height: 14px; }
 
 /* 「我的一天」侧栏上下文（月历 + 日志）的规则在外壳段 .side-ctx 下（§9.2 S1）。 */
 
 /* ── P1 批次 4 阶段 B：延期弹窗、延期记录；初验 4 处修 ─────────── */
 
-/* 滚动条全应用一套（修复单 12-3）：细的、跟主题配色，平时不显眼。主区、索引栏、详情、弹层都是它。 */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--dim); border-radius: 3px; }
+/* 滚动条全应用一套：规则在 controls.css（四扇窗口都引它），这里不再重复写。 */
 
 /* 右上角控件随 v3 的 .top-controls 一起撤掉；内容从 40px 标题栏带下沿起排。 */
 
 /* 改日弹层里「算延期」的标注（§3.5）。 */
 /* 月历里晚于截止日的安排日也标出来（tooltip 写全句，色点做记号）。 */
-.cal-day.late { color: var(--amber); font-weight: 600; }
+.cal-day.late { color: var(--ink2); font-weight: 600; }
 
 /* v4 弹窗：遮罩从标题栏带下沿开始，动画与第 2 步禁用规则保留。 */
 .dim { position: fixed; inset: var(--tb-h) 0 0 0; z-index: 45; display: grid; place-items: center; background: var(--scrim); -webkit-app-region: no-drag; animation: fade-in var(--t-fast); }
@@ -434,7 +432,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .dlg .fl.dis { opacity: .45; }
 .dlg .chs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .dlg .ch { height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--fline); font-size: 13px; color: var(--ink2); background: var(--raise); }
-.dlg .ch:hover { color: var(--ink); border-color: var(--dim); }
+.dlg .ch:hover { color: var(--ink); border-color: var(--line); }
 .dlg .ch.on { background: var(--btn); color: var(--btnfg); border-color: transparent; }
 .dlg .ta { display: block; width: 100%; margin-top: 8px; min-height: 56px; padding: 8px 10px; border-radius: var(--r-sm); border: 1px solid var(--fieldline); background: var(--field); font-size: 14px; color: var(--ink); resize: vertical; }
 .dlg .dl-date { margin-top: 8px; font-size: 14px; color: var(--ink); }
@@ -455,18 +453,18 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 /* v4-opt ②：四象限与找回。 */
 .sheet .qd { display: grid; grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 26px auto auto; gap: 10px; margin-top: 8px; }
 .sheet .qax { display: flex; align-items: center; gap: 6px; padding-left: 2px; font-size: 12px; font-weight: 600; color: var(--ink2); }
-.sheet .qax small { font-size: 11px; font-weight: 400; color: var(--ink2); }
+.sheet .qax small { font-size: 12px; font-weight: 400; color: var(--ink2); }
 .sheet .qay { writing-mode: vertical-rl; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; letter-spacing: .2em; color: var(--ink2); }
 .sheet .qc4 { min-height: 0; min-width: 0; overflow: hidden; display: flex; flex-direction: column; padding: 6px 12px 8px; border-radius: var(--r-md); background: var(--qb); border: 1px solid var(--rule); transition: opacity var(--t-fast); }
-.sheet .qc4.q1 { --qb: var(--q1); --ql: var(--red); }
-.sheet .qc4.q2 { --qb: var(--q2); --ql: var(--ink2); }
-.sheet .qc4.q3 { --qb: var(--q3); --ql: var(--amber); }
-.sheet .qc4.q4 { --qb: var(--q4); --ql: var(--dim); }
+.sheet .qc4.q1 { --qb: var(--bg); --ql: var(--red); }
+.sheet .qc4.q2 { --qb: var(--bg); --ql: var(--ink2); }
+.sheet .qc4.q3 { --qb: var(--bg); --ql: var(--ink2); }
+.sheet .qc4.q4 { --qb: var(--bg); --ql: var(--ink3); }
 .sheet .qc4 h3 { display: flex; align-items: center; gap: 8px; height: 30px; font: 600 13px/1 var(--sans); color: var(--ink); }
 .sheet .qc4 h3::before { content: ''; width: 8px; height: 8px; border-radius: 2px; background: var(--ql); }
 .sheet .qc4 h3 small { font-weight: 400; font-size: 12px; color: var(--ink3); }
 .sheet .qc4 h3 .r { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--ink3); }
-.sheet .qc4 .qw { margin: 0 0 4px; font-size: 12px; color: var(--amber); }
+.sheet .qc4 .qw { margin: 0 0 4px; font-size: 12px; color: var(--ink2); }
 .sheet .qc4 .row { --row-h: 32px; }
 .sheet .qc4 .row-title { flex: 1 1 auto; min-width: 45%; }
 .sheet .qc4 .row-meta { min-width: 0; overflow: hidden; }
@@ -485,14 +483,14 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .sheet .qrow .row-menu, .sheet .qrow[aria-selected="true"] .row-menu { box-shadow: none; }
 .sheet .qrow[draggable="true"] { cursor: grab; }
 .sheet .qc-empty { padding: 6px 0; font-size: 12px; color: var(--ink3); }
-.sheet .mk2 { width: 6px; height: 6px; flex: none; margin-right: -4px; border-radius: 50%; background: var(--amber); font-style: normal; }
+.sheet .mk2 { width: 6px; height: 6px; flex: none; margin-right: -4px; border-radius: 50%; background: var(--ink2); font-style: normal; }
 .sheet .chk-box { margin-top: 4px; padding: 6px 12px 8px; border: 1px solid var(--rule); border-radius: var(--r-md); }
 .sheet .chk-top { display: flex; align-items: center; gap: 8px; height: 30px; font-size: 12px; color: var(--ink3); }
 .sheet .chk-top b { font-size: 13px; font-weight: 600; color: var(--ink); }
 .sheet .chk-top .sp { margin-left: auto; display: flex; gap: 4px; }
 .sheet .chk-row { display: flex; align-items: center; gap: 8px; min-height: 34px; font-size: 13px; line-height: 1.5; }
 .sheet .chk-row .dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--ink3); }
-.sheet .chk-row .dot.warn { background: var(--amber); }
+.sheet .chk-row .dot.warn { background: var(--ink2); }
 .sheet .chk-row .t { flex: 1; min-width: 0; }
 .sheet .chk-row .t small { margin-left: 6px; font-size: 12px; color: var(--ink3); }
 .sheet .qc4.drop-ok { outline: 1.5px dashed var(--ink2); outline-offset: -1.5px; }
@@ -503,11 +501,11 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .sheet .find-filters .r2 { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-sm); background: var(--chip); }
 .sheet .find-filters .ch { height: 24px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: var(--r-xs); font-size: 13px; color: var(--ink2); background: transparent; transition: background-color var(--t-fast), color var(--t-fast); }
 .sheet .find-filters .ch:hover { color: var(--ink); background: color-mix(in srgb, var(--onbg) 55%, transparent); }
-.sheet .find-filters .ch.on, .sheet .find-filters .ch[aria-pressed="true"] { background: var(--onbg); color: var(--ink); box-shadow: var(--lift); font-weight: 600; }
+.sheet .find-filters .ch.on, .sheet .find-filters .ch[aria-pressed="true"] { background: var(--onbg); color: var(--ink); box-shadow: none; font-weight: 600; }
 .sheet .find-filters .tl { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink2); }
 .sheet .rsum { display: flex; align-items: center; gap: 6px; margin-top: 14px; font-size: 13px; color: var(--ink2); }
 .sheet .rsum b { color: var(--ink); }
-.sheet .rsum .oside { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; color: var(--ink2); font-size: 12px; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; }
+.sheet .rsum .oside { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; color: var(--ink2); font-size: 12px; text-decoration: underline; text-decoration-color: var(--fieldline); text-underline-offset: 3px; }
 .sheet .hg { margin-top: 12px; height: 24px; display: flex; align-items: center; font-size: 12px; font-weight: 600; color: var(--ink2); }
 .sheet .hit { position: relative; display: flex; gap: 10px; margin: 0 -8px; padding: 8px; border-radius: var(--r-sm); transition: background-color var(--t-fast); }
 .sheet .hit:hover, .sheet .hit:focus-within { background: var(--hover); }
@@ -518,7 +516,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .sheet .hit .s { margin-top: 1px; font-size: 13px; line-height: 1.6; color: var(--ink2); }
 .sheet .hit .m { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; color: var(--ink3); }
 .sheet .hit mark { padding: 0 1px; border-radius: 2px; background: var(--mark); color: inherit; }
-.sheet .notice { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 12px; border-radius: var(--r-sm); background: var(--amberbg); color: var(--amber); font-size: 13px; }
+.sheet .notice { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 12px; border-radius: var(--r-sm); background: var(--chip); color: var(--ink2); font-size: 13px; }
 .sheet .notice span { color: var(--ink2); }
 /* §9.0：产品四象限量宽、窄窗操作、体检与找回键盘规则。 */
 .sheet .quad-view:focus { outline: none; }
@@ -546,7 +544,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .bbar button:hover { background: var(--hover); }
 .bbar button:active { background: var(--selbg); }
 .bbar button.danger { color: var(--red); }
-.bbar button.danger:hover { background: var(--redbg); }
+.bbar button.danger:hover { background: var(--hover); }
 .bbar .sep { width: 1px; height: 18px; margin: 0 4px; background: var(--rule); }
 .bbar .bbar-split .caret { padding: 0 6px; margin-left: -4px; }
 .bbar button[aria-expanded="true"] { background: var(--hover); }
@@ -576,7 +574,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 /* G12：对话框面板轻微上浮 + 放大淡入，和遮罩同一拍；减少动态时关掉（见文件末尾） */
 .dlg { -webkit-app-region: no-drag;
   width: min(520px, calc(100% - 48px)); max-height: calc(100% - 48px); overflow-y: auto;
-  padding: 20px 24px 18px; border-radius: var(--r-lg); background: var(--raise); border: 1px solid var(--fline); box-shadow: var(--pop); animation: dlg-in var(--motion-state) var(--motion-emphasized) both; }
+  padding: 20px 24px 18px; border-radius: var(--r-lg); background: var(--raise); border: 1px solid var(--fline); box-shadow: var(--pop); animation: dlg-in var(--motion-state) var(--motion-standard) both; }
 @keyframes dlg-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
 
 /* 找回页命中行补「按下」 */
@@ -585,11 +583,11 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 /* 归属切换的按下与过渡：挪进侧栏后走 controls.css 的 .segment 一组 */
 
 /* S12：远程登录页。原来全是内联样式、错误色写死、按钮是通栏灰胶囊。
- * 只在远程浏览器里出现（AppInner 之前），主题跟 tokens 默认（纸色）。 */
+ * 只在远程浏览器里出现（AppInner 之前），底色跟 tokens 默认。 */
 .remote-login { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--canvas); }
 .remote-card {
   width: min(100%, 360px); padding: 28px 28px 22px; border-radius: var(--r-lg);
-  background: var(--raise); border: 1px solid var(--fline); box-shadow: var(--lift);
+  background: var(--raise); border: 1px solid var(--fline); box-shadow: var(--shadow);
 }
 .remote-card .brand { display: flex; align-items: center; gap: 12px; }
 .remote-card .brand img { width: 36px; height: 36px; }
@@ -597,7 +595,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .remote-card .sub { margin-top: 2px; font-size: 12px; color: var(--ink2); }
 .remote-card .set-input { width: 100%; height: 34px; margin-top: 20px; }
 .remote-card .b { width: 100%; margin-top: 10px; }
-.remote-card .err { margin-top: 10px; padding: 7px 10px; border-radius: var(--r-sm); background: var(--redbg); color: var(--red); font-size: 12px; }
+.remote-card .err { margin-top: 10px; padding: 7px 10px; border-radius: var(--r-sm); background: var(--chip); color: var(--red); font-size: 12px; }
 .remote-card .note { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--rule); font-size: 12px; line-height: 1.7; color: var(--ink2); }
 .remote-card .note b { color: var(--ink); font-weight: 600; }
 
@@ -676,7 +674,7 @@ button.lk.sm { font-size: 12px; color: var(--ink3); margin-left: 10px; }
 .sheet .aino {
   flex: none; width: 16px; height: 16px; display: grid; place-items: center;
   border-radius: 50%; border: 1px solid var(--ailine);
-  background: var(--aibg); color: var(--ai); font-size: 11px; font-style: normal;
+  background: var(--aibg); color: var(--ai); font-size: 12px; font-style: normal;
 }
 
 /* 四象限体检盒：规则一块、AI 一块。紫点 vs 琥珀点。 */

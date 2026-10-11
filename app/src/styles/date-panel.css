@@ -12,19 +12,19 @@
 /* 快捷：四格，两行字（名称 13 + 日期 11），点了直接生效并关闭 */
 .dp-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .dp-quick button { height: 44px; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: var(--r-sm); border: 1px solid var(--fline); background: var(--raise); transition: background-color var(--t-fast), border-color var(--t-fast); }
-.dp-quick button:hover, .dp-quick button.hv { background: var(--hover); border-color: var(--dim); }
+.dp-quick button:hover, .dp-quick button.hv { background: var(--hover); border-color: var(--line); }
 .dp-quick button:active { background: var(--selbg); }
 .dp-quick button[aria-pressed="true"] { background: var(--selbg); border-color: transparent; }
 .dp-quick b { font-size: 13px; font-weight: 400; line-height: 1.2; color: var(--ink); white-space: nowrap; }
 .dp-quick button[aria-pressed="true"] b { font-weight: 600; }
-.dp-quick small { font-size: 11px; line-height: 1.2; color: var(--ink3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dp-quick small { font-size: 12px; line-height: 1.2; color: var(--ink3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* 圆内数字共用字面居中规则：裁掉字体上下留白，再将大写字面到基线的区域居中。
  * block 的 align-content 才能配合 text-box-trim；匿名 grid 子项只会居中未裁剪的行框。
  * 圆点绝对定位，不参与数字布局；今天/选中/有点都不改变数字位置。 */
 .side-ctx .mg .d span, .dp-cal .cal-day span, .calview .cd.t .dn span { position: relative; border-radius: var(--r-full); display: block; text-align: center; align-content: center; line-height: 1; text-box-trim: trim-both; text-box-edge: cap alphabetic; text-indent: var(--month-text-indent); }
 /* 月历：7 列等分（264/7≈37.7），格高 32，日期圆 28；圆径和圆点几何取自 month 令牌。 */
 .dp-cal .cal-head { padding: 0 0 0 4px; height: 30px; font-size: 13px; font-weight: 600; }
-.dp-cal .cal-wd { height: 24px; display: grid; place-items: center; font-size: 11px; color: var(--ink3); }
+.dp-cal .cal-wd { height: 24px; display: grid; place-items: center; font-size: 12px; color: var(--ink3); }
 .dp-cal .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); }
 .dp-cal .cal-wd { height: 24px; }
 .dp-cal .cal-day { height: 32px; display: grid; place-items: center; font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -42,7 +42,7 @@
 .dp-cal .cal-day.plan.due span::after { display: none; }
 /* 键盘焦点画在圆上，不画在格子上 */
 .dp-cal .cal-day:focus-visible { outline: none; }
-.dp-cal .cal-day:focus-visible span, .dp-cal .cal-day.kf span { outline: 2px solid var(--ink); outline-offset: 2px; }
+.dp-cal .cal-day:focus-visible span, .dp-cal .cal-day.kf span { outline: 2px solid var(--ring); outline-offset: 2px; }
 .dp-cal .cal-day.kf { outline: none; }
 /* 提醒：一行分段（不提醒 / 9:00 / 14:00 / 自定义），提醒的日子恒等于哪天做 */
 .dp-rem { display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--rule); }
@@ -58,8 +58,8 @@
 .dp-time .ti.kf { border-color: var(--ink); outline: none; }
 .dp-time .ti .cur { width: 1px; height: 14px; margin-left: 1px; background: var(--ink); }
 /* 提示块：红 = 截止早于哪天做；琥珀 = 提醒不在这天（例外） */
-.dp-warn { display: flex; gap: 6px; align-items: flex-start; padding: 6px 8px; border-radius: var(--r-sm); background: var(--redbg); color: var(--red); font-size: 12px; line-height: 1.5; }
-.dp-warn.amber { background: var(--amberbg); color: var(--amber); }
+.dp-warn { display: flex; gap: 6px; align-items: flex-start; padding: 6px 8px; border-radius: var(--r-sm); background: var(--chip); color: var(--red); font-size: 12px; line-height: 1.5; }
+.dp-warn.amber { background: var(--chip); color: var(--ink2); }
 .dp-warn > svg.i.xs { width: 12px; height: 12px; margin-top: 3px; }
 .dp-warn .act { display: inline; margin-left: 2px; color: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); white-space: nowrap; }
 .dp-note { display: flex; gap: 6px; padding-top: 8px; border-top: 1px solid var(--rule); font-size: 12px; line-height: 1.5; color: var(--ink2); }
@@ -76,7 +76,7 @@
 .pr .v .tm { display: inline-flex; align-items: center; gap: 3px; color: var(--ink2); }
 .pr .v .tm svg { color: var(--ink3); }
 .pr .v .sub { font-size: 12px; }
-.pr-x { display: flex; align-items: center; gap: 8px; padding: 0 0 8px 30px; font-size: 12px; line-height: 1.5; color: var(--amber); }
+.pr-x { display: flex; align-items: center; gap: 8px; padding: 0 0 8px 30px; font-size: 12px; line-height: 1.5; color: var(--ink2); }
 .pr-x svg.i.xs { width: 12px; height: 12px; flex: none; }
 .pr-x .b { margin-left: auto; }
 
@@ -91,7 +91,7 @@
 .dp-cal .cal-grid { padding: 0; gap: 0; }
 .dp-cal .cal-day { border-radius: 0; background: transparent; box-shadow: none; }
 .dp-cal .cal-day:hover { background: transparent; }
-.dp-rem button[aria-checked="true"] { background: var(--onbg); box-shadow: var(--lift); font-weight: 600; }
+.dp-rem button[aria-checked="true"] { background: var(--onbg); box-shadow: none; font-weight: 600; }
 .dp-time input.ti:focus { border-color: var(--ink); outline: none; }
 .dp-time input.ti.invalid { border-color: var(--red); }
 .datepick .red { color: var(--red); }
@@ -108,5 +108,5 @@
 .pr .v .pr-rem svg { color: var(--ink3); }
 .pr .v .date-earlier { font-size: 12px; margin-left: 8px; }
 .pr .v.red { color: var(--red); }
-.sticky.new-sticky h4 > svg { color: var(--amber); }
+.sticky.new-sticky h4 > svg { color: var(--ink2); }
 .sticky.new-sticky .row { padding-left: 0; padding-right: 0; }

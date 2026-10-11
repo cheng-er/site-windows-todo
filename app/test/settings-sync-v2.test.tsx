@@ -6,7 +6,7 @@ import type { AppClient } from '@core/client.ts'
 
 const settings={forceLegacy11:false,enabled:false,baseUrl:'',dir:'',user:'',hasPassword:false,intervalMinutes:0,
   encryptionAvailable:true,passwordUndecryptable:false,dryRunOnly:true,dryRunLocked:true,dryRunLockReason:'no-cutover' as const}
-const props=()=>({theme:'light' as const,onTheme:vi.fn(),sync:settings,syncStatus:null,onSyncConfigure:vi.fn(),onSyncNow:vi.fn(),
+const props=()=>({sync:settings,syncStatus:null,onSyncConfigure:vi.fn(),onSyncNow:vi.fn(),
   onExport:vi.fn(),templates:[],onTemplateApply:vi.fn(),onTemplateDelete:vi.fn(),remote:null,onRemoteConfigure:vi.fn()})
 const status=(state:string,paused=0,syncConfigured=true):SyncStatusView=>({running:false,lastSummary:'',lastOutcome:'NEVER',lastAtMs:0,
   syncConfigured,

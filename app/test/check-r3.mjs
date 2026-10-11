@@ -1,7 +1,8 @@
 /* 打包实机复验：node app/test/check-r3.mjs <sol-时间目录> <before|after>
  * 从临时目录启动 work/release/win-unpacked/工程记录.exe；独立 userData；
  * 在主程序执行前核实 dbPath，再经 IPC 确认 READY。只对本应用送真实鼠标/键盘事件。
- * 两尺寸×两主题×索引两态×模板两态×两个菜单；保存 JSON 和本软件窗口截图。
+ * 两尺寸×索引两态×模板两态×两个菜单；保存 JSON 和本软件窗口截图。
+ * （1.4.4 起只有浅色一套：原来的主题维度只剩 light，标签格式不变。）
  * 修前离屏项跳过点击，不用 DOM.click() 或滚动不可见菜单制造操作成功。
  */
 import fs from 'node:fs'
@@ -102,11 +103,9 @@ async function shot(name) {
   fs.writeFileSync(path.join(root, 'shots', `${tag}-${name}.png`), Buffer.from(result.data, 'base64'))
 }
 const focus = () => c.ev(`({text:document.activeElement.textContent, label:document.activeElement.getAttribute('aria-label'), visible:document.activeElement.matches(':focus-visible')})`)
-async function setup(w, h, theme) {
+async function setup(w, h) {
   await m.ev(`__r3E.BrowserWindow.getAllWindows().find(w=>w.getTitle()==='工程记录').setContentSize(${w},${h})`)
   await until(() => c.ev('({w:innerWidth,h:innerHeight})'), size => size.w === w && size.h === h)
-  if (await c.ev('document.documentElement.dataset.theme') !== theme) await click('.top-controls .tbtn')
-  await until(() => c.ev('document.documentElement.dataset.theme'), value => value === theme)
   await wait(180)
 }
 async function multi(on) {
@@ -168,8 +167,8 @@ try {
   await click('.rail button[aria-label="全部事项"]')
   await until(() => c.ev(`!!document.querySelector('.row[data-item-id="${task.id}"]')`))
 
-  for (const [w, h] of [[1440, 900], [1024, 640]]) for (const theme of ['light', 'dark']) for (const idx of [true, false]) for (const naming of [false, true]) {
-    await setup(w, h, theme); await index(idx); await multi(false); await multi(true)
+  for (const [w, h] of [[1440, 900], [1024, 640]]) for (const theme of ['light']) for (const idx of [true, false]) for (const naming of [false, true]) {
+    await setup(w, h); await index(idx); await multi(false); await multi(true)
     for (const item of [task, issue]) await click(`.row[data-item-id="${item.id}"]`)
     await until(() => c.ev('document.querySelectorAll(".row.checked").length'), count => count === 2)
     if (naming) await click('.bbar button[aria-label="存为模板"]')
@@ -219,8 +218,8 @@ try {
     }
   }
   if (tag === 'after') {
-    for (const [w, h] of [[1440, 900], [1024, 640]]) for (const theme of ['light', 'dark']) {
-      await setup(w, h, theme); await multi(false)
+    for (const [w, h] of [[1440, 900], [1024, 640]]) for (const theme of ['light']) {
+      await setup(w, h); await multi(false)
       for (const kind of ['filter', 'date', 'context']) {
         if (kind === 'filter') await click('.sheet button', '筛选')
         if (kind === 'date') {

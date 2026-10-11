@@ -14,7 +14,7 @@ afterAll(() => removeCss())
 afterEach(() => { cleanup(); expect(escDepth()).toBe(0); vi.restoreAllMocks() })
 
 const props = (): ComponentProps<typeof SettingsView> => ({
-  theme: 'light', onTheme: vi.fn(), sync: null, syncStatus: null,
+  sync: null, syncStatus: null,
   onSyncConfigure: vi.fn(), onSyncNow: vi.fn(), onExport: vi.fn(),
   templates: [], onTemplateApply: vi.fn(), onTemplateDelete: vi.fn(),
   remote: null, onRemoteConfigure: vi.fn(),
@@ -141,7 +141,8 @@ describe('b3 设置对话框', () => {
     render(<Host />)
     open()
     const first = within(nav()).getByRole('button', { name: '常规' })
-    const last = within(dialog()).getByRole('button', { name: '跟随系统' })
+    /* 1.4.4 B1：「常规」里的主题行删了，常规页没有可聚焦控件，最后一个可聚焦元素是右上角关闭按钮 */
+    const last = within(dialog()).getByRole('button', { name: '关闭设置' })
     expect(screen.getByTestId('background')).toHaveAttribute('inert')
     first.focus()
     fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })
@@ -172,12 +173,13 @@ describe('b3 设置对话框', () => {
     expect(escDepth()).toBe(0)
   })
 
-  test('点击内部控件不触发遮罩关闭，主题回调仍使用原值', () => {
+  test('点击内部控件不触发遮罩关闭，控件照常响应', () => {
+    /* 1.4.4 B1：原来点的是主题按钮（已删），改点「与手机同步」开关 */
     const settings = props()
     render(<Host settings={settings} />)
-    open()
-    fireEvent.click(within(dialog()).getByRole('button', { name: '暖墨' }))
-    expect(settings.onTheme).toHaveBeenCalledWith('dark')
+    open('同步状态')
+    fireEvent.click(within(dialog()).getByRole('switch', { name: '与手机同步' }))
+    expect(settings.onSyncConfigure).toHaveBeenCalledWith({ enabled: true })
     expect(dialog()).toBeInTheDocument()
   })
 
@@ -221,7 +223,9 @@ describe('b3 设置对话框', () => {
       expect(cards).toHaveLength(1)
       for (const row of group.querySelectorAll('.set-row, .set-fold')) expect(cards[0]).toContainElement(row)
     }
-    expect(dialog().querySelector('#set-general > .set-sub')).not.toBeNull()
+    /* 1.4.4 B1：「常规」的「外观」小标题随主题行删掉；常规里临时只有一张卡、两行说明 */
+    expect(dialog().querySelector('#set-general > .set-sub')).toBeNull()
+    expect(dialog().querySelectorAll('#set-general > .set-card .set-row')).toHaveLength(2)
     expect(dialog().querySelector('#set-remind > .set-callout')).not.toBeNull()
     expect(dialog().querySelector('#set-danger')).toBeNull()
   })

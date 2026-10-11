@@ -83,13 +83,12 @@ interface Rig {
   items: Item[]
   beforeCall?: (method: string, params: unknown) => Envelope | void | Promise<Envelope | void>
   change(): void
-  theme(p: string): void
 }
 
 function makePrefs(patch: Partial<WidgetSettingsView> = {}): WidgetSettingsView {
   return {
     accelerator: 'Ctrl+Alt+D', status: 'ok',
-    view: 'quad', domain: 'work', pinned: false, open: true, theme: 'light',
+    view: 'quad', domain: 'work', pinned: false, open: true,
     ...patch,
   }
 }
@@ -98,12 +97,9 @@ function mount(items = fixture(), prefs = makePrefs()): Rig {
   const rig: Rig = {
     calls: [], openedItems: [], openMainN: 0, prefs, items,
     change: () => {},
-    theme: () => {},
   }
   let changeCb: ((n: number) => void) | null = null
-  let themeCb: ((p: string) => void) | null = null
   rig.change = () => { act(() => changeCb?.(1)) }
-  rig.theme = p => { act(() => themeCb?.(p)) }
   const bridge: WidgetBridge = {
     call: async (method, params): Promise<Envelope> => {
       rig.calls.push({ method, params })
@@ -146,7 +142,6 @@ function mount(items = fixture(), prefs = makePrefs()): Rig {
     openItem: id => { rig.openedItems.push(id) },
     openMain: () => { rig.openMainN++ },
     onChanged: cb => { changeCb = cb; return () => { changeCb = null } },
-    onTheme: cb => { themeCb = cb; return () => { themeCb = null } },
   }
   installFakeBridge(bridge)
   render(<WidgetApp />)

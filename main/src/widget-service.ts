@@ -32,7 +32,10 @@ const BOUNDS_SAVE_MS = 350
 export const WIDGET_CALL_CHANNEL = 'widget:call'
 export const WIDGET_OPEN_MAIN_CHANNEL = 'widget:open-main'
 export const WIDGET_OPEN_ITEM_CHANNEL = 'widget:open-item'
-export const WIDGET_THEME_CHANNEL = 'widget:theme'
+
+/** 组件窗底色：与 tokens.css 的 --bg 同值（1.4.4 只有一套浅色主题）。
+ *  建窗时就定下，必须和 --bg 一致，否则首帧先闪一下别的底色。 */
+export const WIDGET_WINDOW_BG = '#f8f7f5'
 
 /** 组件窗允许调的 RPC 方法——任务单的白名单：看数据、勾完成/撤销、自身偏好。
  *  打开主窗口/定位条目不走 RPC，走上面两个 send 通道（sender 校验在 ipc.ts）。 */
@@ -62,8 +65,6 @@ export interface WidgetWindowLike {
 
 /** 窗口回报给服务的事——装配层（widget-window.ts）接真事件。 */
 export interface WidgetWinHandlers {
-  /** 页面加载完——把主题推下去，免得闪白 */
-  onLoad(): void
   onClosed(): void
   /** Alt+F4 / 系统级关闭请求——对常驻组件那是「隐藏」，不是销毁 */
   onCloseRequested(): void
@@ -84,8 +85,6 @@ export interface WidgetDeps {
   unregister(accel: string): void
   /** 本软件别的功能占着的全局快捷键（随手记） */
   ownedElsewhere?(accel: string): boolean
-  /** 主窗当前主题偏好（推给组件窗，跟着主界面走） */
-  themePref(): string
   /** 开合态变了——装配层拿去刷托盘勾 */
   onVisibility?(): void
 }
@@ -97,7 +96,7 @@ export function widgetWindowOptions(o: {
   preload: string
   bounds: Required<WidgetBounds>
   pinned: boolean
-  /** 已解析的窗口底色（亮/暗），免得首帧闪白 */
+  /** 窗口底色：与 tokens.css 的 --bg 同值，免得首帧闪一下别的底色 */
   background: string
 }) {
   return {
@@ -256,7 +255,6 @@ export class WidgetService {
       domain: this.#prefs.domain,
       pinned: this.#prefs.pinned,
       open: this.#prefs.open,
-      theme: this.#d.themePref(),
       ...(this.#prefs.bounds ? { bounds: { ...this.#prefs.bounds } } : {}),
     }
   }
@@ -331,7 +329,6 @@ export class WidgetService {
 
   #handlers(): WidgetWinHandlers {
     return {
-      onLoad: () => this.pushTheme(),
       onClosed: () => { this.#win = null },
       onCloseRequested: () => { this.#hide() },
       onMovedOrResized: () => this.#scheduleBoundsSave(),
@@ -426,14 +423,6 @@ export class WidgetService {
     if (!w || w.isDestroyed()) return
     if (this.#prefs.pinned) pinFloatingWindow(w)
     else w.setAlwaysOnTop(false)
-  }
-
-  /* ── 主题 ─────────────────────────────────────────────────── */
-
-  /** 主窗换主题时 main 调它——组件页拿到事件自己 resolve（system 归 matchMedia）。 */
-  pushTheme(): void {
-    const w = this.#win
-    if (w && !w.isDestroyed()) w.webContents.send(WIDGET_THEME_CHANNEL, this.#d.themePref())
   }
 
   /* ── 偏好存取 ─────────────────────────────────────────────── */

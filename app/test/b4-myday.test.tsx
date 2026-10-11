@@ -68,7 +68,6 @@ async function mydayReady(prefs: UiPrefs = {}) {
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = function () {}
-  document.documentElement.removeAttribute('data-theme')
 })
 afterEach(() => {
   delete window.api

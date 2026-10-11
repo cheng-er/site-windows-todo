@@ -100,7 +100,7 @@
 }
 .tray-ico { position: relative; opacity: .85; }
 .tray-ico.app { opacity: 1; color: #fff; }
-.tray-clock { font-size: 11px; line-height: 1.25; text-align: right; color: #d6d8db; }
+.tray-clock { font-size: 12px; line-height: 1.25; text-align: right; color: #d6d8db; }
 
 .tray-menu {
   order: 1;
@@ -116,7 +116,7 @@
 }
 .tm-item:hover { background: rgba(255,255,255,.08); }
 .tm-item.strong { font-weight: 600; }
-.tm-hint { color: #9aa0a6; font-size: 11px; flex: none; }
+.tm-hint { color: #9aa0a6; font-size: 12px; flex: none; }
 .tm-sep { height: 1px; background: #3a3d41; margin: 4px 8px; }
 .tm-status {
   padding: 6px 10px; font-size: 12px; color: #9aa0a6;
@@ -142,14 +142,14 @@
   color: #e8eaed;
 }
 .toast-win.muted { opacity: .55; }
-.tw-app { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #9aa0a6; }
+.tw-app { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #9aa0a6; }
 .tw-ico {
   width: 16px; height: 16px; border-radius: 3px;
-  background: #3f4245; display: grid; place-items: center; font-size: 11px; color: #e8eaed;
+  background: #3f4245; display: grid; place-items: center; font-size: 12px; color: #e8eaed;
 }
 .tw-title { margin-top: 7px; font-size: 14px; font-weight: 600; line-height: 1.4; }
 .tw-body { margin-top: 3px; font-size: 12px; color: #b6babf; }
-.tw-time { position: absolute; top: 12px; right: 14px; font-size: 11px; color: #9aa0a6; }
+.tw-time { position: absolute; top: 12px; right: 14px; font-size: 12px; color: #9aa0a6; }
 
 /* ============================================================
  * 首启导入向导（这个是我们自己的窗口，走应用令牌）
@@ -187,7 +187,7 @@
 .wz-steps li i {
   width: 16px; height: 16px; flex: none;
   border: 1.5px solid var(--line-strong); border-radius: var(--r-full);
-  display: grid; place-items: center; font-size: 11px; font-style: normal;
+  display: grid; place-items: center; font-size: 12px; font-style: normal;
 }
 .wz-steps li.done { color: var(--text-2); }
 .wz-steps li.done i { background: var(--ok); border-color: var(--ok); color: var(--text-on-fill); }

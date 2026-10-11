@@ -15,7 +15,7 @@ interface Call { method: string; params: unknown }
 
 let calls: Call[] = []
 let subs: Set<(r: StaleReason) => void>
-let wview = { accelerator: 'Ctrl+Alt+D' as string | null, status: 'ok', view: 'quad', domain: 'work', pinned: false, open: true, theme: 'light' }
+let wview = { accelerator: 'Ctrl+Alt+D' as string | null, status: 'ok', view: 'quad', domain: 'work', pinned: false, open: true }
 let cview = { accelerator: 'Ctrl+Alt+Space' as string | null, status: 'ok', defaultSide: 'follow' }
 let failNextMutate: string | null = null   // 命中方法名的下一次 mutate 抛错（N3）
 
@@ -46,7 +46,7 @@ const client: AppClient = {
 }
 
 const props = () => ({
-  theme: 'light' as const, onTheme: vi.fn(), sync: null, syncStatus: null,
+  sync: null, syncStatus: null,
   onSyncConfigure: vi.fn(), onSyncNow: vi.fn(), onExport: vi.fn(),
   templates: [], onTemplateApply: vi.fn(), onTemplateDelete: vi.fn(),
   remote: null, onRemoteConfigure: vi.fn(),
@@ -65,7 +65,7 @@ beforeEach(() => {
   calls = []
   subs = new Set()
   failNextMutate = null
-  wview = { accelerator: 'Ctrl+Alt+D', status: 'ok', view: 'quad', domain: 'work', pinned: false, open: true, theme: 'light' }
+  wview = { accelerator: 'Ctrl+Alt+D', status: 'ok', view: 'quad', domain: 'work', pinned: false, open: true }
   cview = { accelerator: 'Ctrl+Alt+Space', status: 'ok', defaultSide: 'follow' }
 })
 

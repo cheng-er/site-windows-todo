@@ -200,7 +200,6 @@ function reminderApi(view: ReminderCardView) {
       : { ok: true, value: { prefs: {}, warning: null } },
     subscribe: () => () => {},
     onReminderCard: () => () => {},
-    onReminderTheme: () => () => {},
     reportReminderHeight: noop,
   }
 }

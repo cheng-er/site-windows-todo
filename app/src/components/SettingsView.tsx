@@ -59,7 +59,6 @@ export interface SyncSettingsView {
 }
 
 import type { Template } from '../types'
-import type { ThemePref } from '../lib/theme'
 import type { RemoteStatusView } from '../lib/remote-ui'
 import type { ReminderSettingsView } from '../lib/queries'
 import { formatBacklog, syncRejectionReason, syncEvidence, type SyncAcknowledgeInput } from '../lib/sync-ui'
@@ -162,15 +161,13 @@ export interface RecheckView {
 }
 
 export function SettingsView({
-  theme, onTheme, sync, syncStatus, onSyncConfigure, onSyncNow, onAcknowledge, onExport,
+  sync, syncStatus, onSyncConfigure, onSyncNow, onAcknowledge, onExport,
   templates, onTemplateApply, onTemplateDelete, remote, onRemoteConfigure,
   backup, onBackup, onOpenBackupDirectory, onAbandonPendingDelivery,
   reminder, onReminderConfigure,
   captureClient, aiClient,
   dataClient, backupSectionOpen, onBackupStatusChanged,
 }: {
-  theme: ThemePref
-  onTheme: (t: ThemePref) => void
   sync: SyncSettingsView | null
   syncStatus: SyncStatusView | null
   onSyncConfigure: (patch: Record<string, unknown>) => void
@@ -365,15 +362,10 @@ export function SettingsView({
 
         <section className="set-group" id="set-general">
           <h2>常规</h2>
-          <h3 className="set-sub">外观</h3>
+          {/* 1.4.4 B1：主题行随深色主题一起删掉；托盘、开机自启两行说明临时挪到这里，免得「常规」空页。B5 重做成「启动 / 关闭」两组。 */}
           <div className="set-card">
-          <Row label="主题" hint="纸色、暖墨，或跟随 Windows 外观">
-            <span className="segment" role="group" aria-label="主题">
-              <button aria-pressed={theme === 'light'} onClick={() => onTheme('light')}>纸色</button>
-              <button aria-pressed={theme === 'dark'} onClick={() => onTheme('dark')}>暖墨</button>
-              <button aria-pressed={theme === 'system'} onClick={() => onTheme('system')}>跟随系统</button>
-            </span>
-          </Row>
+          <Row label="点 ✕ 会收进托盘，从托盘菜单退出" />
+          <Row label="开机自动启动：请在 Windows 设置 › 启动应用里设置" />
           </div>
         </section>
 
@@ -706,8 +698,6 @@ export function SettingsView({
                   onChange={v => onReminderConfigure?.({ osNotify: v })} />
               : <span className="set-value set-muted">只在这台电脑上可调</span>}
           </Row>
-          <Row label="点 ✕ 会收进托盘，从托盘菜单退出" />
-          <Row label="开机自动启动：请在 Windows 设置 › 启动应用里设置" />
           </div>
         </section>
 
@@ -1157,7 +1147,6 @@ interface WidgetSettingsViewLite {
   domain: 'work' | 'daily' | 'all'
   pinned: boolean
   open: boolean
-  theme: string
 }
 
 function WidgetSection({ client }: { client: AppClient | null }) {

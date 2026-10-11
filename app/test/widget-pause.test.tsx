@@ -39,7 +39,7 @@ function item(p: Partial<Item> & { text: string }): Item {
 function makePrefs(patch: Partial<WidgetSettingsView> = {}): WidgetSettingsView {
   return {
     accelerator: 'Ctrl+Alt+D', status: 'ok',
-    view: 'quad', domain: 'work', pinned: false, open: true, theme: 'light',
+    view: 'quad', domain: 'work', pinned: false, open: true,
     ...patch,
   }
 }
@@ -70,7 +70,6 @@ function mount(items: Item[] = [item({ text: '原有的事' })], prefs = makePre
     openItem: () => {},
     openMain: () => {},
     onChanged: cb => { changeCb = cb; return () => { changeCb = null } },
-    onTheme: () => () => {},
   }
   installFakeBridge(bridge)
   render(<WidgetApp />)

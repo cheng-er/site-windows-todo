@@ -20,10 +20,8 @@ import type { MissedReminder, MorningSummary, ReminderCardView } from '@core/rem
 import { addDays, businessDateTimeParts, parseReminderInstant, todayKey } from '@core/domain/date.ts'
 import { md, today } from '../lib/date'
 import {
-  createIpcTransport, hasBridge, onReminderCard, onReminderTheme, reportReminderHeight,
+  createIpcTransport, hasBridge, onReminderCard, reportReminderHeight,
 } from '../lib/ipc-transport'
-import { applyTheme, resolveTheme, useSystemDark, type ThemePref } from '../lib/theme'
-import { loadUiPrefs } from '../lib/ui-prefs'
 import { Icon } from '../components/icons'
 import { closable, TYPE_LABEL } from '../types'
 import { DatePanel } from '../components/pickers'
@@ -100,19 +98,6 @@ export default function ReminderApp() {
       if (guardTimerRef.current !== null) window.clearTimeout(guardTimerRef.current)
     }
   }, [armGuard])
-
-  /* r2-D4：主题跟主窗当前偏好。'system' 时再随系统深浅实时换。
-   * 入口（main.tsx）已按存盘偏好铺过底色——这里的默认 'system' 只在
-   * 推送/读取回来之前兜底；推送是每次弹卡都来的事实源。 */
-  const [themePref, setThemePref] = useState<ThemePref>('system')
-  const systemDark = useSystemDark()
-  useEffect(() => {
-    void loadUiPrefs().then(snap => { if (snap.prefs.theme) setThemePref(snap.prefs.theme) })
-  }, [])
-  useEffect(() => onReminderTheme(v => {
-    if (v === 'light' || v === 'dark' || v === 'system') setThemePref(v)
-  }), [])
-  useEffect(() => { applyTheme(resolveTheme(themePref, systemDark)) }, [themePref, systemDark])
 
   /* main 推送的视图是事实源；首帧再主动拉一次 state 兜底（窗口重载后恢复当前卡）。 */
   const receive = useCallback((v: ReminderCardView) => { setMoving(false); setActionError(null); setView(v) }, [])

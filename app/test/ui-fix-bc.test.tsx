@@ -17,6 +17,7 @@ import { planLabel } from '../src/lib/item'
 import { installRingReveal } from '../src/lib/focus-ring'
 import { TbContext } from '../src/components/TbContext'
 import { cs, cssSource, injectAppCss } from './css-cascade'
+import { assertSingleLightTheme, tokenContrast } from './light-tokens'
 
 let removeCss: () => void
 beforeAll(() => { removeCss = injectAppCss(); setToday('2026-09-29') })
@@ -209,10 +210,12 @@ describe('7 状态', () => {
     expect(cs(container.querySelector('.side-ctx')!).padding).toBe('4px 8px 8px')
   })
 
-  test('7-2 新建行：里面的输入框不画框，整个虚线框聚焦时变实线加焦点圈', () => {
+  test('7-2 新建行：里面的输入框不画框，整个虚线框聚焦时变实线、边框换墨色，不叠外环', () => {
     const v3 = cssSource('v3.css')
     expect(v3).toMatch(/\.sheet \.newl input:focus-visible \{ outline: 0; \}/)
-    expect(v3).toMatch(/\.sheet \.newl:focus-within \{[^}]*border-style: solid;[^}]*outline: 2px solid var\(--ink\)/)
+    expect(v3).toMatch(/\.sheet \.newl:focus-within \{[^}]*border-style: solid; border-color: var\(--ink\);/)
+    // 1.4.4 设计令牌 §7：输入框聚焦只换边框色，不再叠外环
+    expect(v3).not.toMatch(/\.newl(?::focus-within|:has\([^)]*\))[^{]*\{[^}]*outline/)
   })
 
   test('7-3 日期选择器：选中的那天墨色实心', () => {
@@ -249,37 +252,27 @@ describe('8 出错与提示', () => {
     expect(onOpenPhoto).toHaveBeenCalledTimes(1)
   })
 
-  test('8-2 提示条前置状态图标：成功绿、失败红，删除左色条（v4）', () => {
+  test('8-2 提示条前置状态图标：成功提示灰、失败赭红，删除左色条（1.4.4 取消绿色）', () => {
     const { container } = render(<div><div className="toast">备份已生成</div><div className="toast err">备份失败</div></div>)
     const [ok, err] = [...container.querySelectorAll('.toast')]
     expect(cs(ok!).borderLeft).toBe('')
     expect(cs(err!).borderLeftColor).toBe('')
-    expect(cs(ok!, '::before').background).toBe('var(--green)')
+    expect(cs(ok!, '::before').background).toBe('var(--ink3)')
     expect(cs(err!, '::before').background).toBe('var(--red)')
   })
 })
 
-describe('9 暖墨与颜色', () => {
-  test('9-1 开关圆钮跟主题：关着 --raise，开着 --btnfg', () => {
+describe('9 颜色（1.4.4 起只有浅色一套）', () => {
+  test('9-1 开关圆钮：关着 --raise，开着 --btnfg', () => {
     const { container } = render(<div><button className="toggle"><span className="knob" /></button><button className="toggle on"><span className="knob" /></button></div>)
     const [off, on] = [...container.querySelectorAll('.knob')]
     expect(cs(off!).background).toBe('var(--raise)')
     expect(cs(on!).background).toBe('var(--btnfg)')
   })
 
-  test('9-3 --ink3 对纸页对比度 ≥ 3:1（两种主题）', () => {
-    const tokens = cssSource('tokens.css')
-    const pick = (block: string, name: string) => block.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, 'i'))![1]!
-    const light = tokens.slice(0, tokens.indexOf(':root[data-theme="dark"] {'))
-    const dark = tokens.slice(tokens.indexOf(':root[data-theme="dark"] {'))
-    const lum = (h: string) => {
-      const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
-        .map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-      return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!
-    }
-    const ratio = (a: string, b: string) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
-    expect(ratio(pick(light, 'ink3'), pick(light, 'sheet'))).toBeGreaterThanOrEqual(3)
-    expect(ratio(pick(dark, 'ink3'), pick(dark, 'sheet'))).toBeGreaterThanOrEqual(3)
+  test('9-3 浅色：--ink3 对纸页对比度 ≥ 3:1（tokens.css 无深色段）', () => {
+    assertSingleLightTheme()
+    expect(tokenContrast('ink3', 'sheet')).toBeGreaterThanOrEqual(3)
   })
 
   test('9-2 侧栏标志是定稿的「日食光环」（v4：标志从图标栏挪进 .side-tb，Sidebar.tsx）', () => {
@@ -337,7 +330,14 @@ describe('11 弹层', () => {
 describe('12 滚动', () => {
   test('12-3 滚动条全应用一套细条，主区不再藏', () => {
     const v3 = cssSource('v3.css')
-    expect(cssSource('app.css')).toMatch(/\* \{[^}]*scrollbar-width: thin; scrollbar-color: var\(--dim\) transparent;/)
+    // 1.4.4：6px 细条写在四扇窗都加载的 controls.css；任何地方写 scrollbar-width / -color 都会让 Chromium 不认 ::-webkit-scrollbar
+    for (const f of ['app.css', 'v3.css', 'controls.css', 'views.css', 'tokens.css']) {
+      expect(cssSource(f).replace(/\/\*[\s\S]*?\*\//g, ''), f).not.toMatch(/scrollbar-(?:width|color)\s*:/)
+    }
+    const controls = cssSource('controls.css')
+    expect(controls).toMatch(/::-webkit-scrollbar \{ width: 6px; height: 6px; \}/)
+    expect(controls).toMatch(/::-webkit-scrollbar-thumb \{ background: color-mix\(in srgb, var\(--ink3\) 28%, transparent\);/)
+    expect(controls).toMatch(/::-webkit-scrollbar-thumb:hover \{ background: color-mix\(in srgb, var\(--ink3\) 60%, transparent\); \}/)
     expect(v3).not.toMatch(/scrollbar-width:\s*none/)
     expect(v3).not.toMatch(/\.mainwrap::-webkit-scrollbar\s*\{\s*display:\s*none/)
   })
@@ -421,7 +421,7 @@ describe('15 页面按 v3 换装', () => {
     expect(cs(container.querySelector('.segment')!).background).toBe('var(--chip)')
     const on = container.querySelector('[aria-pressed="true"]')!
     expect(cs(on).background).toBe('var(--onbg)')
-    expect(cs(on).boxShadow).toBe('var(--lift)')
+    expect(cs(on).boxShadow).toBe('none')  /* 1.4.4：选中格不再投影，只靠 --onbg 浅底区分 */
   })
 })
 

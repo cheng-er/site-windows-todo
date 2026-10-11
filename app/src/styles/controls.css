@@ -4,13 +4,13 @@
  *
  * 以前主窗口（v3.css）、随手记（capture.css 里的 .qc .b）、提醒卡（reminder.css）
  * 各写一份按钮 / 按键提示 / 分段选择，状态各不相同：随手记和提醒卡的主按钮悬停靠
- * filter 提亮，暖墨下几乎看不出来；提醒卡按钮没有按下态。现在只在这里写一次，
- * 三个入口（App.tsx、capture/main.tsx、reminder/main.tsx）都在自己的样式之前引它。
+ * filter 提亮，几乎看不出来；提醒卡按钮没有按下态。现在只在这里写一次，
+ * 四个入口（App.tsx、capture/main.tsx、reminder/main.tsx、widget/main.tsx）都在自己的样式之前引它。
  *
  * 五种状态的约定（全软件一致）：
  *   悬停 --hover 底 / 主按钮混 12% 画布；按下 --selbg 底 / 主按钮混 24% 画布；
- *   选中 --onbg 浮起 + --lift（导航类）或墨色实心（筛选胶囊）；
- *   禁用 opacity .45、不响应指针；焦点 = app.css 的全局 2px 墨色圈。
+ *   选中 --onbg（= --raise）换底、不加投影（导航类）或墨色实心（筛选胶囊）；
+ *   禁用 opacity .45、不响应指针；焦点 = app.css 的全局 2px --ring 圈，只在 :focus-visible 出现。
  * 过渡一律 var(--t-fast)。
  *
  * 文本框的聚焦（返工 r1 定的约定，全站只有这两种，都只有一层指示）：
@@ -23,8 +23,17 @@
  *   两种的墨色框对输入底色、纸页都远高于 3:1。容器自己画圈的（新建行、找回搜索框）照旧画在容器上。
  * ============================================================ */
 
-/* 选中文字：琥珀淡底配墨色字（原来是系统蓝，压在纸色 / 暖墨上很跳） */
+/* 选中文字：琥珀淡底配墨色字（原来是系统蓝，压在浅底上很跳） */
 ::selection { background: var(--mark); color: var(--ink); }
+
+/* 滚动条全应用一套（修复单 12-3；1.4.4 B1）：6px 细条，平时很淡，悬停才加深。
+ * 主区、索引栏、详情、弹层、随手记、提醒卡、桌面组件都是它。
+ * 不要在任何地方写 scrollbar-width / scrollbar-color：写了 Chromium 就不再认 ::-webkit-scrollbar。 */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--ink3) 28%, transparent); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--ink3) 60%, transparent); }
+::-webkit-scrollbar-corner { background: transparent; }
 
 /* ---------- 就地编辑框 ---------- */
 :is(.detail-host .detail-title textarea, .detail-host .step-row input, .side-ctx .naming input), :is(.detail-host .note-area, .qc .fg-title) {
@@ -32,7 +41,7 @@
   background: transparent; outline: none;
   transition: border-color var(--t-fast), background-color var(--t-fast);
 }
-.detail-host .detail-title textarea { font: 600 17px/1.45 var(--sans); color: var(--ink); field-sizing: content; min-width: 0; }
+.detail-host .detail-title textarea { font: 600 16px/1.45 var(--sans); color: var(--ink); field-sizing: content; min-width: 0; }
 .detail-host .step-row input {
   font-size: 14px;
 }
@@ -70,7 +79,7 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
   background: var(--raise); color: var(--ink); font-size: 13px; white-space: nowrap;
   transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast);
 }
-.b:hover, .btn:hover { background: var(--hover); border-color: var(--dim); }
+.b:hover, .btn:hover { background: var(--hover); border-color: var(--line); }
 .b:active, .btn:active { background: var(--selbg); }
 .b:disabled, .btn:disabled { opacity: .45; cursor: default; pointer-events: none; }
 .b.pri, .btn.primary { background: var(--btn); color: var(--btnfg); border-color: transparent; }
@@ -82,7 +91,7 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 .btn.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 35%, var(--fline)); }
 .b.warn { color: var(--red); }
 .b.warn:not(.ghost) { border-color: color-mix(in srgb, var(--red) 35%, var(--fline)); }
-.b.warn:hover, .btn.danger:hover { background: var(--redbg); border-color: color-mix(in srgb, var(--red) 50%, var(--fline)); }
+.b.warn:hover, .btn.danger:hover { background: var(--hover); border-color: color-mix(in srgb, var(--red) 50%, var(--fline)); }
 .b.ghost.warn:hover { border-color: transparent; }
 .b.sm { height: var(--ctl-h-sm); padding: 0 10px; font-size: 12px; }
 .b.lg { height: var(--ctl-h-lg); padding: 0 16px; font-size: 14px; }
@@ -90,7 +99,7 @@ svg.i.xs { width: 14px; height: 14px; stroke-width: 2.1; }
 kbd {
   display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px;
   border-radius: var(--r-xs); border: 1px solid var(--fline); background: var(--raise); color: var(--ink3);
-  font: 11px/1 var(--sans); white-space: nowrap;
+  font: 12px/1 var(--sans); white-space: nowrap;
 }
 .b.pri kbd { background: transparent; color: inherit; border-color: currentColor; opacity: .6; }
 .segment, .sg { display: inline-flex; flex-wrap: nowrap; gap: 2px; padding: 2px; border-radius: var(--r-sm); background: var(--chip); }
@@ -99,6 +108,6 @@ kbd {
   border: 0; background: transparent; color: var(--ink2); font-size: 13px; white-space: nowrap; transition: background-color var(--t-fast), color var(--t-fast);
 }
 .segment button:hover, .sg button:hover { color: var(--ink); background: color-mix(in srgb, var(--onbg) 55%, transparent); }
-.segment button[aria-pressed="true"], .sg button[aria-pressed="true"], .sg button.on { background: var(--onbg); color: var(--ink); box-shadow: var(--lift); font-weight: 600; }
+.segment button[aria-pressed="true"], .sg button[aria-pressed="true"], .sg button.on { background: var(--onbg); color: var(--ink); box-shadow: none; font-weight: 600; }
 .segment button:disabled, .sg button:disabled { opacity: .45; cursor: default; pointer-events: none; }
 .segment button:active, .sg button:active { background: var(--onbg); }

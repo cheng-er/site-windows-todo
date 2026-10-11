@@ -37,7 +37,7 @@ body.capture-body { height: auto; background: transparent; min-width: 0;
 /* 按钮复位只取元素级优先级（:where 不计分）——公共的 .b / 分段（controls.css）要压得过它 */
 :where(.qc) button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 .qc button:disabled { cursor: default; }
-.qc :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.qc :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .qc .grow { flex: 1; }
 
 /* 按键提示、分段选择（.sg）、按钮（.b）在 controls.css，与主窗口同一份（打磨 G8）；这里只留小窗里的用法 */
@@ -48,8 +48,8 @@ body.capture-body { height: auto; background: transparent; min-width: 0;
   height: 20px; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px 1px; border-radius: var(--r-xs);
   font-size: 12px; color: var(--ink2); background: var(--chip); white-space: nowrap; flex: none;
 }
-.qc .c.uns { color: var(--ink); background: var(--unsure); }
-.qc .c.red { color: var(--red); background: var(--redbg); }
+.qc .c.uns { color: var(--ink); background: var(--chip); }
+.qc .c.red { color: var(--red); background: var(--chip); }
 
 /* 勾选框（设计稿 ④ .qc .bx） */
 .qc .bx {
@@ -85,7 +85,7 @@ body.capture-body { height: auto; background: transparent; min-width: 0;
 /* ── 输入框（产品是 textarea，设计稿画的是 div：.ph → ::placeholder，.ro → [readonly]） ── */
 .qc .qc-in {
   display: block; width: 100%; margin-top: 8px; min-height: 28px; padding: 0; border: 0; outline: none; resize: none;
-  background: transparent; color: var(--ink); font: 17px/1.6 var(--sans);
+  background: transparent; color: var(--ink); font: 16px/1.6 var(--sans);
 }
 .qc .qc-in::placeholder { color: var(--ink3); }
 .qc .qc-in:focus-visible { outline: none; }
@@ -96,7 +96,7 @@ body.capture-body { height: auto; background: transparent; min-width: 0;
   width: 30px; height: 30px; border-radius: var(--r-sm); display: grid; place-items: center;
   background: var(--btn); color: var(--btnfg); flex: none; transition: background-color var(--t-fast), opacity var(--t-fast);
 }
-/* 悬停 / 按下与主按钮同一套混色（§7 .b.pri：--btn 分别混 12% / 24% --canvas），暖墨下也看得出 */
+/* 悬停 / 按下与主按钮同一套混色（§7 .b.pri：--btn 分别混 12% / 24% --canvas） */
 .qc .send:hover { background: color-mix(in srgb, var(--btn) 88%, var(--canvas)); }
 .qc .send:active { background: color-mix(in srgb, var(--btn) 76%, var(--canvas)); }
 .qc .send:disabled { opacity: .45; }
@@ -119,8 +119,8 @@ body.capture-body { height: auto; background: transparent; min-width: 0;
 .qc .mr-why { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.5; }
 .qc .spark-filled { fill: currentColor; }
 .qc-discarded { font-size: 12px; color: var(--ink3); margin-top: 8px; }
-.qc .fg .why.a { color: var(--amber); }
-.qc .fg .uns { padding: 1px 6px; border-radius: var(--r-xs); background: var(--unsure); }
+.qc .fg .why.a { color: var(--ink2); }
+.qc .fg .uns { padding: 1px 6px; border-radius: var(--r-xs); background: var(--chip); }
 .qc .fg .fv {
   display: inline-flex; align-items: center; gap: 4px; margin-left: -6px; padding: 2px 6px; border-radius: var(--r-xs);
   flex: none; transition: background var(--t-fast);
@@ -129,7 +129,7 @@ body.capture-body { height: auto; background: transparent; min-width: 0;
 .qc .fg .fv:hover { background: var(--hover); }
 .qc .fg .fv:active { background: var(--fill-pressed); }
 .qc .fg .fv[aria-expanded="true"] { background: var(--chip); }
-/* 边框、内边距、聚焦走 controls.css 的「就地编辑框」约定（返工 r1 · M1）：原来聚焦只换成 --fline，暖墨下看不出来 */
+/* 边框、内边距、聚焦走 controls.css 的「就地编辑框」约定（返工 r1 · M1）：原来聚焦只换成 --fline，几乎看不出来 */
 .qc .fg-title { flex: 1; min-width: 0; margin-right: 0; color: var(--ink); font: 14px/1.5 var(--sans); }   /* 右边不外扩：后面紧跟「由原话整理」 */
 
 /* 点开的那一格：就地展开，选择器复用主窗口的 .picker 系列（设计稿没画这一态，保留产品规则） */
@@ -144,7 +144,7 @@ body.capture-body { height: auto; background: transparent; min-width: 0;
 /* ── 底栏 ── */
 .qc-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--ink3); }
 .qc .qc-err {
-  margin-top: 10px; padding: 8px 12px; border-radius: var(--r-md); background: var(--redbg); color: var(--red);
+  margin-top: 10px; padding: 8px 12px; border-radius: var(--r-md); background: var(--chip); color: var(--red);
   font-size: 13px; line-height: 1.5;
 }
 
@@ -157,14 +157,14 @@ body.capture-body { height: auto; background: transparent; min-width: 0;
 .qc .mr-title:hover { background: var(--hover); }
 .qc .mr b { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .qc .mr .mt { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
-.qc .mr-why { margin-top: 4px; font-size: 12px; color: var(--amber); }
+.qc .mr-why { margin-top: 4px; font-size: 12px; color: var(--ink2); }
 .qc .mr .fg { margin-top: 2px; }
 .qc .mr .fg-edit { margin-left: 0; }
 
 /* ── 已记下 ── */
 .qc .qc-done {
   display: flex; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule);
-  font-size: 14px; color: var(--green);
+  font-size: 14px; color: var(--ink3);
 }
 
 .qc .qc-ai-label { color: var(--ai); background: var(--aibg); padding: 1px 6px; border-radius: var(--r-xs); font-weight: 400; white-space: nowrap; }

@@ -259,12 +259,13 @@ describe('默认记到', () => {
   test('每次弹出重读：主窗口换了边就跟着换（没手动选过时）', async () => {
     prefs = { domain: 'work' }
     await mount()
+    /* 偏好文件里残留旧 theme（1.4.4 前写入）：静默忽略，只换边 */
     prefs = { domain: 'daily', theme: 'dark' }
     await act(async () => { showCb?.() })
     await flush()
     expect(pressed('记到')).toBe('日常')
-    /* 主题也跟着主窗口偏好 */
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+    /* 1.4.4 起只有浅色一套：不再给 <html> 写主题标记 */
+    expect({ ...document.documentElement.dataset }).toEqual({})
     expect(document.activeElement).toBe(input())
   })
 
@@ -339,7 +340,7 @@ describe('多条草稿', () => {
       const conflict = screen.getByText('10/4 截止 · 早于哪天做')
       const normal = screen.getByText('10/9 截止')
       expect(declared(conflict, 'color')).toBe('var(--red)')
-      expect(declared(conflict, 'background')).toBe('var(--redbg)')
+      expect(declared(conflict, 'background')).toBe('var(--chip)')  /* 1.4.4 取消红色淡底，红只留在字上 */
       expect(declared(normal, 'color')).toBe('var(--ink2)')
       expect(declared(normal, 'background')).toBe('var(--chip)')
     } finally {

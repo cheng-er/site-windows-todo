@@ -3,25 +3,29 @@
  * 这是桌面外壳的偏好，**不是业务数据**：
  *   · 只有 main 进程写它；renderer 只能经 `app.setUiState` 提交白名单字段
  *   · 不进业务库、不产生同步事件、远程碰不到（它走 IPC 特判，不在 rpc registry）
- *   · 坏了只丢「上次窗口在哪、用什么主题」这种小事，绝不能拖垮启动
+ *   · 坏了只丢「上次窗口在哪、看的哪一页」这种小事，绝不能拖垮启动
  *
  * 文件形状（version 字段是将来改格式的唯一凭据）：
  *
  *   { "version": 1,
  *     "window": { "x": 80, "y": 40, "width": 1440, "height": 900, "maximized": false },
- *     "prefs":  { "theme": "system", "page": "all", "view": "WORK_TASK", "indexCollapsed": false } }
+ *     "prefs":  { "page": "all", "view": "WORK_TASK", "indexCollapsed": false } }
  *
  * v3 外观底座（P1 批次 3）起：
- *   · theme 多一个 `system`（跟随系统）；旧的 light / dark 照旧有效，没存过由界面当 system
  *   · page 换成 v3 的页面：myday / calendar / all / stats / find / settings。
  *     旧文件里的 `list` 还读得出来，由界面按 view 落到「我的一天」或「全部事项」下的对应项；
  *     新界面不再写 `list`，写了就报错
- *   · indexCollapsed：索引栏收起，和主题存在同一处
+ *   · indexCollapsed：索引栏收起
  *
  * P1 批次 4 起：
  *   · domain 是「当前看着哪一边」：work / daily / all，没存过由界面当 work
  *   · view 里的 `today` 随「今天」视图一起撤了——**旧文件里还读得出来**，
  *     由界面落到「我的一天」；新界面不再写，写了就报错（和 `list` 同一条规矩）
+ *
+ * 1.4.4 B1 起：
+ *   · 深色主题取消，`theme` 字段删掉。旧文件里的 `theme`（light / dark / system）读取时**静默丢掉**，
+ *     其余字段照常加载；下次落盘时自然不再写出。补丁里带 `theme` 也按「不认识的键」剔除，不报错——
+ *     报 BAD_PARAMS 会让整次保存失败，那是拿一个已经不存在的设置拖累页面、视图这些真偏好。
  */
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -32,7 +36,6 @@ import { RpcError } from '@core/errors.ts'
 
 export const UI_STATE_VERSION = 1
 
-const THEMES = new Set(['light', 'dark', 'system'])
 const PAGES = new Set(['myday', 'calendar', 'all', 'stats', 'find', 'settings'])
 /** 只在读旧文件时认；界面拿到后自己换算成新页面，不会再写回来。 */
 const LEGACY_PAGES = new Set(['list', 'quad'])
@@ -42,14 +45,12 @@ const VIEWS = new Set(['myday', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_
 const LEGACY_VIEWS = new Set(['today'])
 const DOMAINS = new Set(['work', 'daily', 'all'])
 
-export type UiTheme = 'light' | 'dark' | 'system'
 export type UiPage = 'myday' | 'calendar' | 'all' | 'stats' | 'find' | 'settings'
 export type UiView = 'myday' | 'today' | 'plan' | 'all' | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'
 export type UiDomain = 'work' | 'daily' | 'all'
 
 /** renderer 允许提交的字段就这几个。窗口几何永远由 main 自己写。 */
 export interface UiPrefs {
-  theme?: UiTheme
   /** 读出来时可能是旧值 `list`；写入只收新页面 */
   page?: UiPage | 'list' | 'quad'
   mydayView?: 'list' | 'quad'
@@ -98,12 +99,6 @@ export function parsePrefsPatch(raw: unknown): UiPrefs {
   }
   const src = raw as Record<string, unknown>
   const out: UiPrefs = {}
-  if ('theme' in src) {
-    if (typeof src['theme'] !== 'string' || !THEMES.has(src['theme'])) {
-      throw new RpcError('BAD_PARAMS', 'theme 只认 light / dark / system')
-    }
-    out.theme = src['theme'] as UiTheme
-  }
   if ('page' in src) {
     if (typeof src['page'] !== 'string' || !PAGES.has(src['page'])) {
       throw new RpcError('BAD_PARAMS', 'page 只认 myday / calendar / all / stats / find / settings')
@@ -177,7 +172,6 @@ export function sanitizeState(raw: unknown): UiState {
   const p = o['prefs']
   if (p !== null && typeof p === 'object' && !Array.isArray(p)) {
     const prefs = p as Record<string, unknown>
-    if (typeof prefs['theme'] === 'string' && THEMES.has(prefs['theme'])) st.prefs.theme = prefs['theme'] as UiTheme
     if (typeof prefs['page'] === 'string' && (PAGES.has(prefs['page']) || LEGACY_PAGES.has(prefs['page']))) {
       st.prefs.page = prefs['page'] as UiPage | 'list' | 'quad'
     }
@@ -363,7 +357,7 @@ export class UiStateStore {
    *  **同步落盘，不走防抖。** 偏好是用户「看得见」的设置——
    *  防抖窗口内崩溃或快速退出 = 静默丢偏好，而界面还显示着新值，
    *  那是「假记住了」。窗口几何用防抖是因为拖动会连发几百次事件，
-   *  主题/页面切换是低频离散操作，当场写、成败当场报。 */
+   *  页面/视图切换是低频离散操作，当场写、成败当场报。 */
   savePrefs(patch: unknown): UiPrefs {
     const clean = parsePrefsPatch(patch)
     this.#state = { ...this.#state, prefs: { ...this.#state.prefs, ...clean } }

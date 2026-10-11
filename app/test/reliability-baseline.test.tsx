@@ -7,8 +7,6 @@ import { PhotoViewer } from '../src/components/PhotoViewer'
 import { downloadRemotePhotos } from '../src/lib/photo-download'
 
 const settingsProps = () => ({
-  theme: 'light' as const,
-  onTheme: vi.fn(),
   sync: null,
   syncStatus: null,
   onSyncConfigure: vi.fn(),
