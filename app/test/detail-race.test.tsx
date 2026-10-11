@@ -19,6 +19,12 @@ const baseItem: Item = {
   steps: [],
 }
 
+/** 1.4.4 B4：状态从摊开的分段改成「点值弹出选择」——先点开状态值，再点选项（只改选择器，时序与断言不变） */
+function statusOption(name: string): HTMLElement {
+  fireEvent.click(screen.getByRole('button', { name: /^状态：/ }))
+  return screen.getByRole('button', { name })
+}
+
 function makeItem(over: Partial<Item>): Item {
   return { ...baseItem, ...over } as Item
 }
@@ -38,7 +44,7 @@ describe('详情完成与状态竞态', () => {
     fireEvent.click(completeBtn)
     expect(completeBtn).toHaveAttribute('data-motion-state', 'complete')
     // 立即点击未处理
-    const openBtn = screen.getByRole('button', { name: '未处理' })
+    const openBtn = statusOption('未处理')
     fireEvent.click(openBtn)
     // 视觉意图应被同步清理
     expect(completeBtn).toHaveAttribute('data-motion-state', 'idle')
@@ -57,7 +63,7 @@ describe('详情完成与状态竞态', () => {
     render(<DetailPane item={makeItem({ status: 'OPEN' })} onPatch={vi.fn()} onToggle={onToggle} onStatus={onStatus} onToggleMyDay={vi.fn()} onDelete={vi.fn()} onOpenPhoto={vi.fn()} onClose={vi.fn()} drafts={new Map()} />)
     fireEvent.click(screen.getByRole('button', { name: '标记完成' }))
     vi.advanceTimersByTime(40)
-    fireEvent.click(screen.getByRole('button', { name: '跟进中' }))
+    fireEvent.click(statusOption('跟进中'))
     vi.runAllTimers()
     expect(onToggle).not.toHaveBeenCalled()
     expect(onStatus).toHaveBeenCalledWith('FOLLOW_UP')
@@ -72,7 +78,7 @@ describe('详情完成与状态竞态', () => {
     const reopenBtn = screen.getByRole('button', { name: '撤销完成' })
     fireEvent.click(reopenBtn)
     expect(reopenBtn).toHaveAttribute('data-motion-state', 'reopen')
-    fireEvent.click(screen.getByRole('button', { name: '已完成' }))
+    fireEvent.click(statusOption('已完成'))
     expect(reopenBtn).toHaveAttribute('data-motion-state', 'idle')
     vi.runAllTimers()
     expect(onToggle).not.toHaveBeenCalled()
@@ -107,7 +113,7 @@ describe('详情完成与状态竞态', () => {
     render(<DetailPane item={makeItem({ status: 'OPEN' })} onPatch={vi.fn()} onToggle={onToggle} onStatus={onStatus} onToggleMyDay={vi.fn()} onDelete={vi.fn()} onOpenPhoto={vi.fn()} onClose={vi.fn()} drafts={new Map()} />)
     fireEvent.click(screen.getByRole('button', { name: '标记完成' }))
     expect(onToggle).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByRole('button', { name: '跟进中' }))
+    fireEvent.click(statusOption('跟进中'))
     expect(onStatus).toHaveBeenCalledWith('FOLLOW_UP')
     // 两个都调用，顺序为 toggle 在前、status 在后，最终应为跟进中
     expect(onToggle).toHaveBeenCalledTimes(1)
@@ -122,7 +128,7 @@ describe('详情完成与状态竞态', () => {
     fireEvent.click(screen.getByRole('button', { name: '标记完成' }))
     vi.advanceTimersByTime(140)
     expect(onToggle).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByRole('button', { name: '跟进中' }))
+    fireEvent.click(statusOption('跟进中'))
     vi.runAllTimers()
     expect(onStatus).toHaveBeenCalledWith('FOLLOW_UP')
     expect(onToggle).toHaveBeenCalledTimes(1)

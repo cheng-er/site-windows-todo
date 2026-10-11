@@ -34,17 +34,16 @@ function item(p: Partial<Item> & { text: string }): Item {
 function makePrefs(patch: Partial<WidgetSettingsView> = {}): WidgetSettingsView {
   return {
     accelerator: 'Ctrl+Alt+D', status: 'ok',
-    view: 'month', domain: 'work', pinned: false, open: true, theme: 'light',
+    view: 'month', domain: 'work', pinned: false, open: true,
     ...patch,
   }
 }
 
-/* ── 假桥：call 计数，onChanged/onTheme 由桩窗 webContents.send 喂 ── */
+/* ── 假桥：call 计数，onChanged 由桩窗 webContents.send 喂（1.4.4 起没有主题通道） ── */
 let calls: { method: string; params?: unknown }[] = []
 let items: Item[] = []
 let listReply: (() => Promise<Envelope>) | null = null
 let changeCb: ((n: number) => void) | null = null
-let themeCb: ((p: string) => void) | null = null
 
 function installBridge(prefs: WidgetSettingsView): void {
   const bridge: WidgetBridge = {
@@ -60,7 +59,6 @@ function installBridge(prefs: WidgetSettingsView): void {
     openItem: () => {},
     openMain: () => {},
     onChanged: cb => { changeCb = cb; return () => { changeCb = null } },
-    onTheme: cb => { themeCb = cb; return () => { themeCb = null } },
   }
   installFakeBridge(bridge)
 }
@@ -91,11 +89,11 @@ class StubWin implements WidgetWindowLike {
   getBounds(): Rect { return { ...this.bounds } }
   setBounds(b: WidgetBounds): void { this.bounds = { ...this.bounds, ...b } }
   setAlwaysOnTop(): void {}
+  setOpacity(): void {}
   webContents = {
     send: (ch: string, payload?: unknown): void => {
-      /* widget-preload.ts：app:changed 放行数字、widget:theme 放行字符串 */
+      /* widget-preload.ts：app:changed 放行数字（1.4.4 删了 widget:theme 通道） */
       if (ch === 'app:changed' && typeof payload === 'number') changeCb?.(payload)
-      else if (ch === 'widget:theme' && typeof payload === 'string') themeCb?.(payload)
     },
   }
 }
@@ -125,14 +123,13 @@ function assemble(autoDoc: boolean): Assembly {
   const start = source.indexOf('widgetSvc = startWidget({')
   const end = source.indexOf('const s = loadSettings', start)
   const assemble = new Function(
-    'startWidget', 'tray', 'boot', 'DEV_URL', 'globalShortcut', 'uiState', 'nativeTheme', 'broadcastChange', 'BrowserWindow',
+    'startWidget', 'tray', 'boot', 'DEV_URL', 'globalShortcut', 'broadcastChange', 'BrowserWindow',
     `let widgetSvc=null;${source.slice(start, end)};return widgetSvc`)
   const svc = assemble(
     /* startWidget 桩：widget-window.ts:99–128 的等效物——拿装配参数建 WidgetService 并 start */
     (d: {
       db: Db
       ownedElsewhere?: (a: string) => boolean
-      themePref: () => string
       onVisibility?: () => void
     }) => {
       const s = new WidgetService({
@@ -146,7 +143,6 @@ function assemble(autoDoc: boolean): Assembly {
         register: () => true,
         unregister: () => {},
         ownedElsewhere: d.ownedElsewhere,
-        themePref: d.themePref,
         onVisibility: d.onVisibility,
       })
       s.start()
@@ -156,8 +152,6 @@ function assemble(autoDoc: boolean): Assembly {
     { db, bump: () => ++rev },                                    // boot（bump 与 svcRevisionBump 同源递增）
     undefined,                                                    // DEV_URL
     { isRegistered: () => false },                                // globalShortcut
-    { state: { prefs: { theme: 'light' } } },                     // uiState
-    { shouldUseDarkColors: false },                               // nativeTheme
     /* broadcastChange 桩：ipc.ts:302 契约——同一份 revision 推到每个窗 */
     (wins: StubWin[], n: number) => { if (mode !== 'skip') realBroadcast(wins, n) },
     { getAllWindows: () => (win ? [win] : []) },
@@ -195,7 +189,6 @@ afterEach(() => {
   cleanup()
   delete window.widget
   changeCb = null
-  themeCb = null
   vi.useRealTimers()
   delete (document as { visibilityState?: string }).visibilityState
 })
@@ -225,7 +218,7 @@ describe('r2：任何广播都保留，恢复与回声合并', () => {
   test('N1：未接可选 onVisibility 后唯一真实变化必刷新', async () => {
     const a = await setup(true)
     const svc = new WidgetService({ db: a.db, createWin: () => a.win, workAreas: () => [AREA], primaryArea: () => AREA,
-      register: () => true, unregister: () => {}, themePref: () => 'light' })
+      register: () => true, unregister: () => {} })
     try {
       act(() => { svc.start(); svc.hide(); svc.toggle() })
       await tick()
@@ -360,19 +353,4 @@ describe('r2：任何广播都保留，恢复与回声合并', () => {
       expect(document.body.textContent).toContain('等待后隐藏的数据')
     } finally { a.svc.dispose(); a.db.close() }
   })
-
-  test('主题频道只收主题：隐藏期间 dark/light/system 生效且不查库', async () => {
-    const a = await setup(true)
-    try {
-      act(() => a.svc.hide())
-      for (const pref of ['dark', 'light', 'system']) {
-        act(() => a.win.webContents.send('widget:theme', pref))
-        await flush()
-        expect(document.documentElement.getAttribute('data-theme')).toBe(pref === 'dark' ? 'dark' : 'light')
-      }
-      await tick()
-      expect(listCalls()).toBe(0)
-    } finally { a.svc.dispose(); a.db.close() }
-  })
 })
-

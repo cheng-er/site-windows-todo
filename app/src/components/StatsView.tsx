@@ -6,6 +6,7 @@ import { parse, today } from '../lib/date'
 import { delayOf } from '../lib/item'
 import type { DelayRow } from '../lib/queries'
 import { TbSlot } from './TbSlot'
+import { EmptyState } from './EmptyState'
 
 /* 图表决策记录（改之前先读）：
  *
@@ -157,9 +158,7 @@ export function StatsView({ items, domain = 'all', delays = [] }: {
 
       {sparse ? (
         <div className="stats-scroll">
-          <div className="empty-state">
-            <strong>还没有足够的数据</strong>添加并完成一些事项后，这里会显示完成情况和趋势。
-          </div>
+          <EmptyState title="还没有足够的数据" hint="添加并完成一些事项后，这里会显示完成情况和趋势。" />
         </div>
       ) : (
       <div className="stats-scroll">

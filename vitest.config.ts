@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 
 const at = (p: string): string => fileURLToPath(new URL(p, import.meta.url))
+const timingSensitive = ['./main/test/p143fixc-tray-refresh.test.ts', './main/test/db-upgrade.test.ts']
 
 export default defineConfig({
   // worktree 共用依赖时仍将 Vitest/Vite 缓存隔离到临时目录。
@@ -17,6 +18,13 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./app/test/setup.ts'],
-    include: ['./app/test/**/*.test.{ts,tsx}', './main/test/**/*.test.{ts,tsx}'],
+    projects: [
+      { extends: true, test: { name: 'parallel',
+        include: ['./app/test/**/*.test.{ts,tsx}', './main/test/**/*.test.{ts,tsx}'],
+        exclude: timingSensitive, sequence: { groupOrder: 0 } } },
+      // 真 HTTP 摄取与升级备份在其余测试完成后串行运行，原时效断言不放宽。
+      { extends: true, test: { name: 'timing-sensitive', include: timingSensitive,
+        fileParallelism: false, maxWorkers: 1, sequence: { groupOrder: 1 } } },
+    ],
   },
 })

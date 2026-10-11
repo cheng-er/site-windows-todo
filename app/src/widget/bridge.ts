@@ -19,8 +19,6 @@ export interface WidgetBridge {
   openMain(): void
   /** 数据变了 → 重新拉。返回退订函数。 */
   onChanged(cb: (revision: number) => void): () => void
-  /** 主窗换主题 → 跟过去。返回退订函数。 */
-  onTheme(cb: (pref: string) => void): () => void
 }
 
 declare global {

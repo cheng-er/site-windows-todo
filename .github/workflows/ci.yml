@@ -13,6 +13,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # p143b-delivery-index-r2 按 1.4.3 基线提交核对历史交付说明的行号，需要完整历史
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '24.15.0'

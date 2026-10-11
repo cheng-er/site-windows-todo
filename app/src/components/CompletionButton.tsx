@@ -56,8 +56,8 @@ export const CompletionButton = forwardRef<CompletionHandle, {
     }
 
     const next: Intent = done ? 'reopen' : 'complete'
-    const acknowledgementMs = motionDuration('--motion-ack', 140)
-    const settleMs = acknowledgementMs + motionDuration('--motion-state', 210) + 40
+    const acknowledgementMs = motionDuration('--motion-fast', 120)
+    const settleMs = acknowledgementMs + motionDuration('--motion-state', 180) + 40
     setIntent(next)
     const captured = onToggle
     actionTimer.current = window.setTimeout(() => {

@@ -67,6 +67,10 @@ export interface Item {
   createdBy: string
   createdAtMs: number
   updatedAtMs: number
+  /** 本机展示/排序用的更新时间，由既有审计与字段版本推导；不落列、不同步。 */
+  localUpdatedAtMs?: number
+  /** 本机 RPC 读取 DONE 时附带的条件撤销令牌；不落库、不参与同步或文件导出。 */
+  doneToken?: DoneToken
 
   /* ── 版本戳：三个，各管各的 ───────────────────────────────────
    * 协议做字段级 LWW，每个可独立变更的同步字段都有自己的版本戳。
@@ -91,8 +95,10 @@ export interface Item {
   category?: IssueCategory
   severity?: Severity
 
-  // ── 待办专有 ──
+  // ── 所有可完成事项（仅电脑端）──
   steps?: Step[]
+
+  // ── 待办专有 ──
   repeat?: RepeatRule
 
   // ── 闭环（走同步）──
@@ -284,6 +290,14 @@ export function captureShortcutProblem(accel: string): string | null {
 export type WidgetView = 'quad' | 'month'
 export type WidgetDomain = 'work' | 'daily' | 'all'
 
+/** 本机开机自启状态；开发态与非 Windows 平台不支持。 */
+export interface AutostartView {
+  supported: boolean
+  on: boolean
+  state: 'off' | 'on' | 'stale' | 'disabledBySystem'
+  portable: boolean
+}
+
 /** 组件自身偏好（meta `widget_prefs` 的 JSON 形状）。 */
 export interface WidgetPrefs {
   /** 上次停留在哪个视图 */
@@ -294,6 +308,10 @@ export interface WidgetPrefs {
   pinned: boolean
   /** 上次是否开着——启动按它恢复 */
   open: boolean
+  /** 整窗不透明度，0.4–1；旧偏好默认 1。 */
+  opacity: number
+  /** 悬停恢复全不透明，默认 true。 */
+  hoverOpaque: boolean
   /** 记住的位置和大小；没有 = 首摆右下角 */
   bounds?: { x: number; y: number; width: number; height: number }
 }
@@ -304,14 +322,14 @@ export interface WidgetPrefsPatch {
   domain?: WidgetDomain
   pinned?: boolean
   open?: boolean
+  opacity?: number
+  hoverOpaque?: boolean
 }
 
-/** `widget.settings` 返回的视图：偏好 + 快捷键现状 + 主题（首屏要）。 */
+/** `widget.settings` 返回的视图：偏好 + 快捷键现状。 */
 export interface WidgetSettingsView extends WidgetPrefsPatch {
   accelerator: string | null
   status: 'ok' | 'all-taken' | 'taken'
-  /** 当前主题偏好（renderer 自己 resolve；system 由 matchMedia 决定） */
-  theme: string
   bounds?: { x: number; y: number; width: number; height: number }
 }
 
@@ -320,8 +338,10 @@ export const WIDGET_DEFAULT_SHORTCUTS = ['Ctrl+Alt+D'] as const
 
 /** 一次完成的权威版本；只用于条件撤销，不持久化、不参与同步。 */
 export interface DoneToken {
-  updatedAtMs: number
-  statusUpdatedAtMs: number
+  /** 审计序号能识别同毫秒、回拨时钟以及修改后恢复原值。 */
+  localEditId: number
+  /** 事项行摘要覆盖共享/独立版本及等戳照片；不在令牌中携带正文、备注。 */
+  itemVersion: string
 }
 
 export interface UndoDoneResult {

@@ -123,7 +123,6 @@ export function toggleDone(item: Item, env: Env): ItemChange {
       patch: {
         dueAt: next,
         dueUpdatedAtMs: dueStamp,
-        updatedAtMs: stamp(env.nowMs, item.updatedAtMs),
         steps: item.steps?.map(s => ({ ...s, done: false })),
       },
       timeline: { action: 'due', content: `完成一次，下次 ${next}` },
@@ -156,7 +155,6 @@ function statusChange(item: Item, to: CanonicalStatus, env: Env): ItemChange {
   const patch: Partial<Item> = {
     status: to,
     statusUpdatedAtMs: statusStamp,
-    updatedAtMs: stamp(env.nowMs, item.updatedAtMs),
     result: done ? item.result : undefined,
     closedAtMs: done ? env.nowMs : undefined,
     closedBy: done ? 'pc' : undefined,
@@ -270,7 +268,7 @@ export function delay(item: Item, args: DelayArgs, env: Env): ItemChange {
   if ((!args.reason || args.reason === '其他') && !note)
     throw new DomainError('BAD_FIELD', '不写原因就得写说明')
 
-  const patch: Partial<Item> = { updatedAtMs: stamp(env.nowMs, item.updatedAtMs) }
+  const patch: Partial<Item> = {}
   const outbox: ItemChange['outbox'] = []
   const dueStamp = stamp(env.nowMs, item.dueUpdatedAtMs)
   patch.dueUpdatedAtMs = dueStamp
@@ -379,7 +377,7 @@ export function patchItem(item: Item, patch: ItemPatch, env: Env): ItemChange {
   }
 
   // Nullable RPC values were normalized to undefined above before entering the domain patch.
-  const next = { ...changed, updatedAtMs: stamp(env.nowMs, item.updatedAtMs) } as Partial<Item>
+  const next = { ...changed } as Partial<Item>
   const outbox: ItemChange['outbox'] = []
 
   if (keys.includes('dueAt')) {
@@ -396,6 +394,9 @@ export function patchItem(item: Item, patch: ItemPatch, env: Env): ItemChange {
     // create = 整条的完整状态。payload 留空，阶段 3 发送时从行里取当前值。
     outbox.push({ event: 'create', payload: { reason: 'edit' } })
   }
+
+  // 只有 create 携带共享内容版本；本地及独立戳事件各走自己的版本。
+  if (outbox.some(e => e.event === 'create')) next.updatedAtMs = stamp(env.nowMs, item.updatedAtMs)
 
   return { patch: next, timeline: { action: 'note', content: describe(item, changed) }, outbox }
 }
@@ -457,7 +458,7 @@ export function newItem(
     photos: [],
     category,
     severity: input.type === 'SITE_ISSUE' ? 'mid' : undefined,
-    steps: input.type === 'WORK_TASK' ? [] : undefined,
+    steps: closable(input.type) ? [] : undefined,
     tags: [],
     priority: 'normal',
     myDayDate: input.myDayDate,

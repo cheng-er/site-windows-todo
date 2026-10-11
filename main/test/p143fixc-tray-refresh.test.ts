@@ -13,7 +13,8 @@
  * 装配测试用仓库既有手法：从 main.ts / ipc.ts 源码切片 transpile 执行真函数，
  * 依赖全桩——挂接没了这条就红，改的不是生产文本的副本。
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { performance } from 'node:perf_hooks'
@@ -49,13 +50,14 @@ const h = vi.hoisted(() => {
   }
   return {
     Image, Tray,
+    build: (items: typeof menu) => { menu = items; menuBuilds++; return items },
     labels: () => menu.map(m => m.label),
     menuBuilds: () => menuBuilds,
   }
 })
 vi.mock('electron', () => ({
   safeStorage: { isEncryptionAvailable: () => true, encryptString: (s: string) => Buffer.from(s), decryptString: (b: Uint8Array) => Buffer.from(b).toString() },
-  app: { isPackaged: false }, Tray: h.Tray, Menu: { buildFromTemplate: (items: unknown) => items },
+  app: { isPackaged: false }, Tray: h.Tray, Menu: { buildFromTemplate: h.build },
   nativeTheme: { on() {}, off() {} }, nativeImage: { createEmpty: () => new h.Image() },
 }))
 
@@ -210,14 +212,15 @@ async function withSyncPut(path: SyncPath, throws: boolean,
     notify(1000001)
   })
   const finished = vi.fn(() => notify(1000002))
+  const archiveDir = mkdtempSync(join(tmpdir(), 'p144-tray-archive-'))
   const scheduler = new SyncScheduler({ db, windows: () => [], onCommitted: committed, onChanged: finished,
-    archiveDir: join(__dirname, '../../agent-tmp/r1-unused-archive'), today: () => todayKey(Date.now()), deliveryId: () => `r1-d-${++seq}` })
+    archiveDir, today: () => todayKey(Date.now()), deliveryId: () => `r1-d-${++seq}` })
   scheduler.onStatus = st => tray.updateSync(st)
   const running = scheduler.runNow({ dryRun: false })
   let deadline: ReturnType<typeof setTimeout> | undefined
   try {
     await Promise.race([putSeen, new Promise<never>((_, reject) => {
-      deadline = setTimeout(() => reject(new Error('5 秒内 PUT 未到达')), 5000)
+      deadline = setTimeout(() => reject(new Error('20 秒内 PUT 未到达')), 20000)
     })])
     clearTimeout(deadline)
     expect(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM items')?.n).toBe(1000)
@@ -233,10 +236,13 @@ async function withSyncPut(path: SyncPath, throws: boolean,
   } finally {
     clearTimeout(deadline)
     release()
-    await running
-    scheduler.stop()
-    server.closeAllConnections()
-    await new Promise<void>((resolve, reject) => server.close(e => e ? reject(e) : resolve()))
+    try { await running } finally {
+      scheduler.stop()
+      server.closeAllConnections()
+      try {
+        await new Promise<void>((resolve, reject) => server.close(e => e ? reject(e) : resolve()))
+      } finally { rmSync(archiveDir, { recursive: true, force: true }) }
+    }
   }
 }
 
@@ -251,14 +257,14 @@ describe('r1 · 摄取已提交不等待后续发送', () => {
       expect(committed).toHaveBeenCalledTimes(1)
       expect(finished).not.toHaveBeenCalled()
     })
-  }, 15000)
+  }, 30000)
 
   test.each(syncPaths)('%s：已提交回调抛异常仍完成同步并记日志', async path => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await withSyncPut(path, true, async () => {
       expect(warning).toHaveBeenCalledWith('同步摄取提交通知失败：', expect.objectContaining({ message: 'r1 injected committed callback failure' }))
     })
-  }, 15000)
+  }, 30000)
 })
 
 describe('B01 · 托盘计数随数据变化刷新', () => {

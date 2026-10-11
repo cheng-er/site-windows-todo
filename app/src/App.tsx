@@ -8,7 +8,6 @@ import './styles/v3.css'
 import './styles/date-panel.css'
 import { writeEditedDateDraft, DATE_FIELDS, sameDateField, type DateDraft, type DateEditContext } from './lib/date-model'
 import { daySummaryParts } from './lib/day-summary'
-import { planDay, recordDay, sidebarDays } from './lib/days'
 
 import type { CanonicalStatus, Item } from './types'
 import { closable } from './types'
@@ -43,13 +42,13 @@ import { loadUiPrefs, saveUiPrefs, type UiPrefsSnapshot } from './lib/ui-prefs'
 import { RemoteLogin } from './components/RemoteLogin'
 
 import { Sidebar } from './components/Sidebar'
-import { AllIndex, MydayIndex } from './components/IndexPane'
+import { AllIndex } from './components/IndexPane'
+import { EmptyState } from './components/EmptyState'
 import { TbContext } from './components/TbContext'
 import { TbSlot } from './components/TbSlot'
 import { Icon } from './components/icons'
-import { detailLayout, detailWidth, NARROW_QUERY, resolveNav, showsDetail, type AllView, type Page, type MydayView } from './lib/nav'
+import { detailLayout, detailWidth, NARROW_QUERY, PAGE_LABEL, resolveNav, showsDetail, type AllView, type Page, type MydayView } from './lib/nav'
 import { MydayHeader } from './components/MydayHeader'
-import { applyTheme, resolveTheme, systemPrefersDark, useSystemDark, type ThemePref } from './lib/theme'
 import { CalendarView } from './components/CalendarView'
 import { QuadView } from './components/QuadView'
 import { FindView } from './components/FindView'
@@ -194,8 +193,6 @@ function StartupGate() {
         })
         return
       }
-      /* 先铺主题再进业务树——少一帧浅色闪烁 */
-      applyTheme(resolveTheme(uiSnap.prefs.theme ?? 'system', systemPrefersDark()))
       restoreCheckupPrefs(uiSnap.prefs.checkup)
       restoreAssistPrefs(uiSnap.prefs.assist)
       setUi(uiSnap)
@@ -204,13 +201,37 @@ function StartupGate() {
     return () => { alive = false }
   }, [bypass])
 
-  /* v4 §5.5：系统标题栏隐藏后，启动页顶部 40px 也要能拖窗口（.solo-tb） */
-  if (status === null) return <div className="app startup-loading"><div className="solo-tb" />正在打开数据…</div>
+  /* 启动中（1.4.4 B3 · I2）：先画窗口骨架——侧栏、标题栏带、主区骨架条，不再整页白底一行字。
+   * 骨架只是形状，没有可点的东西；标题栏带和侧栏顶照常是拖动区（§5.5）。 */
+  if (status === null) return <StartupSkeleton />
   if (!status.ok) return <StartupFailureScreen status={status} />
   return (
     <QueryClientProvider client={queryClient}>
       <AppInner initialUi={ui ?? EMPTY_UI} />
     </QueryClientProvider>
+  )
+}
+
+/** 启动骨架（I2）：结构与正式外壳同一套类名，尺寸由同一份令牌决定，打开后不跳位。
+ *  不挂 .app-shell——那是「业务外壳已经起来」的标记（测试和截图都拿它判就绪）。 */
+function StartupSkeleton() {
+  return (
+    <div className="app startup-skel" role="status" aria-label="正在打开数据">
+      <nav className="side" aria-hidden="true">
+        <div className="side-tb"><b>闪记</b></div>
+        <div className="skel-side">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div>
+      </nav>
+      <div className="work">
+        <div className="maincol">
+          <header className="tb" aria-hidden="true" />
+          <div className="mainwrap">
+            <div className="sheet">
+              <div className="skeleton" aria-hidden="true">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -639,7 +660,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const [quickAddNonce, setQuickAdd] = useState(0)
   const [confirmingBatch, setConfirmingBatch] = useState(false)
   const [confirmingItem, setConfirmingItem] = useState<string | null>(null)
-  const [menu, setMenu] = useState<{ ids: string[]; at: MenuAt } | null>(null)
+  const [menu, setMenu] = useState<{ ids: string[]; at: MenuAt; anchor?: HTMLButtonElement } | null>(null)
   const [viewer, setViewer] = useState<{ itemId: string; index: number } | null>(null)
   const [shapes, setShapes] = useState(false)
   /* 通知定位来的那条：滚动到位 + 行上闪一下。与 selectedId 分开记——
@@ -653,9 +674,6 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   // ── DevPanel ──
   const [scenario, setScenario] = useState<Scenario>('normal')
   const [net, setNet] = useState<NetMode>('instant')
-  const [theme, setTheme] = useState<ThemePref>(initialUi.prefs.theme ?? 'system')
-  const systemDark = useSystemDark()
-  const shownTheme = resolveTheme(theme, systemDark)
   const [todayOverride, setTodayOverride] = useState(todayKey())
   /* 「今天」被人为钉过（DevPanel 选的、测试 setToday 注入的）就永远以它为准，
    * 跨零点校准不再跟着墙上时间走。todayIsOverridden 只认人工覆写——
@@ -675,7 +693,6 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   /* 截止日延期请求按顺序确认；取消清空待确认请求。 */
   const [delayQueue, setDelayQueue] = useState<(DelayRequest & { conflict?: boolean })[]>([])
 
-  useEffect(() => { applyTheme(shownTheme) }, [shownTheme])
   useEffect(() => {
     const node = workRef.current
     if (!node) return
@@ -729,6 +746,10 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const itemsQuery = useItems(backend.client!)
   const items = useMemo(() => itemsQuery.data ?? [], [itemsQuery.data])
   const loading = itemsQuery.isPending
+  /* 载入失败（1.4.4 B3 · I1）：查询出错且手里没有可信的旧数据——和空库分开，不能说「还没有事项」。
+   * 返工 r1：缓存里是空数组（先成功拉到空库、之后重拉失败）也算没有旧数据——空缓存不能当成「确实是空库」，
+   * 否则会一直挂着「开始使用」卡。缓存里有旧事项时照旧显示旧数据，只弹 toast 说失败。 */
+  const loadFailed = itemsQuery.isError && !(itemsQuery.data && itemsQuery.data.length > 0)
   /* 本地延期记录（详情的「延期记录」节 + 统计的「延期原因」共用一路）。 */
   const delaysQ = useDelays(backend.client!)
   const delays = useMemo(() => delaysQ.data ?? [], [delaysQ.data])
@@ -748,7 +769,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     [items, domain])
   /* 首次使用（T12）：全库没有任何事项才算——所有归属、含已完成、不分类型。
    * 列表还在载入时不动用这个判定，免得首帧闪一下新手空态。 */
-  const firstUse = !loading && items.length === 0
+  const firstUse = !loading && !loadFailed && items.length === 0
   /* 当前归属为空：全库有东西、这一边没有——空态给切换入口，不说「没有事项」 */
   const domainEmpty = !firstUse && domain !== 'all' && domItems.length === 0
   const myDay = myDaySel ?? todayOverride
@@ -773,27 +794,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     it.type === 'WORK_NOTE' && it.businessDate === myDay)
     .sort((a, b) => a.createdAtMs - b.createdAtMs), [domItems, myDay])
 
-  /* 索引栏：有安排或有记录的日子画点；日志摆最近 7 个这样的日子。
-   * 归日字段口径在 lib/days.ts——这里只是挑用哪几个（哪天做 ∪ 记录日）。 */
-  const mydayMarked = useMemo(() => {
-    const s = new Set<string>()
-    for (const it of domItems) for (const d of sidebarDays(it)) s.add(d)
-    return s
-  }, [domItems])
-  const mydayJournal = useMemo(() => {
-    /* 最近 7 个「有记录或有安排」的日子——日志是回顾，只列今天和以前；
-     * 将来的安排只在月历上打点（初验修 #1）。 */
-    const days = [...mydayMarked].filter(d => d <= todayOverride).sort().reverse().slice(0, 7)
-    return days.map(day => {
-      const recs = domItems.filter(it => recordDay(it) === day)
-        .sort((a, b) => a.createdAtMs - b.createdAtMs).map(it => it.text)
-      const titles = recs.length ? recs
-        /* 有安排没记录的日子，摘要落安排的事——空行等于没写 */
-        : domItems.filter(it => planDay(it) === day)
-            .sort((a, b) => a.createdAtMs - b.createdAtMs).map(it => it.text)
-      return { day, titles }
-    })
-  }, [domItems, mydayMarked, todayOverride])
+  /* 1.4.4 B3：侧栏的迷你月历与「记录」日志撤掉——看别的日子走日历页（点日期回到我的一天），
+   * 记录在「全部事项」里按类型筛出。 */
 
   /* 导语：只在看「今天」时出现（任务单 §3.4-3）。 */
   const mydayLede = useMemo(() => {
@@ -815,12 +817,15 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     }
     const p = next === null ? null : businessDateTimeParts(next)
     const summary = daySummaryParts(k, overdue, p ? [`${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`] : [])
+    /* 1.4.4 B3：导语里只有「已逾期」用赭红，「今天截止」是普通字色 */
+    const deadlines = summary.deadlines ? <>{k > 0 ? `${k} 件今天截止` : null}{k > 0 && overdue > 0 ? '、' : null}
+      {overdue > 0 ? <em>{overdue} 件已逾期</em> : null}</> : null
     const tail = summary.reminders ? `${summary.reminders}。` : ''
     /* 5.2 导语分三态：首次使用只问候；今天没排事明说；都有做完的才说「都做完了」 */
     if (items.length === 0) return `${hello}。`
     if (open.length === 0 && mydayDone.length === 0) return `${hello}。今天还没有安排。${tail}`
     if (open.length === 0) return `${hello}。今天的事都做完了。${tail}`
-    return <>{hello}。还剩 {open.length} 件，{summary.deadlines ? <em>{summary.deadlines}</em> : null}
+    return <>{hello}。还剩 {open.length} 件，{deadlines}
       {summary.reminders && <>{summary.deadlines ? '；' : ''}{summary.reminders}</>}
       {!summary.deadlines && !summary.reminders && summary.text}。</>
   }, [domItems, items, myDay, todayOverride, mydayTodo, mydayDone])
@@ -920,15 +925,15 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
 
   /* 界面偏好落盘：防抖合并，写失败也要让用户知道「没记住」而不是假记住。
    * 启动值不写回；旧 quad 页例外，需要一次回写规范化后的页面和视图。 */
-  const persistedRef = useRef({ theme, page: initialUi.prefs.page === 'quad' ? 'quad' : page, view, indexCollapsed, domain, mydayView, startCardDismissed })
+  const persistedRef = useRef({ page: initialUi.prefs.page === 'quad' ? 'quad' : page, view, indexCollapsed, domain, mydayView, startCardDismissed })
   useEffect(() => {
     const prev = persistedRef.current
-    if (prev.theme === theme && prev.page === page && prev.view === view
+    if (prev.page === page && prev.view === view
       && prev.indexCollapsed === indexCollapsed && prev.domain === domain && prev.mydayView === mydayView
       && prev.startCardDismissed === startCardDismissed) return
-    persistedRef.current = { theme, page, view, indexCollapsed, domain, mydayView, startCardDismissed }
-    saveUiPrefs({ theme, page, view, indexCollapsed, domain, mydayView, startCardDismissed }, toast)
-  }, [theme, page, view, indexCollapsed, domain, mydayView, startCardDismissed, toast])
+    persistedRef.current = { page, view, indexCollapsed, domain, mydayView, startCardDismissed }
+    saveUiPrefs({ page, view, indexCollapsed, domain, mydayView, startCardDismissed }, toast)
+  }, [page, view, indexCollapsed, domain, mydayView, startCardDismissed, toast])
 
   /* 日常归属下问题不出现：停在「问题」视图时切归属，一并挪到「全部」，
    * 不然那页只剩一个空壳入口还被藏着。 */
@@ -1179,15 +1184,29 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const templates = useTemplates(backend.client!)
   const saved = useMemo(() => savedQuery.data ?? [], [savedQuery.data])
 
-  // 查询本身失败（比如 DevPanel 切了「必失败」）也要说话，不能只显示一个空列表
+  // 查询本身失败（比如 DevPanel 切了「必失败」）也要说话，不能只显示一个空列表。
+  // 1.4.4 B3 · I1：手里没有数据时由列表区的出错态说（带重试）；
+  // 已有旧数据（非空）、只是重拉失败时列表照旧，弹一句 toast；空缓存走出错态（返工 r1）。
   useEffect(() => {
-    if (itemsQuery.isError) {
+    if (itemsQuery.isError && itemsQuery.data && itemsQuery.data.length > 0) {
       const e = itemsQuery.error
       toast(rpcErrorText(e, '载入失败'))
     }
     // toast 每次 render 都是新函数，不进依赖表，否则每帧都弹
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemsQuery.isError, itemsQuery.error])
+  const itemsError = itemsQuery.error
+  const loadError = useMemo(() => {
+    if (!loadFailed) return null
+    /* 返工 r1（设计方裁定）：界面上只给中文原因，不带错误码（1.4.3 T13）。
+     * 原始诊断（码、英文原文）由 rpcErrorText 写进日志（console.warn → 渲染进程日志）。 */
+    return {
+      reason: rpcErrorText(itemsError, '操作没有完成，请重试。'),
+      onRetry: () => { void itemsQuery.refetch() },
+      retrying: itemsQuery.isFetching,
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refetch 引用稳定
+  }, [loadFailed, itemsError, itemsQuery.isFetching])
 
   // ── 视图筛选 ──
   // 不 memo 的话每次 render 都是新对象，下面 visible 的 useMemo 等于失效
@@ -1473,6 +1492,14 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   }
   const aiNote = glossOn && !railFits ? <MydayGloss variant="fold" {...glossProps} /> : null
 
+  /* 非列表页的载入态 / 出错态（列表页由 ListPane 自己画） */
+  const pageBlock = loading
+    ? <div className="skeleton" role="status" aria-label="正在载入">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div>
+    : loadError
+      ? <EmptyState tone="error" title="没能载入事项" hint={loadError.reason}
+          action={{ label: loadError.retrying ? '正在重试…' : '重试', onClick: loadError.onRetry, disabled: loadError.retrying }} />
+      : null
+
   const mydayHeader = <MydayHeader view={mydayView} day={myDay} isToday={myDay === todayOverride} count={quadItems.length}
     onView={v => { if (v !== mydayView) { setMydayView(v); clearInteraction() } }} onBackToday={() => setMyDaySel(null)} />
 
@@ -1483,8 +1510,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       <Sidebar
         page={page} onPage={p => { setPage(p); setQuery(''); clearInteraction() }}
         domain={domain} onDomain={setDomain}
-        domainCounts={page === 'myday' && !isQuad ? mydayRemain : null}
-        mydayCount={mydayTodo.length}
+        /* I3：载入中（以及载入失败）不显示计数——空值不当真值显示成「0」 */
+        domainCounts={page === 'myday' && !isQuad && !loading && !loadFailed ? mydayRemain : null}
+        mydayCount={loading || loadFailed ? undefined : mydayTodo.length}
         collapsed={indexCollapsed} onToggleCollapsed={() => setIndexCollapsed(v => !v)}
         ctx={page === 'all' ? (
           <AllIndex view={view} savedId={savedId} counts={counts} saved={saved}
@@ -1494,9 +1522,6 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
             onDeleteSaved={id => { act.deleteFilter(id); if (savedId === id) setSavedId(null) }}
             canSaveFilter={!isEmptyFilter(filter)} suggestedName={title}
             onSaveFilter={handleSaveFilter} />
-        ) : page === 'myday' ? (
-          <MydayIndex day={myDay} marked={mydayMarked} journal={mydayJournal}
-            onDay={d => { setMyDaySel(d === todayOverride ? null : d); setMydayView('list'); clearInteraction() }} />
         ) : null}
         sync={syncUi.settings} syncStatus={syncUi.status}
         onOpenSync={openSyncSettings}
@@ -1508,9 +1533,15 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           <div className={`mainwrap${railFits ? ' has-rail' : ''}`} ref={mainwrapRef}>
             <div className="sheet">
       {page === 'myday' && mydayHeader}
-      {page === 'calendar' && <CalendarView items={domItems}
-        selectedId={selectedId} onSelect={setSelectedId} />}
-      {isQuad && <QuadView
+      {/* 日历 / 四象限 / 统计 / 搜索结果：载入中给骨架条，载入失败给同一个出错态（I1） */}
+      {pageBlock && (page === 'calendar' || page === 'stats') && (
+        <TbSlot><h1 className="tb-title">{PAGE_LABEL[page]}</h1></TbSlot>
+      )}
+      {pageBlock && (page === 'calendar' || page === 'stats' || isQuad) && pageBlock}
+      {!pageBlock && page === 'calendar' && <CalendarView items={domItems}
+        selectedId={selectedId} onSelect={setSelectedId}
+        onOpenDay={d => { setPage('myday'); setMydayView('list'); setMyDaySel(d === todayOverride ? null : d); setQuery(''); clearInteraction() }} />}
+      {!pageBlock && isQuad && <QuadView
         items={quadItems} domain={domain} onDates={commitDates}
         client={glossClient}
         selectedId={selectedId} pendingIds={pendingIds}
@@ -1519,7 +1550,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onPriority={handleQuadPriority}
         onPlan={handleQuadPlan}
         toast={toast} />}
-      {page === 'stats' && <StatsView items={domItems} domain={domain} delays={delays} />}
+      {!pageBlock && page === 'stats' && <StatsView items={domItems} domain={domain} delays={delays} />}
       {page === 'find' && (
         /* v4 S2：「搜索」标题和说明进标题栏带；内容区只剩搜索框 */
         <TbSlot>
@@ -1536,7 +1567,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
               if (query) setQuery(''); else e.currentTarget.blur()
             }} aria-label="搜索事项" placeholder="搜索全部事项" />
         </label></div>}
-      {page === 'find' && <FindView
+      {page === 'find' && pageBlock}
+      {!pageBlock && page === 'find' && <FindView
         client={backend.client!} items={items} stamp={itemsQuery.dataUpdatedAt}
         firstUse={firstUse}
         query={deferredQuery} domain={domain} onDomain={setDomain}
@@ -1588,6 +1620,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         selectedId={selectedId}
         pendingIds={pendingIds}
         loading={loading}
+        loadError={loadError}
         selecting={selecting}
         checkedIds={checkedIds}
         flashId={flashId}
@@ -1642,7 +1675,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       {detailOpen && selected && (
         <aside className={`detail-host ${layout}`}><DetailPane
           item={selected}
-          onPatch={(patch, label) => act.patch(selected.id, patch, label)}
+          onPatch={(patch, label, options) => act.patch(selected.id, patch, label, options)}
           onToggle={() => act.toggleDone([selected.id])}
           onStatus={s => act.setStatus([selected.id], s)}
           onPlanDate={d => requestPlanDate([selected.id], d)}
@@ -1655,6 +1688,11 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           onDelete={() => act.remove([selected.id])}
           onOpenPhoto={i => setViewer({ itemId: selected.id, index: i })}
           onClose={closeDetail}
+          onMenu={anchor => {
+            const rect = anchor.getBoundingClientRect()
+            setMenu({ ids: [selected.id], at: { x: rect.left, y: rect.bottom }, anchor })
+          }}
+          menuOpen={menu?.ids[0] === selected.id}
           drafts={draftStore}
           delays={selectedDelays}
           unanswered={unansweredIds.has(selected.id)}
@@ -1667,7 +1705,6 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         templates={templates.data ?? []}
         onTemplateApply={id => act.applyTemplate(id, domain)} onTemplateDelete={act.deleteTemplate}
         remote={remoteUi.status} onRemoteConfigure={remoteUi.configure}
-        theme={theme} onTheme={setTheme}
         sync={syncUi.settings} syncStatus={syncUi.status}
         onSyncConfigure={syncUi.configure} onSyncNow={syncUi.runNow}
         onAcknowledge={syncUi.acknowledge}
@@ -1681,6 +1718,10 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         reminder={reminderSettingsQ.data ?? null} onReminderConfigure={onReminderConfigure}
         captureClient={backend.kind === 'ipc' ? backend.client : null}
         aiClient={backend.kind === 'ipc' ? backend.client : null}
+        /* 1.4.4 B5b：开机自启、关闭方式只在本机窗口可调 */
+        systemClient={backend.kind === 'ipc' ? backend.client : null}
+        /* 设置关掉后才落定的失败（如补发的不透明度尾值）走全局提示 */
+        onNotice={toast}
       />}
 
       {viewerItem && (
@@ -1699,6 +1740,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           y={menu.at.y}
           title={menuTitle}
           actions={menuActions}
+          anchor={menu.anchor}
           onClose={closeMenu}
         />
       )}
@@ -1763,7 +1805,6 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           <DevPanel
             scenario={scenario} onScenario={setScenario}
             net={net} onNet={setNet}
-            theme={shownTheme} onTheme={setTheme}
             today={todayOverride} onToday={d => { manualToday.current = true; setToday(d); setTodayOverride(d) }}
             onShapes={() => setShapes(true)}
           />

@@ -24,8 +24,6 @@ const SYNC_CHANNEL = 'app:sync-status'
 const UI_WARNING_CHANNEL = 'app:ui-warning'
 /** 提醒卡片：main 推视图下来（reminder-window.ts）。 */
 const REMINDER_CARD_CHANNEL = 'reminder:card'
-/** 提醒卡片：主窗主题偏好推下来（r2-D4，跟随偏好变更；system 再随系统实时切）。 */
-const REMINDER_THEME_CHANNEL = 'reminder:theme'
 /** 提醒卡片：renderer 报内容高度上去（reminder-service.setHeight）。 */
 const REMINDER_HEIGHT_CHANNEL = 'reminder:height'
 /** 早上汇总卡的「看看我的一天」：main 让主窗切到我的一天页。 */
@@ -142,13 +140,6 @@ contextBridge.exposeInMainWorld('api', {
     const handler = (_e: IpcRendererEvent, v: unknown): void => { cb(v) }
     ipcRenderer.on(REMINDER_CARD_CHANNEL, handler)
     return () => { ipcRenderer.removeListener(REMINDER_CARD_CHANNEL, handler) }
-  },
-
-  /** main 推下来的主题偏好。只有提醒卡窗会收到。 */
-  onReminderTheme(cb: (pref: unknown) => void): () => void {
-    const handler = (_e: IpcRendererEvent, v: unknown): void => { cb(v) }
-    ipcRenderer.on(REMINDER_THEME_CHANNEL, handler)
-    return () => { ipcRenderer.removeListener(REMINDER_THEME_CHANNEL, handler) }
   },
 
   /** 卡片报自己的内容高度——只发数字，不收任何东西。 */

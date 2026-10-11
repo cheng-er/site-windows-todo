@@ -100,12 +100,14 @@ test('S9 非到期旧安排：挪日入口在组头，计数圆点保留，不�
   expect(carry).toHaveBeenCalledTimes(1)
 })
 
-test('S5 四象限截止和提醒去底，页头说明仍在内容区', () => {
+test('S5 四象限行尾是去底文字（1.4.4 B3：时间词只取截止、只有逾期红），页头说明仍在内容区', () => {
   const { container } = render(<div className="sheet"><QuadView items={[{ ...item,
     dueAt: '2026-09-29', remindAt: '2026-09-30T09:00' }]} domain="work" selectedId={null}
     pendingIds={new Set()} onSelect={noop} onNavigate={noop} onToggle={noop} onMenu={noop}
     onPriority={noop} onPlan={noop} toast={noop} /></div>)
-  expect(container.querySelector('.qrow .c.red')).toHaveClass('num', 'plain')
-  expect(container.querySelector('.qrow .c:has(svg)')).toHaveClass('num', 'plain')
+  expect(container.querySelector('.qrow .c')).toBeNull()
+  const segs = [...container.querySelectorAll('.qrow .qmeta .ms')]
+  expect(segs.map(s => s.getAttribute('data-k'))).toEqual(['due'])
+  expect(segs[0]).not.toHaveClass('red')
   expect(container.querySelector('.quad-view > .lede')).toHaveTextContent('格子之间只能上下拖')
 })

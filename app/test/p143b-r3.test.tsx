@@ -111,7 +111,7 @@ test('r3 S3 B06 批量今天按钮可见字、读屏和title都为都加到今�
 
 test('r3 S4 A08 只有可信正数积压在正文末尾追加（正数、零、不可信、缺失）', async () => {
   for (const [trusted, backlog, append] of [[true, 2, true], [true, 0, false], [false, 2, false], [undefined, 2, false]] as const) {
-    const props = { theme: 'light', onTheme: () => {}, sync: null, syncStatus: null, onSyncConfigure: () => {},
+    const props = { sync: null, syncStatus: null, onSyncConfigure: () => {},
       onSyncNow: () => {}, onExport: () => {}, templates: [], onTemplateApply: () => {}, onTemplateDelete: () => {},
       remote: null, onRemoteConfigure: () => {}, onAbandonPendingDelivery: () => {} } as ComponentProps<typeof SettingsView>
     render(<SettingsView {...props} syncStatus={{ running: false, lastSummary: '', lastOutcome: 'SUCCESS', lastAtMs: 0,

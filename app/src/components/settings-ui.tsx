@@ -6,10 +6,12 @@
 import type { ReactNode, Ref } from 'react'
 
 export function Row({
-  label, hint, children, danger, labelRef,
+  label, hint, note, children, danger, labelRef,
 }: {
   label: string
   hint?: string
+  /** 1.4.4 B5b：说明下面的附注（状态提示、修复链接等），12px 弱色。 */
+  note?: ReactNode
   children?: ReactNode
   danger?: boolean
   /** 传了就能被程序移入焦点（tabIndex=-1），平时不进 Tab 序。 */
@@ -20,6 +22,7 @@ export function Row({
       <div className="set-text">
         <div className="set-label" ref={labelRef} tabIndex={labelRef ? -1 : undefined}>{label}</div>
         {hint && <div className="set-hint">{hint}</div>}
+        {note}
       </div>
       <div className="set-control">{children}</div>
     </div>

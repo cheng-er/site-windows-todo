@@ -1,10 +1,10 @@
-/* v3 外观底座（P1 批次 3）：主题三态、页面导航、索引栏收起、详情两种形态
+/* v3 外观底座（P1 批次 3）：页面导航、索引栏收起、详情两种形态（1.4.4 起主题只剩浅色一套）
  *
  * 整页挂 App ＋ 内存后端。window.api 把 `app.*` 桌面方法拦在这里：
  * getUiState 回给定的偏好（模拟旧文件 / 新文件），setUiState 记下每次提交的补丁，
  * 用来验「存下来的是什么」和「重开之后是什么样」。
  */
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import postcss from 'postcss'
@@ -13,7 +13,6 @@ import App from '../src/App'
 import { today } from '../src/lib/date'
 import { createMockTransport } from '../src/lib/mock-transport'
 import { dayTitle, detailLayout, isoWeek, resolveNav } from '../src/lib/nav'
-import { resolveTheme } from '../src/lib/theme'
 import type { UiPrefs } from '../src/lib/ui-prefs'
 
 const FIRST = '补测 B 区 3 层混凝土回弹'
@@ -44,7 +43,7 @@ function mountApi(prefs: UiPrefs = {}) {
 /** 把几次提交合成「文件里现在是什么」 */
 const persisted = (): UiPrefs => Object.assign({}, ...saves)
 
-/** 假的 matchMedia：只管「系统是不是深色」，可以当场切换 */
+/** 假的 matchMedia：模拟「系统是深色」，用来确认 1.4.4 起界面不再跟着系统换色 */
 function fakeSystem(dark: boolean) {
   const state = { dark }
   const listeners = new Set<() => void>()
@@ -63,7 +62,8 @@ function fakeSystem(dark: boolean) {
   }
 }
 
-const shownTheme = () => document.documentElement.getAttribute('data-theme')
+/** <html> 上的 data-* 属性：1.4.4 起不再写任何主题标记 */
+const htmlData = () => ({ ...document.documentElement.dataset })
 const rail = () => within(screen.getByRole('navigation', { name: '页面' }))
 const railBtn = (name: string) => rail().getByRole('button', { name })
 /* v4 S2：页面标题进了标题栏带（.tb）。内容区我的一天另有 .greet 问候语 */
@@ -79,7 +79,7 @@ async function ready(prefs: UiPrefs = {}) {
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = function () {}
-  document.documentElement.removeAttribute('data-theme')
+  for (const k of Object.keys(document.documentElement.dataset)) delete document.documentElement.dataset[k]
 })
 afterEach(() => {
   delete window.api
@@ -89,7 +89,9 @@ afterEach(() => {
 
 test('S7 本页上下文是以页面名称标记的导航地标，收起后不渲染', async () => {
   await ready()
-  expect(screen.getByRole('navigation', { name: '我的一天' })).toHaveClass('side-ctx')
+  /* 1.4.4 B3：我的一天的侧栏上下文（月历、日志）撤掉，只有全部事项还有视图与清单 */
+  expect(screen.queryByRole('navigation', { name: '我的一天' })).toBeNull()
+  expect(document.querySelector('.side-ctx')).toBeNull()
   fireEvent.click(railBtn('全部事项'))
   expect(screen.getByRole('navigation', { name: '全部事项' })).toHaveClass('side-ctx')
   fireEvent.click(railBtn('收起侧栏'))
@@ -98,72 +100,39 @@ test('S7 本页上下文是以页面名称标记的导航地标，收起后不�
 
 /* ─────────────────────────────── 主题 ─────────────────────────────── */
 
-describe('主题：纸色 / 暖墨 / 跟随系统', () => {
-  test('三种状态的换算', () => {
-    expect(resolveTheme('light', true)).toBe('light')
-    expect(resolveTheme('dark', false)).toBe('dark')
-    expect(resolveTheme('system', false)).toBe('light')
-    expect(resolveTheme('system', true)).toBe('dark')
-  })
-
-  test('没存过 = 跟随系统；系统切换深浅时立即换', async () => {
-    const sys = fakeSystem(false)
+describe('主题：1.4.4 起只有浅色一套', () => {
+  test('不跟系统换色：系统是深色时 <html> 也不写主题标记，也不注册系统深浅监听', async () => {
+    const sys = fakeSystem(true)
     await ready()
-    expect(shownTheme()).toBe('light')
-    sys.set(true)
-    expect(shownTheme()).toBe('dark')
+    expect(htmlData()).toEqual({})
+    expect(sys.listenerCount()).toBe(0)
     sys.set(false)
-    expect(shownTheme()).toBe('light')
-    /* 跟随系统是默认，不需要为此写一次偏好 */
+    expect(htmlData()).toEqual({})
     expect(saves.some(s => 'theme' in s)).toBe(false)
   })
 
-  test('旧值 dark / light 仍然有效，而且不跟系统走', async () => {
-    const sys = fakeSystem(false)
-    await ready({ theme: 'dark' })
-    expect(shownTheme()).toBe('dark')
-    sys.set(true)
-    sys.set(false)
-    expect(shownTheme()).toBe('dark')
+  test('旧偏好带 theme（dark / system）时静默丢掉，其余字段照常生效，也不写回 theme', async () => {
+    for (const theme of ['dark', 'system']) {
+      fakeSystem(true)
+      await ready({ theme, page: 'all', indexCollapsed: true } as unknown as UiPrefs)
+      expect(htmlData()).toEqual({})
+      expect(h1()).toHaveTextContent('全部事项')
+      expect(screen.queryByRole('navigation', { name: '全部事项' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '展开侧栏' }))
+      await waitFor(() => expect(persisted().indexCollapsed).toBe(false))
+      expect(saves.some(s => 'theme' in s)).toBe(false)
+      cleanup()
+    }
   })
 
-  test('旧值 light 在深色系统下仍是纸色', async () => {
-    fakeSystem(true)
-    await ready({ theme: 'light' })
-    expect(shownTheme()).toBe('light')
-  })
-
-  test('右上角主题按钮撤掉了（v4 §13 D4）：主题只在设置 › 常规 › 外观里切', async () => {
-    const sys = fakeSystem(true)
+  test('设置里没有主题组；「常规」是启动 / 关闭两组（1.4.4 B5b）', async () => {
     await ready()
-    expect(shownTheme()).toBe('dark')
-    /* 外壳上不再有这个入口 */
-    expect(screen.queryByRole('button', { name: /换成(纸色|暖墨)/ })).toBeNull()
-    /* 走设置页切：固定成纸色后，系统再怎么切都不动 */
     fireEvent.click(railBtn('设置'))
-    const group = await screen.findByRole('group', { name: '主题' })
-    fireEvent.click(within(group).getByRole('button', { name: '纸色' }))
-    expect(shownTheme()).toBe('light')
-    await waitFor(() => expect(persisted().theme).toBe('light'))
-    sys.set(false)
-    sys.set(true)
-    expect(shownTheme()).toBe('light')
-  })
-
-  test('设置 → 常规 → 主题：三态可选，选回跟随系统就重新跟系统走', async () => {
-    const sys = fakeSystem(false)
-    await ready({ theme: 'dark' })
-    fireEvent.click(railBtn('设置'))
-    const group = await screen.findByRole('group', { name: '主题' })
-    expect(within(group).getByRole('button', { name: '暖墨' })).toHaveAttribute('aria-pressed', 'true')
-    fireEvent.click(within(group).getByRole('button', { name: '纸色' }))
-    expect(shownTheme()).toBe('light')
-    await waitFor(() => expect(persisted().theme).toBe('light'))
-    fireEvent.click(within(group).getByRole('button', { name: '跟随系统' }))
-    await waitFor(() => expect(persisted().theme).toBe('system'))
-    expect(within(group).getByRole('button', { name: '跟随系统' })).toHaveAttribute('aria-pressed', 'true')
-    sys.set(true)
-    expect(shownTheme()).toBe('dark')
+    const dlg = await screen.findByRole('dialog')
+    expect(within(dlg).queryByRole('group', { name: '主题' })).toBeNull()
+    expect(within(dlg).queryByRole('button', { name: '纸色' })).toBeNull()
+    expect(within(dlg).getByText('开机自动启动', { selector: '.set-label' })).toBeInTheDocument()
+    expect(within(dlg).getByText('点窗口的关闭按钮时', { selector: '.set-label' })).toBeInTheDocument()
   })
 })
 
@@ -279,19 +248,20 @@ describe('侧栏上下文：全部事项的每一项', () => {
 })
 
 describe('设置对话框（v4 批次 3）', () => {
-  test('分组齐全，保留原页上下文；主题在「常规」', async () => {
+  test('分组齐全，保留原页上下文；「常规」里没有主题（1.4.4）', async () => {
     await ready({ page: 'all' })
     fireEvent.click(railBtn('设置'))
     expect(document.querySelector('.side-ctx')).toBeTruthy()
     expect(screen.getByRole('navigation', { name: '设置分组' })).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: '常规' })).toBeInTheDocument()
-    for (const id of ['set-general', 'set-capture', 'set-remind', 'set-sync', 'set-remote', 'set-backup', 'set-templates', 'set-status']) {
+    for (const id of ['set-general', 'set-capture', 'set-widget', 'set-remind', 'set-sync', 'set-backup', 'set-templates', 'set-remote', 'set-status', 'set-advanced', 'set-ai']) {
       expect(document.getElementById(id), `#${id}`).toBeTruthy()
     }
     expect(document.getElementById('set-danger')).toBeNull()
-    /* 主题开关在「常规」 */
+    /* 1.4.4：主题开关删掉；B5b 起「常规」是启动 / 关闭两组 */
     const general = document.getElementById('set-general')!.closest('section')!
-    expect(within(general).getByRole('group', { name: '主题' })).toBeInTheDocument()
+    expect(within(general).queryByRole('group', { name: '主题' })).toBeNull()
+    expect(within(general).getByText('点窗口的关闭按钮时', { selector: '.set-label' })).toBeInTheDocument()
   })
 })
 

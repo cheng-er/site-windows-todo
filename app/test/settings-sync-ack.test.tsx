@@ -9,7 +9,7 @@ const settings = {
   encryptionAvailable: true, passwordUndecryptable: false, dryRunOnly: true, dryRunLocked: true, dryRunLockReason: 'no-cutover' as const,
 }
 const base = () => ({
-  theme: 'light' as const, onTheme: vi.fn(), sync: settings, syncStatus: null, onSyncConfigure: vi.fn(), onSyncNow: vi.fn(),
+  sync: settings, syncStatus: null, onSyncConfigure: vi.fn(), onSyncNow: vi.fn(),
   onExport: vi.fn(), templates: [], onTemplateApply: vi.fn(), onTemplateDelete: vi.fn(), remote: null, onRemoteConfigure: vi.fn(),
 })
 

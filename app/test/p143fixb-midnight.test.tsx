@@ -4,7 +4,7 @@
  * 换日的三条路径都验：到点的零点定时器、睡眠/休眠把定时器漏跑后的
  * visibilitychange / focus 校准、以及什么事件都不来时 ≤60 秒的兜底轮询。
  * 断言全落 DOM 与 window.api 调用计数，不碰组件内部状态。 */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import App from '../src/App'
 import { setToday, today, todayIsOverridden } from '../src/lib/date'
@@ -37,10 +37,15 @@ const bucketOfId = (id: string): string | null =>
   document.querySelector(`[data-item-id="${id}"]`)?.parentElement
     ?.querySelector('.group-head')?.textContent ?? null
 
-/* 月历里本月第 n 天的格子（排除邻月补位的 .o） */
-const dayCell = (n: string): HTMLElement | null =>
-  [...document.querySelectorAll<HTMLElement>('.mg .d')]
-    .find(el => !el.classList.contains('o') && el.querySelector('.num')?.textContent === n) ?? null
+/* 1.4.4 B3：侧栏月历撤掉，手动选日改走日历页——切到日历，点本月第 n 天的日期数字回到我的一天 */
+const railBtn = (name: string): HTMLElement =>
+  within(screen.getByRole('navigation', { name: '页面' })).getByRole('button', { name })
+async function pickDay(n: string): Promise<void> {
+  fireEvent.click(railBtn('日历'))
+  await flush()
+  fireEvent.click(screen.getByRole('button', { name: `在我的一天查看 10 月 ${n} 日` }))
+  await flush()
+}
 
 async function mountApp(
   prefs: UiPrefs,
@@ -180,7 +185,7 @@ describe('手动选日与跟随今天', () => {
     expect(greet()).toContain('10月9日') // 跟随今天 → 新的一天
 
     /* 手动选 10-07：选中日与「回到今天」标记都按它走 */
-    fireEvent.click(dayCell('7')!)
+    await pickDay('7')
     expect(greet()).toContain('10月7日')
     expect(screen.getByRole('button', { name: '回到今天' })).toBeTruthy()
 
@@ -189,8 +194,14 @@ describe('手动选日与跟随今天', () => {
     act(() => { window.dispatchEvent(new Event('focus')) })
     await flush()
     expect(greet()).toContain('10月7日')
-    expect(document.querySelector('.mg .d.t .num')?.textContent).toBe('10')
-    expect(document.querySelector('.mg .d.on .num')?.textContent).toBe('7')
+    expect(screen.getByRole('button', { name: '回到今天' })).toBeTruthy()
+    /* 「今天」标记挪到 10-10：日历页的今天格是 10 号；切回我的一天仍停在手动选的 10-07 */
+    fireEvent.click(railBtn('日历'))
+    await flush()
+    expect(document.querySelector('.cd.t .dn-go')?.getAttribute('aria-label')).toBe('在我的一天查看 10 月 10 日')
+    fireEvent.click(railBtn('我的一天'))
+    await flush()
+    expect(greet()).toContain('10月7日')
 
     /* 点「回到今天」回到跟随模式，显示新的业务日 */
     fireEvent.click(screen.getByRole('button', { name: '回到今天' }))

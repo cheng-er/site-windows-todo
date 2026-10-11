@@ -33,10 +33,10 @@ const h = vi.hoisted(() => {
     destroy() {}
     setContextMenu(m: typeof menu) { menu = m }
   }
-  return { Image, Tray, labels: () => menu.map(m => m.label) }
+  return { Image, Tray, build: (items: typeof menu) => { menu = items; return items }, labels: () => menu.map(m => m.label) }
 })
 vi.mock('electron', () => ({
-  app: { isPackaged: false }, Tray: h.Tray, Menu: { buildFromTemplate: (items: unknown) => items },
+  app: { isPackaged: false }, Tray: h.Tray, Menu: { buildFromTemplate: h.build },
   nativeTheme: { on() {}, off() {} }, nativeImage: { createEmpty: () => new h.Image() },
 }))
 

@@ -17,10 +17,11 @@ beforeEach(() => { removeCss = injectAppCss() })
 afterEach(() => { cleanup(); removeCss() })
 
 describe('v4 b4 · 弹层与对话框', () => {
-  test('B4-C0 产品令牌提供 8 / 12px 圆角与 40px 标题带', () => {
-    expect(declared(document.documentElement, '--r-md')).toBe('8px')
-    expect(declared(document.documentElement, '--r-lg')).toBe('12px')
-    expect(declared(document.documentElement, '--tb-h')).toBe('40px')
+  test('B4-C0 产品令牌提供 6 / 10px 圆角（1.4.4 三档，--r-lg 并进 --r-md）与 48px 标题带（1.4.4 B3：40 → 48）', () => {
+    expect(declared(document.documentElement, '--r-sm')).toBe('6px')
+    expect(declared(document.documentElement, '--r-md')).toBe('10px')
+    expect(declared(document.documentElement, '--r-lg')).toBe('var(--r-md)')
+    expect(declared(document.documentElement, '--tb-h')).toBe('48px')
   })
 
   test('B4-C10 筛选弹层外框 = 基座外框（R2：不再 content-box + translate 补偿）', () => {
@@ -41,7 +42,7 @@ describe('v4 b4 · 弹层与对话框', () => {
     expect(cssSource('app.css')).toMatch(/\.startup-card p\.startup-path \{/)
   })
 
-  test('B4-C1 弹层和菜单绑定 8px 圆角令牌、raise 底与 fline 边', () => {
+  test('B4-C1 弹层和菜单绑定 10px 圆角令牌、raise 底与 --shadow（1.4.4 B4：浮起面不另画边框）', () => {
     const { container } = render(<Popover anchor={new DOMRect(40, 80, 20, 20)} onClose={noop}>
       <button>选日期</button>
     </Popover>)
@@ -50,21 +51,29 @@ describe('v4 b4 · 弹层与对话框', () => {
       expect(cs(el).position).toBe('fixed')
       expect(cs(el).borderRadius).toBe('var(--r-md)')
       expect(cs(el).background).toBe('var(--raise)')
-      expect(cs(el).border).toBe('1px solid var(--fline)')
-      expect(cs(el).boxShadow).toBe('var(--pop)')
+      expect(cs(el).border).toBe('')
+      expect(cs(el).boxShadow).toBe('var(--shadow)')
     }
     expect(cs(container.querySelector('.popover')!).overflowY).toBe('auto')
     expect(cs(screen.getByRole('menuitem')).height).toBe('30px')
     expect(cssSource('app.css')).toMatch(/\.ctx-item:focus-visible \{ background: var\(--hover\); outline-offset: -2px; \}/)
   })
 
-  test('B4-C2 对话框绑定 12px 圆角令牌，遮罩固定从 40px 标题带令牌下方开始', () => {
+  test('B4-C2 对话框宽 420、10px 圆角令牌、--shadow、按钮「取消 | 删除」（1.4.4 B4 / N04），遮罩固定从标题带令牌下方开始', () => {
     render(<ConfirmDialog title="删除这条？" onConfirm={noop} onCancel={noop} />)
     const dlg = screen.getByRole('alertdialog')
-    expect(cs(dlg).borderRadius).toBe('var(--r-lg)')
+    expect(cs(dlg).borderRadius).toBe('var(--r-md)')
     expect(cs(dlg).background).toBe('var(--raise)')
-    expect(cs(dlg).border).toBe('1px solid var(--fline)')
-    expect(cs(dlg).width).toBe('min(400px, 100% - 48px)')
+    expect(cs(dlg).border).toBe('')
+    expect(cs(dlg).boxShadow).toBe('var(--shadow)')
+    expect(cs(dlg).width).toBe('min(420px, 100% - 48px)')
+    expect(cs(dlg).padding).toBe('24px')
+    expect(cs(dlg.parentElement!).background).toBe('var(--scrim)')
+    expect(within(dlg).getAllByRole('button').map(b => b.textContent)).toEqual(['取消', '删除'])
+    expect(cs(within(dlg).getByRole('button', { name: '取消' })).background).toBe('var(--chip)')
+    expect(cs(within(dlg).getByRole('button', { name: '删除' })).background).toBe('var(--red)')
+    expect(cs(within(dlg).getByRole('button', { name: '删除' })).color).toBe('var(--onred)')
+    expect(cs(within(dlg).getByRole('button', { name: '删除' })).height).toBe('32px')
     expect(cs(dlg.parentElement!).position).toBe('fixed')
     expect(cs(dlg.parentElement!).inset).toBe('var(--tb-h) 0 0 0')
     expect(cs(dlg).animationName).toMatch(/^dlg-in\b/)
@@ -88,7 +97,10 @@ describe('v4 b4 · 弹层与对话框', () => {
     expect(cs(bar).borderRadius).toBe('var(--r-md)')
     expect(cs(bar.querySelector('button')!).height).toBe('30px')
     expect(cs(bar.querySelector('button')!).borderRadius).toBe('var(--r-sm)')
-    expect(cs(bar.querySelector('.danger')!).color).toBe('var(--red)')
+    /* 1.4.4 B4（对标 C3）：删除不再常驻赭红 */
+    expect(cs(bar.querySelector('.danger')!).color).toBe('var(--ink)')
+    expect(cs(bar).boxShadow).toBe('var(--shadow)')
+    expect(cs(bar).border).toBe('')
     expect(cs(stack).bottom).toBe('76px')
     fireEvent.click(screen.getByRole('button', { name: '改状态' }))
     expect(cs(screen.getByRole('button', { name: '改状态' })).background).toBe('var(--hover)')
@@ -96,7 +108,7 @@ describe('v4 b4 · 弹层与对话框', () => {
     expect(cs(stack).bottom).toBe('20px')
   })
 
-  test('B4-C4 toast 前置 16px 勾圈，失败为红色叹号圈，删除旧左色条', () => {
+  test('B4-C4 toast 前置 16px 勾圈（1.4.4 成功用提示灰），失败为赭红叹号圈，删除旧左色条', () => {
     const { container } = render(<div><div className="toast">成功</div><div className="toast err">失败</div></div>)
     const [ok, err] = [...container.querySelectorAll('.toast')]
     for (const el of [ok!, err!]) {
@@ -109,7 +121,7 @@ describe('v4 b4 · 弹层与对话框', () => {
       expect(cs(el, '::before').height).toBe('16px')
       expect(cs(el).animationName).toMatch(/^toast-in\b/)
     }
-    expect(cs(ok!, '::before').background).toBe('var(--green)')
+    expect(cs(ok!, '::before').background).toBe('var(--ink3)')
     expect(cs(err!, '::before').background).toBe('var(--red)')
     expect(cs(ok!, '::before').mask).toContain('M8 12.2l2.8 2.6L16.2 9.4')
     expect(cs(err!, '::before').maskImage).toContain('M12 7.5v5.5M12 16.4v.1')
@@ -152,7 +164,7 @@ describe('v4 b4 · 弹层与对话框', () => {
     expect(cs(container.querySelector('.strip-item')!).borderRadius).toBe('var(--r-xs)')
   })
 
-  test('B4-C7 筛选组沿用全局分段轨道与浮起选中格', () => {
+  test('B4-C7 筛选组沿用全局分段轨道与选中格（1.4.4 选中格不再投影）', () => {
     const { container } = render(<FilterPopover filter={{ types: ['WORK_TASK'] }} tags={['方案']} onChange={noop} onSave={noop} onClear={noop} />)
     const pop = container.querySelector('.filter-pop')!
     /* R2 起基座外框即定位宽（border-box），filter-pop 用 100% 填满内容格 */
@@ -161,7 +173,7 @@ describe('v4 b4 · 弹层与对话框', () => {
     const selected = pop.querySelector('[aria-pressed="true"]')!
     expect(cs(selected).background).toBe('var(--onbg)')
     expect(cs(selected).color).toBe('var(--ink)')
-    expect(cs(selected).boxShadow).toBe('var(--lift)')
+    expect(cs(selected).boxShadow).toBe('none')
     expect(cs(pop.querySelector('.picker-foot')!).margin).toBe('0px')
     expect(cs(pop.querySelector('.picker-note')!).margin).toBe('0px')
   })

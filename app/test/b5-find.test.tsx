@@ -70,6 +70,19 @@ const groups = () => [...document.querySelectorAll<HTMLElement>('.hg')].map(h =>
 const findCalls = () => calls.filter(c => c.method === 'items.search')
 
 describe('搜索页·搜索扩展', () => {
+  test('问题的本地步骤出现在「步骤里」命中组，类型筛选问题后仍保留', async () => {
+    await ready()
+    const issue = (await transport.send('items.list', {}) as Item[]).find(i => i.type === 'SITE_ISSUE')!
+    await transport.send('items.patch', { id: issue.id, steps: [{ id: 'local-step', text: '步骤专项质量复核', done: false }] })
+    fireEvent.click(screen.getByRole('button', { name: '搜索' }))
+    fireEvent.change(await screen.findByRole('textbox', { name: '搜索事项' }), { target: { value: '专项质量' } })
+    const group = await screen.findByRole('group', { name: '步骤里命中' })
+    expect(within(group).getByText(issue.text)).toBeInTheDocument()
+    fireEvent.click(within(document.querySelector('.find-filters') as HTMLElement).getByRole('button', { name: '问题' }))
+    await waitFor(() => expect(within(screen.getByRole('group', { name: '步骤里命中' })).getByText(issue.text)).toBeInTheDocument())
+    expect(screen.getByRole('group', { name: '步骤里命中' })).toHaveTextContent('步骤专项质量复核')
+  })
+
   test('接口走 items.search，不动 items.list', async () => {
     await goFind('回弹')
     await waitFor(() => expect(findCalls().length).toBeGreaterThan(0))

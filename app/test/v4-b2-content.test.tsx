@@ -23,10 +23,11 @@ const row = (item: Item, selected = false, onNavigate = noop, onToggle = noop) =
     onCheck={noop} onCheckRange={noop} onEnterMulti={noop} onMenu={noop} onFocusRow={noop} onOpenPhoto={noop} /></div>,
 )
 
-test.each([1024, 1100, 1101, 1279, 1280, 1440])('M1 %s 宽的内容区左右内边距按最终层叠取 20 / 28', width => {
+/* 1.4.4 B3：间距档去掉 20、加 48（设计令牌 §间距）；主区按 main.html 的 .body 取 24 / 32 */
+test.each([1024, 1100, 1101, 1279, 1280, 1440])('M1 %s 宽的内容区左右内边距按最终层叠取 24 / 32', width => {
   const { container } = render(<div className="sheet" />)
   for (const side of ['left', 'right']) {
-    expect(declared(container.firstElementChild!, `padding-${side}`, '', width)).toBe(width <= 1279 ? '20px' : '28px')
+    expect(declared(container.firstElementChild!, `padding-${side}`, '', width)).toBe(width <= 1279 ? '24px' : '32px')
   }
 })
 
@@ -50,25 +51,31 @@ test('S5 主窗口同一上下文里的选择器只定义一次', () => {
   expect(duplicates).toEqual([])
 })
 
-test('S5 截止、提醒、标签去底，选中行的严重度和状态仍有底', () => {
+/* 1.4.4 B3：行尾不再有小标，全是一段提示灰文字；严重度交给行首圆点，状态也是文字段 */
+test('S5 行尾全是去底文字段：逾期赭红、其余 ink3；严重度不占段，选中行也不铺底', () => {
   const { container } = row({ ...base, type: 'SITE_ISSUE', dueAt: '2026-09-28',
     remindAt: '2026-09-30T09:00', tags: ['交接'], severity: 'high', status: 'FOLLOW_UP' }, true)
-  const chips = [...container.querySelectorAll('.row-meta .c')]
-  const due = chips.find(c => c.textContent!.includes('逾期'))!
-  expect(due).toHaveClass('num', 'plain', 'red', 'overdue')
-  expect(container.querySelector('.c:has(svg)')).toHaveClass('num', 'plain')
-  expect(container.querySelector('.c.tags')).toHaveClass('plain')
-  for (const c of container.querySelectorAll('.c.plain')) expect(cs(c).background).toBe('transparent')
-  const severity = chips.find(c => c.textContent === '严重 高')!
-  expect(severity).not.toHaveClass('plain')
-  expect(cs(severity).background).toBe('color-mix(in srgb, var(--redbg) 50%, var(--raise))')
-  expect(cs(chips.find(c => c.textContent === '跟进中')!).background).toBe('var(--raise)')
+  expect(container.querySelector('.row-meta .c')).toBeNull()
+  const segs = [...container.querySelectorAll<HTMLElement>('.row-meta .ms')]
+  expect(segs.map(s => s.textContent)).toEqual(['逾期 1 天', '问题', '跟进中', '#交接'])
+  const due = segs.find(c => c.textContent!.includes('逾期'))!
+  expect(due).toHaveClass('red')
+  expect(cs(due).color).toBe('var(--red)')
+  for (const s of segs) {
+    expect(cs(s).background || 'none').toMatch(/^(none|transparent)$/)
+    if (s !== due) { expect(s).not.toHaveClass('red'); expect(cs(s).color).toBe('var(--ink3)') }
+  }
+  expect(segs.some(s => s.textContent!.includes('严重'))).toBe(false)
+  expect(container.querySelector('.idot.hi')).toBeTruthy()
 })
 
-test('S5 今天日期仍是红字，Enter / 空格仍只打开详情', () => {
+test('S5 只有逾期用赭红：今天截止不红，Enter / 空格仍只打开详情', () => {
   const navigate = vi.fn(), toggle = vi.fn()
   const { container } = row({ ...base, dueAt: '2026-09-29' }, false, navigate, toggle)
-  expect(container.querySelector('.c')).toHaveClass('num', 'plain', 'red')
+  const due = container.querySelector('.row-meta [data-k="due"]')!
+  expect(due).toHaveTextContent('今天截止')
+  expect(due).not.toHaveClass('red')
+  expect(cs(due).color).toBe('var(--ink3)')
   const el = container.querySelector('.row')!
   fireEvent.keyDown(el, { key: 'Enter' })
   fireEvent.keyDown(el, { key: ' ' })
@@ -78,7 +85,7 @@ test('S5 今天日期仍是红字，Enter / 空格仍只打开详情', () => {
 
 test('批次 2 列表、按钮别名、分段、问候、KPI 数值匹配规格', () => {
   const { container } = row(base)
-  expect(b2Value(container.querySelector('.row')!, 'min-height')).toBe('36px')
+  expect(b2Value(container.querySelector('.row')!, 'min-height')).toBe('40px')  /* 1.4.4 B3：行高 40 */
   expect(b2Value(container.querySelector('.row')!, 'border-radius')).toBe('6px')
   expect(b2Value(container.querySelector('.row-title')!, 'font-size')).toBe('14px')
   const { container: other } = render(<div className="sheet">
@@ -93,8 +100,10 @@ test('批次 2 列表、按钮别名、分段、问候、KPI 数值匹配规格'
   }
   expect(b2Value(other.querySelector('.segment')!, 'border-radius')).toBe('6px')
   const greetFont = b2Value(other.querySelector('.greet')!, 'font')
-  expect(greetFont).toMatch(/^600 26px\/1\.3 "Noto Serif SC"/)
+  // 1.4.4：宋体栈取消，--serif 指向 --sans；26 档并进 24。B3：大标题 24/600 无衬线（直接写 --sans）
+  expect(greetFont).toMatch(/^600 24px\/1\.25 "Segoe UI Variable Text"/)
   expect(greetFont).not.toContain('SimSun')
+  expect(greetFont).not.toContain('Noto Serif')
   expect(b2Value(other.querySelector('.kpi .v')!, 'font')).toMatch(/^600 28px\/1\.2 "Segoe UI/)
   expect(cs(other.querySelector('.sticky')!).background).toBe('transparent')
   expect(cs(other.querySelector('.segment button')!).pointerEvents).toBe('none')
@@ -124,19 +133,22 @@ test('列表和详情步骤清除旧基础留白，不把 app.css 的 padding �
   expect(cs(container.querySelector('.step-box')!).marginTop).toBe('0px')
 })
 
-test('§9.0 屏外渲染保留，估高改为 36/80，焦点取消裁剪和选中优先不变', () => {
+test('§9.0 屏外渲染保留，估高改为 40/80（1.4.4 B3 行高 40），焦点取消裁剪和选中优先不变', () => {
   const { container } = row(base)
   const el = container.querySelector('.row')!
   expect(cs(el).contentVisibility).toBe('auto')
-  expect(cs(el).containIntrinsicSize).toBe('auto 36px')
+  expect(cs(el).containIntrinsicSize).toBe('auto 40px')
   const photo = row({ ...base, id: 'b2-photo', photos: ['photo.png'] }).container.querySelector('.row')!
   expect(cs(photo).containIntrinsicSize).toBe('auto 80px')
   const css = cssSource('v3.css')
   expect(css).toMatch(/\.sheet \.row\[data-item-id\]:focus-within\s*\{\s*content-visibility: visible;/)
   expect(css).toMatch(/\.sheet \.row\[aria-selected="true"\]:focus-within[^}]*background: var\(--selbg\)/)
-  expect(css).toMatch(/\.sheet \.row:hover \.row-menu, \.sheet \.row:focus-within \.row-menu\s*\{ opacity: 1;/)
-  expect(css).toMatch(/\.sheet \.newl:focus-within[^}]*outline: 2px solid var\(--ink\); outline-offset: 2px;/)
-  expect(css).toMatch(/\.find-search:focus-within[^}]*outline: 2px solid var\(--ink\); outline-offset: 2px;/)
+  /* 返工 r1：悬停 / 行内焦点 / 选中 / 勾选同一条规则，一起恢复 opacity 和 pointer-events */
+  expect(css).toMatch(/\.sheet \.row:hover \.row-menu, \.sheet \.row:focus-within \.row-menu, \.sheet \.row\[aria-selected="true"\] \.row-menu, \.sheet \.row\.checked \.row-menu\s*\{ opacity: 1; pointer-events: auto; \}/)
+  // 1.4.4 设计令牌 §7：输入框聚焦只把边框换成 --ink，不再叠外环
+  expect(css).toMatch(/\.sheet \.newl:focus-within\s*\{[^}]*border-color: var\(--ink\);/)
+  expect(css).toMatch(/\.find-search:focus-within\s*\{\s*border-color: var\(--ink\);\s*\}/)
+  expect(css).not.toMatch(/\.(?:newl|find-search)(?::focus-within|:has\([^)]*\))[^{]*\{[^}]*outline/)
   // jsdom 不可靠地匹配 :focus-within；用同优先级的测试类模拟此状态，仍按完整 CSS 层叠。
   const focusStyle = document.createElement('style')
   focusStyle.textContent = css.replaceAll(':focus-within', '.b2-test-focus-within')
@@ -147,27 +159,33 @@ test('§9.0 屏外渲染保留，估高改为 36/80，焦点取消裁剪和选�
   } finally { focusStyle.remove() }
 })
 
-test('§9.0 四象限 qops 保留绝对定位、键盘显示、900 隐藏和 32px 行高', () => {
+test('§9.0 四象限 qops 保留绝对定位、键盘显示、32px 行高；窄格按行剩余宽度隐藏主按钮（返工 r2 取代整窗 900）', () => {
   const { container } = render(<div className="sheet"><div className="qc4"><div className="row qrow" draggable><div className="row-line" /><div className="qops"><button className="b" /></div></div></div></div>)
   const qrow = container.querySelector('.qrow')!, ops = container.querySelector('.qops')!
   expect(b2Value(qrow, 'min-height')).toBe('32px')
   expect(cs(qrow).cursor).toBe('grab')
   expect(cs(ops).position).toBe('absolute')
   expect(cs(ops).right).toBe('32px')
-  expect(cs(ops).boxShadow).toContain('var(--hover)')
+  /* 返工 r1：不再画渐隐底压住行尾（行尾整段让位）；平时透明且不接指针 */
+  expect(cs(ops).boxShadow || 'none').toBe('none')
+  expect(cs(ops).opacity).toBe('0')
+  expect(cs(ops).pointerEvents).toBe('none')
   expect(cs(container.querySelector('.qops .b')!).fontSize).toBe('12px')
   const css = cssSource('v3.css')
-  expect(css).toMatch(/\.sheet \.qrow:hover \.qops, \.sheet \.qrow:focus-within \.qops\s*\{ opacity: 1;/)
-  expect(css).toMatch(/@media \(max-width: 900px\)\s*\{ \.sheet \.qrow \.qops \.b \{ display: none; \}/)
+  expect(css).toMatch(/\.sheet \.qrow:hover \.qops, \.sheet \.qrow:focus-within \.qops, \.sheet \.qrow\[aria-selected="true"\] \.qops\s*\{ opacity: 1; pointer-events: auto; \}/)
+  /* 返工 r2 · R2：不再只看整窗宽度；RowMeta 判定整套按钮层放不下时挂 .nopri，主按钮整块藏掉、只留 ⋯ */
+  expect(css).not.toMatch(/@media \(max-width: 900px\)\s*\{ \.sheet \.qrow \.qops \.b/)
+  expect(css).toMatch(/\.sheet \.row-meta\.nopri ~ \.qops \{ display: none; \}/)
+  expect(css).toMatch(/\.sheet \.row-meta\.nopri ~ \.row-acts \.tbb\.tool \{ display: none; \}/)
 })
 
-test('M6 骨架 12px/36px 节奏与 pulse 保留，减少动态效果停用，照片提示 11px', () => {
+test('M6 骨架 12px/36px 节奏与 pulse 保留，减少动态效果停用，照片提示 12px（1.4.4 取消 11 档）', () => {
   const { container } = render(<div><div className="skeleton"><i /><i /><i /></div><span className="photo-state" /></div>)
   const bar = container.querySelector('.skeleton i')!
   expect(cs(bar).height).toBe('12px')
   expect(cs(bar).margin).toBe('12px 0px 24px')
   expect(cs(bar).animation).toBe('pulse 1.2s ease-in-out infinite')
-  expect(cs(container.querySelector('.photo-state')!).fontSize).toBe('11px')
+  expect(cs(container.querySelector('.photo-state')!).fontSize).toBe('12px')
   const reduced: string[] = []
   postcss.parse(cssSource('v3.css')).walkAtRules('media', at => {
     if (at.params === '(prefers-reduced-motion: reduce)') at.walkRules(r => {
@@ -185,7 +203,7 @@ test('§9.0 行按下/保存/通知、完成和详情动画、读屏文字保留
     app.walkRules(r => { if (r.selectors.includes(selector)) r.walkDecls(d => { values[d.prop] = d.value }) })
     return values
   }
-  expect(rule('.row')['transition']).toContain('transform var(--motion-press)')
+  expect(rule('.row')['transition']).toContain('transform var(--motion-fast)')
   expect(rule('.row:active')['transform']).toBe('scale(.995)')
   expect(rule('.row.pending')['opacity']).toBe('.55')
   expect(rule('.row:focus-visible')['z-index']).toBe('1')
@@ -215,7 +233,8 @@ test('本批覆盖的 CSS 字号不含禁用档位，令牌引用只按产品 CS
       r.walkDecls(d => {
         if (!['font', 'font-size'].includes(d.prop)) return
         const value = resolveProduct(d.value)
-        if (/(?:^|\s)(?:10\.5|11\.5|12\.5|13\.5|15|16)px(?=\s|\/|$)/.test(value)) bad.push(`${name}: ${r.selector}: ${value}`)
+        // 1.4.4 档位 12 · 13 · 14 · 16 · 20 · 24 · 28：16 进档，11 / 17 / 22 / 26 / 30 出档
+        if (/(?:^|\s)(?:10\.5|11|11\.5|12\.5|13\.5|15|17|22|26|30)px(?=\s|\/|$)/.test(value)) bad.push(`${name}: ${r.selector}: ${value}`)
       })
     })
   }

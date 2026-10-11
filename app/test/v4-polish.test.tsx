@@ -12,7 +12,7 @@ import type { Item } from '@core/types.ts'
 import App from '../src/App'
 import CaptureApp from '../src/capture/CaptureApp'
 import ReminderApp from '../src/reminder/ReminderApp'
-import { SettingsDialog } from '../src/components/SettingsDialog'
+import { SettingsDialog, type SettingsSection } from '../src/components/SettingsDialog'
 import { setToday } from '../src/lib/date'
 import { checkupDismissed, checkupHiddenToday, resetCheckupMemory } from '../src/lib/quad'
 import type { UiPrefs } from '../src/lib/ui-prefs'
@@ -51,7 +51,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
   Element.prototype.scrollIntoView = () => {}
   h = makeHarness()
-  prefs = { page: 'myday', domain: 'all', theme: 'light' }; calls = []; failNextField = null
+  prefs = { page: 'myday', domain: 'all' }; calls = []; failNextField = null
   window.api = {
     request: async (method, params) => {
       calls.push({ method, params })
@@ -89,8 +89,10 @@ const mount = async () => { render(<App />); await flush(); expect(document.quer
 const row = (id: string) => document.querySelector<HTMLElement>(`.row[data-item-id="${id}"]`)!
 const ids = () => [...screen.getByRole('listbox', { name: '我的一天' }).querySelectorAll<HTMLElement>('.row')].map(el => el.dataset.itemId)
 const menu = (id: string) => fireEvent.contextMenu(row(id), { clientX: 400, clientY: 250 })
+/* 1.4.4 B3：侧栏月历撤掉，换日改走日历页——点 10 月 n 日的日期数字回到我的一天并切到那天 */
 const day = async (number: number) => {
-  fireEvent.click([...document.querySelectorAll<HTMLButtonElement>('.mg .d:not(.o)')].find(el => el.textContent === String(number))!)
+  fireEvent.click(within(screen.getByRole('navigation', { name: '页面' })).getByRole('button', { name: '日历' })); await flush()
+  fireEvent.click(screen.getByRole('button', { name: `在我的一天查看 10 月 ${number} 日` }))
   await flush()
 }
 const page = async (name: string) => {
@@ -234,33 +236,40 @@ test('7 搜索标签命中与摘要一致；不相关词无命中', async () => 
 
 test('8 随手记日常提示只含 Alt+1 与 Alt+3；工程保留 Alt+2', async () => {
   prefs.domain = 'daily'; render(<CaptureApp />); await flush()
-  expect(document.querySelector('.qc-hint')).toHaveTextContent('Alt+1 / Alt+3 切换类型')
+  expect(document.querySelector('.qc-hint')).toHaveTextContent('↵ 识别Esc 收起')
   expect(document.querySelector('.qc-hint')).not.toHaveTextContent('Alt+2')
-  fireEvent.click(screen.getByRole('button', { name: '工程', exact: true })); await flush()
-  expect(document.querySelector('.qc-hint')).toHaveTextContent('Alt+1 / Alt+2 / Alt+3 切换类型')
+  fireEvent.click(screen.getByRole('button', { name: '归属', exact: true })); fireEvent.click(screen.getByRole('button', { name: '工程', exact: true })); await flush()
+  expect(document.querySelector('.qc-hint')).not.toHaveTextContent('Alt+')
 })
 
-const settings = () => ({ theme: 'light' as const, onTheme: vi.fn(), sync: null, syncStatus: null,
+const settings = () => ({ sync: null, syncStatus: null,
   onSyncConfigure: vi.fn(), onSyncNow: vi.fn(), onExport: vi.fn(), templates: [],
   onTemplateApply: vi.fn(), onTemplateDelete: vi.fn(), remote: null, onRemoteConfigure: vi.fn() })
-test('9 两项系统行为是说明文字，均无开关或已开启/未开启状态', () => {
-  render(<SettingsDialog {...settings()} section="remind" onSectionChange={vi.fn()} onClose={vi.fn()} />)
-  for (const label of ['点 ✕ 会收进托盘，从托盘菜单退出', '开机自动启动：请在 Windows 设置 › 启动应用里设置']) {
-    const row = screen.getByText(label).closest('.set-row')!
+test('9 常规 › 启动 / 关闭用最终文案（1.4.4 B5b 接手 B1 的两句说明）；没有本机通道时不放假开关', () => {
+  render(<SettingsDialog {...settings()} section="general" onSectionChange={vi.fn()} onClose={vi.fn()} />)
+  for (const label of ['开机自动启动', '点窗口的关闭按钮时']) {
+    const row = screen.getByText(label, { selector: '.set-label' }).closest('.set-row')!
     expect(row.querySelector('button, input, [role="switch"]')).toBeNull()
+    expect(row).toHaveTextContent('只在这台电脑上可调')
     expect(row).not.toHaveTextContent('已开启'); expect(row).not.toHaveTextContent('未开启')
   }
+  expect(screen.getByText('登录 Windows 后在托盘里静默启动，不弹窗口。')).toBeInTheDocument()
+  expect(screen.getByText('收进托盘后，提醒和随手记照常可用。')).toBeInTheDocument()
+  expect(screen.queryByText('点 ✕ 会收进托盘，从托盘菜单退出')).toBeNull()
+  expect(screen.queryByText('开机自动启动：请在 Windows 设置 › 启动应用里设置')).toBeNull()
   expect(screen.getByRole('button', { name: '关闭设置' })).toBeEnabled()
 })
 test('10 危险组默认不渲染；仅开发且显式开关时可见，正式模式即使开关打开也隐藏', () => {
-  const view = render(<SettingsDialog {...settings()} section="danger" onSectionChange={vi.fn()} onClose={vi.fn()} />)
+  const view = render(<SettingsDialog {...settings()} section={'danger' as SettingsSection} onSectionChange={vi.fn()} onClose={vi.fn()} />)
   expect(document.querySelector('#set-danger')).toBeNull(); expect(screen.queryByText('尚未实现', { exact: false })).toBeNull()
   expect(screen.getByRole('dialog')).toHaveAttribute('data-section', 'general')
   vi.stubEnv('DEV', true); vi.stubEnv('VITE_SHOW_DANGER_SETTINGS', '1')
-  view.rerender(<SettingsDialog {...settings()} section="danger" onSectionChange={vi.fn()} onClose={vi.fn()} />)
+  view.rerender(<SettingsDialog {...settings()} section={'danger' as SettingsSection} onSectionChange={vi.fn()} onClose={vi.fn()} />)
   expect(document.querySelector('#set-danger')).toBeTruthy()
+  /* 1.4.4 B5b：危险操作不再单独成组，收在「高级」里 */
+  expect(document.querySelector('#set-danger')!.closest('section')!.id).toBe('set-advanced')
   vi.stubEnv('DEV', false)
-  view.rerender(<SettingsDialog {...settings()} section="danger" onSectionChange={vi.fn()} onClose={vi.fn()} />)
+  view.rerender(<SettingsDialog {...settings()} section={'danger' as SettingsSection} onSectionChange={vi.fn()} onClose={vi.fn()} />)
   expect(document.querySelector('#set-danger')).toBeNull()
 })
 
@@ -382,7 +391,7 @@ test.each([1, 3])('A-G4 看 10/%i 后切四象限，右键按今天，切回保�
   fireEvent.click(screen.getByRole('menuitem', { name: '移出今天' })); await flush()
   expect(h.svc.get(id).myDayDate).toBeUndefined()
   fireEvent.click(screen.getByRole('button', { name: '列表', exact: true })); await flush()
-  expect(document.querySelector('.mg .d[aria-pressed="true"]')).toHaveTextContent(String(viewed))
+  expect(document.querySelector('.greet')).toHaveTextContent(`10月${viewed}日`)
 })
 
 test.each(['2026-10-01', DAY, '2026-10-03', undefined])('F-G3 移出今天截止 %s：清计划提醒，仅到期仍列出时提示', async dueAt => {
@@ -565,6 +574,8 @@ test('F-G3 取消提醒写失败时不提示已经移出成功', async () => {
   menu(id)
   fireEvent.click(screen.getByRole('menuitem', { name: '移出今天' })); await flush()
   expect(h.svc.get(id).myDayDate).toBe(DAY); expect(h.svc.get(id).remindAt).toBe(new Date(DAY + 'T14:00:00+08:00').toISOString())
-  expect(row(id)).toHaveTextContent('14:00')
+  /* 1.4.4 B3：行尾时间词只取一个（有截止取截止），提醒钟点不再写在行上；用数据断言提醒仍在、行仍在要做 */
+  expect(ids()).toContain(id)
+  expect(row(id).querySelector('[data-k="due"]')).toHaveTextContent('今天截止')
   expect(document.querySelector('.toast-stack')).not.toHaveTextContent('已移出；截止已到，仍会列在要做里')
 })

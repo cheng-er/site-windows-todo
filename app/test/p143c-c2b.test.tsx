@@ -37,7 +37,7 @@ const baseBackup = {
 }
 
 const view = (over: Partial<ComponentProps<typeof SettingsView>> = {}) => render(<SettingsView {...({
-  theme: 'light', onTheme: () => {}, sync: null, syncStatus: null,
+  sync: null, syncStatus: null,
   onSyncConfigure: () => {}, onSyncNow: () => {},
   onExport: vi.fn(async () => null), templates: [],
   onTemplateApply: () => {}, onTemplateDelete: () => {},
@@ -202,7 +202,7 @@ test('c2b-r1 N02 只报告且 status 实际未暂停时：不说「暂不自动�
   fireEvent.click(await screen.findByRole('button', { name: '重新核实备份' }))
   /* 结果回来之前状态已恢复可信（宿主刷新了 backup.status）。 */
   r.rerender(<SettingsView {...({
-    theme: 'light', onTheme: () => {}, sync: null, syncStatus: null,
+    sync: null, syncStatus: null,
     onSyncConfigure: () => {}, onSyncNow: () => {},
     onExport: vi.fn(async () => null), templates: [],
     onTemplateApply: () => {}, onTemplateDelete: () => {},
@@ -310,7 +310,7 @@ test('c2b-r1 N03 lastAttempt 上屏：最近一次尝试的时间与结果', asy
 
 test('c2b 远程页（dataClient=null）不显示完整数据包、核实、检查入口', async () => {
   view({ dataClient: null, backup: null, backupSectionOpen: true })
-  await screen.findByText(/备份与导出/)
+  await screen.findByText(/备份与数据/)
   expect(document.body.textContent).not.toContain('导出完整数据包')
   expect(document.body.textContent).not.toContain('重新核实备份')
   expect(document.body.textContent).not.toContain('检查数据')

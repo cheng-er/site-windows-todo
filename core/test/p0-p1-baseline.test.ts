@@ -336,7 +336,9 @@ describe('任务 A · 原缺陷复现（主进程源码契约）', () => {
     const ipc = readFileSync(fileURLToPath(new URL('../../main/src/ipc.ts', import.meta.url)), 'utf8')
     assert.match(main, /openDatabase\(\).*BootResult/s)
     assert.match(main, /startupFailure|startupFailure:/)
-    assert.match(main, /if \(!tray \|\| !boot\) return/)
+    assert.match(main, /canHideToTray: Boolean\(tray && boot\)/)
+    const close = readFileSync(fileURLToPath(new URL('../../main/src/main-close.ts', import.meta.url)), 'utf8')
+    assert.match(close, /if \(!deps\.canHideToTray\) return/)
     assert.match(main, /app\.on\('second-instance',[\s\S]*showMainWindow\(\)/)
     for (const method of ['app.startupStatus', 'app.openDataDirectory', 'app.openStartupReport', 'app.quit']) {
       assert.match(ipc, new RegExp(method.replace('.', '\\.'), 'g'))

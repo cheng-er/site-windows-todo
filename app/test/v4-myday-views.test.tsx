@@ -62,7 +62,11 @@ async function mount(initial: UiPrefs = {}) {
 const switcher = () => within(screen.getByRole('group', { name: '我的一天视图' }))
 const quad = () => fireEvent.click(switcher().getByRole('button', { name: '四象限' }))
 const list = () => fireEvent.click(switcher().getByRole('button', { name: '列表' }))
-const goDay = (day: number) => fireEvent.click([...document.querySelectorAll<HTMLButtonElement>('.mg .d:not(.o)')].find(e => e.textContent === String(day))!)
+/* 1.4.4 B3：侧栏月历撤掉，换日改走日历页的日期数字 */
+const goDay = (day: number) => {
+  fireEvent.click(within(screen.getByRole('navigation', { name: '页面' })).getByRole('button', { name: '日历' }))
+  fireEvent.click(screen.getByRole('button', { name: `在我的一天查看 10 月 ${day} 日` }))
+}
 
 test('侧栏依次为我的一天、全部事项、日历、统计、搜索；设置仍在底部', async () => {
   await mount()
@@ -92,8 +96,8 @@ test('分段切换始终在我的一天，列表保留新记/要做/记录，四
   expect(document.querySelector('.quad-view')).not.toHaveTextContent('已完成')
   expect(document.querySelector('.quad-view')).not.toHaveTextContent('今天的记录')
   expect(document.querySelector('.side-nav [aria-current="page"]')).toHaveAttribute('aria-label', '我的一天')
-  expect(document.querySelector('.side-ctx .mg')).toBeTruthy()
-  expect(document.querySelector('.side-ctx .je')).toBeTruthy()
+  /* 1.4.4 B3：侧栏不再有月历和日志 */
+  expect(document.querySelector('.side-ctx')).toBeNull()
   fireEvent.click(within(screen.getByRole('group', { name: '归属' })).getByRole('button', { name: '日常', exact: true }))
   await waitFor(() => expect(document.querySelectorAll('.qrow')).toHaveLength(1))
   expect(document.querySelector('.quad-view')).toHaveTextContent('日常待办')
@@ -142,14 +146,16 @@ test('旧偏好 quad 迁移成我的一天四象限，并回写新偏好', async
   await waitFor(() => expect(writes.at(-1)).toMatchObject({ page: 'myday', mydayView: 'quad' }))
 })
 
-test.each(['month', 'journal'] as const)('四象限点侧栏 %s 的日期会切列表并跳到该日；切回四象限不显示回到今天', async source => {
+/* 1.4.4 B3：原「点侧栏 month / journal 的日期」两个入口随侧栏月历、日志撤掉，
+ * 改为日历页点日期数字（别的日子 / 今天两种） */
+test.each([5, 2] as const)('四象限时从日历页点 10 月 %s 日会切列表并跳到该日；切回四象限不显示回到今天', async day => {
   await mount()
   quad()
-  if (source === 'month') goDay(5)
-  else fireEvent.click([...document.querySelectorAll<HTMLButtonElement>('.je')].find(e => e.textContent?.includes('今天'))!)
+  goDay(day)
   expect(document.querySelector('.listpane-myday')).toBeTruthy()
-  expect(document.querySelector('.greet')).toHaveTextContent(source === 'month' ? '10月5日' : '10月2日')
-  if (source === 'month') expect(screen.getByRole('button', { name: '回到今天' })).toBeTruthy()
+  expect(document.querySelector('.greet')).toHaveTextContent(`10月${day}日`)
+  if (day === 5) expect(screen.getByRole('button', { name: '回到今天' })).toBeTruthy()
+  else expect(screen.queryByRole('button', { name: '回到今天' })).toBeNull()
   await waitFor(() => expect(writes.at(-1)).toMatchObject({ mydayView: 'list' }))
   quad()
   expect(screen.queryByRole('button', { name: '回到今天' })).toBeNull()

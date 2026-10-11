@@ -2,14 +2,17 @@
  *
  * main 是唯一写者，这里只是提交方：
  *   · 启动时 `loadUiPrefs` 拿一次（含一次性诊断，比如文件损坏提示）
- *   · 之后 `saveUiPrefs` **立即提交** theme/page/view/indexCollapsed 几个白名单字段——
+ *   · 之后 `saveUiPrefs` **立即提交** page/view/indexCollapsed 几个白名单字段——
  *     防抖窗口内退出 = 静默丢偏好而界面已显示新值，那是假持久化
  *
  * 不在 Electron 里跑（浏览器预览、单测）时全部静默降级成空偏好——
  * 有没有桥不该影响业务界面能不能用。
  *
- * v3（P1 批次 3）：theme 多了 `system`；page 换成新页面，旧文件里的 `list`
+ * v3（P1 批次 3）：page 换成新页面，旧文件里的 `list`
  * 只读不写，由 lib/nav.ts 的 resolveNav 落到新页面；indexCollapsed 是索引栏收起。
+ *
+ * 1.4.4 B1：深色主题取消，`theme` 字段删掉。旧文件里还存着 `theme`（light / dark / system）时
+ * 静默丢掉，其余字段照常加载——sanitizePrefs 只认白名单，不认识的键一律不带出来。
  */
 
 import { parseCheckupPrefs, type CheckupPrefs } from '@core/domain/checkup-prefs.ts'
@@ -18,10 +21,10 @@ import { hasBridge } from './ipc-transport'
 import { today } from './date'
 
 export interface UiPrefs {
+  closeAction?: 'tray' | 'quit'
   checkup?: CheckupPrefs
   /** 页边 AI 助手的当日缓存（P2 线 D1）：结果、采纳顺序、忽略。 */
   assist?: AssistPrefs
-  theme?: 'light' | 'dark' | 'system'
   page?: 'myday' | 'quad' | 'calendar' | 'all' | 'stats' | 'find' | 'settings' | 'list'
   /** 我的一天的本机视图，四象限仍看全部未完成。 */
   mydayView?: 'list' | 'quad'
@@ -57,10 +60,10 @@ export async function loadUiPrefs(): Promise<UiPrefsSnapshot> {
   }
 }
 
-type StringKey = 'theme' | 'page' | 'view' | 'domain' | 'mydayView'
+type StringKey = 'page' | 'view' | 'domain' | 'mydayView' | 'closeAction'
 
 const VALID: Record<StringKey, ReadonlySet<string>> = {
-  theme: new Set(['light', 'dark', 'system']),
+  closeAction: new Set(['tray', 'quit']),
   page: new Set(['myday', 'quad', 'calendar', 'all', 'stats', 'find', 'settings', 'list']),
   view: new Set(['myday', 'today', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE']),
   domain: new Set(['work', 'daily', 'all']),
@@ -88,7 +91,7 @@ function sanitizePrefs(raw: unknown): UiPrefs {
   return out
 }
 
-/* 失败提示去抖：连点几次主题不该连刷几条 toast——失败一次报一次，
+/* 失败提示去抖：连切几次页面不该连刷几条 toast——失败一次报一次，
  * 恢复成功后清零，下次再失败再报。 */
 let failWarned = false
 

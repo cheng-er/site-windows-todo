@@ -22,7 +22,8 @@ vi.mock('electron', () => ({
 
 import { captureAiRequests, installIpc, RPC_CHANNEL, trustWindow, trustWidgetWindow } from '../src/ipc'
 import { captureSignal } from '@core/capture/request-signal.ts'
-import { WIDGET_CALL_CHANNEL, WIDGET_OPEN_ITEM_CHANNEL, WIDGET_OPEN_MAIN_CHANNEL } from '../src/widget-service'
+import { WidgetService, WIDGET_CALL_CHANNEL, WIDGET_OPEN_ITEM_CHANNEL, WIDGET_OPEN_MAIN_CHANNEL } from '../src/widget-service'
+import { Rpc } from '@core/rpc.ts'
 
 beforeEach(() => { handlers.clear(); listeners.clear() })
 
@@ -75,7 +76,7 @@ function harness(opts: { widget?: StubWin; rpc?: { dispatch: (...a: unknown[]) =
     callWidget, sendOpenItem, sendOpenMain, callAppRpc, sendCancelRecognition, sendCaptureOpenItem }
 }
 
-test.each(['items.list', 'items.undoDone'])('组件窗调白名单方法 %s → 进同一个 registry', async (method) => {
+test.each(['items.list', 'items.undoDone', 'widget.hover'])('组件窗调白名单方法 %s → 进同一个 registry', async (method) => {
   const h = harness()
   const params = method === 'items.undoDone' ? { id: 'item', token: { updatedAtMs: 1, statusUpdatedAtMs: 1 } } : undefined
   const env = await h.callWidget(h.widget, method, params) as { ok: boolean; value: unknown }
@@ -83,7 +84,39 @@ test.each(['items.list', 'items.undoDone'])('组件窗调白名单方法 %s → 
   expect(h.dispatch).toHaveBeenCalledWith(method, params, 'local', undefined)
 })
 
-test.each(['items.create', 'sync.configure', 'remote.configure', 'app.quit', '__proto__'])(
+test('r3 主窗同一 RPC：不等待回包连续读写，真实 WidgetService 在 handler 返回前已按顺序取快照', async () => {
+  const meta = new Map<string, string>()
+  const widget = new WidgetService({
+    db: {
+      get: (_sql: string, key: string) => meta.has(key) ? { v: meta.get(key) } : undefined,
+      run: (_sql: string, key: string, value: string) => { meta.set(key, value) },
+    } as never,
+    createWin: () => { throw Error('本例不建窗口') },
+    workAreas: () => [], primaryArea: () => ({ x: 0, y: 0, width: 800, height: 600 }),
+    register: () => true, unregister: () => {},
+  })
+  const changed = vi.fn()
+  const rpc = new Rpc({ items: { revision: 0 }, widget } as never, changed)
+  const h = harness({ rpc })
+  const before = h.callAppRpc(h.main, 'widget.settings')
+  const first = h.callAppRpc(h.main, 'widget.configure', { opacity: .6, pinned: true })
+  expect(widget.settings()).toMatchObject({ opacity: .6, pinned: true })
+  const middle = h.callAppRpc(h.main, 'widget.settings')
+  const second = h.callAppRpc(h.main, 'widget.configure', { opacity: .9, pinned: false })
+  expect(widget.settings()).toMatchObject({ opacity: .9, pinned: false })
+  const after = h.callAppRpc(h.main, 'widget.settings')
+  expect(changed).toHaveBeenCalledTimes(2) // dispatch 已完成才有 IPC await
+  const result = await Promise.all([before, first, middle, second, after])
+  expect(result).toMatchObject([
+    { ok: true, value: { opacity: 1, pinned: false } },
+    { ok: true, value: { opacity: .6, pinned: true } },
+    { ok: true, value: { opacity: .6, pinned: true } },
+    { ok: true, value: { opacity: .9, pinned: false } },
+    { ok: true, value: { opacity: .9, pinned: false } },
+  ])
+})
+
+test.each(['items.create', 'sync.configure', 'remote.configure', 'app.quit', 'app.autostart.get', 'app.autostart.set', '__proto__'])(
   '白名单外的方法（%s）→ FORBIDDEN，不碰 dispatch',
   async (method) => {
     const h = harness()

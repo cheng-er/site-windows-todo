@@ -25,10 +25,10 @@ test('12 体检偏好当场落盘；重建存储实例保留当天忽略和隐�
   const dir = tmp()
   try {
     const first = new UiStateStore(dir)
-    first.savePrefs({ theme: 'light', checkup: { day: '2026-10-02', dismissed: ['ov:one'], hidden: false } })
+    first.savePrefs({ page: 'all', checkup: { day: '2026-10-02', dismissed: ['ov:one'], hidden: false } })
     first.savePrefs({ checkup: { day: '2026-10-02', dismissed: ['ov:one'], hidden: true } })
     const second = new UiStateStore(dir)
-    expect(second.view().prefs).toEqual({ theme: 'light', checkup: { day: '2026-10-02', dismissed: ['ov:one'], hidden: true } })
+    expect(second.view().prefs).toEqual({ page: 'all', checkup: { day: '2026-10-02', dismissed: ['ov:one'], hidden: true } })
     second.savePrefs({ checkup: { day: '2026-10-03', dismissed: [], hidden: false } })
     expect(new UiStateStore(dir).view().prefs.checkup).toEqual({ day: '2026-10-03', dismissed: [], hidden: false })
   } finally { rmSync(dir, { recursive: true, force: true }) }
@@ -37,7 +37,7 @@ test('12 体检偏好当场落盘；重建存储实例保留当天忽略和隐�
 test('12 非法体检偏好拒绝写入；坏文件中仅丢坏字段，其余偏好仍恢复', () => {
   for (const checkup of [null, { day: '2026-02-30', dismissed: [], hidden: false }, { day: '2026-10-02', dismissed: [1], hidden: false }, { day: '2026-10-02', dismissed: [], hidden: 'yes' }]) {
     expect(() => parsePrefsPatch({ checkup })).toThrow()
-    expect(sanitizeState({ version: 1, prefs: { theme: 'dark', checkup } }).prefs).toEqual({ theme: 'dark' })
+    expect(sanitizeState({ version: 1, prefs: { page: 'stats', checkup } }).prefs).toEqual({ page: 'stats' })
   }
 })
 
@@ -82,7 +82,7 @@ describe('读取：坏文件不能拖垮启动', () => {
     expect(st.window.width).toBe(1500)
     expect(st.window.height).toBe(defaultUiState().window.height)
     expect(st.window.maximized).toBe(false)   // 'yes' 丢了
-    expect(st.prefs.theme).toBe('dark')
+    expect('theme' in st.prefs).toBe(false) // 1.4.4：旧主题字段静默丢掉，不算坏字段
     expect(st.prefs.page).toBeUndefined()     // 'bogus' 丢了
     expect(st.prefs.view).toBe('WORK_TASK')
   })
@@ -92,17 +92,17 @@ describe('写入：原子、防抖、可回读', () => {
   test('savePrefs + flush 落盘，重开能读回来', () => {
     const dir = tmp()
     const s = new UiStateStore(dir)
-    s.savePrefs({ theme: 'dark', page: 'stats', view: 'SITE_ISSUE' })
+    s.savePrefs({ indexCollapsed: true, page: 'stats', view: 'SITE_ISSUE' })
     s.saveWindow({ x: 100, y: 60, width: 1280, height: 800, maximized: true })
     s.flush()
 
     const raw = JSON.parse(readFileSync(join(dir, 'ui-state.json'), 'utf8'))
     expect(raw.version).toBe(UI_STATE_VERSION)
-    expect(raw.prefs).toEqual({ theme: 'dark', page: 'stats', view: 'SITE_ISSUE' })
+    expect(raw.prefs).toEqual({ indexCollapsed: true, page: 'stats', view: 'SITE_ISSUE' })
     expect(raw.window).toEqual({ x: 100, y: 60, width: 1280, height: 800, maximized: true })
 
     const s2 = new UiStateStore(dir)
-    expect(s2.state.prefs.theme).toBe('dark')
+    expect(s2.state.prefs.indexCollapsed).toBe(true)
     expect(s2.state.window.maximized).toBe(true)
     rmSync(dir, { recursive: true, force: true })
   })
@@ -111,9 +111,9 @@ describe('写入：原子、防抖、可回读', () => {
     const dir = tmp()
     const file = join(dir, 'ui-state.json')
     const s = new UiStateStore(dir)
-    s.savePrefs({ theme: 'dark' })
-    /* 不防抖——「改了主题立刻退出」不许丢（R8） */
-    expect(JSON.parse(readFileSync(file, 'utf8')).prefs.theme).toBe('dark')
+    s.savePrefs({ page: 'stats' })
+    /* 不防抖——「改了偏好立刻退出」不许丢（R8） */
+    expect(JSON.parse(readFileSync(file, 'utf8')).prefs.page).toBe('stats')
     rmSync(dir, { recursive: true, force: true })
   })
 
@@ -135,7 +135,7 @@ describe('写入：原子、防抖、可回读', () => {
     writeFileSync(blocker, 'x', 'utf8')
     const s = new UiStateStore(blocker)
     try {
-      s.savePrefs({ theme: 'dark' })
+      s.savePrefs({ page: 'stats' })
       expect.unreachable('写不进磁盘的偏好必须报错')
     } catch (e) {
       expect((e as { code?: string }).code).toBe('INTERNAL')
@@ -158,10 +158,10 @@ describe('写入：原子、防抖、可回读', () => {
 
   test('renderer 补丁白名单：错值报错，陌生键剔除', () => {
     const s = new UiStateStore(tmp())
-    expect(() => s.savePrefs({ theme: 'purple' })).toThrowError(/theme/)
+    expect(() => s.savePrefs({ page: 'purple' })).toThrowError(/page/)
     expect(() => s.savePrefs('dark')).toThrowError(/对象/)
-    const prefs = s.savePrefs({ theme: 'light', hack: true })
-    expect(prefs).toEqual({ theme: 'light' })
+    const prefs = s.savePrefs({ page: 'all', hack: true })
+    expect(prefs).toEqual({ page: 'all' })
     expect('hack' in prefs).toBe(false)
   })
 })
@@ -230,37 +230,57 @@ describe('parsePrefsPatch', () => {
     expect(parsePrefsPatch({})).toEqual({})
   })
   test('枚举之外的值报 BAD_PARAMS', () => {
-    for (const bad of [{ view: 'nope' }, { page: 3 }, { theme: null }]) {
+    for (const bad of [{ view: 'nope' }, { page: 3 }, { indexCollapsed: null }]) {
       try { parsePrefsPatch(bad); expect.unreachable() }
       catch (e) { expect((e as { code?: string }).code).toBe('BAD_PARAMS') }
     }
   })
 })
 
-/* P1 批次 3 · v3 外观底座：主题三态、新页面、索引栏收起 */
+/* P1 批次 3 · v3 外观底座：新页面、索引栏收起（主题三态 1.4.4 删除，见下方旧偏好兼容） */
 const badCode = (patch: unknown): string | undefined => {
   try { parsePrefsPatch(patch); return undefined }
   catch (e) { return (e as { code?: string }).code }
 }
-const readTheme = (theme: unknown) =>
-  sanitizeState({ version: UI_STATE_VERSION, prefs: { theme } }).prefs.theme
-
-describe('v3 偏好字段', () => {
-  test('theme 接受 light / dark / system，拒绝其他值', () => {
-    expect(parsePrefsPatch({ theme: 'system' })).toEqual({ theme: 'system' })
-    expect(parsePrefsPatch({ theme: 'light' })).toEqual({ theme: 'light' })
-    expect(parsePrefsPatch({ theme: 'dark' })).toEqual({ theme: 'dark' })
-    for (const bad of ['auto', 'paper', 'ink', 'System', '', 1, true]) {
-      expect(badCode({ theme: bad }), `theme=${String(bad)}`).toBe('BAD_PARAMS')
+/* 1.4.4 B1 · 旧偏好兼容：只剩浅色一套，theme 字段不再认 */
+describe('1.4.4 旧 theme 偏好静默丢掉', () => {
+  test('读文件：theme 为 dark / system / light / 坏值时都丢掉，其余字段照常', () => {
+    for (const theme of ['dark', 'system', 'light', 'auto', null, 1]) {
+      const st = sanitizeState({ version: UI_STATE_VERSION, prefs: { theme, page: 'all', view: 'SITE_ISSUE', indexCollapsed: true } })
+      expect(st.prefs, `theme=${String(theme)}`).toEqual({ page: 'all', view: 'SITE_ISSUE', indexCollapsed: true })
     }
   })
 
-  test('读文件：system 保留，旧的 light / dark 照旧有效，坏值丢弃', () => {
-    expect(readTheme('system')).toBe('system')
-    expect(readTheme('light')).toBe('light')
-    expect(readTheme('dark')).toBe('dark')
-    expect(readTheme('auto')).toBeUndefined()
+  test('补丁里带 theme 不报错、不落盘（陌生键剔除），同一补丁的其余字段照常写入', () => {
+    for (const theme of ['dark', 'system', 'light', 'purple', null]) {
+      expect(badCode({ theme }), `theme=${String(theme)}`).toBeUndefined()
+      expect(parsePrefsPatch({ theme, page: 'stats' })).toEqual({ page: 'stats' })
+    }
   })
+
+  test('真实旧文件（theme:dark / system）：启动照常加载其余偏好、无警告；之后写盘不再带 theme', () => {
+    for (const theme of ['dark', 'system']) {
+      const dir = tmp()
+      try {
+        const file = join(dir, 'ui-state.json')
+        writeFileSync(file, JSON.stringify({
+          version: UI_STATE_VERSION,
+          window: { x: 100, y: 60, width: 1280, height: 800, maximized: false },
+          prefs: { theme, page: 'all', view: 'SITE_ISSUE', indexCollapsed: true },
+        }), 'utf8')
+        const s = new UiStateStore(dir)
+        expect(s.view()).toMatchObject({ warning: null, prefs: { page: 'all', view: 'SITE_ISSUE', indexCollapsed: true } })
+        expect('theme' in s.state.prefs).toBe(false)
+        expect(s.state.window).toMatchObject({ x: 100, y: 60, width: 1280, height: 800 })
+        s.savePrefs({ indexCollapsed: false })
+        const raw = JSON.parse(readFileSync(file, 'utf8'))
+        expect(raw.prefs).toEqual({ page: 'all', view: 'SITE_ISSUE', indexCollapsed: false })
+      } finally { rmSync(dir, { recursive: true, force: true }) }
+    }
+  })
+})
+
+describe('v3 偏好字段', () => {
 
   test('page 接受独立页面：我的一天 / 全部事项 / 日历 / 统计 / 找回 / 设置', () => {
     for (const page of ['myday', 'calendar', 'all', 'stats', 'find', 'settings']) {
@@ -286,12 +306,12 @@ describe('v3 偏好字段', () => {
     expect(sanitizeState({ version: UI_STATE_VERSION, prefs: { indexCollapsed: 'yes' } }).prefs.indexCollapsed).toBeUndefined()
   })
 
-  test('收起状态和主题存在同一处，重开能读回来', () => {
+  test('收起状态和其他偏好存在同一处，重开能读回来', () => {
     const dir = tmp()
     const s = new UiStateStore(dir)
-    s.savePrefs({ theme: 'system', page: 'all', view: 'SITE_ISSUE', indexCollapsed: true })
+    s.savePrefs({ page: 'all', view: 'SITE_ISSUE', indexCollapsed: true })
     const s2 = new UiStateStore(dir)
-    expect(s2.view().prefs).toEqual({ theme: 'system', page: 'all', view: 'SITE_ISSUE', indexCollapsed: true })
+    expect(s2.view().prefs).toEqual({ page: 'all', view: 'SITE_ISSUE', indexCollapsed: true })
     rmSync(dir, { recursive: true, force: true })
   })
 })

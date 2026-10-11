@@ -27,8 +27,6 @@ import type { AskHandle } from './ask/useAsk'
 import { captureShotAvailable, useCaptureShot } from './shot'
 import { createIpcTransport, hasBridge, onCaptureShow, openCaptureItem, reportCaptureHeight } from '../lib/ipc-transport'
 import { rpcErrorText } from '../lib/errors'
-import logoUrl from '../assets/eclipse-ring-32.svg'
-import { applyTheme, resolveTheme, useSystemDark, type ThemePref } from '../lib/theme'
 import { loadUiPrefs } from '../lib/ui-prefs'
 import { pushEscape } from '../lib/esc-stack'
 import { isComposing } from '../lib/ime'
@@ -107,12 +105,7 @@ export default function CaptureApp() {
   const stateRef = useRef(s)
   useLayoutEffect(() => { stateRef.current = s }, [s])
 
-  /* ── 主题：跟主窗口偏好，每次弹出时读一次；「跟随系统」再随系统实时换 ── */
-  const [themePref, setThemePref] = useState<ThemePref>('system')
-  const systemDark = useSystemDark()
-  useEffect(() => { applyTheme(resolveTheme(themePref, systemDark)) }, [themePref, systemDark])
-
-  /** 读主窗口偏好 + 随手记设置：定主题，没手动选过边时按「默认记到」重算。 */
+  /** 读主窗口偏好 + 随手记设置：没手动选过边时按「默认记到」重算。 */
   const refreshContext = useCallback(async (): Promise<void> => {
     const [snap, settings, aiSettings] = await Promise.all([
       loadUiPrefs(),
@@ -121,7 +114,6 @@ export default function CaptureApp() {
     ])
     setAiAvailable(captureAiAvailable(aiSettings))
     setShotAvailable(captureShotAvailable(aiSettings))
-    if (snap.prefs.theme) setThemePref(snap.prefs.theme)
     const side = initialSide(settings?.defaultSide ?? 'follow', snap.prefs.domain)
     setS(cur => (cur.sideManual || cur.side === side ? cur : stateForSide(cur, side)))
   }, [client])
@@ -231,7 +223,7 @@ export default function CaptureApp() {
   }
 
   const setType = (type: CanonicalType): void => setS(cur => {
-    if (!typesForSide(cur.side).includes(type)) return cur
+    if (cur.phase !== 'input' || done !== null || !typesForSide(cur.side).includes(type)) return cur
     const next = { ...cur, type, typeManual: true, rows: cur.rows.map(r => retype(r, type, Date.now(), cur.side)) }
     return { ...next, rowsFor: cur.rowsFor === draftKey(cur) ? draftKey(next) : cur.rowsFor }
   })
@@ -428,31 +420,55 @@ export default function CaptureApp() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  const [pickMenu, setPickMenu] = useState<'side' | 'type' | null>(null)
   const inDraft = s.phase === 'draft'
   const multi = s.rows.length > 1
+  const bottomBar = mode === 'write' && (inDraft || done !== null)
+  const picker = pickMenu && (pickMenu === 'side' || !bottomBar) && <Editor testId="capture-pick-menu" onClose={() => setPickMenu(null)}>
+    <div role="group" aria-label={pickMenu === 'side' ? '归属选项' : '类型选项'} className="qc-options">
+      {pickMenu === 'side' ? (['work', 'daily'] as ItemDomain[]).map(d => <button key={d} aria-pressed={s.side === d}
+        onClick={() => { setSide(d); setPickMenu(null) }}>{SIDE_TEXT[d]}</button>)
+        : typesForSide(s.side).map(t => <button key={t} aria-pressed={s.type === t}
+          onClick={() => { setType(t); setPickMenu(null) }}>{TYPE_LABEL[t]}</button>)}
+    </div>
+  </Editor>
+  const bar = <div className="qc-bar">
+    <button className="qc-pick" disabled={shot.reading} aria-label="归属" aria-expanded={pickMenu === 'side'}
+      onClick={() => setPickMenu(pickMenu === 'side' ? null : 'side')}>{mode === 'ask' ? '范围 ' : ''}{s.side === 'all' ? '按内容判断' : SIDE_TEXT[s.side]} ▾</button>
+    {mode === 'write' && !bottomBar && <button className="qc-pick" disabled={shot.reading} aria-label="类型" aria-expanded={pickMenu === 'type'}
+      onClick={() => setPickMenu(pickMenu === 'type' ? null : 'type')}>{TYPE_LABEL[s.type]} ▾</button>}
+    <span className="grow" />
+    {mode === 'write' && !bottomBar && shotControl(mode, asking, shotAvailable) === 'shown' && <button type="button" className="qc-shot" aria-label="截图" title="框选屏幕一块区域，让 AI 读出文字；只读文字，不存附件"
+      disabled={shot.busy || composing} onClick={() => { if (modeRef.current !== 'write' || askRef.current?.thinking) return; ai.cancel(); void shot.start() }}><Icon name="shot" size="s" /></button>}
+    {/* 1.4.4 F2（上屏次要-1）：草稿阶段按 N05 只留一行——左归属、右「返回修改 / 保存」两个按钮。
+      * B6 r1 的草稿提示「↵ 保存 / Esc 返回修改」语义不变，收进两个按钮的 title。 */}
+    {mode === 'write' && inDraft && done === null ? <span className="qc-foot">
+      {shot.reading && <span className="qc-hint"><span>Esc 取消</span></span>}
+      <button type="button" className="b ghost" aria-label="返回修改" title="Esc 返回修改" onClick={backToInput}>返回修改</button>
+      <button type="button" className="b pri" disabled={busy || chosen.length === 0} title="↵ 保存"
+        aria-label={multi ? `保存 ${chosen.length} 条` : '保存'} onClick={() => void save()}>
+        {multi ? `保存 ${chosen.length} 条` : '保存'}
+      </button>
+    </span> : <span className="qc-hint">
+      {shot.reading ? <span>Esc 取消</span>
+        : mode === 'ask' && asking ? <><button type="button" className="qc-recognize" aria-label="取消问答" onClick={() => askRef.current?.cancel()}>↵ 取消</button><span>Esc 取消</span></>
+        : <>
+          {done === null && <button type="button" className="qc-recognize" aria-label={mode === 'ask' ? '问一问' : '识别'}
+            disabled={!(mode === 'ask' ? askText : s.text).trim()}
+            onClick={() => { setPickMenu(null); if (mode === 'ask') askRef.current?.run(); else doRecognize() }}>↵ {mode === 'ask' ? '问一问' : '识别'}</button>}
+          <span>Esc 收起</span>
+        </>}
+    </span>}
+  </div>
 
   return (
     <div className={mode === 'ask' ? 'qc mode-ask' : 'qc'} ref={rootRef} role="dialog" aria-label="随手记">
-      <div className="qc-h">
-        <img src={logoUrl} alt="" />
-        <b>随手记</b>
-        <span className="sg" role="tablist" aria-label="写或问">
-          <button type="button" role="tab" aria-selected={mode === 'write'} className={mode === 'write' ? 'on' : ''}
-            onClick={() => switchMode('write')}>写</button>
-          <button type="button" role="tab" aria-selected={mode === 'ask'} className={mode === 'ask' ? 'on' : ''}
-            disabled={shot.reading} onClick={() => switchMode('ask')}>问</button>
-        </span>
-        <span>· 记到</span>
-        <span className="sg" role="group" aria-label="记到">
-          {(['work', 'daily'] as ItemDomain[]).map(d => (
-            <button key={d} type="button" aria-pressed={s.side === d} className={s.side === d ? 'on' : ''}
-              disabled={shot.reading} onClick={() => setSide(d)}>{SIDE_TEXT[d]}</button>
-          ))}
-        </span>
-        {s.side === 'all' && <span className="qc-auto">按内容判断</span>}
-        <span className="r"><kbd>Esc</kbd>{shot.reading ? '取消' : mode === 'ask' ? (asking ? '取消' : '收起') : inDraft && done === null ? '返回修改' : '收起（保留内容）'}</span>
-      </div>
-
+      <div className="qc-input-row">
+        <button type="button" className="qc-mode" aria-label={mode === 'write' ? '切换到问模式' : '切换到写模式'}
+          title={mode === 'write' ? '问模式' : '写模式'} disabled={shot.reading}
+          onClick={() => { setPickMenu(null); switchMode(mode === 'write' ? 'ask' : 'write') }}>
+          <Icon name={mode === 'ask' ? 'sparkF' : 'pencil'} size="s" />
+        </button>
       <textarea ref={inputRef} className="qc-in" aria-label={mode === 'ask' ? '问 AI' : '记一件事'}
         placeholder={mode === 'ask' ? '问点什么…' : '记一件事…'}
         rows={Math.min(6, Math.max(1, (mode === 'ask' ? askText : s.text).split('\n').length))}
@@ -466,35 +482,10 @@ export default function CaptureApp() {
           ai.cancel(); shot.clearNotice(); setDiscarded(false)
           setS(cur => cur.text === v ? cur : ({ ...cur, ...(ocrEditable ? { phase: 'input' as const } : {}), text: v, ai: undefined, edited: false, rows: [], rowsFor: '', batchId: '' }))
         }} />
+      </div>
+      {!bottomBar && <>{bar}{picker}</>}
       {discarded && <div className="qc-discarded" role="status">没记</div>}
       {shot.notice && <div className="qc-shot-notice" role="status">{shot.notice}</div>}
-
-      {mode === 'write' && !inDraft && done === null && (
-        <>
-          <div className="qc-bar">
-            {shotControl(mode, asking, shotAvailable) === 'shown' && <button type="button" className="qc-shot" aria-label="截图" title="框选屏幕一块区域，让 AI 读出文字"
-              disabled={shot.busy || composing} onClick={() => { if (modeRef.current !== 'write' || askRef.current?.thinking) return; ai.cancel(); void shot.start() }}><Icon name="shot" size="s" /></button>}
-            <span className="sg" role="group" aria-label="类型">
-              {typesForSide(s.side).map(t => (
-                <button key={t} type="button" aria-pressed={s.type === t} className={s.type === t ? 'on' : ''}
-                  disabled={shot.reading} title={`Alt+${TYPE_ORDER.indexOf(t) + 1}`} onClick={() => setType(t)}>{TYPE_LABEL[t]}</button>
-              ))}
-            </span>
-            <span className="grow" />
-            <button type="button" className="send" aria-label="识别" title="识别（Enter）"
-              disabled={shot.reading || !s.text.trim()} onClick={doRecognize}>
-              <Icon name="chev" size="s" />
-            </button>
-          </div>
-          <div className="qc-hint">
-            {shot.reading ? <span><kbd>Esc</kbd>取消</span> : <>
-            <span><kbd>Enter</kbd>识别</span>
-            <span>{typesForSide(s.side).map((type, index) => <span key={type}>{index > 0 && ' / '}<kbd>Alt+{TYPE_ORDER.indexOf(type) + 1}</kbd></span>)} 切换类型</span>
-            {shotControl(mode, asking, shotAvailable) === 'shown' && <span className="qc-shot-hint"><Icon name="shot" size="xs" />截图只读文字，不存附件</span>}
-            </>}
-          </div>
-        </>
-      )}
 
       {mode === 'write' && inDraft && done === null && (
         <div className="draft">
@@ -502,13 +493,23 @@ export default function CaptureApp() {
             <Icon name={s.ai ? 'sparkF' : 'pencil'} className={s.ai ? 'spark-filled' : undefined} size="xs" />
             <span>{multi ? `识别出 ${s.rows.length} 条` : s.ai ? 'AI 识别结果' : '识别结果'}</span>
             {s.ai && <span className="qc-ai-label">AI 识别</span>}
-            <span className="r" role={ai.status ? 'status' : undefined}>{ai.status || (multi ? '默认全部勾选，不要的取消勾选' : '不确定的地方已标黄，可以直接保存')}</span>
+            <span className="r" role={ai.status ? 'status' : undefined}>{ai.status}</span>
           </div>
 
           {!multi && s.rows[0] && (
             <>
-            <RowFields row={s.rows[0]} side={s.side} index={0} editing={editing} setEditing={setEditing}
-              edit={edit} changeType={changeType} />
+            <div className="mr-line qc-single" data-testid="row-title">
+              <input className="fg-title" aria-label="标题" value={s.rows[0].title}
+                onChange={e => edit(0, { field: 'title', value: e.target.value })} />
+              <button type="button" className="qc-fields" aria-label="修改识别字段" aria-expanded={expanded === 0}
+                onClick={() => { setEditing(null); setExpanded(expanded === 0 ? null : 0) }}>
+                <RowSummary row={s.rows[0]} />
+              </button>
+            </div>
+            {expanded !== 0 && uniqueReasons([s.rows[0].typeHint, ...Object.values(s.rows[0].why)]) &&
+              <div className="mr-why">{uniqueReasons([s.rows[0].typeHint, ...Object.values(s.rows[0].why)])}</div>}
+            {expanded === 0 && <RowFields row={s.rows[0]} side={s.side} index={0} editing={editing} setEditing={setEditing}
+              edit={edit} changeType={changeType} hideTitle />}
             {annotations(0)}
             </>
           )}
@@ -520,15 +521,16 @@ export default function CaptureApp() {
                 {r.checked && <Icon name="check" size="xs" />}
               </button>
               <div className="t">
-                <button type="button" className="mr-title" aria-expanded={expanded === i}
+                <div className="mr-line"><button type="button" className="mr-title" aria-expanded={expanded === i}
                   aria-label={`改这一条：${r.title}`}
                   onClick={() => { setEditing(null); setExpanded(expanded === i ? null : i) }}>
                   <b>{r.title}</b>
-                </button>
+                </button><RowSummary row={r} /></div>
+                {expanded !== i && uniqueReasons([r.typeHint, ...Object.values(r.why)]) && <div className="mr-why">{uniqueReasons([r.typeHint, ...Object.values(r.why)])}</div>}
                 {expanded === i
                   ? <RowFields row={r} side={s.side} index={i} editing={editing} setEditing={setEditing}
                       edit={edit} changeType={changeType} />
-                  : <RowChips row={r} />}
+                  : null}
                 {annotations(i)}
               </div>
             </div>
@@ -537,15 +539,6 @@ export default function CaptureApp() {
           {error && <div className="qc-err" role="alert">{error}</div>}
           {s.ai && <div className="qc-ai-source">AI 识别 · {s.ai.provider} · {s.ai.model}</div>}
 
-          <div className="qc-foot">
-            <span>{multi ? '回车保存勾选的' : '确认无误按回车保存'}</span>
-            <span className="grow" />
-            <button type="button" className="b ghost" aria-label="返回修改" onClick={backToInput}>返回修改<kbd>Esc</kbd></button>
-            <button type="button" className="b pri" disabled={busy || chosen.length === 0}
-              aria-label={multi ? `保存 ${chosen.length} 条` : '保存'} onClick={() => void save()}>
-              {multi ? `保存 ${chosen.length} 条` : '保存'}<kbd>Enter</kbd>
-            </button>
-          </div>
         </div>
       )}
 
@@ -561,13 +554,14 @@ export default function CaptureApp() {
         onHandle={handle => { askRef.current = handle }}
         onText={setAskText} onThinking={setAsking} onOpenItem={openCaptureItem} onClose={hide}
         undoDone={undoDone} today={today()} onFocusField={() => setFocusSeq(n => n + 1)} />}
+      {bottomBar && <>{bar}{picker}</>}
     </div>
   )
 }
 
-/* ── 一条草稿的逐行字段（一条时直接显示；多条时点开那一条显示） ── */
+/* ── 点开草稿后的逐行字段 ── */
 
-function RowFields({ row, side, index, editing, setEditing, edit, changeType }: {
+function RowFields({ row, side, index, editing, setEditing, edit, changeType, hideTitle = false }: {
   row: DraftRow
   side: Side
   index: number
@@ -575,6 +569,7 @@ function RowFields({ row, side, index, editing, setEditing, edit, changeType }: 
   setEditing: (e: { row: number; field: RowField } | null) => void
   edit: (i: number, e: RowEdit) => void
   changeType: (i: number, t: CanonicalType) => void
+  hideTitle?: boolean
 }) {
   const open = (field: RowField): boolean => editing?.row === index && editing.field === field
   const toggle = (field: RowField) => () => setEditing(open(field) ? null : { row: index, field })
@@ -587,14 +582,14 @@ function RowFields({ row, side, index, editing, setEditing, edit, changeType }: 
 
   return (
     <div className="fg">
-      <div className="fg-r" data-testid="row-title">
+      {!hideTitle && <div className="fg-r" data-testid="row-title">
         <span className="k">标题</span>
         <span className="v">
           <input className="fg-title" aria-label="标题" value={row.title}
             onChange={e => edit(index, { field: 'title', value: e.target.value })} />
           {row.title !== row.original && <span className="why">由原话整理</span>}
         </span>
-      </div>
+      </div>}
 
       <Field testId="row-type" k="类型" text={TYPE_LABEL[row.type]} unsure={row.why.type} why={typeWhy} onClick={toggle('type')} open={open('type')} />
       {open('type') && (
@@ -686,7 +681,7 @@ function RowFields({ row, side, index, editing, setEditing, edit, changeType }: 
   )
 }
 
-/** 一行：左边字段名，右边是可点开的值。拿不准的值用 --unsure 底色，旁边小字写原因。 */
+/** 一行：左边字段名，右边是可点开的值。拿不准的值用 --chip 浅底，旁边小字写原因。 */
 function Field({ testId, k, text, unsure, why, icon, onClick, open }: {
   testId: string
   k: string
@@ -728,27 +723,12 @@ function Editor({ testId, onClose, children }: { testId: string; onClose: () => 
   return <div className="fg-edit" data-testid={testId} ref={ref}>{children}</div>
 }
 
-/** 多条时每条下面的小标：类型、归属、日期；拿不准的标黄，原因写在下面一行。 */
-function RowChips({ row }: { row: DraftRow }) {
-  const reasons = uniqueReasons([row.typeHint, ...Object.values(row.why)])
-  const chips: { key: string; text: string; uns?: boolean; red?: boolean; icon?: 'due' | 'bell' | 'sun' }[] = [
-    { key: 'ty', text: TYPE_LABEL[row.type] + (row.type === 'SITE_ISSUE' && row.category ? ` · ${row.category}` : ''), uns: !!row.why.category || !!row.why.type },
-    { key: 'dm', text: SIDE_TEXT[row.domain], uns: !!row.why.domain },
-  ]
-  if (row.type === 'WORK_NOTE') chips.push({ key: 'dt', text: `日期 ${planLabel(row.date) ?? row.date}`, uns: !!row.why.date })
-  else {
-    if (row.remindAt) chips.push({ key: 'when', text: remindLabel(row.remindAt).replace(/ 0(\d):/, ' $1:'), icon: 'bell', uns: !!row.why.plan || !!row.why.remind })
-    else if (row.planDate) chips.push({ key: 'when', text: dayLabel(row.planDate), icon: 'sun', uns: !!row.why.plan })
-    if (row.dueAt) chips.push({ key: 'due', text: `${md(row.dueAt)} 截止${row.planDate && row.dueAt < row.planDate ? ' · 早于哪天做' : ''}`, icon: 'due', uns: !!row.why.due, red: !!row.planDate && row.dueAt < row.planDate })
-
-  }
-  return (
-    <>
-      <div className="mt">
-        {chips.map(c => <span key={c.key} className={`c${c.uns ? ' uns' : ''}${c.red ? ' red' : ''}`}>{c.icon && <Icon name={c.icon} size="xs" />}{c.text}</span>)}
-      </div>
-      {reasons && <div className="mr-why" title={reasons}>{reasons}</div>}
-    </>
-  )
+/** 类型和提醒合为行尾灰字；详细字段由多条的标题或单条的提示点击展开。 */
+function RowSummary({ row }: { row: DraftRow }) {
+  const parts = [TYPE_LABEL[row.type]]
+  if (row.type === 'SITE_ISSUE' && row.category) parts.push(row.category)
+  if (row.remindAt) parts.push(`${remindLabel(row.remindAt)} 提醒`)
+  else if (row.type === 'WORK_NOTE') parts.push(planLabel(row.date) ?? row.date)
+  else if (row.planDate) parts.push(dayLabel(row.planDate))
+  return <span className="mr-summary" title={uniqueReasons([row.typeHint, ...Object.values(row.why)])}>{parts.join(' · ')}</span>
 }
-

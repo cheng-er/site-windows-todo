@@ -17,6 +17,7 @@ import { planLabel } from '../src/lib/item'
 import { installRingReveal } from '../src/lib/focus-ring'
 import { TbContext } from '../src/components/TbContext'
 import { cs, cssSource, injectAppCss } from './css-cascade'
+import { assertSingleLightTheme, tokenContrast } from './light-tokens'
 
 let removeCss: () => void
 beforeAll(() => { removeCss = injectAppCss(); setToday('2026-09-29') })
@@ -45,17 +46,26 @@ const renderDetail = (item: Item) => render(
 )
 
 describe('1 图标与符号', () => {
-  test('1-1 类型图标：grid 居中，问题红色', () => {
-    const { container } = renderRow({ ...base, type: 'SITE_ISSUE' })
-    const ty = container.querySelector('.ty.p')!
-    expect(cs(ty).display).toBe('grid')
-    expect(cs(ty).color).toBe('var(--red)')
+  /* 1.4.4 B3：行上去掉类型图标和旗标。问题改由行首外侧 6px 圆点表示（严重度高赭红、其余 ink3），
+   * 标题改回吃剩余宽（行尾靠右贴边，L4）。 */
+  test('1-1 问题行首外侧圆点：6px、绝对定位不占行宽；严重度高赭红，其余 ink3', () => {
+    const { container } = renderRow({ ...base, type: 'SITE_ISSUE', severity: 'high' })
+    expect(container.querySelector('.ty')).toBeNull()
+    const dot = container.querySelector('.idot')!
+    expect(dot).toHaveClass('hi')
+    expect(cs(dot).position).toBe('absolute')
+    expect(cs(dot).width).toBe('6px')
+    expect(cs(dot).height).toBe('6px')
+    expect(cs(dot).background).toBe('var(--red)')
+    const mid = renderRow({ ...base, id: 'bc-2', type: 'SITE_ISSUE', severity: 'mid' }).container.querySelector('.idot')!
+    expect(mid).not.toHaveClass('hi')
+    expect(cs(mid).background).toBe('var(--ink3)')
   })
 
-  test('1-2 旗标紧跟标题：标题不吃剩余宽，旗标 -4px 贴近', () => {
+  test('1-2 不再画旗标：标题吃剩余宽，行尾不伸缩', () => {
     const { container } = renderRow({ ...base, priority: 'high' })
-    expect(cs(container.querySelector('.row-title')!).flexGrow).toBe('0')
-    expect(cs(container.querySelector('.row-flag')!).marginLeft).toBe('-4px')
+    expect(container.querySelector('.row-flag')).toBeNull()
+    expect(cs(container.querySelector('.row-title')!).flexGrow).toBe('1')
   })
 
   test('1-3 翻页用图标，不用 ‹ › 字符', () => {
@@ -72,7 +82,8 @@ describe('1 图标与符号', () => {
     expect(screen.getByRole('button', { name: '关闭详情' }).querySelector('svg.i')).toBeTruthy()
     const del = screen.getByRole('button', { name: '删除' })
     expect(del.querySelector('svg.i')).toBeTruthy()
-    expect(del).toHaveClass('b', 'ghost', 'warn')
+    /* 1.4.4 B4（N01 .dfoot）：底栏删除改成只有图标的灰色按钮 */
+    expect(del).toHaveClass('ib', 'detail-del')
   })
 })
 
@@ -93,13 +104,14 @@ describe('2 文字与按键提示', () => {
 })
 
 describe('3 框选符号', () => {
-  test('3-2 步骤：14px 圆框，勾上墨色实心；「添加步骤」是加号', () => {
+  test('3-2 步骤：14px 圆框，勾上提示灰实心；「添加步骤」是加号', () => {
     const { container } = renderDetail({ ...base, steps: [{ id: 's1', text: '一步', done: true }, { id: 's2', text: '两步', done: false }] })
     const [on, off] = [...container.querySelectorAll('.step-box')]
     expect(cs(off!).width).toBe('14px')
     expect(cs(off!).border).toMatch(/^1\.5px solid var\(--box\)/)
-    expect(cs(on!).backgroundColor).toBe('var(--btn)')
-    expect(cs(on!).color).toBe('var(--btnfg)')
+    expect(cs(on!).backgroundColor).toBe('var(--ink3)')
+    expect(cs(on!).borderColor).toBe('var(--ink3)')
+    expect(cs(on!).color).toBe('var(--raise)')
     expect(container.querySelector('.step-add svg.i')).toBeTruthy()
     expect(container.querySelector('.step-box.add')).toBeNull()
   })
@@ -115,7 +127,8 @@ describe('3 框选符号', () => {
 describe('4 对齐和节奏', () => {
   test('4-2 缩略图和标题对齐，和下一行留距', () => {
     const { container } = renderRow({ ...base, photos: ['2026-09-29/原图/bc-1/01.png'] })
-    expect(cs(container.querySelector('.row-thumbs')!).margin).toBe('0px 0px 8px 26px')
+    /* 1.4.4 B3：标题起点 = 勾选框 17 + 间距 12 = 29px */
+    expect(cs(container.querySelector('.row-thumbs')!).margin).toBe('0px 0px 8px 29px')
   })
 
   test('4-3 日历、统计的说明进标题栏带副标题（.tb-sub），不再是贴着内容的眉题/副行', () => {
@@ -209,10 +222,12 @@ describe('7 状态', () => {
     expect(cs(container.querySelector('.side-ctx')!).padding).toBe('4px 8px 8px')
   })
 
-  test('7-2 新建行：里面的输入框不画框，整个虚线框聚焦时变实线加焦点圈', () => {
+  test('7-2 新建行：里面的输入框不画框，整个虚线框聚焦时变实线、边框换墨色，不叠外环', () => {
     const v3 = cssSource('v3.css')
     expect(v3).toMatch(/\.sheet \.newl input:focus-visible \{ outline: 0; \}/)
-    expect(v3).toMatch(/\.sheet \.newl:focus-within \{[^}]*border-style: solid;[^}]*outline: 2px solid var\(--ink\)/)
+    expect(v3).toMatch(/\.sheet \.newl:focus-within \{[^}]*border-style: solid; border-color: var\(--ink\);/)
+    // 1.4.4 设计令牌 §7：输入框聚焦只换边框色，不再叠外环
+    expect(v3).not.toMatch(/\.newl(?::focus-within|:has\([^)]*\))[^{]*\{[^}]*outline/)
   })
 
   test('7-3 日期选择器：选中的那天墨色实心', () => {
@@ -249,37 +264,27 @@ describe('8 出错与提示', () => {
     expect(onOpenPhoto).toHaveBeenCalledTimes(1)
   })
 
-  test('8-2 提示条前置状态图标：成功绿、失败红，删除左色条（v4）', () => {
+  test('8-2 提示条前置状态图标：成功提示灰、失败赭红，删除左色条（1.4.4 取消绿色）', () => {
     const { container } = render(<div><div className="toast">备份已生成</div><div className="toast err">备份失败</div></div>)
     const [ok, err] = [...container.querySelectorAll('.toast')]
     expect(cs(ok!).borderLeft).toBe('')
     expect(cs(err!).borderLeftColor).toBe('')
-    expect(cs(ok!, '::before').background).toBe('var(--green)')
+    expect(cs(ok!, '::before').background).toBe('var(--ink3)')
     expect(cs(err!, '::before').background).toBe('var(--red)')
   })
 })
 
-describe('9 暖墨与颜色', () => {
-  test('9-1 开关圆钮跟主题：关着 --raise，开着 --btnfg', () => {
+describe('9 颜色（1.4.4 起只有浅色一套）', () => {
+  test('9-1 开关圆钮：关着 --raise，开着 --btnfg', () => {
     const { container } = render(<div><button className="toggle"><span className="knob" /></button><button className="toggle on"><span className="knob" /></button></div>)
     const [off, on] = [...container.querySelectorAll('.knob')]
     expect(cs(off!).background).toBe('var(--raise)')
     expect(cs(on!).background).toBe('var(--btnfg)')
   })
 
-  test('9-3 --ink3 对纸页对比度 ≥ 3:1（两种主题）', () => {
-    const tokens = cssSource('tokens.css')
-    const pick = (block: string, name: string) => block.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, 'i'))![1]!
-    const light = tokens.slice(0, tokens.indexOf(':root[data-theme="dark"] {'))
-    const dark = tokens.slice(tokens.indexOf(':root[data-theme="dark"] {'))
-    const lum = (h: string) => {
-      const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
-        .map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-      return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!
-    }
-    const ratio = (a: string, b: string) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
-    expect(ratio(pick(light, 'ink3'), pick(light, 'sheet'))).toBeGreaterThanOrEqual(3)
-    expect(ratio(pick(dark, 'ink3'), pick(dark, 'sheet'))).toBeGreaterThanOrEqual(3)
+  test('9-3 浅色：--ink3 对纸页对比度 ≥ 3:1（tokens.css 无深色段）', () => {
+    assertSingleLightTheme()
+    expect(tokenContrast('ink3', 'sheet')).toBeGreaterThanOrEqual(3)
   })
 
   test('9-2 侧栏标志是定稿的「日食光环」（v4：标志从图标栏挪进 .side-tb，Sidebar.tsx）', () => {
@@ -337,7 +342,14 @@ describe('11 弹层', () => {
 describe('12 滚动', () => {
   test('12-3 滚动条全应用一套细条，主区不再藏', () => {
     const v3 = cssSource('v3.css')
-    expect(cssSource('app.css')).toMatch(/\* \{[^}]*scrollbar-width: thin; scrollbar-color: var\(--dim\) transparent;/)
+    // 1.4.4：6px 细条写在四扇窗都加载的 controls.css；任何地方写 scrollbar-width / -color 都会让 Chromium 不认 ::-webkit-scrollbar
+    for (const f of ['app.css', 'v3.css', 'controls.css', 'views.css', 'tokens.css']) {
+      expect(cssSource(f).replace(/\/\*[\s\S]*?\*\//g, ''), f).not.toMatch(/scrollbar-(?:width|color)\s*:/)
+    }
+    const controls = cssSource('controls.css')
+    expect(controls).toMatch(/::-webkit-scrollbar \{ width: 6px; height: 6px; \}/)
+    expect(controls).toMatch(/::-webkit-scrollbar-thumb \{ background: color-mix\(in srgb, var\(--ink3\) 28%, transparent\);/)
+    expect(controls).toMatch(/::-webkit-scrollbar-thumb:hover \{ background: color-mix\(in srgb, var\(--ink3\) 60%, transparent\); \}/)
     expect(v3).not.toMatch(/scrollbar-width:\s*none/)
     expect(v3).not.toMatch(/\.mainwrap::-webkit-scrollbar\s*\{\s*display:\s*none/)
   })
@@ -352,19 +364,23 @@ describe('12 滚动', () => {
 })
 
 describe('14 细节质感', () => {
-  test('14-1 设置行只有一条底细线；折叠段不是带边框和底色的盒子', () => {
+  /* 1.4.4 B5b：方向稿「少线少框」——行间不再画底细线，靠 12px 上下留白分隔；折叠段同样不画线 */
+  test('14-1 设置行之间不画线、上下 12px 留白；折叠段不是带边框和底色的盒子', () => {
     const { container } = render(
       <section className="set-group"><h2>常规</h2><div className="set-row">a</div>
-        <details className="set-fold"><summary className="set-fold-summary">更多</summary></details><div className="set-row">b</div></section>,
+        <details className="set-fold"><summary className="set-fold-summary">更多</summary><div className="set-row">c</div></details><div className="set-row">b</div></section>,
     )
     const rows = [...container.querySelectorAll('.set-row')]
+    expect(rows).toHaveLength(3)
     for (const r of rows) {
-      expect(cs(r).borderBottom).toBe('1px solid var(--rule)')
+      expect(cs(r).borderBottom || '0', r.textContent!).toMatch(/^0(px)?$/)
+      expect(cs(r).borderTop || '0', r.textContent!).toMatch(/^0(px)?$/)
       expect(cs(r).borderRadius || '0').toMatch(/^0/)
     }
+    expect(cs(rows[0]!).padding).toBe('12px 0px')
     const fold = container.querySelector('.set-fold')!
     expect(cs(fold).background).toBe('transparent')
-    expect(cs(fold).borderBottom).toBe('1px solid var(--rule)')
+    expect(cs(fold).borderBottom || '0').toMatch(/^0(px)?$/)
   })
 
   test('14-3 样式令牌都有产品定义', () => {
@@ -421,7 +437,7 @@ describe('15 页面按 v3 换装', () => {
     expect(cs(container.querySelector('.segment')!).background).toBe('var(--chip)')
     const on = container.querySelector('[aria-pressed="true"]')!
     expect(cs(on).background).toBe('var(--onbg)')
-    expect(cs(on).boxShadow).toBe('var(--lift)')
+    expect(cs(on).boxShadow).toBe('none')  /* 1.4.4：选中格不再投影，只靠 --onbg 浅底区分 */
   })
 })
 

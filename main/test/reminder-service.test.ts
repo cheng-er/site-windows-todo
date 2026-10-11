@@ -10,12 +10,11 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openDb, type Db } from '@core/db.ts'
 import { ItemService } from '@core/service/items.ts'
-import { loadReminderSettings, saveReminderSettings, loadPendingReminders } from '@core/reminders.ts'
+import { loadReminderSettings, saveReminderSettings, loadPendingReminders, dueSnoozes } from '@core/reminders.ts'
 import {
   ReminderService, type CardWindowLike, type CardWinHandlers, type ReminderDeps,
 } from '../src/reminder-service.ts'
 import type { ReminderCardView } from '@core/reminders.ts'
-import { Rpc, type Services } from '@core/rpc.ts'
 
 /* ── 假时钟与桩 ─────────────────────────────────────────────── */
 
@@ -29,46 +28,6 @@ function makeDb(): Db {
   db.exec(readFileSync(join(SCHEMA_DIR, '001-init.sql'), 'utf8'))
   return db
 }
-
-describe('v4 Q1/Q2/Q3/Q5 reschedule 经本机 RPC 到真 ItemService', () => {
-  beforeEach(() => { NOW = new Date('2025-06-16T08:30:00+08:00').getTime() })
-  it.each([true, false])('正常/例外提醒 %s，哪天做跨截止不延期，截止原样，处理卡片', aligned => {
-    const rig = makeRig()
-    insertItem(rig.db, { id: 'move', myDay: aligned ? '2025-06-16' : '2025-06-15', dueAt: '2025-06-15', remindAt: '2025-06-16 08:30:00' })
-    rig.svc.start(); rig.svc.tick()
-    const card = rig.svc.state()
-    expect(card.kind).toBe('due')
-    const rpc = new Rpc({ reminders: rig.svc } as Services)
-    const input = { cardId: card.kind === 'due' ? card.cardId : '', action: 'reschedule', id: 'move', planDate: '2025-06-20', remindAt: aligned ? '2025-06-20 08:30:00' : '2025-06-16 08:30:00' }
-    expect(rpc.dispatch('reminders.act', input)).toEqual({ ok: true })
-    const row = rig.db.get<{ my_day_date: string; remind_at: string; due_at: string }>('SELECT my_day_date,remind_at,due_at FROM items WHERE id=?', 'move')!
-    expect(row.my_day_date).toBe('2025-06-20')
-    expect(Date.parse(row.remind_at)).toBe(Date.parse((aligned ? '2025-06-20' : '2025-06-16') + 'T08:30:00+08:00'))
-    expect(row.due_at).toBe('2025-06-15')
-    expect(rig.svc.state()).toEqual({ kind: 'none' })
-    expect(loadPendingReminders(rig.db)).toEqual([])
-    expect(rig.focused).toEqual([])
-    expect(rpc.dispatch('reminders.act', input)).toEqual({ ok: true })
-    expect(rig.db.all("SELECT * FROM timeline WHERE action='delay'")).toHaveLength(0)
-    rig.svc.stop(); rig.db.close()
-  })
-  it('以后再说清提醒；陈旧卡、缺字段、非法钟点、远程调用均不能改数据', () => {
-    const rig = makeRig()
-    insertItem(rig.db, { id: 'move', myDay: '2025-06-16', dueAt: '2025-06-15', remindAt: '2025-06-16 08:30:00' })
-    rig.svc.start(); rig.svc.tick()
-    const card = rig.svc.state() as Extract<ReminderCardView, { kind: 'due' }>
-    const rpc = new Rpc({ reminders: rig.svc } as Services)
-    const input = { cardId: card.cardId, action: 'reschedule', id: 'move', planDate: null, remindAt: null }
-    expect(() => rpc.dispatch('reminders.act', input, 'remote')).toThrow()
-    expect(() => rpc.dispatch('reminders.act', { ...input, remindAt: '25:61' })).toThrow()
-    expect(() => rpc.dispatch('reminders.act', { ...input, planDate: undefined })).toThrow()
-    expect(rpc.dispatch('reminders.act', { ...input, cardId: 'stale' })).toEqual({ ok: true })
-    expect(rig.db.get<{ my_day_date: string }>('SELECT my_day_date FROM items WHERE id=?', 'move')!.my_day_date).toBe('2025-06-16')
-    rpc.dispatch('reminders.act', input)
-    expect(rig.db.get('SELECT my_day_date,remind_at,due_at FROM items WHERE id=?', 'move')).toEqual({ my_day_date: null, remind_at: null, due_at: '2025-06-15' })
-    rig.svc.stop(); rig.db.close()
-  })
-})
 
 /* 插一条提醒卡用的最小事项（服务自己查 items 表） */
 function insertItem(db: Db, p: {
@@ -90,8 +49,8 @@ function insertItem(db: Db, p: {
 class StubWin implements CardWindowLike {
   calls: string[] = []
   sent: ReminderCardView[] = []
-  /** 「reminder:theme」通道推过的主题偏好（r2-D4） */
-  themes: string[] = []
+  /** 推过的通道名（1.4.4：只应有 reminder:card，没有主题通道） */
+  channels: string[] = []
   loading = false
   destroyed = false
   visible = false
@@ -110,8 +69,8 @@ class StubWin implements CardWindowLike {
   }
   webContents = {
     send: (ch: string, p: unknown): void => {
-      if (ch === 'reminder:theme') this.themes.push(p as string)
-      else this.sent.push(p as ReminderCardView)
+      this.channels.push(ch)
+      this.sent.push(p as ReminderCardView)
     },
     isLoading: (): boolean => this.loading,
   }
@@ -417,6 +376,38 @@ describe('reminder-service', () => {
     expect(dueView(r).item.itemId).toBe('m1')
   })
 
+  it('F1 合并卡文案与实际首档推迟时长一致', () => {
+    saveReminderSettings(r.db, { snooze: [{ kind: 'minutes', minutes: 30 }] })
+    insertItem(r.db, { id: 'm1', remindAt: '2025-06-15 09:00:00' })
+    insertItem(r.db, { id: 'm2', remindAt: '2025-06-15 10:00:00' })
+    r.svc.bootTick()
+    const view = r.lastView()
+    if (view.kind !== 'missed') throw new Error('expected missed')
+    expect(view.snooze).toEqual(['30 分钟'])
+    r.svc.act({ cardId: view.cardId, action: 'snooze', itemId: 'm1', option: 0 })
+    expect(dueSnoozes(r.db, NOW + 30 * MIN - 1)).toEqual([])
+    expect(dueSnoozes(r.db, NOW + 30 * MIN)).toEqual([{ itemId: 'm1', untilMs: NOW + 30 * MIN, remindAt: '2025-06-15 09:00:00' }])
+  })
+
+  it('B6 合并卡打开指定事项，只撤该行；陈旧卡和不存在的行不定位主窗', () => {
+    insertItem(r.db, { id: 'm1', remindAt: '2025-06-15 09:00:00' })
+    insertItem(r.db, { id: 'm2', remindAt: '2025-06-15 10:00:00' })
+    r.svc.bootTick()
+    const view = r.lastView()
+    if (view.kind !== 'missed') throw new Error('expected missed')
+    r.svc.act({ cardId: 'stale', action: 'open', itemId: 'm1' })
+    r.svc.act({ cardId: view.cardId, action: 'open', itemId: 'absent' })
+    expect(r.focused).toEqual([])
+    r.svc.act({ cardId: view.cardId, action: 'open', itemId: 'm1' })
+    expect(r.focused).toEqual(['m1'])
+    const remaining = r.lastView()
+    if (remaining.kind !== 'missed') throw new Error('expected missed')
+    expect(remaining.rows.map(row => row.itemId)).toEqual(['m2'])
+    r.svc.act({ cardId: remaining.cardId, action: 'open', itemId: 'm2' })
+    expect(r.focused).toEqual(['m1', 'm2'])
+    expect(r.svc.state()).toEqual({ kind: 'none' })
+  })
+
   it('早上汇总：到点弹一次、当天不再弹、过午不补', () => {
     saveReminderSettings(r.db, { morningOn: true })  // 默认 08:00，NOW=08:30 → 该弹
     const day = '2025-06-16'
@@ -675,23 +666,17 @@ describe('返工 r2（终验复现）', () => {
     expect(r.notifications).toHaveLength(0)
   })
 
-  /* D4：每次弹卡都把主窗当前主题偏好推下去；偏好变了再推一次。 */
-  it('r2-D4：弹卡推送当前主题偏好；pushTheme 跟随偏好变更', () => {
-    let pref = 'light'
-    const r2 = makeRig({ themePref: () => pref })
+  /* D4 原来锁「弹卡推主题偏好」；1.4.4 起只有浅色一套，卡片窗只收视图。 */
+  it('r2-D4（1.4.4）：弹卡和换下一张只推 reminder:card，不再有主题通道', () => {
+    const r2 = makeRig()
     insertItem(r2.db, { id: 'a', remindAt: REMIND_1MIN_AGO })
     r2.svc.tick()
-    expect(r2.wins[0]!.themes.at(-1)).toBe('light')
-    /* 主窗改成暖墨 → 服务被通知 → 卡片窗收到新偏好 */
-    pref = 'dark'
-    r2.svc.pushTheme()
-    expect(r2.wins[0]!.themes.at(-1)).toBe('dark')
-    /* 下一张卡再弹也读最新值 */
-    pref = 'system'
     insertItem(r2.db, { id: 'b', remindAt: REMIND_1MIN_AGO })
     r2.svc.act({ cardId: dueView(r2).cardId, action: 'ack' })
     r2.svc.tick()
-    expect(r2.wins[0]!.themes.at(-1)).toBe('system')
     expect(dueView(r2).item.itemId).toBe('b')
+    expect(r2.wins[0]!.channels.length).toBeGreaterThan(0)
+    expect(new Set(r2.wins[0]!.channels)).toEqual(new Set(['reminder:card']))
+    expect('pushTheme' in r2.svc).toBe(false)
   })
 })

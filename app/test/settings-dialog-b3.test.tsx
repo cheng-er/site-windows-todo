@@ -14,7 +14,7 @@ afterAll(() => removeCss())
 afterEach(() => { cleanup(); expect(escDepth()).toBe(0); vi.restoreAllMocks() })
 
 const props = (): ComponentProps<typeof SettingsView> => ({
-  theme: 'light', onTheme: vi.fn(), sync: null, syncStatus: null,
+  sync: null, syncStatus: null,
   onSyncConfigure: vi.fn(), onSyncNow: vi.fn(), onExport: vi.fn(),
   templates: [], onTemplateApply: vi.fn(), onTemplateDelete: vi.fn(),
   remote: null, onRemoteConfigure: vi.fn(),
@@ -63,11 +63,12 @@ describe('b3 设置对话框', () => {
     expect(dialog()).toHaveAttribute('aria-modal', 'true')
     expect(dialog()).toHaveAccessibleName('常规')
     expect(dialog()).toHaveAttribute('data-section', 'general')
-    const names = ['常规', '随手记', '桌面组件', '提醒与系统', 'AI', '与手机同步', '用手机浏览器打开', '备份与导出', '模板', '运行状态']
+    /* 1.4.4 B5b：10 个分类，顺序照方向稿；导航不带图标；留白分隔在「运行状态」前 */
+    const names = ['常规', '随手记', '桌面组件', '提醒', '同步', '备份与数据', '模板', '远程访问', '运行状态', '高级']
     const buttons = within(nav()).getAllByRole('button')
     expect(buttons.map(b => b.textContent)).toEqual(names)
-    expect(buttons.every(b => b.querySelector('svg.i.s')?.getAttribute('aria-hidden') === 'true')).toBe(true)
-    expect(nav().querySelector('.sep')?.nextElementSibling).toBe(buttons[9])
+    expect(buttons.every(b => b.querySelector('svg') === null)).toBe(true)
+    expect(nav().querySelector('.sep')?.nextElementSibling).toBe(buttons[8])
     expect(dialog().querySelector('#set-danger')).toBeNull()
     expect(buttons[0]).toHaveFocus()
     expect(visibleGroups().map(g => g.id)).toEqual(['set-general'])
@@ -75,7 +76,7 @@ describe('b3 设置对话框', () => {
     expect(dialog().querySelectorAll('.set-scroll')).toHaveLength(1)
   })
 
-  test('八组切换更新标题和当前项、保留 h2，滚动回顶且只有当前组可见', () => {
+  test('十组切换更新标题和当前项、保留 h2，滚动回顶且只有当前组可见', () => {
     render(<Host />)
     open()
     const scroller = dialog().querySelector<HTMLElement>('.set-scroll')!
@@ -96,12 +97,12 @@ describe('b3 设置对话框', () => {
   test('关闭再开记住宿主本次运行的分组，新宿主首次仍是常规', () => {
     const host = render(<Host />)
     open()
-    pick('备份与导出')
+    pick('备份与数据')
     fireEvent.click(screen.getByRole('button', { name: '关闭设置' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     open()
     expect(dialog()).toHaveAttribute('data-section', 'backup')
-    expect(within(nav()).getByRole('button', { name: '备份与导出' })).toHaveFocus()
+    expect(within(nav()).getByRole('button', { name: '备份与数据' })).toHaveFocus()
     host.unmount()
     render(<Host />)
     open()
@@ -111,11 +112,11 @@ describe('b3 设置对话框', () => {
   test('指定 sync 打开覆盖上次分组，关后焦点回同步入口，普通重开仍记住 sync', () => {
     render(<Host />)
     open()
-    pick('备份与导出')
+    pick('备份与数据')
     fireEvent.click(screen.getByRole('button', { name: '关闭设置' }))
     const opener = open('同步状态')
     expect(dialog()).toHaveAttribute('data-section', 'sync')
-    expect(within(nav()).getByRole('button', { name: '与手机同步' })).toHaveFocus()
+    expect(within(nav()).getByRole('button', { name: '同步' })).toHaveFocus()
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
     expect(opener).toHaveFocus()
     open()
@@ -141,7 +142,8 @@ describe('b3 设置对话框', () => {
     render(<Host />)
     open()
     const first = within(nav()).getByRole('button', { name: '常规' })
-    const last = within(dialog()).getByRole('button', { name: '跟随系统' })
+    /* 1.4.4 B1/B5b：没传本机通道时「常规」只显示「只在这台电脑上可调」，没有可聚焦控件，最后一个可聚焦元素是右上角关闭按钮 */
+    const last = within(dialog()).getByRole('button', { name: '关闭设置' })
     expect(screen.getByTestId('background')).toHaveAttribute('inert')
     first.focus()
     fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })
@@ -172,12 +174,13 @@ describe('b3 设置对话框', () => {
     expect(escDepth()).toBe(0)
   })
 
-  test('点击内部控件不触发遮罩关闭，主题回调仍使用原值', () => {
+  test('点击内部控件不触发遮罩关闭，控件照常响应', () => {
+    /* 1.4.4 B1：原来点的是主题按钮（已删），改点「与手机同步」开关 */
     const settings = props()
     render(<Host settings={settings} />)
-    open()
-    fireEvent.click(within(dialog()).getByRole('button', { name: '暖墨' }))
-    expect(settings.onTheme).toHaveBeenCalledWith('dark')
+    open('同步状态')
+    fireEvent.click(within(dialog()).getByRole('switch', { name: '与手机同步' }))
+    expect(settings.onSyncConfigure).toHaveBeenCalledWith({ enabled: true })
     expect(dialog()).toBeInTheDocument()
   })
 
@@ -213,7 +216,7 @@ describe('b3 设置对话框', () => {
     expect(group.querySelector('.set-card')).not.toHaveTextContent('版本')
   })
 
-  test('八组各一张卡；提示、小标题、关于块在卡外，原行和折叠均在卡内', () => {
+  test('每组各一张卡；提示、关于块在卡外，小标题、原行和折叠均在卡内', () => {
     render(<Host />)
     open()
     for (const group of dialog().querySelectorAll('.set-group')) {
@@ -221,7 +224,10 @@ describe('b3 设置对话框', () => {
       expect(cards).toHaveLength(1)
       for (const row of group.querySelectorAll('.set-row, .set-fold')) expect(cards[0]).toContainElement(row)
     }
-    expect(dialog().querySelector('#set-general > .set-sub')).not.toBeNull()
+    /* 1.4.4 B5b：「常规」照稿两组（启动 / 关闭），小标题在卡内，各一行 */
+    expect(dialog().querySelector('#set-general > .set-sub')).toBeNull()
+    expect([...dialog().querySelectorAll('#set-general > .set-card > .set-sub')].map(e => e.textContent)).toEqual(['启动', '关闭'])
+    expect(dialog().querySelectorAll('#set-general > .set-card .set-row')).toHaveLength(2)
     expect(dialog().querySelector('#set-remind > .set-callout')).not.toBeNull()
     expect(dialog().querySelector('#set-danger')).toBeNull()
   })
@@ -233,13 +239,13 @@ describe('b3 设置对话框', () => {
       dryRunOnly: true, dryRunLocked: false }
     const host = render(<Host settings={settings} />)
     open()
-    pick('与手机同步')
+    pick('同步')
     expect(within(dialog()).getByRole('button', { name: '检查连接' })).toBeEnabled()
     const password = document.querySelector<HTMLInputElement>('#set-sync input[type="password"]')!
     fireEvent.change(password, { target: { value: 'draft-password' } })
     pick('常规')
     host.rerender(<Host settings={{ ...settings, syncStatus: { running: true, lastSummary: '', lastOutcome: '', lastAtMs: 0 } }} />)
-    pick('与手机同步')
+    pick('同步')
     expect(document.querySelector('#set-sync input[type="password"]')).toBe(password)
     expect(password).toHaveValue('draft-password')
     expect(within(dialog()).getByRole('button', { name: '检查连接' })).toBeDisabled()
@@ -280,7 +286,7 @@ describe('b3 设置对话框', () => {
     // CSSOM 把 min() 内多余的 calc() 规范化掉，尺寸表达式不变。
     expect(cs(dialog()).width).toBe('min(880px, 100% - 48px)')
     expect(cs(dialog()).height).toBe('min(640px, 100% - 40px)')
-    expect(cs(dialog()).gridTemplateColumns).toBe('208px 1fr')
+    expect(cs(dialog()).gridTemplateColumns).toBe('200px 1fr')
     expect(cs(dialog()).background).toBe('var(--raise)')
     expect(cs(dialog()).borderRadius).toBe('var(--r-lg)')
     expect(cs(dialog().querySelector('.set-input[type="number"]')!).width).toBe('64px')

@@ -5,7 +5,7 @@
  *   · 日期和提醒选择器直接复用主窗口的（components/pickers.tsx），
  *     所以把主窗口那两份样式也引进来——选择器长得和主窗口一模一样；
  *     小窗自己的样式全在 capture.css，一律挂在 .qc / body.capture-body 下；
- *   · 主题跟主窗走同一份偏好，先铺主题再挂树，免得深色用户每次弹出都闪一下白。
+ *   · 只有一套浅色主题（1.4.4），不再先读偏好铺主题，直接挂树。
  */
 
 import { StrictMode } from 'react'
@@ -15,8 +15,6 @@ import '../styles/app.css'
 import '../styles/v3.css'
 import '../styles/date-panel.css'
 import './capture.css'
-import { applyTheme, resolveTheme, systemPrefersDark } from '../lib/theme'
-import { loadUiPrefs } from '../lib/ui-prefs'
 import CaptureApp from './CaptureApp'
 
 function mount(): void {
@@ -27,7 +25,4 @@ function mount(): void {
   )
 }
 
-void loadUiPrefs().then(snap => {
-  applyTheme(resolveTheme(snap.prefs.theme ?? 'system', systemPrefersDark()))
-  mount()
-})
+mount()

@@ -15,6 +15,7 @@ import { BatchBar } from './BatchBar'
 import { FilterPopover } from './FilterPopover'
 import { Popover } from './Popover'
 import { TbSlot } from './TbSlot'
+import { EmptyState } from './EmptyState'
 import { Icon, IconCheck } from './icons'
 
 /** 列表出现在哪一页：页头长得不一样，列表本身是同一套。
@@ -55,6 +56,18 @@ export interface MydayProps {
   aiOrderCount?: number
   onClearAiOrder?: () => void
 }
+
+/** 载入失败（1.4.4 B3 · I1）：items.list 返回错误、手里也没有旧数据时由 App 传入。
+ *  与空库分开——不说「还没有事项」、不出「开始使用」卡。 */
+export interface LoadError {
+  /** 原因（提示灰一行）；有错误码时已拼进去 */
+  reason: string
+  onRetry: () => void
+  retrying: boolean
+}
+
+/** 「今天新记」默认露几条，其余收在「展开其余」后面 */
+export const NEW_PEEK = 4
 
 /** 流水账 / 记录页共用：按业务日倒序，同一天一组。 */
 function groupByBusinessDate(items: Item[]): [string, Item[]][] {
@@ -106,8 +119,8 @@ function useRowLayoutMotion(
     const sameContext = previousKey.current === motionKey
       && Math.abs(previousScrollTop.current - container.scrollTop) < 1
     if (sameContext && !prefersReducedMotion()) {
-      const duration = motionDuration('--motion-layout', 280)
-      const easing = motionEasing('--motion-emphasized', 'cubic-bezier(.25,.8,.3,1)')
+      const duration = motionDuration('--motion-layout', 240)
+      const easing = motionEasing('--motion-standard', 'cubic-bezier(.2,0,0,1)')
       for (const el of elements) {
         const id = el.dataset['itemId']
         const before = id ? previous.current.get(id) : undefined
@@ -138,7 +151,7 @@ function useRowLayoutMotion(
 }
 
 const EMPTY_COPY: Record<string, [string, string]> = {
-  myday: ['这一天没有安排', '可在左侧月历切换日期。'],
+  myday: ['这一天没有安排', '可在「日历」里点日期，切换要看的日子。'],
   plan: ['没有设截止日的事项', '给待办或问题设截止日后，会显示在这里。'],
   all: ['还没有事项', '在下面输入一行，按回车添加。'],
   SITE_ISSUE: ['没有问题', '在下面输入一行，按回车添加。'],
@@ -155,7 +168,7 @@ export function ListPane({
   onSelect, onNavigate, onToggle, onCreate, onFilter, onSaveFilter,
   onToggleSelecting, onSetSelecting, onCheck, onCheckAll, onOpenPhoto, onMenu,
   onBatchStatus, onBatchPriority, onBatchMyDay, onBatchDelete, onBatchSaveTemplate,
-  quickAddNonce, myday, hideIssue = false, unansweredIds, aiOrder, domainEmpty,
+  quickAddNonce, myday, hideIssue = false, unansweredIds, aiOrder, domainEmpty, loadError = null,
 }: {
   /** 不传就按 query / view 推：有搜索词是搜索结果，我的一天是我的一天，其余是全部事项 */
   variant?: ListVariant
@@ -173,6 +186,8 @@ export function ListPane({
   hideIssue?: boolean
   /** 全库有事项、当前归属没有（5.1「当前归属为空」）：空态换成这句 + 切换入口 */
   domainEmpty?: { text: string; action: string; onSwitch: () => void } | null
+  /** 载入失败：列表区换成出错态（见 LoadError） */
+  loadError?: LoadError | null
   selectedId: string | null
   pendingIds: Set<string>
   loading: boolean
@@ -227,8 +242,13 @@ export function ListPane({
   const newItems = myday?.newItems
   const onAddNew = myday?.onAddNew
   const addNewRow = useCallback((id: string) => onAddNew?.([id]), [onAddNew])
-  const mydayRows = useMemo(() => variant === 'myday' && newItems
-    ? [...newItems, ...items] : items, [variant, newItems, items])
+  /* 「今天新记」排在「要做」后面（1.4.4 B3 · L2），默认只露 NEW_PEEK 条。
+   * 选中 / 通知定位到收起部分的那条时自动露出全部，免得选中的行看不见。 */
+  const [newOpen, setNewOpen] = useState(false)
+  const newShowAll = newOpen || !!newItems?.slice(NEW_PEEK).some(it => it.id === selectedId || it.id === flashId)
+  const shownNew = useMemo(() => !newItems ? [] : newShowAll ? newItems : newItems.slice(0, NEW_PEEK), [newItems, newShowAll])
+  const mydayRows = useMemo(() => variant === 'myday' && !loading && shownNew.length
+    ? [...items, ...shownNew] : items, [variant, loading, shownNew, items])
   useRowLayoutMotion(
     rowsRef,
     `${rowView}|${title}|${dateGrouped ? 'date' : 'bucket'}`,
@@ -440,6 +460,9 @@ export function ListPane({
     body = <div className="skeleton" role="status" aria-label="正在载入">
       {Array.from({ length: 6 }, (_, i) => <i key={i} />)}
     </div>
+  } else if (loadError && items.length === 0) {
+    body = <EmptyState tone="error" title="没能载入事项" hint={loadError.reason}
+      action={{ label: loadError.retrying ? '正在重试…' : '重试', onClick: loadError.onRetry, disabled: loadError.retrying }} />
   } else if (items.length === 0) {
     const key = searching ? 'search' : filtering ? 'filter' : view
     const [t, hint] = EMPTY_COPY[key] ?? ['没有内容', '']
@@ -458,12 +481,9 @@ export function ListPane({
       else if (myday.isToday && myday.doneList.length > 0) [emptyTitle, emptyHint] = ['今天的事都做完了', '']
       else if (myday.isToday) [emptyTitle, emptyHint] = ['今天还没有安排', '可以从「全部事项」加到今天，或直接在下面添加。']
     }
-    body = <div className="empty-state"><strong>{emptyTitle}</strong>{emptyHint}
-      {domainEmpty && !searching && !filtering && (
-        <button type="button" className="b sm" onClick={domainEmpty.onSwitch}>{domainEmpty.action}</button>
-      )}
-      {filtering && <button type="button" className="b sm" onClick={() => onFilter({})}>清除条件</button>}
-    </div>
+    body = <EmptyState title={emptyTitle} hint={emptyHint}
+      action={domainEmpty && !searching && !filtering ? { label: domainEmpty.action, onClick: domainEmpty.onSwitch }
+        : filtering ? { label: '清除条件', onClick: () => onFilter({}) } : null} />
   } else if (variant === 'myday') {
     /* items 已经是排好序的「要做」——四象限序在 App 侧做完，这里原样摆。
      * 便签/做完了/记录都在主区、不进这个滚动区（纸页整页滚）。 */
@@ -472,7 +492,7 @@ export function ListPane({
     body = <>
       {/* 只剩已完成：和桶分组一样明说为什么没有未完成行（定稿 5.x「列表只剩已完成」） */}
       {open.length === 0 && done.length > 0 && (
-        <div className="empty-state"><strong>没有未完成的事项</strong>已完成的在下方。</div>
+        <EmptyState className="es-inline" title="没有未完成的事项" hint="已完成的在下方。" />
       )}
       {dateGroups.map(([d, list]) => (
         <div key={d}>
@@ -493,7 +513,7 @@ export function ListPane({
       ))}
       {/* 列表只剩已完成：明说上面为什么没有行，已完成的直接在下面摆开（不折叠） */}
       {open.length === 0 && done.length > 0 && (
-        <div className="empty-state"><strong>没有未完成的事项</strong>已完成的在下方。</div>
+        <EmptyState className="es-inline" title="没有未完成的事项" hint="已完成的在下方。" />
       )}
       {done.length > 0 && (open.length === 0 ? done.map(it => rowOf(it)) : (
         <>
@@ -583,7 +603,7 @@ export function ListPane({
   let head: React.ReactNode
   if (variant === 'myday' && myday) {
     head = <>
-      {/* 内容区只剩日期问候（宋体 26）和导语——眉题挪进标题栏带，.eye 不再渲染 */}
+      {/* 内容区只剩日期标题（24/600 无衬线）和导语——眉题挪进标题栏带，.eye 不再渲染 */}
       <header className="page-head">
         <h1 className="greet">{dayTitle(myday.day)}</h1>
         {myday.lede && <p className="lede">{myday.lede}
@@ -593,7 +613,7 @@ export function ListPane({
         </p>}
         {myday.aiNote}
       </header>
-      {/* 非到期旧安排与今天新记共用细线框；到期条目直接在要做。 */}
+      {/* 非到期旧安排用细线框；到期条目直接在要做。「今天新记」去掉外框、挪到要做后面（见下方 .new-grp）。 */}
       {myday.carried.length > 0 && (
         <aside className="sticky">
           <h4><Icon name="hist" size="xs" />之前安排、还没做完的<small className="num">· {myday.carried.length}</small>
@@ -608,16 +628,6 @@ export function ListPane({
           ))}
         </aside>
       )}
-      {!loading && myday.newItems.length > 0 && <aside className="sticky new-sticky">
-        <h4><Icon name="plus" size="xs" />今天新记<small className="num">· {myday.newItems.length}</small>
-          <span className="r"><button type="button" className="tbb tool"
-            disabled={myday.newItems.some(it => pendingIds.has(it.id))}
-            onClick={() => myday.onAddNew(myday.newItems.map(it => it.id))}>都加到今天</button></span>
-        </h4>
-        <div className="listpane-rows" role="listbox" aria-label={myday.isToday ? '今天新记' : '这天新记'} tabIndex={-1}>
-          {myday.newItems.map(it => rowOf(it, undefined, true))}
-        </div>
-      </aside>}
       {/* 空态下去掉「要做」小节标题（含首次使用）。筛选结果为零时标题也藏掉，
           但筛选按钮要留着——条件行只有「清除」，改条件得靠它再开面板。 */}
       {items.length > 0 || filtering ? (
@@ -689,10 +699,31 @@ export function ListPane({
         {body}
       </div>
 
+      {/* 「今天新记」（1.4.4 B3）：无外框，排在「要做」后面；默认露 NEW_PEEK 条，下面一行「展开其余」 */}
+      {variant === 'myday' && myday && !loading && !loadError && myday.newItems.length > 0 && (
+        <section className="new-grp">
+          <h2 className="h2row">今天新记<small className="num">· {myday.newItems.length}</small>
+            <span className="r"><button type="button" className="tbb tool"
+              disabled={myday.newItems.some(it => pendingIds.has(it.id))}
+              onClick={() => myday.onAddNew(myday.newItems.map(it => it.id))}>都加到今天</button></span>
+          </h2>
+          <div className="listpane-rows" role="listbox" aria-label={myday.isToday ? '今天新记' : '这天新记'} tabIndex={-1}>
+            {shownNew.map(it => rowOf(it, undefined, true))}
+          </div>
+          {myday.newItems.length > NEW_PEEK && !(newShowAll && !newOpen) && (
+            <button type="button" className="more-link" aria-expanded={newShowAll}
+              onClick={() => setNewOpen(v => !v)}>
+              {newShowAll ? '收起' : `展开其余 ${myday.newItems.length - NEW_PEEK} 条`}
+            </button>
+          )}
+        </section>
+      )}
+
       {/* 「开始使用」卡片：首次使用时放在添加框上方（评审定稿） */}
       {variant === 'myday' && myday?.onboard}
 
-      {variant !== 'find' && !searching && !selecting && (
+      {/* 返工 r1：载入出错时不给添加行（数据都没拉到，先重试）；恢复后再出现 */}
+      {variant !== 'find' && !searching && !selecting && !loadError && (
         <div className="composer newl">
           <Icon name="plus" size="s" />
           <input

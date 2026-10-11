@@ -48,6 +48,17 @@ function batch() {
 }
 
 describe('F1-M 返工 r3：批量菜单在可见主区内，鼠标与键盘可操作', () => {
+  test('B4 r1：普通锚点菜单从按钮下沿展开，不覆盖头部触发按钮', () => {
+    const anchor = document.createElement('button')
+    document.body.appendChild(anchor)
+    vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue(rect(600, 10, 34, 34))
+    const view = render(<ItemMenu x={600} y={44} anchor={anchor} onClose={vi.fn()}
+      actions={[{ key: 'open', label: '查看详情', run: vi.fn() }]} />)
+    expect(parseFloat(screen.getByRole('menu').style.top)).toBe(50)
+    view.unmount()
+    anchor.remove()
+  })
+
   test('菜单可见后才收焦点，避免浏览器拒绝聚焦隐藏元素', () => {
     const nativeFocus = HTMLElement.prototype.focus
     vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement) {

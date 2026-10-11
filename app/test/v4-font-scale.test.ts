@@ -7,9 +7,10 @@ import ts from 'typescript'
 import { expect, test } from 'vitest'
 
 const APP = resolve(process.cwd(), 'app')
-const ALLOWED = new Set([11, 12, 13, 14, 17, 20, 26, 28])
+/* 1.4.4 字号档位（设计令牌 §2）：12 · 13 · 14 · 16 · 20 · 24，另 28 只给大数字 */
+const ALLOWED = new Set([12, 13, 14, 16, 20, 24, 28])
 /* 仅这两个既有界面豁免；精确到文件和选择器，禁止扩大为整张表豁免。
- * tag-chip 只用于 PhotoViewer 的照片标签。提醒卡片的 22/30 是规格档位。 */
+ * tag-chip 只用于 PhotoViewer 的照片标签。提醒卡片原来的 22/30 豁免 1.4.4 取消（并进 20 / 28）。 */
 const EXEMPT = new Map([
   ['src/styles/app.css', new Set([
     '.tag-chip', '.viewer-btn', '.viewer-hint',
@@ -53,7 +54,7 @@ function loadedStyles(): Set<string> {
   return sheets
 }
 
-test('全部窗口加载的样式表只使用 v4 字号档位，登录页和照片查看器沿用明确豁免', () => {
+test('全部窗口加载的样式表只使用 1.4.4 字号档位，登录页和照片查看器沿用明确豁免', () => {
   const sheets = loadedStyles()
   const names = [...sheets].map(file => relative(APP, file).replaceAll('\\', '/'))
   expect(names).toEqual(expect.arrayContaining([
@@ -72,7 +73,6 @@ test('全部窗口加载的样式表只使用 v4 字号档位，登录页和照�
       const size = decl.value.match(/(?:^|\s)(\d+(?:\.\d+)?)px\b/)?.[1]
       if (!size) return // inherit / 合法令牌 / 浏览器系统字体
       const allowed = ALLOWED.has(Number(size))
-        || (name === 'src/reminder/reminder.css' && [22, 30].includes(Number(size)))
       if (!allowed) violations.push(`${name}:${decl.source?.start?.line} ${selector} ${decl.prop}: ${decl.value}`)
     })
   }

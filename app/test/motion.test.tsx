@@ -25,7 +25,7 @@ afterEach(() => {
 })
 
 describe('主列表动效', () => {
-  test('完成圈先展示 140ms 确认，再调用原有写动作', () => {
+  test('完成圈先展示 120ms 确认（1.4.4 --motion-fast），再调用原有写动作', () => {
     vi.useFakeTimers()
     const onToggle = vi.fn()
     render(<CompletionButton done={false} onToggle={onToggle} />)
@@ -35,7 +35,7 @@ describe('主列表动效', () => {
     expect(button).toHaveAttribute('data-motion-state', 'complete')
     expect(onToggle).not.toHaveBeenCalled()
 
-    vi.advanceTimersByTime(139)
+    vi.advanceTimersByTime(119)
     expect(onToggle).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1)
     expect(onToggle).toHaveBeenCalledTimes(1)
@@ -55,7 +55,7 @@ describe('主列表动效', () => {
     const { unmount } = render(<CompletionButton done={false} onToggle={onToggle} />)
     fireEvent.click(screen.getByRole('button', { name: '标记完成' }))
     unmount()
-    vi.advanceTimersByTime(140)
+    vi.advanceTimersByTime(120)
     expect(onToggle).toHaveBeenCalledTimes(1)
   })
 

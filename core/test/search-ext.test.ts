@@ -88,6 +88,21 @@ describe('items.search：五处都能命中', () => {
     assert.ok(r.hits[0]!.snippet.includes('质量问题报给监理'))
   })
 
+  test('问题步骤能被「步骤里」筛选命中，标题命中不混入', () => {
+    const h = makeHarness()
+    const id = seedItem(h, { type: 'SITE_ISSUE', text: '整改通知单', steps: [
+      { id: 'issue-step', text: '复核质量验收', done: true },
+    ] })
+    seedItem(h, { type: 'SITE_ISSUE', text: '质量标题' })
+    const r = search(h)
+    assert.ok(r.hits.some(hit => hit.field === 'title'))
+    const stepHits = r.hits.filter(hit => hit.field === 'step')
+    assert.equal(stepHits.length, 1)
+    assert.equal(stepHits[0]!.item.id, id)
+    assert.equal(stepHits[0]!.field, 'step')
+    assert.ok(stepHits[0]!.snippet.includes('复核质量验收'))
+  })
+
   test('备注', () => {
     const h = makeHarness()
     seedItem(h, { text: '第三条', note: '昨天例会提到质量标准有更新' })

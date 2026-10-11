@@ -5,13 +5,14 @@
  * （`build/check-boundaries.mjs` 会拦住 main 直接碰 node:sqlite。）
  */
 
-import { app, Menu, safeStorage, BrowserWindow, clipboard, dialog, globalShortcut, nativeTheme, screen, shell } from 'electron'
+import { app, Menu, safeStorage, BrowserWindow, clipboard, dialog, globalShortcut, screen, shell } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { dirname, extname, join } from 'node:path'
 import { openAppDb } from '@core/app-db.ts'
 import type { Db } from '@core/db.ts'
 import { BackupService } from '@core/backup.ts'
+import { diagnoseSharedStamps, repairSharedStamps } from '@core/service/stamp-repair.ts'
 import { checkDataFile } from '@core/service/check-data.ts'
 import { exportDataPackage } from '@core/service/data-package.ts'
 import { PhotoCacheService } from '@core/photo-cache.ts'
@@ -37,7 +38,8 @@ import { SyncScheduler } from './sync-scheduler.ts'
 import { createWebdavClient, davFor } from '@core/sync/webdav.ts'
 import { summarize } from '@core/sync/engine.ts'
 import { cleanProbeTraces } from '@core/sync/probe-cleanup.ts'
-import { AppTray, hookSettingChange, startedHidden } from './tray.ts'
+import { AppTray, autostart, hookSettingChange, startedHidden } from './tray.ts'
+import { handleMainClose } from './main-close.ts'
 import { RemoteServer } from '@core/remote/server.ts'
 import { canEnable, loadRemote, saveRemote, setRemotePassword } from '@core/remote/settings.ts'
 import { installPhotoProtocol, registerPhotoScheme } from './photo-protocol.ts'
@@ -120,7 +122,7 @@ function main(): void {
      *
      * **它绝不写云盘**：闸关着时直接拒跑，见 `syncCheck()`。 */
     if (process.env['SYNCCHECK'] === '1') {
-      const result = openDatabase()
+      const result = await openDatabase()
       if (result.ok) await syncCheck(result.boot)
       /* **`app.quit()` 而不是 `app.exit()`**：后者立刻杀进程，
        * Chromium 可能正在写 `Local State`（safeStorage 的密钥就在里面）。
@@ -134,7 +136,7 @@ function main(): void {
      * 它跟数据库成败无关：库坏了照样要记住窗口在哪儿。 */
     uiState = new UiStateStore(app.getPath('userData'))
 
-    const bootResult = openDatabase()
+    const bootResult = await openDatabase()
     boot = bootResult.ok ? bootResult.boot : null
     const dbPath = bootResult.ok ? bootResult.boot.dbPath : bootResult.failure.dbPath
     let sessionBlock = bootResult.ok ? undefined : bootResult.failure.upgradeBlocked
@@ -218,15 +220,7 @@ function main(): void {
           load: () => uiState?.view() ?? { prefs: {}, warning: null },
           save: (patch) => {
             if (!uiState) return { prefs: {}, warning: null }
-            const v = uiState.savePrefs(patch)
-            /* r2-D4：主窗主题偏好一变，弹着的提醒卡实时跟随 */
-            if (patch && typeof patch === 'object' && 'theme' in patch) {
-              reminderSvc?.pushTheme()
-              widgetSvc?.pushTheme()
-              /* v4：系统按钮底色、窗口底色跟着换（§6.4） */
-              applyChrome()
-            }
-            return v
+            return uiState.savePrefs(patch)
           },
         },
         devUrl: DEV_URL,
@@ -246,7 +240,6 @@ function main(): void {
         db: boot.db,
         items: boot.items,
         devUrl: DEV_URL,
-        themePref: () => uiState?.state.prefs.theme ?? 'system',
         mainWindow,
         showMainWindow: presentMainWindow,
         trayDot: n => tray?.setReminderDot(n),
@@ -265,7 +258,7 @@ function main(): void {
         showWindow: () => { showMainWindow() },
         interceptRaise: interceptMainRaise,
         syncNow: () => { void boot?.sync.runNow() },
-        quit: () => { quitting = true; app.quit() },
+        quit: requestQuit,
         stopRemote: () => {
           /* 托盘上一键关：**同时把配置改成关闭**，
            * 不然重启之后端口又自己开回来，而用户以为自己关过了。 */
@@ -324,8 +317,6 @@ function main(): void {
         db: boot.db,
         devUrl: DEV_URL,
         ownedElsewhere: accel => globalShortcut.isRegistered(accel),
-        themePref: () => uiState?.state.prefs.theme ?? 'system',
-        systemDark: () => nativeTheme.shouldUseDarkColors,
         onVisibility: () => {
           tray?.refresh()
           /* 组件被托盘/快捷键/✕ 开合不走 RPC，设置页收不到 app:changed 就停旧值——
@@ -344,8 +335,7 @@ function main(): void {
     await runStartupCheck(win, bootResult)
   })
 
-  /* **关窗口不退出，收进托盘**（形态稿定的）。
-   * 真退出只有两条路：托盘菜单的「退出」，或 app.quit()。
+  /* 点关闭默认收进托盘；closeAction=quit 与托盘菜单共用正常 app.quit()。
    * `quitting` 这个标志是必须的——不设的话托盘点「退出」时
    * close 事件又会把窗口藏起来，应用永远退不掉。 */
   app.on('before-quit', event => {
@@ -427,6 +417,8 @@ let shots: { isSelecting(): boolean; refocusSelectors(): void } | null = null
 let uiState: UiStateStore | null = null
 /** 真的要退出了吗。不设这个的话托盘的「退出」会被 close 事件拦回去。 */
 let quitting = false
+/** 主窗口 ✕ 与托盘退出共用；app.quit 仍经过 before-quit 的退出拦截。 */
+function requestQuit(): void { quitting = true; app.quit() }
 /* 主窗口的稳定引用。**不能再用 `getAllWindows()[0]`**——批次 6 起还有提醒卡窗，
  * 返回顺序不保证谁是主窗，拿错会把对话框挂到卡片上。 */
 let mainWin: BrowserWindow | null = null
@@ -460,7 +452,7 @@ function notifyChange(revision: number): void {
   tray?.scheduleCountsRefresh()
 }
 
-function openDatabase(): BootResult {
+async function openDatabase(): Promise<BootResult> {
   const dbPath = join(app.getPath('userData'), 'data.db')
   // immutable 探针先排除本版/新库；旧库才核对原文件字节，不能先开 WAL 改变哈希。
   const upgradeBlocked = readStartupDatabaseUpgradeBlock(dbPath)
@@ -513,6 +505,14 @@ function openDatabase(): BootResult {
       nowMs: clock.nowMs,
       today: clock.today,
     })
+    // 窗口、远程入口和同步调度尚未启动；在线备份成功后才回退历史污染戳。
+    try {
+      const stampRepair = await repairSharedStamps({ db, nowMs: clock.nowMs, backup: () => backup.run('manual') })
+      if (stampRepair.outcome === 'backup_failed') console.error('历史共享戳修复未执行：', stampRepair.error)
+    } catch (error) {
+      // 修复事务自己回滚且不落标记；启动继续，下次启动可以重试。
+      console.error('历史共享戳修复失败，下次启动重试：', error)
+    }
     const photoDir = join(app.getPath('userData'), '照片')
     const photoCache = new PhotoCacheService({
       cacheDir: photoDir,
@@ -591,8 +591,8 @@ function openDatabase(): BootResult {
       /* 数据完整性（1.4.3 C 批）。两条都碰本机文件——RPC 侧已是 local-only，
        * 远程调用在 registry 就被 FORBIDDEN，走不到这里。 */
       data: {
-        /* 只读检查活动库：另开只读连接，不经过业务 Db 句柄。 */
-        check: () => checkDataFile(dbPath),
+        /* 完整性检查另开只读连接；戳诊断只读查询业务句柄，不执行修复。 */
+        check: () => ({ ...checkDataFile(dbPath), stampDiagnostics: diagnoseSharedStamps(db) }),
         exportPackage: () => saveDataPackage({
           defaultName: `闪记-完整数据包-${clock.today()}.zip`,
           exportPackage: target => exportDataPackage({
@@ -707,11 +707,16 @@ function openDatabase(): BootResult {
         settings: () => widgetSvc?.settings() ?? {
           accelerator: null, status: 'all-taken',
           view: 'quad', domain: 'work', pinned: false, open: false,
-          theme: uiState?.state.prefs.theme ?? 'system',
+          opacity: 1, hoverOpaque: true,
         },
         configure: (patch) => widgetSvc?.configure(patch) ?? null,
         record: (input) => widgetSvc?.record(input) ?? { ok: false, message: '数据未能打开，请在主窗口查看。' },
+        hover: (input) => {
+          if (!widgetSvc) throw new Error('桌面组件未接入')
+          return widgetSvc.hover(input)
+        },
       },
+      autostart,
     }, revision => {
       notifyChange(revision)
       /* 远程浏览器走 SSE 拿同一条广播。**同一份 revision**——
@@ -906,34 +911,18 @@ function once(win: BrowserWindow): Promise<void> {
   })
 }
 
-/** 标题栏带底色与系统按钮符号色：与 tokens.css 的 --canvas / --ink2 对应（暖墨符号用 --ink 略压暗） */
-const CHROME = {
-  light: { color: '#faf9f6', symbolColor: '#5c554b' },
-  dark:  { color: '#1c1a17', symbolColor: '#cfc8bb' },
-} as const
-const TITLEBAR_H = 40   // = tokens.css --tb-h
+/** 主窗底色 = tokens.css 的 --bg（1.4.4 只有一套浅色主题）。
+ *  建窗时就定下，必须和 --bg 同值，否则启动时先闪一下别的底色。 */
+const WINDOW_BG = '#f8f7f5'
+/** 标题栏带底色与系统按钮符号色：与 tokens.css 的 --bg / --ink2 对应 */
+const TITLEBAR_COLOR = { color: WINDOW_BG, symbolColor: '#55514a' } as const
+const TITLEBAR_H = 48   // = tokens.css --tb-h（1.4.4 B3：40 → 48）
 
-function shownTheme(): 'light' | 'dark' {
-  const theme = uiState?.state.prefs.theme ?? 'system'
-  return theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors) ? 'dark' : 'light'
-}
 function titleBarOverlay(): Electron.TitleBarOverlayOptions {
   /* opt S4：系统按钮区比标题栏带矮 1px，让出带底那条 1px 分隔线。
    * 原因：Electron #52208（PR #52242 未合并）——自定义高度在 150% / 175% 缩放下，系统按钮区会比设定值高 1 个物理像素，
    * 设成 40 就会把右上角那段分隔线盖掉；设成 39 即使多 1 物理像素也还在分隔线上方。 */
-  return { ...CHROME[shownTheme()], height: TITLEBAR_H - 1 }
-}
-/** 主题变了（手动切换或跟随系统时系统深浅变了）：系统按钮底色、窗口底色跟着换 */
-function applyChrome(): void {
-  const win = mainWindow()
-  if (!win || win.isDestroyed()) return
-  win.setTitleBarOverlay(titleBarOverlay())
-  win.setBackgroundColor(windowBackground())
-}
-
-/** 主窗底色：跟 tokens.css 的 --canvas 一致，避免启动闪一下别的底色。 */
-function windowBackground(): string {
-  return shownTheme() === 'dark' ? '#1c1a17' : '#faf9f6'
+  return { ...TITLEBAR_COLOR, height: TITLEBAR_H - 1 }
 }
 
 function createWindow(): BrowserWindow {
@@ -952,8 +941,7 @@ function createWindow(): BrowserWindow {
     minWidth,
     minHeight,
     show: false,
-    /* 跟随系统（含没存过）按系统深浅取；这里只读 nativeTheme，不设 themeSource——托盘图标靠它读系统状态。 */
-    backgroundColor: windowBackground(),
+    backgroundColor: WINDOW_BG,
     /* v4 自绘标题栏（§6）：系统只画右上角三颗按钮（titleBarOverlay），
      * 双击最大化 / 拖动 / 贴靠布局 / Alt+Space 全由系统负责，不自己造。
      * **不加 frame:false / thickFrame:false / transparent**——那些会丢掉贴靠与边框拉伸。 */
@@ -1005,10 +993,10 @@ function createWindow(): BrowserWindow {
     if (boundsTimer) { clearTimeout(boundsTimer); boundsTimer = null }
     persistBounds()
     uiState?.flush()
-    if (quitting) return
-    if (!tray || !boot) return
-    e.preventDefault()
-    win.hide()
+    handleMainClose(e, {
+      quitting, closeAction: uiState?.state.prefs.closeAction ?? 'tray',
+      canHideToTray: Boolean(tray && boot), hide: () => win.hide(), quit: requestQuit,
+    })
   })
 
   /* 站内导航之外一律不接：新窗口不开，外链交给系统浏览器。
@@ -1028,11 +1016,6 @@ function createWindow(): BrowserWindow {
 
   /* 登记主窗引用——提醒卡窗不归这里管（它走 reminder-window.ts）。 */
   mainWin = win
-  /* v4：跟随系统时系统深浅一变，系统按钮底色跟着换（§6.4）。
-   * 不设置 nativeTheme.themeSource——托盘靠它读系统深浅，沿用现有约定。 */
-  const onNativeTheme = (): void => { if ((uiState?.state.prefs.theme ?? 'system') === 'system') applyChrome() }
-  nativeTheme.on('updated', onNativeTheme)
-  win.on('closed', () => nativeTheme.off('updated', onNativeTheme))
   win.on('closed', () => { if (mainWin === win) mainWin = null })
 
   return win

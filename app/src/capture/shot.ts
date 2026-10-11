@@ -14,7 +14,7 @@ export function captureShotAvailable(view:AiSettingsView|null):boolean {
 export function captureShotNotice(result:Extract<CaptureShotResult,{ok:false}>):string {
   if(result.reason==='capture-failed')return CAPTURE_FAILED_MESSAGE
   if(result.reason==='busy')return CAPTURE_BUSY_MESSAGE
-  if(result.reason==='no-vision')return '当前模型不支持识图，请在设置 › AI 的「识图」中更换。'
+  if(result.reason==='no-vision')return '当前模型不支持识图，请在设置 › 高级 › AI 的「识图」中更换。'
   if(result.reason==='empty')return '截图里没认出文字'
   const reason=result.reason==='bad-json'?'回复格式不对':result.reason==='http'&&result.status?`服务报错（HTTP ${result.status}）`:result.message
   return `截图识别需要 AI，现在不可用。可以直接打字记下来。${captureFailureReason(reason)}`

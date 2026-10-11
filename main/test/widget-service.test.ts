@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openDb, type Db } from '@core/db.ts'
 import {
-  WidgetService, widgetWindowOptions, WIDGET_DEFAULT_SIZE, WIDGET_MIN,
+  WidgetService, widgetWindowOptions, WIDGET_DEFAULT_SIZE, WIDGET_MIN, WIDGET_WINDOW_BG,
   type WidgetBounds, type WidgetDeps, type WidgetWindowLike, type WidgetWinHandlers,
 } from '../src/widget-service.ts'
 import type { Rect } from '../src/ui-state.ts'
@@ -48,6 +48,7 @@ class StubWin implements WidgetWindowLike {
   focus(): void { this.focused = true; this.calls.push('focus') }
   getBounds(): Rect { return { ...this.bounds } }
   setBounds(b: WidgetBounds): void { this.bounds = { ...this.bounds, ...b }; this.calls.push('setBounds') }
+  setOpacity(value: number): void { this.calls.push(`opacity:${value}`) }
   setAlwaysOnTop(f: boolean): void { this.onTop = f; this.calls.push(`aot:${f}`) }
   webContents = { send: (ch: string, payload?: unknown): void => { this.sent.push([ch, payload]) } }
   /* 事件捷径 */
@@ -103,7 +104,6 @@ function makeRig(db = makeDb(), keys = new FakeKeys(), patch: Partial<WidgetDeps
     register: keys.register,
     unregister: keys.unregister,
     ownedElsewhere: a => keys.elsewhere.has(a),
-    themePref: () => 'system',
     onVisibility: () => { rig.notices++ },
     ...patch,
   })
@@ -117,6 +117,75 @@ const prefsOf = (db: Db): Record<string, unknown> =>
   JSON.parse(metaOf(db, 'widget_prefs') ?? '{}') as Record<string, unknown>
 
 afterEach(() => { vi.useRealTimers() })
+
+describe('B5a 不透明度', () => {
+  it.each([[-2, 0.4], [0.75, 0.75], [2, 1]])('夹取 %s → %s，持久化并在显示前恢复', (value, expected) => {
+    const r = makeRig()
+    r.svc.configure({ opacity: value, hoverOpaque: false })
+    expect(r.svc.settings()).toMatchObject({ opacity: expected, hoverOpaque: false })
+    expect(prefsOf(r.db)).toMatchObject({ opacity: expected, hoverOpaque: false })
+    const restored = makeRig(r.db)
+    expect(restored.svc.settings()).toMatchObject({ opacity: expected, hoverOpaque: false })
+    restored.svc.toggle()
+    expect(restored.wins[0]!.calls[0]).toBe(`opacity:${expected}`)
+    restored.svc.dispose(); r.svc.dispose(); r.db.close()
+  })
+  it('旧偏好默认 1/true；磁盘范围夹取，非法字段逐项丢弃', () => {
+    const r = makeRig()
+    expect(r.svc.settings()).toMatchObject({ opacity: 1, hoverOpaque: true })
+    r.db.run("INSERT INTO meta (k,v) VALUES ('widget_prefs', ?)", JSON.stringify({ view: 'month', opacity: 0.1, hoverOpaque: false }))
+    expect(makeRig(r.db).svc.settings()).toMatchObject({ view: 'month', opacity: 0.4, hoverOpaque: false })
+    r.db.run("UPDATE meta SET v=? WHERE k='widget_prefs'", JSON.stringify({ view: 'month', opacity: 'bad', hoverOpaque: 'bad' }))
+    expect(makeRig(r.db).svc.settings()).toMatchObject({ view: 'month', opacity: 1, hoverOpaque: true })
+    r.svc.dispose(); r.db.close()
+  })
+  it('配置立即生效；进入/离开最后一次去抖 150ms，悬停状态不持久化', () => {
+    vi.useFakeTimers()
+    const r = makeRig()
+    r.svc.toggle()
+    const calls = r.wins[0]!.calls
+    calls.length = 0
+    r.svc.configure({ opacity: 0.6 })
+    expect(calls).toEqual(['opacity:0.6'])
+    r.svc.hover({ inside: true }); vi.advanceTimersByTime(149)
+    expect(calls).toEqual(['opacity:0.6'])
+    r.svc.hover({ inside: false }); vi.advanceTimersByTime(100)
+    r.svc.hover({ inside: true }); vi.advanceTimersByTime(149)
+    expect(calls).toEqual(['opacity:0.6'])
+    vi.advanceTimersByTime(1)
+    expect(calls.at(-1)).toBe('opacity:1')
+    expect(prefsOf(r.db).opacity).toBe(0.6)
+    r.svc.hover({ inside: false }); vi.advanceTimersByTime(150)
+    expect(calls.at(-1)).toBe('opacity:0.6')
+    r.svc.dispose(); r.db.close()
+  })
+  it.each([{ opacity: 1 }, { opacity: 0.6, hoverOpaque: false }])('无须悬停恢复时不建定时器、不调用窗口：%j', patch => {
+    vi.useFakeTimers()
+    const r = makeRig()
+    r.svc.configure(patch); r.svc.toggle(); r.wins[0]!.calls.length = 0
+    r.svc.hover({ inside: true }); r.svc.hover({ inside: false })
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(150)
+    expect(r.wins[0]!.calls).toEqual([])
+    r.svc.dispose(); r.db.close()
+  })
+  it('配置取消在途悬停；隐藏、销毁、退出清理定时器，重新打开使用偏好值', () => {
+    vi.useFakeTimers()
+    const r = makeRig()
+    r.svc.configure({ opacity: 0.6 }); r.svc.toggle(); r.svc.hover({ inside: true })
+    r.svc.configure({ hoverOpaque: false })
+    expect(r.wins[0]!.calls.at(-1)).toBe('opacity:0.6')
+    expect(vi.getTimerCount()).toBe(0)
+    r.svc.configure({ hoverOpaque: true }); r.svc.hover({ inside: true }); vi.advanceTimersByTime(150)
+    r.svc.hide(); r.svc.toggle()
+    expect(r.wins[0]!.calls.filter(c => c.startsWith('opacity:')).at(-1)).toBe('opacity:0.6')
+    r.svc.hover({ inside: true }); r.wins[0]!.kill()
+    expect(vi.getTimerCount()).toBe(0)
+    r.svc.toggle(); r.svc.hover({ inside: true }); r.svc.dispose()
+    expect(vi.getTimerCount()).toBe(0)
+    r.db.close()
+  })
+})
 
 describe('快捷键', () => {
   it('默认 Ctrl+Alt+D 注册成功并存 meta', () => {
@@ -374,9 +443,10 @@ describe('窗口选项（钉死任务单 §1）', () => {
       preload: '/p.cjs',
       bounds: { x: 10, y: 20, width: 420, height: 500 },
       pinned: false,
-      background: '#faf9f6',
+      background: WIDGET_WINDOW_BG,
     })
     expect(o).toMatchObject({
+      backgroundColor: '#f8f7f5',
       frame: false,
       transparent: false,
       resizable: true,
@@ -388,6 +458,17 @@ describe('窗口选项（钉死任务单 §1）', () => {
       minHeight: WIDGET_MIN.height,
     })
     expect(o).not.toHaveProperty('parent')
+  })
+
+  it('1.4.4：组件窗口底色与主窗口、tokens.css 的 --bg 同值（防启动闪色），只有一套', () => {
+    const tokens = readFileSync(join(__dirname, '../../app/src/styles/tokens.css'), 'utf8')
+    const bg = tokens.match(/--bg:\s*(#[0-9a-f]{6})\s*;/i)?.[1]
+    expect(bg).toBe('#f8f7f5')
+    expect(WIDGET_WINDOW_BG).toBe(bg)
+    const main = readFileSync(join(__dirname, '../src/main.ts'), 'utf8')
+    expect(main.match(/const WINDOW_BG = '(#[0-9a-f]{6})'/)?.[1]).toBe(bg)
+    expect(main).toMatch(/backgroundColor: WINDOW_BG,/)
+    expect(main).toMatch(/const TITLEBAR_COLOR = \{ color: WINDOW_BG, symbolColor: '#55514a' \}/)
   })
 })
 
@@ -434,7 +515,7 @@ it('冷启动恢复 open=true：按 main 赋值顺序，首次菜单勾选为 tr
   const start = source.indexOf('widgetSvc = startWidget({')
   const end = source.indexOf('const s = loadSettings', start)
   // 执行真实 main 装配语句，包括同步 start 通知和赋值后刷新。
-  const assemble = new Function('startWidget', 'tray', 'boot', 'DEV_URL', 'globalShortcut', 'uiState', 'nativeTheme', 'broadcastChange', 'BrowserWindow',
+  const assemble = new Function('startWidget', 'tray', 'boot', 'DEV_URL', 'globalShortcut', 'broadcastChange', 'BrowserWindow',
     `let widgetSvc = null; tray.readOpen = () => widgetSvc?.isOpen() ?? false; ${source.slice(start, end)}; return widgetSvc`)
   try {
     widgetSvc = assemble((d: WidgetDeps) => {
@@ -445,8 +526,8 @@ it('冷启动恢复 open=true：按 main 赋值顺序，首次菜单勾选为 tr
       })
       r.svc.start()
       return r.svc
-    }, tray, { db, bump: () => 1 }, undefined, { isRegistered: () => false }, null,
-    { shouldUseDarkColors: false }, () => {}, { getAllWindows: () => [] }) as WidgetService
+    }, tray, { db, bump: () => 1 }, undefined, { isRegistered: () => false },
+    () => {}, { getAllWindows: () => [] }) as WidgetService
     // 菜单在服务赋值后读取实际开合状态。
     expect(widgetSvc.isOpen()).toBe(true)
     expect(checked).toBe(true)

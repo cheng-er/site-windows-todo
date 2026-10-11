@@ -5,17 +5,15 @@
  * AI 总开关置灰（m12）在 ai-settings-ui.test.tsx。 */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { join } from 'node:path'
-import { readFileSync } from 'node:fs'
 import App from '../src/App'
 import { DetailPane, type DraftStore } from '../src/components/DetailPane'
-import { MydayIndex } from '../src/components/IndexPane'
 import { Popover } from '../src/components/Popover'
 import { setToday, today } from '../src/lib/date'
 import { createMockTransport } from '../src/lib/mock-transport'
 import type { Item } from '../src/types'
 import type { UiPrefs } from '../src/lib/ui-prefs'
 import { declared, injectAppCss, cssSource } from './css-cascade'
+import { assertSingleLightTheme, tokenContrast } from './light-tokens'
 
 const noop = () => {}
 const base: Item = {
@@ -111,10 +109,11 @@ describe('样式断言（注入真样式表）', () => {
     try {
       const { container } = render(
         <div className="sheet"><section className="listpane"><div className="bbar">批量栏</div></section></div>)
-      expect(declared(container.querySelector('.listpane')!, 'padding-bottom')).toBe('60px')
+      /* 1.4.4 F2（上屏次要-7）：栏 bottom 20 + 高 40，再加外扩 8px 的命中区 = 68px */
+      expect(declared(container.querySelector('.listpane')!, 'padding-bottom')).toBe('68px')
       /* 没有批量栏时不该有这坨留白 */
       const bare = render(<div className="sheet"><section className="listpane" data-x="1" /></div>)
-      expect(declared(bare.container.querySelector('.listpane')!, 'padding-bottom')).not.toBe('60px')
+      expect(declared(bare.container.querySelector('.listpane')!, 'padding-bottom')).not.toBe('68px')
     } finally { remove() }
   })
 
@@ -135,48 +134,23 @@ describe('样式断言（注入真样式表）', () => {
 })
 
 /* ── I5：token 对比度数值断言 ──────────────────────────────── */
-describe('I5 对比度（token 数值）', () => {
-  const tokens = readFileSync(join(process.cwd(), 'app', 'src', 'styles', 'tokens.css'), 'utf8')
-  const light = tokens.slice(0, tokens.indexOf(':root[data-theme="dark"] {'))
-  const dark = tokens.slice(tokens.indexOf(':root[data-theme="dark"] {'))
-  const pick = (block: string, name: string): string => {
-    const m = block.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6}|rgba\\([^)]*\\))`, 'i'))
-    if (!m) throw new Error(`没有 --${name}`)
-    return m[1]!
-  }
-  const rgb = (v: string): [number, number, number, number] => {
-    if (v.startsWith('#')) return [parseInt(v.slice(1, 3), 16), parseInt(v.slice(3, 5), 16), parseInt(v.slice(5, 7), 16), 1]
-    const [r, g, b, a] = v.slice(v.indexOf('(') + 1, -1).split(',').map(Number)
-    return [r!, g!, b!, a ?? 1]
-  }
-  const solid = (v: string, under: string): [number, number, number] => {
-    const [r, g, b, a] = rgb(v), [R, G, B] = rgb(under)
-    return [r * a + R * (1 - a), g * a + G * (1 - a), b * a + B * (1 - a)]
-  }
-  const lum = (c: [number, number, number]) => {
-    const [r, g, b] = c.map(v => v / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
-  }
-  const ratio = (a: [number, number, number], b: [number, number, number]) => {
-    const x = lum(a), y = lum(b)
-    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
-  }
-  /* 辅助字与控件边框会落的四种底 + 输入框底 */
-  const BGS = ['canvas', 'side', 'chip', 'raise'] as const
+describe('I5 对比度（token 数值，1.4.4 起只有浅色一套）', () => {
+  /* 辅助字与控件边框会落的底：原来的四种（canvas / side / chip / raise）+ 1.4.4 的 bg / sel / hover */
+  const BGS = ['canvas', 'side', 'chip', 'raise', 'bg', 'sel', 'hover'] as const
 
-  test.each([['纸色', light], ['暖墨', dark]] as const)('%s：--ink3 在四种底上 ≥4.5:1', (_, block) => {
-    const sheet = pick(block, 'sheet')
-    const ink3 = solid(pick(block, 'ink3'), sheet)
-    const bad = BGS.map(bg => [bg, ratio(ink3, solid(pick(block, bg), sheet))] as const)
+  test('tokens.css 没有深色覆盖段', () => {
+    expect(() => assertSingleLightTheme()).not.toThrow()
+  })
+
+  test('浅色：--ink3 在各底上 ≥4.5:1', () => {
+    const bad = BGS.map(bg => [bg, tokenContrast('ink3', bg)] as const)
       .filter(([, r]) => r < 4.5).map(([bg, r]) => `ink3/${bg}=${r.toFixed(2)}`)
     expect(bad).toEqual([])
   })
 
-  test.each([['纸色', light], ['暖墨', dark]] as const)('%s：--fieldline 在控件会落的底上 ≥3:1', (_, block) => {
-    const sheet = pick(block, 'sheet')
-    const line = solid(pick(block, 'fieldline'), sheet)
-    /* field 是输入框自己的底（边框贴着它）；dim 是开关轨道色、不是落底，不算进来 */
-    const bad = [...BGS, 'field'].map(bg => [bg, ratio(line, solid(pick(block, bg), sheet))] as const)
+  test('浅色：--fieldline 在控件会落的底上 ≥3:1', () => {
+    /* field 是输入框自己的底（边框贴着它） */
+    const bad = [...BGS, 'field'].map(bg => [bg, tokenContrast('fieldline', bg)] as const)
       .filter(([, r]) => r < 3).map(([bg, r]) => `fieldline/${bg}=${r.toFixed(2)}`)
     expect(bad).toEqual([])
   })
@@ -214,14 +188,7 @@ describe('m13 空分组不渲染标题', () => {
     expect(screen.getByText('操作记录')).toBeTruthy()
   })
 
-  test('侧栏没有记录 → 不出现「记录」小节标题；有了才出现', () => {
-    const { rerender } = render(
-      <MydayIndex day="2026-09-30" marked={new Set()} journal={[]} onDay={noop} />)
-    expect(screen.queryByText('记录')).toBeNull()
-    rerender(<MydayIndex day="2026-09-30" marked={new Set()}
-      journal={[{ day: '2026-09-30', titles: ['一条记录'] }]} onDay={noop} />)
-    expect(screen.getByText('记录')).toBeTruthy()
-  })
+  /* 1.4.4 B3：「侧栏没有记录 → 不出现『记录』小节标题」随侧栏日志（MydayIndex）一起撤掉，用例删除 */
 })
 
 /* ── R2：弹层外框与统一定位一致 ─────────────────────────────── */
@@ -250,7 +217,7 @@ describe('N3 JSON 导出提示文案', () => {
     await mountApp({ page: 'all' })
     fireEvent.click(screen.getByRole('button', { name: '设置' }))
     const dlg = await screen.findByRole('dialog')
-    fireEvent.click(within(dlg).getByRole('button', { name: '备份与导出' }))
+    fireEvent.click(within(dlg).getByRole('button', { name: '备份与数据' }))
     await waitFor(() => expect(dlg).toHaveAttribute('data-section', 'backup'))
     expect(within(dlg).getByText(/JSON 是事项快照（不含历史和同步记录，完整备份请用「备份」）/)).toBeTruthy()
   })

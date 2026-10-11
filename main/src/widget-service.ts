@@ -32,12 +32,16 @@ const BOUNDS_SAVE_MS = 350
 export const WIDGET_CALL_CHANNEL = 'widget:call'
 export const WIDGET_OPEN_MAIN_CHANNEL = 'widget:open-main'
 export const WIDGET_OPEN_ITEM_CHANNEL = 'widget:open-item'
-export const WIDGET_THEME_CHANNEL = 'widget:theme'
+
+/** 组件窗底色：与 tokens.css 的 --bg 同值（1.4.4 只有一套浅色主题）。
+ *  建窗时就定下，必须和 --bg 一致，否则首帧先闪一下别的底色。 */
+export const WIDGET_WINDOW_BG = '#f8f7f5'
 
 /** 组件窗允许调的 RPC 方法——任务单的白名单：看数据、勾完成/撤销、自身偏好。
  *  打开主窗口/定位条目不走 RPC，走上面两个 send 通道（sender 校验在 ipc.ts）。 */
 export const WIDGET_METHODS: ReadonlySet<string> = new Set([
   'items.list', 'items.toggleDone', 'items.undoDone', 'widget.settings', 'widget.configure',
+  'widget.hover',
 ])
 
 const META_PREFS = 'widget_prefs'
@@ -56,14 +60,13 @@ export interface WidgetWindowLike {
   focus(): void
   getBounds(): Rect
   setBounds(b: WidgetBounds): void
+  setOpacity(value: number): void
   setAlwaysOnTop(flag: boolean, level?: 'pop-up-menu'): void
   webContents: { send(channel: string, payload?: unknown): void }
 }
 
 /** 窗口回报给服务的事——装配层（widget-window.ts）接真事件。 */
 export interface WidgetWinHandlers {
-  /** 页面加载完——把主题推下去，免得闪白 */
-  onLoad(): void
   onClosed(): void
   /** Alt+F4 / 系统级关闭请求——对常驻组件那是「隐藏」，不是销毁 */
   onCloseRequested(): void
@@ -84,8 +87,6 @@ export interface WidgetDeps {
   unregister(accel: string): void
   /** 本软件别的功能占着的全局快捷键（随手记） */
   ownedElsewhere?(accel: string): boolean
-  /** 主窗当前主题偏好（推给组件窗，跟着主界面走） */
-  themePref(): string
   /** 开合态变了——装配层拿去刷托盘勾 */
   onVisibility?(): void
 }
@@ -97,7 +98,7 @@ export function widgetWindowOptions(o: {
   preload: string
   bounds: Required<WidgetBounds>
   pinned: boolean
-  /** 已解析的窗口底色（亮/暗），免得首帧闪白 */
+  /** 窗口底色：与 tokens.css 的 --bg 同值，免得首帧闪一下别的底色 */
   background: string
 }) {
   return {
@@ -135,13 +136,15 @@ const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number
 
 /** 磁盘上的 prefs → 合法 WidgetPrefs。坏值逐字段丢，不连坐（同 ui-state 的取舍）。 */
 function sanitizePrefs(raw: unknown): WidgetPrefs {
-  const def: WidgetPrefs = { view: 'quad', domain: 'work', pinned: false, open: false }
+  const def: WidgetPrefs = { view: 'quad', domain: 'work', pinned: false, open: false, opacity: 1, hoverOpaque: true }
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return def
   const o = raw as Record<string, unknown>
   if (typeof o['view'] === 'string' && WIDGET_VIEWS.has(o['view'])) def.view = o['view'] as WidgetPrefs['view']
   if (typeof o['domain'] === 'string' && WIDGET_DOMAINS.has(o['domain'])) def.domain = o['domain'] as WidgetPrefs['domain']
   if (typeof o['pinned'] === 'boolean') def.pinned = o['pinned']
   if (typeof o['open'] === 'boolean') def.open = o['open']
+  if (isFiniteNum(o['opacity'])) def.opacity = Math.max(0.4, Math.min(1, o['opacity']))
+  if (typeof o['hoverOpaque'] === 'boolean') def.hoverOpaque = o['hoverOpaque']
   const b = o['bounds']
   if (b !== null && typeof b === 'object' && !Array.isArray(b)) {
     const r = b as Record<string, unknown>
@@ -171,6 +174,8 @@ export class WidgetService {
   #active: string | null = null
   #status: 'ok' | 'all-taken' | 'taken' = 'ok'
   #boundsTimer: ReturnType<typeof setTimeout> | null = null
+  #hoverTimer: ReturnType<typeof setTimeout> | null = null
+  #hovered = false
 
   constructor(deps: WidgetDeps) {
     this.#d = deps
@@ -191,6 +196,7 @@ export class WidgetService {
 
   /** 退出前：撤快捷键、把没写完的位置写完。窗口随应用销毁，不单独关。 */
   dispose(): void {
+    this.#resetHover()
     if (this.#active) { this.#d.unregister(this.#active); this.#active = null }
     this.#flushBounds()
   }
@@ -256,13 +262,20 @@ export class WidgetService {
       domain: this.#prefs.domain,
       pinned: this.#prefs.pinned,
       open: this.#prefs.open,
-      theme: this.#d.themePref(),
+      opacity: this.#prefs.opacity,
+      hoverOpaque: this.#prefs.hoverOpaque,
       ...(this.#prefs.bounds ? { bounds: { ...this.#prefs.bounds } } : {}),
     }
   }
 
   /** 改组件自身偏好（params 已过 rpc 白名单校验，这里只管生效+落盘）。 */
   configure(patch: WidgetPrefsPatch): WidgetSettingsView {
+    if (patch.opacity !== undefined) this.#prefs.opacity = Math.max(0.4, Math.min(1, patch.opacity))
+    if (patch.hoverOpaque !== undefined) this.#prefs.hoverOpaque = patch.hoverOpaque
+    if (patch.opacity !== undefined || patch.hoverOpaque !== undefined) {
+      this.#cancelHoverTimer()
+      this.#applyOpacity()
+    }
     if (patch.view !== undefined) this.#prefs.view = patch.view
     if (patch.domain !== undefined) this.#prefs.domain = patch.domain
     if (patch.pinned !== undefined) {
@@ -314,6 +327,7 @@ export class WidgetService {
 
   /** 隐藏（组件上的 ✕、托盘勾掉、设置关）。窗留着，位置不变。 */
   #hide(): void {
+    this.#resetHover()
     this.#flushBounds()
     const w = this.#win
     if (w && !w.isDestroyed() && w.isVisible()) w.hide()
@@ -326,13 +340,14 @@ export class WidgetService {
   #ensureWin(): WidgetWindowLike {
     if (this.#win && !this.#win.isDestroyed()) return this.#win
     this.#win = this.#d.createWin(this.#handlers(), this.#planBounds(), this.#prefs.pinned)
+    // 同步建窗后立刻应用；早于异步 ready-to-show，首帧使用正确的不透明度。
+    this.#applyOpacity()
     return this.#win
   }
 
   #handlers(): WidgetWinHandlers {
     return {
-      onLoad: () => this.pushTheme(),
-      onClosed: () => { this.#win = null },
+      onClosed: () => { this.#resetHover(); this.#win = null },
       onCloseRequested: () => { this.#hide() },
       onMovedOrResized: () => this.#scheduleBoundsSave(),
     }
@@ -428,12 +443,36 @@ export class WidgetService {
     else w.setAlwaysOnTop(false)
   }
 
-  /* ── 主题 ─────────────────────────────────────────────────── */
+  hover({ inside }: { inside: boolean }): { ok: true } {
+    if (!this.#prefs.open || !this.#win || this.#win.isDestroyed()) return { ok: true }
+    // 仅跟踪指针，避免关闭悬停恢复期间错过 leave；无需效果时不建计时器、不调用窗口。
+    this.#hovered = inside
+    if (this.#prefs.opacity === 1 || !this.#prefs.hoverOpaque) return { ok: true }
+    this.#cancelHoverTimer()
+    // 保存最新指针状态；配置更新时也立即按它生效。
+    this.#hoverTimer = setTimeout(() => {
+      this.#hoverTimer = null
+      this.#applyOpacity()
+    }, 150)
+    return { ok: true }
+  }
 
-  /** 主窗换主题时 main 调它——组件页拿到事件自己 resolve（system 归 matchMedia）。 */
-  pushTheme(): void {
+  #applyOpacity(): void {
     const w = this.#win
-    if (w && !w.isDestroyed()) w.webContents.send(WIDGET_THEME_CHANNEL, this.#d.themePref())
+    if (!w || w.isDestroyed()) return
+    w.setOpacity(this.#prefs.hoverOpaque && this.#hovered ? 1 : this.#prefs.opacity)
+  }
+
+  #cancelHoverTimer(): void {
+    if (this.#hoverTimer !== null) clearTimeout(this.#hoverTimer)
+    this.#hoverTimer = null
+  }
+
+  #resetHover(): void {
+    this.#cancelHoverTimer()
+    const wasHovered = this.#hovered
+    this.#hovered = false
+    if (wasHovered) this.#applyOpacity()
   }
 
   /* ── 偏好存取 ─────────────────────────────────────────────── */

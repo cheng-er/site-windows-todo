@@ -10,8 +10,9 @@ test('我的一天视图偏好经过白名单，拒绝非法值；旧 quad 页�
   for (const mydayView of ['list', 'quad']) expect(parsePrefsPatch({ page: 'myday', mydayView })).toEqual({ page: 'myday', mydayView })
   for (const mydayView of ['other', '', null, 1]) expect(() => parsePrefsPatch({ mydayView })).toThrow()
   expect(() => parsePrefsPatch({ page: 'quad' })).toThrow()
+  /* 1.4.4：旧文件里的 theme 静默丢掉 */
   expect(sanitizeState({ version: 1, prefs: { page: 'quad', mydayView: 'other', theme: 'dark' } }).prefs)
-    .toEqual({ page: 'quad', theme: 'dark' })
+    .toEqual({ page: 'quad' })
 })
 
 test('我的一天视图真实写入隔离 ui-state.json，重新构造 Store 后恢复', () => {

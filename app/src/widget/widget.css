@@ -1,7 +1,7 @@
 /* 桌面组件窗（P4）—— .wdg 作用域内
  *
  * 视觉依据 docs/history/p4/1.4.2/桌面组件-渲染稿/渲染稿.html；
- * 颜色/字号/圆角一律用 tokens.css 现有变量，深浅色跟主界面同一套。
+ * 颜色沿用 1.4.4 单主题令牌，外观按 N07 / windows.html 收简。
  * 渲染稿的 CSS 只是尺寸参照——不整段照抄，这里按 v4 令牌重写。
  *
  * 窄宽度（<360）规则集中在文件末尾 .wdg.narrow 一节（渲染稿 ④）。 */
@@ -16,14 +16,14 @@ body { margin: 0; overflow: hidden; }
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--canvas);
+  background: var(--bg);
   color: var(--ink);
   font: 13px/1.4 var(--sans);
   overflow: hidden;
   position: relative;
   /* 无边框窗的直角边会贴桌面：描一道细线让边界看得见（渲染稿的 border 效果） */
   border: 1px solid var(--fline);
-  border-radius: 8px;
+  border-radius: var(--r-md);
   box-sizing: border-box;
 }
 .wdg * { box-sizing: border-box; }
@@ -41,8 +41,6 @@ body { margin: 0; overflow: hidden; }
   user-select: none;
 }
 .wdg .tb button { -webkit-app-region: no-drag; }
-.wdg .logo { width: 16px; height: 16px; border-radius: 4px; background: var(--ink); position: relative; flex: none; }
-.wdg .logo::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; border: 2px solid var(--canvas); }
 
 /* 分段切换：「四象限 | 月历」与归属「工程 | 日常 | 全部」共用同一形状 */
 .wdg .seg { display: inline-flex; background: var(--chip); border-radius: 7px; padding: 2px; flex: none; }
@@ -50,8 +48,8 @@ body { margin: 0; overflow: hidden; }
   font-size: 12px; padding: 3px 10px; border-radius: 5px; color: var(--ink2);
   background: transparent; border: 0; cursor: pointer; font-family: inherit;
 }
-.wdg .seg button.on { background: var(--onbg); color: var(--ink); box-shadow: var(--lift); font-weight: 600; }
-.wdg .seg button:focus-visible { outline: 1.5px solid var(--ink2); outline-offset: -1px; }
+.wdg .seg button.on { background: var(--onbg); color: var(--ink); box-shadow: none; font-weight: 600; }
+.wdg .seg button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .wdg .sp { flex: 1; }
 
 /* 图标按钮：打开主窗口 / 图钉 / 隐藏 */
@@ -78,34 +76,30 @@ body { margin: 0; overflow: hidden; }
 .wdg .qg {
   flex: 1; min-height: 0;
   display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr;
-  gap: 6px; padding: 0 8px 8px;
+  gap: 0; padding: 0 4px 4px; position: relative;
 }
 .wdg .qc {
-  min-height: 0; border-radius: var(--r-md); border: 1px solid var(--rule);
-  background: var(--qb); display: flex; flex-direction: column;
-  padding: 4px 8px; overflow: hidden;
+  min-height: 0; min-width: 0; border: 0;
+  background: transparent; display: flex; flex-direction: column;
+  padding: 8px 10px; overflow: hidden;
 }
-.wdg .qc.q1 { --qb: var(--q1); --ql: var(--red); }
-.wdg .qc.q2 { --qb: var(--q2); --ql: var(--ink2); }
-.wdg .qc.q3 { --qb: var(--q3); --ql: var(--amber); }
-.wdg .qc.q4 { --qb: var(--q4); --ql: var(--dim); }
 .wdg .qh {
   height: 24px; flex: none; display: flex; align-items: center; gap: 6px;
-  font: 600 12px/1 var(--sans); color: var(--ink);
+  font: 600 12px/1 var(--sans); color: var(--ink3);
   /* 格名单行：窄宽度下折行会挤掉标题行高，超宽时 .qn 省略号收场 */
   white-space: nowrap;
 }
-.wdg .qh::before { content: ''; width: 7px; height: 7px; border-radius: 2px; background: var(--ql); flex: none; }
+.wdg .qg::before { content: ''; position: absolute; left: 50%; top: 4px; bottom: 8px; width: 1px; background: var(--line); pointer-events: none; }
+.wdg .qg::after { content: ''; position: absolute; top: 50%; left: 12px; right: 12px; height: 1px; background: var(--line); pointer-events: none; }
 .wdg .qn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .wdg .qh i { font-style: normal; margin-left: auto; font-weight: 400; color: var(--ink3); font-variant-numeric: tabular-nums; flex: none; }
 /* 列表横滚的根修（返工 r1 · 问题2）：行 .r 的悬停出血是 margin 0 -4px，
  * 行比 .ql 内容框宽 8px → overflow-x 退化成 auto → 每格底部横滚条。
- * 把 .ql/.dll 自己也外扩 4px（margin:-4 + padding:4，内容框不变），
+ * 把 .ql/.dll 自己右侧外扩 4px、左侧外扩 10px（内容框不变，含问题圆点），
  * 行的出血边恰好落在滚动容器 padding 边上——视觉照旧，scrollWidth 不超。 */
 .wdg .ql {
   flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; position: relative;
-  margin: 0 -4px; padding: 0 4px;
-  scrollbar-width: thin;
+  margin: 0 -4px 0 -10px; padding: 0 4px 0 10px;
   /* 底部渐隐提示还有内容（渲染稿 .ql.more） */
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
           mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
@@ -115,17 +109,18 @@ body { margin: 0; overflow: hidden; }
   -webkit-mask-image: none;
           mask-image: none;
 }
+/* 键盘进入列表后，底部渐隐不能遮掉贴边行及复选框的焦点圈。 */
+.wdg .ql:focus-within { -webkit-mask-image: none; mask-image: none; }
 
 /* ── 行：复选框 + 问题标 + 标题 + 右侧小标（四象限与日历列表共用） ── */
 .wdg .r {
-  display: flex; align-items: center; gap: 6px; height: 26px;
+  display: flex; align-items: center; gap: 6px; height: 28px;
   font-size: 12px; border-radius: 5px; margin: 0 -4px; padding: 0 4px;
   cursor: pointer;
-  /* 小标挤不下时从行边裁掉（flex:none 不会缩），不许把行撑出 .ql 的 padding 边 */
-  overflow: hidden;
+  /* 标题和时间各自省略；问题圆点放在勾选框左侧，不占标题列。 */
+  overflow: visible; position: relative;
 }
 .wdg .r:hover { background: var(--hover); }
-.wdg .r:focus-visible { outline: 1.5px solid var(--ink2); outline-offset: -1px; }
 .wdg .wcb {
   width: 15px; height: 15px; flex: none; display: grid; place-items: center;
   background: transparent; border: 0; padding: 1px; cursor: pointer;
@@ -144,8 +139,8 @@ body { margin: 0; overflow: hidden; }
   content: ''; position: absolute; left: 3.5px; top: 0.5px; width: 3px; height: 7px;
   border: solid var(--btnfg); border-width: 0 1.6px 1.6px 0; transform: rotate(45deg);
 }
-.wdg .wn { color: var(--red); flex: none; display: inline-flex; }
-.wdg .wn svg { width: 12px; height: 12px; }
+.wdg .wn { position: absolute; left: -6px; width: 6px; height: 6px; border-radius: var(--r-full); background: var(--ink3); opacity: .7; pointer-events: none; }
+.wdg .wn.high { background: var(--red); opacity: 1; }
 .wdg .rec { color: var(--ink3); flex: none; display: inline-flex; }
 .wdg .rec svg { width: 12px; height: 12px; }
 /* I3：标题列保底约 6 个汉字（6em ≈ 72px@12px）；放不下时右侧小标先缩、
@@ -154,18 +149,11 @@ body { margin: 0; overflow: hidden; }
 .wdg .r .t.x { color: var(--ink3); text-decoration: line-through; }
 .wdg .c {
   flex: 0 1 auto; min-width: 0; overflow: hidden;
-  font-size: 11px; color: var(--ink3); font-variant-numeric: tabular-nums;
+  font-size: 12px; color: var(--ink3); font-variant-numeric: tabular-nums;
   display: inline-flex; align-items: center; gap: 2px;
 }
 .wdg .c .ct { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wdg .c svg { width: 10px; height: 10px; flex: none; }
 .wdg .c.red { color: var(--red); }
-.wdg .tag {
-  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 11px; padding: 1px 5px; border-radius: 4px;
-  background: var(--chip); color: var(--ink2);
-}
-.wdg .tag.red { background: var(--redbg); color: var(--red); }
 .wdg .empty { font-size: 12px; color: var(--ink3); padding: 4px 0; }
 
 /* ── 月历 ── */
@@ -181,7 +169,7 @@ body { margin: 0; overflow: hidden; }
 }
 .wdg .mh .chev:hover { background: var(--side-hover); color: var(--ink); }
 .wdg .mh .chev:active { background: var(--side-on); }
-.wdg .mh .chev:focus-visible { outline: 1.5px solid var(--ink2); outline-offset: -1px; }
+.wdg .mh .chev:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .wdg .mh .today {
   font-size: 12px; height: 26px; line-height: 24px; padding: 0 9px;
   border: 1px solid var(--fline); border-radius: 6px; color: var(--ink2);
@@ -191,10 +179,10 @@ body { margin: 0; overflow: hidden; }
 .wdg .mh .today:hover { background: var(--hover); }
 
 /* 日期格的规则与主界面侧栏月历（v3.css .side-ctx .mg）一致：
-   .t 今天实心圆 · .on 选中描边 · .r 有事项圆内点 · .o 非本月变淡。 */
+   .t 今天浅底圆 · .on 选中描边 · .r 有事项圆内点 · .o 非本月变淡。 */
 .wdg .mg { flex: none; display: grid; grid-template-columns: repeat(7, 1fr); padding: 0 10px; row-gap: 1px; }
 .wdg .mg .wd {
-  text-align: center; font-size: 11px; color: var(--ink3); height: 22px; line-height: 22px;
+  text-align: center; font-size: 12px; color: var(--ink3); height: 22px; line-height: 22px;
   font-style: normal;
 }
 .wdg .mg .d {
@@ -211,20 +199,18 @@ body { margin: 0; overflow: hidden; }
   padding-bottom: 4px;
 }
 .wdg .mg .d:hover span { background: var(--side-hover); }
-.wdg .mg .d.t:hover span { background: var(--btn); }
-.wdg .mg .d:focus-visible { outline: 1.5px solid var(--ink2); outline-offset: -1px; border-radius: 4px; }
-.wdg .mg .d.o { color: var(--dim); }
-/* 今天：实心墨色圆（--btn 底 --btnfg 字） */
-.wdg .mg .d.t span { background: var(--btn); color: var(--btnfg); font-weight: 600; }
-/* 正在看的那天：描边圈；今天同时被选中时是双圈 */
-.wdg .mg .d.on span { box-shadow: 0 0 0 1.5px var(--ink2); }
-.wdg .mg .d.t.on span { box-shadow: 0 0 0 1.5px var(--canvas), 0 0 0 3px var(--ink2); }
-/* 有事项的日子：圆内底部一个 4px 点，点在圆框里面 */
+.wdg .mg .d.t:hover span { background: var(--sel); }
+.wdg .mg .d:focus-visible { border-radius: 4px; }
+.wdg .mg .d.o { color: var(--fieldline); }
+/* 今天：--sel 浅底圆 */
+.wdg .mg .d.t span { background: var(--sel); color: var(--ink); font-weight: 600; }
+/* 正在看的非今天：描边圈；今天只保留浅底圆 */
+.wdg .mg .d.on:not(.t) span { box-shadow: 0 0 0 1.5px var(--ink2); }
+/* 有事项的日子：圆内底部一个 3px 点，点在圆框里面 */
 .wdg .mg .d.r span::after {
-  content: ''; position: absolute; bottom: 2px; left: 50%; margin-left: -2px;
-  width: 4px; height: 4px; border-radius: 50%; background: var(--dot);
+  content: ''; position: absolute; bottom: 2px; left: 50%; margin-left: -1.5px;
+  width: 3px; height: 3px; border-radius: 50%; background: var(--ink3);
 }
-.wdg .mg .d.t.r span::after { background: var(--btnfg); }
 .wdg .mg .d.o.r span::after { opacity: .5; }
 
 /* 某日列表 */
@@ -237,10 +223,9 @@ body { margin: 0; overflow: hidden; }
 .wdg .dlh b { font-size: 12px; font-weight: 600; color: var(--ink); }
 .wdg .dlh i { font-style: normal; font-size: 12px; color: var(--ink3); }
 .wdg .dll {
-  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin;
-  margin: 0 -4px; padding: 0 4px;
+  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  margin: 0 -4px 0 -10px; padding: 0 4px 0 10px;
 }
-.wdg .dll .r { height: 28px; }
 
 /* ── 撤销条（勾完成 ~5s） ── */
 .wdg .toast {
@@ -261,23 +246,21 @@ body { margin: 0; overflow: hidden; }
 .wdg .boot { flex: 1; display: grid; place-items: center; color: var(--ink3); font-size: 12px; }
 
 /* ── 窄宽度（窗口宽 < 360，渲染稿 ④）────────────────────────
- * 收起「打开主窗口」和归属切换（沿用上次选择），月历标题省略年份，
- * 日期圆和行高相应缩小。 */
+ * 收起「打开主窗口」，归属切换保留；月历标题省略年份，
+ * 日期圆缩小，事项行高仍为 28px。 */
 .wdg.narrow .wopen { display: none; }
-.wdg.narrow .dom { display: none; }
-/* 归属收起后月历的 .bar 只剩空壳（未完成计数只在四象限出）——整条收掉不留空白 */
-.wdg.narrow .bar:not(:has(.cnt)) { display: none; }
 .wdg.narrow .mg .d { height: 26px; }
 .wdg.narrow .mg .d span { width: 22px; height: 22px; }
 .wdg.narrow .mg .d.r span::after { bottom: 1.5px; }
 .wdg.narrow .mg .wd { height: 18px; line-height: 18px; }
-.wdg.narrow .r { height: 24px; gap: 4px; }
-.wdg.narrow .dll .r { height: 25px; }
+.wdg.narrow .r { height: 28px; gap: 4px; }
 .wdg.narrow .bar { height: 30px; }
-/* 行内小标收紧（窄宽度）：
- * 图标全省略只留短文案（「逾期2天」「今天」「10/16」），铃铛时间整条隐藏；
- * 格内边距从 8 收到 6，多让 4px 给标题。字号仍走 v4 档位（11px）。
- * 标题 ≥6 个汉字的保底由 .wdg .r .t 的 min-width 承担，宽窄一致（I3）。 */
-.wdg.narrow .qc { padding-left: 6px; padding-right: 6px; }
-.wdg.narrow .c svg { display: none; }
-.wdg.narrow .c.rem { display: none; }
+/* 窄宽度收紧格内边距；日期标签完整保留，标题先省略。 */
+.wdg.narrow .qc { padding-left: 10px; padding-right: 6px; }
+.wdg.narrow .r .t { min-width: 0; }
+.wdg.narrow .c { flex: none; max-width: none; overflow: visible; }
+
+/* 通用按钮焦点与贴边行/日期的内圈；输入若引入则只换墨色边框。 */
+.wdg button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.wdg .r:focus-visible, .wdg .mg .d:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.wdg :is(input, textarea):focus, .wdg :is(input, textarea):focus-visible { border-color: var(--ink); outline: none; box-shadow: none; }

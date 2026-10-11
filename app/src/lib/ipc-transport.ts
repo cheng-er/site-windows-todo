@@ -33,8 +33,6 @@ interface Bridge {
   onUiWarning?(cb: (message: string) => void): () => void
   /** 提醒卡片：main 推视图下来（只有卡片窗会收到） */
   onReminderCard?(cb: (view: unknown) => void): () => void
-  /** 提醒卡片：main 推主题偏好下来（r2-D4） */
-  onReminderTheme?(cb: (pref: unknown) => void): () => void
   /** 提醒卡片：回报内容高度 */
   reportReminderHeight?(px: number): void
   /** 早上汇总卡的「打开我的一天」：main 让主窗切页 */
@@ -90,13 +88,6 @@ export function onReminderCard(cb: (view: unknown) => void): () => void {
   const api = window.api
   if (!api?.onReminderCard) return () => {}
   return api.onReminderCard(cb)
-}
-
-/** main 推下来的主题偏好（r2-D4）。只在卡片窗里用。 */
-export function onReminderTheme(cb: (pref: unknown) => void): () => void {
-  const api = window.api
-  if (!api?.onReminderTheme) return () => {}
-  return api.onReminderTheme(cb)
 }
 
 /** 卡片报内容高度，main 换算窗口 bounds。只在卡片窗里用。 */

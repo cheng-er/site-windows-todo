@@ -55,12 +55,12 @@ test('I5 AI能力正常返回的失败原文不显示',async()=>{
  render(<AiSection client={client as never}/>);await screen.findByText('fixture-model');console.log('AI raw',document.body.textContent);expect(document.body.textContent).not.toContain(RAW);
 });
 test('I6 了解更多默认收起且协议写入/同步中禁用保留',async()=>{
- const configure=vi.fn();const props={theme:'light',onTheme:()=>{},sync:{enabled:true,forceLegacy11:false},syncStatus:{running:false,syncConfigured:true,protocol:{protocolState:'ACTIVE',pausedCount:0,rejections:[],conflicts:[]}},onSyncConfigure:configure,onSyncNow:()=>{},onExport:()=>{},templates:[],onTemplateApply:()=>{},onTemplateDelete:()=>{},remote:null,onRemoteConfigure:()=>{}};
- const v=render(<SettingsView {...(props as unknown as ComponentProps<typeof SettingsView>)}/>);const summary=screen.getByText(/了解更多/);const details=summary.closest('details')!;expect(details.open).toBe(false);expect(details.closest('section')?.id).toBe('set-status');fireEvent.click(summary);const toggle=screen.getByRole('switch',{name:'兼容旧版手机端'});expect(toggle.closest('details')).toBe(details);fireEvent.click(toggle);expect(configure).toHaveBeenCalledWith({forceLegacy11:true});v.rerender(<SettingsView {...({...props,syncStatus:{...props.syncStatus,running:true}} as unknown as ComponentProps<typeof SettingsView>)}/>);expect(screen.getByRole('switch',{name:'兼容旧版手机端'})).toBeDisabled();
+ const configure=vi.fn();const props={sync:{enabled:true,forceLegacy11:false},syncStatus:{running:false,syncConfigured:true,protocol:{protocolState:'ACTIVE',pausedCount:0,rejections:[],conflicts:[]}},onSyncConfigure:configure,onSyncNow:()=>{},onExport:()=>{},templates:[],onTemplateApply:()=>{},onTemplateDelete:()=>{},remote:null,onRemoteConfigure:()=>{}};
+ const v=render(<SettingsView {...(props as unknown as ComponentProps<typeof SettingsView>)}/>);const summary=screen.getByText(/了解更多/);const details=summary.closest('details')!;expect(details.open).toBe(false);expect(details.closest('section')?.id).toBe('set-advanced');fireEvent.click(summary);const toggle=screen.getByRole('switch',{name:'兼容旧版手机端'});expect(toggle.closest('details')).toBe(details);fireEvent.click(toggle);expect(configure).toHaveBeenCalledWith({forceLegacy11:true});v.rerender(<SettingsView {...({...props,syncStatus:{...props.syncStatus,running:true}} as unknown as ComponentProps<typeof SettingsView>)}/>);expect(screen.getByRole('switch',{name:'兼容旧版手机端'})).toBeDisabled();
 });
 test('A62 同步阻止原因应保留定稿',()=>{const actual=rpcErrorText(new ClientError('NO_CHANGE','正在同步，请稍后再切换。'));console.log('NO_CHANGE mapped',actual);expect(actual).toBe('正在同步，请稍后再切换。')});
 
-const settingsProps = () => ({theme:'light', onTheme:()=>{}, sync:null, syncStatus:null,
+const settingsProps = () => ({sync:null, syncStatus:null,
   onSyncConfigure:()=>{}, onSyncNow:()=>{}, onExport:()=>{}, templates:[], onTemplateApply:()=>{},
   onTemplateDelete:()=>{}, remote:null, onRemoteConfigure:()=>{}} as ComponentProps<typeof SettingsView>);
 

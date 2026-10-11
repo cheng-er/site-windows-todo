@@ -5,8 +5,8 @@
  *
  * 覆盖：
  *   · 首帧拉 reminders.state 兜底、onReminderCard 推送驱动重渲染；
- *   · 焦点门（返工 r1）——没焦点不吃键+提示「点一下卡片」；得焦 600ms 内仍不吃；
- *   · 600ms 防误触——卡片刚弹出/刚得焦不吃键（敲字尾巴不落到卡上）；
+ *   · 焦点门（返工 r1）——没焦点不吃键+提示「点一下卡片」；显示 600ms 内仍不吃；
+ *   · 600ms 防误触——卡片刚弹出不吃键（敲字尾巴不落到卡上）；
  *   · Enter=完成、Esc=知道了、数字键=稍后档位，按钮与键盘同语义；
  *   · act 一律带 cardId——陈旧卡片的迟到点击由 main 丢；
  *   · 合并卡逐行操作带 itemId、全卡「都知道了」是 ackAll；
@@ -19,7 +19,6 @@ import ReminderApp from '../src/reminder/ReminderApp'
 import type { ReminderCardView } from '@core/reminder-card.ts'
 
 let cardCb: ((v: unknown) => void) | null = null
-let themeCb: ((p: unknown) => void) | null = null
 let stateView: ReminderCardView = { kind: 'none' }
 let acts: { cardId: string; action: string; itemId?: string; option?: number }[] = []
 let heights: number[] = []
@@ -47,7 +46,6 @@ const bindApi = (): void => {
     },
     subscribe: () => () => {},
     onReminderCard: cb => { cardCb = cb; return () => { cardCb = null } },
-    onReminderTheme: cb => { themeCb = cb; return () => { themeCb = null } },
     reportReminderHeight: (px: number) => { heights.push(px) },
   }
 }
@@ -88,7 +86,7 @@ const guardOff = async (): Promise<void> => {
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', FakeRO)
-  acts = []; heights = []; cardCb = null; themeCb = null; stateView = { kind: 'none' }
+  acts = []; heights = []; cardCb = null; stateView = { kind: 'none' }
   bindApi()
 })
 
@@ -101,12 +99,33 @@ const teardown = async (): Promise<void> => {
 
 afterEach(teardown)
 
+test.each(['知道了', '稍后'])('F1 失焦卡显示满 600ms 后首次点击%s立即生效', async label => {
+  vi.useFakeTimers(); stateView = DUE
+  render(<ReminderApp />); await flush(); await blurCard()
+  await act(async () => { vi.advanceTimersByTime(600) })
+  await focusCard()
+  fireEvent.click(screen.getByRole('button', { name: label })); await flush()
+  if (label === '知道了') expect(acts.at(-1)?.action).toBe('ack')
+  else expect(screen.getByRole('group', { name: '稍后时间' })).toBeInTheDocument()
+})
+
+test.each([0, 599])('F1 新卡 %sms 内指针及键盘都被拦', async ms => {
+  vi.useFakeTimers(); stateView = DUE
+  render(<ReminderApp />); await flush(); await blurCard()
+  await act(async () => { vi.advanceTimersByTime(ms) }); await focusCard()
+  fireEvent.click(screen.getByRole('button', { name: '知道了' }))
+  fireEvent.click(screen.getByRole('button', { name: '稍后' }))
+  await key('Escape'); await key('1'); await key('Enter')
+  expect(acts).toEqual([])
+  expect(screen.queryByRole('group', { name: '稍后时间' })).toBeNull()
+})
+
 describe('视图来源', () => {
   test('首帧拉 reminders.state 把当前卡画出来', async () => {
     stateView = DUE
     render(<ReminderApp />)
     await screen.findByText('给监理打电话')
-    expect(screen.getByText(/提醒 · 第 1 次/)).toBeTruthy()
+    expect(screen.getByText(/提醒 · 09:00/)).toBeTruthy()
   })
 
   test('main 推送新视图时重渲染', async () => {
@@ -133,17 +152,18 @@ describe('焦点门（返工 r1：不抢焦点，点击后才吃键）', () => {
     render(<ReminderApp />)
     await flush()
     screen.getByText('给监理打电话')
-    screen.getByText('点一下卡片，就能用数字键')
+    expect(screen.queryByText('点一下卡片，就能用数字键')).toBeNull()
     await act(async () => { vi.advanceTimersByTime(10_000) })  /* 早过弹出守卫——失焦仍不吃 */
     await key('1'); await key('Escape'); await key('Enter')
     expect(acts).toEqual([])
     /* 鼠标动作不受焦点门限制（点是主动手势）；但按钮得先过守卫 */
     await guardOff()
-    await act(async () => { fireEvent.click(screen.getByText('稍后再提醒')) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '稍后' })) });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '10 分钟后 1' })) })
     expect(acts.at(-1)).toEqual({ cardId: 'c1', action: 'snooze', option: 0 })
   })
 
-  test('点击得焦点：提示换回按键说明，得焦后 600ms 内仍不吃键', async () => {
+  test('显示满 600ms 后得焦，键盘重新守卫但首次指针点击不受影响', async () => {
     vi.useFakeTimers()
     stateView = DUE
     render(<ReminderApp />)
@@ -151,17 +171,20 @@ describe('焦点门（返工 r1：不抢焦点，点击后才吃键）', () => {
     screen.getByText('给监理打电话')
     await act(async () => { vi.advanceTimersByTime(10_000) })
     await focusCard()                            /* 点击卡片 → OS 激活 → focus 事件 */
-    screen.getByText(/按数字键选/)               /* 换回原来那行按键说明 */
+    expect(screen.queryByText(/按数字键选/)).toBeNull()
     await key('Escape')
-    expect(acts).toEqual([])                     /* 得焦 600ms 内仍不吃 */
+    expect(acts).toEqual([])
+    expect(screen.getByRole('button', { name: '知道了' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: '知道了' })); await flush()
+    expect(acts).toEqual([{ cardId: 'c1', action: 'ack' }])
     await act(async () => { vi.advanceTimersByTime(700) })
     await key('Escape')
-    expect(acts).toEqual([{ cardId: 'c1', action: 'ack' }])
+    expect(acts).toHaveLength(2)
     await key('2')
     expect(acts.at(-1)).toEqual({ cardId: 'c1', action: 'snooze', option: 1 })
   })
 
-  test('焦点离开后再回来，守卫重新算（blur→focus）', async () => {
+  test('焦点离开后再回来，键盘守卫重新计算（blur→focus）', async () => {
     vi.useFakeTimers()
     stateView = DUE
     render(<ReminderApp />)
@@ -175,14 +198,17 @@ describe('焦点门（返工 r1：不抢焦点，点击后才吃键）', () => {
     await key('Escape')                          /* 又失焦 → 不吃 */
     expect(acts).toHaveLength(1)
     await focusCard()
-    await key('Escape')                          /* 重新得焦 <600ms → 不吃 */
+    await key('Escape')                          /* 重新得焦未满 600ms → 不吃 */
     expect(acts).toHaveLength(1)
+    await act(async () => { vi.advanceTimersByTime(600) })
+    await key('Escape')
+    expect(acts).toHaveLength(2)
   })
 
   test('合并卡失焦时也提示「点一下卡片」', async () => {
     vi.useFakeTimers()
     stateView = {
-      kind: 'missed', cardId: 'm1',
+      kind: 'missed', snooze: ['10 分钟后'], cardId: 'm1',
       rows: [{ itemId: 'a', text: '写周报', remindAt: '2026-02-01 18:00:00',
         remindMs: Date.parse('2026-02-01T18:00:00+08:00'),
         done: false, type: 'WORK_TASK', domain: 'work', over24h: false }],
@@ -190,7 +216,7 @@ describe('焦点门（返工 r1：不抢焦点，点击后才吃键）', () => {
     render(<ReminderApp />)
     await flush()
     screen.getByText('写周报')
-    expect(screen.getByText('点一下卡片，就能用按键')).toBeTruthy()
+    expect(screen.queryByText('点一下卡片，就能用按键')).toBeNull()
     await act(async () => { vi.advanceTimersByTime(10_000) })
     await key('Escape')
     expect(acts).toEqual([])
@@ -239,6 +265,29 @@ describe('键盘规矩（聚焦后 600ms 防误触）', () => {
 })
 
 describe('按钮与键盘同语义', () => {
+  test('B6 稍后原位展开，Esc 收回，菜单内数字键照旧生效，标题打开主窗口', async () => {
+    vi.useFakeTimers()
+    stateView = { ...DUE, snooze: [...DUE.snooze, '明天 18:00'] }
+    render(<ReminderApp />)
+    await flush(); await focusCard(); await guardOff()
+    const title = screen.getByRole('button', { name: '给监理打电话' })
+    expect(title).toHaveAttribute('title', '在主窗口打开')
+    fireEvent.click(title)
+    expect(acts.at(-1)).toEqual({ cardId: 'c1', action: 'open' })
+    const n = acts.length, height = heights.at(-1)
+    fireEvent.click(screen.getByRole('button', { name: '稍后' }))
+    expect(screen.queryByRole('button', { name: '完成' })).toBeNull()
+    expect(screen.getByRole('group', { name: '稍后时间' })).toBeInTheDocument()
+    expect(heights.at(-1)).toBe(height)
+    await key('5')
+    expect(acts.at(-1)).toEqual({ cardId: 'c1', action: 'snooze', option: 4 })
+    await key('Escape')
+    expect(acts).toHaveLength(n + 1)
+    expect(screen.queryByRole('group', { name: '稍后时间' })).toBeNull()
+    expect(screen.getByRole('button', { name: '完成' })).toBeInTheDocument()
+    await key('Escape')
+    expect(acts.at(-1)).toEqual({ cardId: 'c1', action: 'ack' })
+  })
   test('完成 / 稍后再提醒 / 知道了 / 在主窗口打开', async () => {
     vi.useFakeTimers()
     stateView = DUE
@@ -246,11 +295,14 @@ describe('按钮与键盘同语义', () => {
     await flush()
     screen.getByText('给监理打电话')
     await guardOff()                             /* 守卫期内按钮 disabled（r2-D5） */
-    await act(async () => { fireEvent.click(screen.getByText('稍后再提醒')) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '稍后' })) });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '10 分钟后 1' })) })
     expect(acts.at(-1)).toEqual({ cardId: 'c1', action: 'snooze', option: 0 })
+    expect(screen.getByRole('button', { name: '返回' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: '返回' }))
     await act(async () => { fireEvent.click(screen.getByText('知道了')) })
     expect(acts.at(-1)).toEqual({ cardId: 'c1', action: 'ack' })
-    await act(async () => { fireEvent.click(screen.getByText(/在主窗口打开/)) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '给监理打电话' })) })
     expect(acts.at(-1)).toEqual({ cardId: 'c1', action: 'open' })
     await act(async () => { fireEvent.click(screen.getByText('完成')) })
     expect(acts.at(-1)).toEqual({ cardId: 'c1', action: 'done' })
@@ -263,14 +315,15 @@ describe('按钮与键盘同语义', () => {
     await flush()
     screen.getByText('给监理打电话')
     await guardOff()
-    await act(async () => { fireEvent.click(screen.getByText('明早 9:00')) })
+    fireEvent.click(screen.getByRole('button', { name: '稍后' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '明早 9:00 4' })) })
     expect(acts.at(-1)).toEqual({ cardId: 'c1', action: 'snooze', option: 3 })
   })
 })
 
 describe('错过的合并卡', () => {
   const MISSED: ReminderCardView = {
-    kind: 'missed', cardId: 'm1',
+    kind: 'missed', snooze: ['10 分钟后'], cardId: 'm1',
     rows: [
       { itemId: 'a', text: '写周报', remindAt: '2026-02-01 18:00:00',
         remindMs: Date.parse('2026-02-01T18:00:00+08:00'),
@@ -286,8 +339,9 @@ describe('错过的合并卡', () => {
     render(<ReminderApp />)
     await screen.findByText('错过了 2 条提醒')
     expect(screen.getByText('写周报')).toBeTruthy()
-    expect(screen.getByText('已经做完了')).toBeTruthy()
-    expect(screen.getByText('超过 24 小时')).toBeTruthy()
+    expect(screen.getByText('买牛奶')).toHaveClass('done')
+    expect(document.querySelector('.mrow .c')).toBeNull()
+    expect(screen.queryByText('超过 24 小时')).toBeNull()
   })
 
   test('行操作带 itemId；整卡收场是 ackAll', async () => {
@@ -331,6 +385,7 @@ describe('早上汇总卡', () => {
     await guardOff()
     await act(async () => { fireEvent.click(screen.getByText('打开我的一天')) })
     expect(acts.at(-1)).toEqual({ cardId: 'g1', action: 'openMyDay' })
+    expect(screen.queryByRole('button', { name: '返回' })).toBeNull()
     await act(async () => { fireEvent.click(screen.getByText('知道了')) })
     expect(acts.at(-1)).toEqual({ cardId: 'g1', action: 'ack' })
   })
@@ -349,7 +404,7 @@ describe('r2-D5：守卫期按钮 disabled', () => {
     screen.getByText('给监理打电话')
     await focusCard()                                     /* 得焦 → 守卫中 */
     const buttons = [...document.querySelectorAll<HTMLButtonElement>('.rc button')]
-    expect(buttons.length).toBeGreaterThan(4)
+    expect(buttons.length).toBe(5)
     for (const b of buttons) expect(b).toBeDisabled()
     /* 终验路径：焦点落在关闭钮上按 Enter / 空格——按钮 disabled，
      * 原生激活打不进；文档层快捷键在按钮目标上也不接管 */
@@ -398,7 +453,7 @@ describe('r2-D5：守卫期按钮 disabled', () => {
     const views: ReminderCardView[] = [
       DUE,
       {
-        kind: 'missed', cardId: 'm1',
+        kind: 'missed', snooze: ['10 分钟后'], cardId: 'm1',
         rows: [{ itemId: 'a', text: '写周报', remindAt: '2026-02-01 18:00:00',
           remindMs: Date.parse('2026-02-01T18:00:00+08:00'),
           done: false, type: 'WORK_TASK', domain: 'work', over24h: false }],
@@ -420,34 +475,16 @@ describe('r2-D5：守卫期按钮 disabled', () => {
   })
 })
 
-/* ── 返工 r2-D4：卡片每次显示都用主窗当前主题偏好 ── */
-describe('r2-D4：主题跟随', () => {
-  test('main 推的偏好立即应用；跟随系统按 matchMedia 实时换', async () => {
-    const mqListeners = new Set<() => void>()
-    const mq = {
-      matches: false,
-      addEventListener: (_e: string, cb: () => void) => { mqListeners.add(cb) },
-      removeEventListener: (_e: string, cb: () => void) => { mqListeners.delete(cb) },
-    }
-    vi.stubGlobal('matchMedia', (_q: string) => mq)
+/* ── 返工 r2-D4 原来锁「卡片跟主窗主题」；1.4.4 起只有浅色一套 ── */
+describe('r2-D4（1.4.4）：只有浅色', () => {
+  test('卡片不读主题偏好、不写 <html> 主题标记、不监听系统深浅', async () => {
+    const mq = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }
+    vi.stubGlobal('matchMedia', vi.fn((_q: string) => mq))
     stateView = DUE
     render(<ReminderApp />)
     await screen.findByText('给监理打电话')
-    /* 入口加载时的默认偏好 system → 浅色（mq.matches=false） */
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light')
-    await act(async () => { themeCb?.('dark') })
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
-    await act(async () => { themeCb?.('light') })
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light')
-    /* 跟随系统：偏好 system + 系统切深 → 立即换，不用重载卡片页 */
-    await act(async () => { themeCb?.('system') })
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light')
-    mq.matches = true
-    await act(async () => { for (const cb of mqListeners) cb() })
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
-    mq.matches = false
-    await act(async () => { for (const cb of mqListeners) cb() })
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light')
+    expect({ ...document.documentElement.dataset }).toEqual({})
+    expect(mq.addEventListener).not.toHaveBeenCalled()
   })
 })
 
@@ -480,7 +517,7 @@ describe('r4-D5-R：卡片快捷键不受按钮焦点影响', () => {
     await focusCard()
     await act(async () => { vi.advanceTimersByTime(600) })
     const buttons = [...document.querySelectorAll<HTMLButtonElement>('.rc button')]
-    expect(buttons.length).toBe(11)
+    expect(buttons.length).toBe(5)
     for (const button of buttons) {
       expect(button).toBeEnabled()
       button.focus()
@@ -502,27 +539,21 @@ describe('r4-D5-R：卡片快捷键不受按钮焦点影响', () => {
     expect(acts.at(-1)).toEqual({ cardId: 'c1', action: 'snooze', option: 2 })
   })
 
-  test.each(['新卡', '重新得焦'])('%s 的 0/599ms 全禁，600ms 按钮目标快捷键恢复', async mode => {
+  test('重新得焦 0/599ms 拦键及按钮原生激活，600ms 恢复且始终不禁指针', async () => {
     vi.useFakeTimers()
     stateView = DUE
     render(<ReminderApp />)
     await flush()
+    await guardOff()
     await focusCard()
-    if (mode === '重新得焦') {
-      await guardOff()
-      screen.getByLabelText('关闭提醒卡片').focus()
-      await blurCard()
-      await focusCard()
-    }
     const buttons = [...document.querySelectorAll<HTMLButtonElement>('.rc button')]
     for (const ms of [0, 599]) {
       await act(async () => { vi.advanceTimersByTime(ms) })
       for (const button of buttons) {
-        expect(button).toBeDisabled()
+        expect(button).toBeEnabled()
         for (const k of ['1', '2', '3', '4', '5', 'Escape', 'Enter', ' ']) {
-          await act(async () => { fireEvent.keyDown(button, { key: k }) })
+          await act(async () => { expect(fireEvent.keyDown(button, { key: k })).toBe(false) })
         }
-        await act(async () => { fireEvent.click(button) })
       }
       expect(acts).toEqual([])
     }
@@ -537,7 +568,7 @@ describe('r4-D5-R：卡片快捷键不受按钮焦点影响', () => {
   test.each([
     ['关闭提醒卡片', 'ack', undefined],
     ['完成', 'done', undefined],
-    ['稍后再提醒', 'snooze', 0],
+    ['10 分钟后 1', 'snooze', 0],
   ] as const)('%s 上 Enter/空格保留原生激活，非按钮 Enter 完成', async (name, action, option) => {
     vi.useFakeTimers()
     stateView = DUE
@@ -545,6 +576,7 @@ describe('r4-D5-R：卡片快捷键不受按钮焦点影响', () => {
     await flush()
     await focusCard()
     await guardOff()
+    if (name === '10 分钟后 1') fireEvent.click(screen.getByRole('button', { name: '稍后' }))
     const button = screen.getByRole('button', { name })
     button.focus()
     for (const k of ['Enter', ' ']) {
@@ -559,7 +591,7 @@ describe('r4-D5-R：卡片快捷键不受按钮焦点影响', () => {
       expect(acts.at(-1)).toEqual({ cardId: 'c1', action, ...(option === undefined ? {} : { option }) })
     }
     const count = acts.length
-    await act(async () => { fireEvent.keyDown(screen.getByText('给监理打电话'), { key: 'Enter' }) })
+    await act(async () => { fireEvent.keyDown(document.querySelector('.rc')!, { key: 'Enter' }) })
     expect(acts).toHaveLength(count + 1)
     expect(acts.at(-1)).toEqual({ cardId: 'c1', action: 'done' })
   })
@@ -599,7 +631,6 @@ describe('r4-T1：卸载完成后才恢复测试依赖', () => {
     await teardown()
     expect(document.querySelector('.rc')).toBeNull()
     expect(cardCb).toBeNull()
-    expect(themeCb).toBeNull()
     expect(disconnectedWithDependencies).toBe(true)
     expect(vi.isFakeTimers()).toBe(false)
     expect(globalThis.ResizeObserver).not.toBe(TrackingRO)
@@ -622,4 +653,78 @@ describe('r4-T1：卸载完成后才恢复测试依赖', () => {
     resize!()
     expect(heights).toHaveLength(count)
   })
+})
+
+test('B6 合并卡更多菜单包含稍后、知道了、打开，逐项携带 itemId', async () => {
+  vi.useFakeTimers()
+  stateView = { kind: 'missed', snooze: ['10 分钟后'], cardId: 'm6', rows: [{ itemId: 'a', text: '写周报', remindAt: DUE.item.remindAt,
+    remindMs: DUE.item.remindMs!, done: false, type: 'WORK_TASK', domain: 'work', over24h: false }] }
+  render(<ReminderApp />); await flush(); await focusCard(); await guardOff()
+  expect(screen.queryByRole('button', { name: '稍后' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '更多操作：写周报' }))
+  for (const [label, action] of [['稍后 10 分钟后', 'snooze'], ['知道了', 'ack'], ['在主窗口打开', 'open']]) {
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    expect(acts.at(-1)).toEqual({ cardId: 'm6', action, itemId: 'a', ...(action === 'snooze' ? { option: 0 } : {}) })
+  }
+  fireEvent.keyDown(screen.getByRole('button', { name: '返回' }), { key: 'Escape' })
+  expect(screen.queryByRole('group', { name: '操作：写周报' })).toBeNull()
+  expect(acts).toHaveLength(3)
+})
+
+test('B6 稍后展开后所有菜单按钮上的数字键 1–5 都照旧传档位', async () => {
+  vi.useFakeTimers(); stateView = { ...DUE, snooze: [...DUE.snooze, '明天 18:00'] }
+  render(<ReminderApp />); await flush(); await focusCard(); await guardOff()
+  fireEvent.click(screen.getByRole('button', { name: '稍后' }))
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>('.snooze-menu button')]
+  expect(buttons).toHaveLength(6)
+  for (const button of buttons) for (const k of ['1', '2', '3', '4', '5']) {
+    button.focus(); const count = acts.length
+    fireEvent.keyDown(button, { key: k }); await flush()
+    expect(acts).toHaveLength(count + 1)
+    expect(acts.at(-1)).toEqual({ cardId: 'c1', action: 'snooze', option: Number(k) - 1 })
+  }
+})
+
+test('r1 配置六档稍后只显示前五档，6 无效', async () => {
+  vi.useFakeTimers(); stateView = { ...DUE, snooze: ['一档', '二档', '三档', '四档', '五档', '六档'] }
+  render(<ReminderApp />); await flush(); await focusCard(); await guardOff()
+  fireEvent.click(screen.getByRole('button', { name: '稍后' }))
+  expect(document.querySelectorAll('.snooze-menu button')).toHaveLength(6)
+  expect(screen.queryByRole('button', { name: '六档 6' })).toBeNull()
+  fireEvent.keyDown(document, { key: '6' }); await flush()
+  expect(acts).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: '五档 5' })); await flush()
+  expect(acts).toEqual([{ cardId: 'c1', action: 'snooze', option: 4 }])
+})
+
+test('F1 合并卡菜单外点收起不执行提醒动作', async () => {
+  vi.useFakeTimers()
+  stateView = { kind: 'missed', snooze: ['10 分钟后'], cardId: 'm1', rows: [{ itemId: 'a', text: '首行', remindAt: DUE.item.remindAt,
+    remindMs: DUE.item.remindMs!, done: false, type: 'WORK_TASK', domain: 'work', over24h: false }] }
+  render(<ReminderApp />); await flush(); await focusCard(); await guardOff()
+  const more = screen.getByRole('button', { name: '更多操作：首行' })
+  fireEvent.click(more)
+  fireEvent.pointerDown(screen.getByText('错过的提醒'))
+  expect(screen.queryByRole('group', { name: '操作：首行' })).toBeNull()
+  expect(more).toHaveAttribute('aria-expanded', 'false')
+  expect(acts).toEqual([])
+})
+
+test.each([0, 1, 2])('F1 本机日历：%s 天前的错过提醒有可见日期', async days => {
+  vi.useFakeTimers(); vi.setSystemTime(new Date(2026, 0, 1, 0, 5))
+  const at = new Date(2026, 0, 1 - days, 0, 1)
+  stateView = { kind: 'missed', cardId: 'dates', snooze: ['30 分钟'], rows: [{ itemId: 'date', text: '本机日期',
+    remindAt: at.toISOString(), remindMs: at.getTime(), done: false, type: 'WORK_TASK', domain: 'work', over24h: false }] }
+  render(<ReminderApp />); await flush()
+  expect(document.querySelector('.at')).toHaveTextContent(['00:01', '昨天 00:01', '12月30日 00:01'][days]!)
+})
+
+test('F1 合并卡稍后取视图实际首档时长，回传同一档位', async () => {
+  vi.useFakeTimers()
+  stateView = { kind: 'missed', cardId: 'snooze', snooze: ['30 分钟'], rows: [{ itemId: 's', text: '稍后测试',
+    remindAt: DUE.item.remindAt, remindMs: DUE.item.remindMs!, done: false, type: 'WORK_TASK', domain: 'work', over24h: false }] }
+  render(<ReminderApp />); await flush(); await guardOff()
+  fireEvent.click(screen.getByRole('button', { name: '更多操作：稍后测试' }))
+  fireEvent.click(screen.getByRole('button', { name: '稍后 30 分钟' })); await flush()
+  expect(acts.at(-1)).toEqual({ cardId: 'snooze', itemId: 's', action: 'snooze', option: 0 })
 })

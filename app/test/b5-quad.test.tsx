@@ -258,41 +258,50 @@ describe('四象限视图', () => {
     expect(calls.filter(c => c.method === 'items.delay')).toHaveLength(0)
   })
 
-  test('小标放不下时从后往前收成「+N」，不挤压标题（r1＋终验 D4）', async () => {
-    /* 纯函数：按小标**宽度**逐个累计（不再用 offsetLeft——小标的
-       offsetParent 是 .qrow，offsetLeft 里混着标题宽，r2 时把全行收成 +N
-       的就是它）；放不下全部时给 +N 徽标预留宽度再数一遍 */
+  test('行尾放不下时从后往前丢段、被丢的进 title，不挤压标题（r1＋终验 D4；1.4.4 B3 去掉「+N」）', async () => {
+    /* 纯函数：按段**宽度**逐个累计（不再用 offsetLeft——offsetParent 是 .qrow，
+       offsetLeft 里混着标题宽，r2 时把全行收掉的就是它）。
+       旧口径（默认参数：段间 6px、预留「+N」徽标）仍是纯函数的行为： */
     expect(fitCount([80, 80, 80], 300)).toBe(3)    /* 80×3+6×2=252 ≤ 300 全放 */
     expect(fitCount([80, 80, 80], 200)).toBe(1)    /* 全放超了 → 预留徽标后只够 1 个 */
-    expect(fitCount([80, 80], 80)).toBe(0)         /* 一个都放不下 → 「+2」 */
+    expect(fitCount([80, 80], 80)).toBe(0)
     expect(fitCount([40, 40, 40], 140)).toBe(3)
     expect(fitCount([], 100)).toBe(0)
+    /* 1.4.4 B3 行尾的调用：分隔符画在段里（gap=0），没有「+N」（moreW=0） */
+    expect(fitCount([80, 80, 80], 240, 0, 0)).toBe(3)
+    expect(fitCount([80, 80, 80], 200, 0, 0)).toBe(2)
+    expect(fitCount([80, 80], 79, 0, 0)).toBe(0)
 
-    /* DOM：jsdom 布局量全是 0 → 不折叠；模拟窄行宽后触发重测 */
+    /* DOM：jsdom 布局量全是 0 → 不丢段；模拟窄行宽后触发重测 */
     await goQuad()
     const meta = document.querySelector<HTMLElement>('.qc4.q1 .qrow .qmeta')!
-    const chips = [...meta.querySelectorAll<HTMLElement>('.c:not(.more)')]
-    expect(chips.length).toBeGreaterThan(0)
-    expect(meta.querySelector('.c.more')).toBeNull()
+    const segs = [...meta.querySelectorAll<HTMLElement>('.ms')]
+    const all = segs.map(s => s.textContent)
+    expect(segs.length).toBeGreaterThan(0)
+    expect(meta.querySelector('.c, .more')).toBeNull()
+    expect(meta).not.toHaveAttribute('title')
 
-    for (const c of chips)
+    for (const c of segs)
       Object.defineProperty(c, 'offsetWidth', { configurable: true, value: 80 })
-    Object.defineProperty(meta, 'clientWidth', { configurable: true, value: 40 })
+    Object.defineProperty(meta.parentElement!, 'clientWidth', { configurable: true, value: 100 })
     fireEvent(window, new Event('resize'))
-    await waitFor(() => expect(meta.querySelector('.c.more')?.textContent).toBe(`+${chips.length}`))
-    /* 标题元素还在，宽度不被小标挤掉（min-width:45% 是 CSS，DOM 侧只验折叠语义） */
+    /* 一段都放不下：全部丢掉，但全文进行尾 title，不出「+N」 */
+    await waitFor(() => expect(meta.querySelectorAll('.ms')).toHaveLength(0))
+    expect(meta.getAttribute('title')).toBe(all.join(' · '))
+    expect(meta.textContent).toBe('')
+    /* 标题元素还在，宽度不被行尾挤掉（min-width:45% 是 CSS，DOM 侧只验丢段语义） */
     expect(meta.parentElement!.querySelector('.row-title')).toBeTruthy()
   })
 
-  test('行小标：没截止日但有提醒要显示提醒；顺序 截止日→提醒→其余（终验 D4）', async () => {
+  test('行尾：没截止日但有提醒要显示提醒；时间词只取一个，截止优先（终验 D4；1.4.4 B3）', async () => {
     await goQuad()
     /* mock「给监理回电话」：只有提醒（今天 15:00）＋排在今天，没有截止日 */
-    const chips = [...rowByText('给监理回电话')
-      .querySelectorAll('.qmeta .c:not(.more)')].map(c => c.textContent)
-    expect(chips[0]).toContain('15:00')
-    expect(chips).toHaveLength(1)
+    const segs = [...rowByText('给监理回电话')
+      .querySelectorAll('.qmeta .ms')].map(c => c.textContent)
+    expect(segs[0]).toContain('15:00')
+    expect(segs).toHaveLength(1)
 
-    /* 截止日+提醒同在时：截止日排最前。从后往前收——先消失的不能是截止/提醒 */
+    /* 截止日+提醒同在时：时间词取截止，提醒不再另占一段；截止排最前（步骤之后），状态随后 */
     const dueLabel = dueText(addDays(today(), 3))!.text
     const it = await itemByText('催甲方确认外墙涂料样板')
     await transport.send('items.patch', {
@@ -300,14 +309,14 @@ describe('四象限视图', () => {
     })
     await waitFor(() => {
       const cs = [...rowByText('催甲方确认外墙涂料样板')
-        .querySelectorAll('.qmeta .c:not(.more)')].map(c => c.textContent)
-      expect(cs[0]).toBe(dueLabel)
-      expect(cs[1]).toContain('15:30')
+        .querySelectorAll('.qmeta .ms')].map(c => c.textContent)
+      expect(cs).toEqual([dueLabel, '跟进中'])
+      expect(cs.join(' ')).not.toContain('15:30')
     })
   })
 
-  test('窄行宽折叠时截止日与提醒必须保住（终验 D4）', async () => {
-    /* 四枚小标：截止 + 提醒 + 今天做 + 归属（全部归属下） */
+  test('窄行宽丢段时截止日必须保住（终验 D4；1.4.4 B3）', async () => {
+    /* 三段：截止（时间词只取一个，提醒与哪天做不再另占段）+ 跟进中 + 归属（全部归属下） */
     await ready({ domain: 'all' })
     const it = await itemByText('催甲方确认外墙涂料样板')
     await transport.send('items.patch', {
@@ -320,25 +329,23 @@ describe('四象限视图', () => {
     const row = rowByText('催甲方确认外墙涂料样板')
     const meta = row.querySelector<HTMLElement>('.qmeta')!
     const dueLabel = dueText(addDays(today(), 3))!.text
-    expect([...meta.querySelectorAll('.c:not(.more)')].map(c => c.textContent))
-      .toEqual([dueLabel, '15:30', '工程'])
+    expect([...meta.querySelectorAll('.ms')].map(c => c.textContent))
+      .toEqual([dueLabel, '跟进中', '工程'])
 
-    /* 模拟只放得下两个小标的行宽：预算=行宽−标题保底45%−兄弟−间距
-       （rowW=400 → 400−180−24=196，两枚60的小标+徽标放得下，第三枚起收）。
-       截止、提醒在前两个，必须留下；后两个收进 +N */
-    for (const c of meta.querySelectorAll<HTMLElement>('.c'))
+    /* 模拟只放得下两段的行宽：预算=行宽−标题保底45%−兄弟−间距
+       （rowW=320 → 320−144−兄弟与间距（jsdom 无样式，操作钮也算在流，≈48）=128，两段 60 放得下，第三段起丢）。
+       截止在最前，必须留下；被丢的「工程」进行尾 title */
+    for (const c of meta.querySelectorAll<HTMLElement>('.ms'))
       Object.defineProperty(c, 'offsetWidth', { configurable: true, value: 60 })
     const rowLine = meta.closest('.row-line') as HTMLElement
-    Object.defineProperty(rowLine, 'clientWidth', { configurable: true, value: 400 })
+    Object.defineProperty(rowLine, 'clientWidth', { configurable: true, value: 320 })
     fireEvent(window, new Event('resize'))
     await waitFor(() => {
-      const cs = [...meta.querySelectorAll<HTMLElement>('.c')]
-      expect(cs[0]!.textContent).toBe(dueLabel)
-      expect(cs[1]!.textContent).toContain('15:30')
-      const more = meta.querySelector('.c.more')
-      expect(more?.textContent).toBe('+1')
-      /* 被收掉的小标内容进 title，折叠不丢信息 */
-      expect(more?.getAttribute('title')).toContain('工程')
+      const cs = [...meta.querySelectorAll<HTMLElement>('.ms')].map(c => c.textContent)
+      expect(cs).toEqual([dueLabel, '跟进中'])
+      /* 被丢的段进 title，丢段不丢信息；不出「+N」 */
+      expect(meta.getAttribute('title')).toContain('工程')
+      expect(meta.querySelector('.more')).toBeNull()
     })
   })
 
@@ -370,12 +377,12 @@ describe('四象限视图', () => {
         if (!this.closest('.qrow')) return offsetWidth.call(this) as number
         if (this.classList.contains('row-title')) return this.textContent!.length > 30 ? 600 : rowWidth * 0.45
         if (this.matches('.row-box')) return 17
-        if (this.matches('.row-check, .ty')) return 18
-        if (this.matches('.c.more')) return 34
-        if (this.matches('.qmeta .c')) {
-          if (this.textContent === '今天') return 42
-          if (this.querySelector('svg')) return 66
-          if (this.textContent === '工程' || this.textContent === '日常') return 44
+        if (this.matches('.row-check')) return 18
+        /* 1.4.4 B3：行尾是文字段（含 CSS 画的「 · 」），宽度按段给 */
+        if (this.matches('.qmeta .ms')) {
+          if (this.dataset.k === 'due') return 60
+          if (this.dataset.k === 'st') return 56
+          if (this.dataset.k === 'dom') return 44
           return 48
         }
         return offsetWidth.call(this) as number
@@ -435,41 +442,50 @@ describe('四象限视图', () => {
       expect(rowByText(text)).toBe(row)
     }
 
-    const labels = (row: HTMLElement) => [...row.querySelectorAll('.qmeta .c')].map(c => c.textContent)
+    const labels = (row: HTMLElement) => [...row.querySelectorAll('.qmeta .ms')].map(c => c.textContent)
+    /* 1.4.4 B3：三段 截止(60)+跟进中(56)+工程(44)=160。
+       341 宽：预算 341−153.45−(18+12×2)=145.55 → 露两段，「工程」丢进 title；
+       369 宽：预算 369−166.05−42=160.95 → 三段全露。 */
+    const due = () => dueText(today())!.text
+    const narrow = (row: HTMLElement) => {
+      expect(labels(row)).toEqual([due(), '跟进中'])
+      expect(row.querySelector('.qmeta')!.getAttribute('title')).toContain('工程')
+    }
 
     test('终验 8.3：长标题改成「回传」并保存关闭详情，原行立即展开截止日（r4）', async () => {
       layout()
       const row = await fourChips(longTitle)
       /* 修复单返工 r1（设计方定 Q-1 口径）：标题只保底 45%，不按自然宽度先占位——
-         长标题下放得下的截止日也必须显示。原断言 ['+4'] 锁的正是被否定的旧行为。 */
-      expect(labels(row)).toEqual([dueText(today())!.text, '+3'])
+         长标题下放得下的截止日也必须显示。 */
+      narrow(row)
       await editTitle(row, '回传')
-      await waitFor(() => expect(labels(row)).toEqual([dueText(today())!.text, '+3']))
+      await waitFor(() => narrow(row))
     })
 
     test('短标题改成长标题并保存，原行立即收起小标（r4）', async () => {
       layout()
       const row = await fourChips('回传')
-      expect(labels(row)).toEqual([dueText(today())!.text, '+3'])
+      narrow(row)
       await editTitle(row, longTitle)
-      /* 返工 r1：同上，长标题不再把截止日挤掉（原断言 ['+4'] 与新口径冲突） */
-      await waitFor(() => expect(labels(row)).toEqual([dueText(today())!.text, '+3']))
+      /* 返工 r1：同上，长标题不再把截止日挤掉 */
+      await waitFor(() => narrow(row))
     })
 
-    test('窗口从 1024 放宽到 1440，原行展开提醒且保持截止日优先（r4）', async () => {
+    test('窗口从 1024 放宽到 1440，原行展开其余段且保持截止日优先（r4）', async () => {
       const geometry = layout()
       const row = await fourChips('回传')
-      expect(labels(row)).toEqual([dueText(today())!.text, '+3'])
+      narrow(row)
       geometry.widenWindow()
-      await waitFor(() => expect(labels(row)).toEqual([dueText(today())!.text, '今天', '+2']))
+      await waitFor(() => expect(labels(row)).toEqual([due(), '跟进中', '工程']))
+      expect(row.querySelector('.qmeta')).not.toHaveAttribute('title')
     })
 
     test('窗口不变、仅行容器变宽，ResizeObserver 展开原行小标（r4）', async () => {
       const geometry = layout()
       const row = await fourChips('回传')
-      expect(labels(row)).toEqual([dueText(today())!.text, '+3'])
+      narrow(row)
       geometry.widenContainer()
-      await waitFor(() => expect(labels(row)).toEqual([dueText(today())!.text, '今天', '+2']))
+      await waitFor(() => expect(labels(row)).toEqual([due(), '跟进中', '工程']))
       expect(window.innerWidth).toBe(1024)
     })
   })
@@ -554,11 +570,18 @@ describe('四象限视图', () => {
     /* 修复单 4-1：⋯ 的浮动规则提成列表与四象限共用的 .sheet .row-menu（.qrow 也是 .row） */
     expect(css.match(/\.sheet \.row-menu \{([^}]*)\}/)![1]!).toContain('position: absolute')
 
-    /* 没小标的行（催甲方…：无截止、不在今天、非 all 域）不渲染小标容器——
-       标题的可用宽度 = 行宽 − 勾选框 − 间距，由 flex-grow 占满 */
-    await goQuad()
-    const bare = rowByText('催甲方确认外墙涂料样板')
-    expect(bare.querySelector('.qmeta')).toBeNull()
+    /* 没行尾的行（无步骤、无截止/提醒/哪天做、未处理、无标签、非 all 域）行尾容器是空的（返工 r1：
+       留着只为按钮出现时补让位内边距）——平时没有段、左外边距 −12 抵掉行内间距，
+       标题的可用宽度仍 = 行宽 − 勾选框 − 间距，由 flex-grow 占满。
+       1.4.4 B3：mock 里「催甲方…」是跟进中，行尾会写「跟进中」，这里改用一条光秃的待办 */
+    render(<QuadView items={[mkItem('光秃待办')]} viewDay={today()} domain="work" selectedId={null} pendingIds={new Set()}
+      onSelect={vi.fn()} onNavigate={vi.fn()} onToggle={vi.fn()} onMenu={vi.fn()} onPriority={vi.fn()} onPlan={vi.fn()} toast={vi.fn()} />)
+    const bare = rowByText('光秃待办')
+    const emptyMeta = bare.querySelector('.qmeta')!
+    expect(emptyMeta).toHaveClass('empty')
+    expect(emptyMeta.querySelector('.ms')).toBeNull()
+    expect(emptyMeta.textContent).toBe('')
+    expect(css).toMatch(/\.sheet \.row-line \.row-meta\.empty \{ margin-left: -12px; \}/)
     expect(bare.querySelector('.row-title')).toBeTruthy()
   })
 
@@ -572,11 +595,15 @@ describe('四象限视图', () => {
     const conflict = { ...plain, id: 'future-conflict', text: '未来安排超过截止', dueAt: addDays(day, -1) }
     render(<QuadView items={[aligned, plain, automatic, conflict]} viewDay={day} domain="work" selectedId={null} pendingIds={new Set()}
       onSelect={vi.fn()} onNavigate={vi.fn()} onToggle={vi.fn()} onMenu={vi.fn()} onPriority={vi.fn()} onPlan={vi.fn()} toast={vi.fn()} />)
-    expect(rowByText(aligned.text).querySelector('.qmeta')?.textContent).toBe('9:00')
-    expect(rowByText(plain.text).querySelector('.qmeta')).toBeNull()
-    expect(rowByText(automatic.text).querySelector('.due')).toHaveAttribute('title', '截止到了，自动列进我的一天')
-    expect(rowByText(conflict.text).querySelector('.due')).toHaveAttribute('title', `截止早于哪天做 ${day.slice(5).replace('-', '/')}`)
-    expect(rowByText(conflict.text).querySelector('.due')).toHaveClass('red')
+    /* 1.4.4 B3：base 带两条步骤，行尾第一段是「0/2」；这里只看时间词那一段 */
+    const timeSegs = (text: string) => [...rowByText(text).querySelectorAll('.qmeta .ms')]
+      .filter(s => ['due', 'rm', 'plan'].includes((s as HTMLElement).dataset.k!)).map(s => s.textContent)
+    expect(timeSegs(aligned.text)).toEqual(['9:00'])
+    expect(timeSegs(plain.text)).toEqual([])
+    expect(rowByText(automatic.text).querySelector('[data-k="due"]')).toHaveAttribute('title', '截止到了，自动列进我的一天')
+    expect(rowByText(conflict.text).querySelector('[data-k="due"]')).toHaveAttribute('title', `截止早于哪天做 ${day.slice(5).replace('-', '/')}`)
+    /* 只有逾期用赭红：截止早于哪天做但没逾期，原因写在 title，不再染红 */
+    expect(rowByText(conflict.text).querySelector('[data-k="due"]')).not.toHaveClass('red')
   })
 
   test('点开详情：行点击选中，详情栏出现', async () => {

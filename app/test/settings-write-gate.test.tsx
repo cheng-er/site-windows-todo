@@ -14,8 +14,6 @@ const baseSync = {
 }
 
 const props = () => ({
-  theme: 'light' as const,
-  onTheme: vi.fn(),
   syncStatus: null,
   onSyncConfigure: vi.fn(),
   onSyncNow: vi.fn(),

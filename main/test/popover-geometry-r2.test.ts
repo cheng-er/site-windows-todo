@@ -16,7 +16,7 @@ test('r2 1024×640：筛选、行菜单、批量菜单、日期面板贴四边�
   await build({ entryPoints: [join(repo, 'app/test/fixtures/popover-geometry-r2.tsx')],
     bundle: true, outfile: join(dir, 'ui.js'), platform: 'browser', jsx: 'automatic',
     alias: { '@core': join(repo, 'core/src') } })
-  writeFileSync(join(dir, 'index.html'), '<!doctype html><html data-theme="light"><head><meta charset="utf-8"><link rel="stylesheet" href="ui.css"></head><body><div id="root"></div><script src="ui.js"></script></body></html>')
+  writeFileSync(join(dir, 'index.html'), '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="ui.css"></head><body><div id="root"></div><script src="ui.js"></script></body></html>')
   const executable = createRequire(import.meta.url)('electron') as string
   const env = { ...process.env }
   delete env['ELECTRON_RUN_AS_NODE']

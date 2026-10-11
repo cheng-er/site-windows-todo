@@ -19,8 +19,9 @@ import { memo, useEffect, useMemo, useState } from 'react'
 import type { AppClient } from '@core/client.ts'
 import type { AssistSug } from '@core/domain/assist-prefs.ts'
 import type { Item, Priority } from '../types'
-import { dueText, today } from '../lib/date'
-import { DOMAIN_LABEL, doneWord, isInMyDay, md, myDaySort, quadrant, type DomainSel } from '../lib/item'
+import { today } from '../lib/date'
+import { doneWord, isInMyDay, md, myDaySort, quadrant, type DomainSel } from '../lib/item'
+import { issueDotLabel, rowTail } from '../lib/row-tail'
 import { humanizeProbeError } from '../lib/ai-fail'
 import {
   aiWrite, assistPending, liveSug, quadAssistState, requestQuadCheckup, useAiAvail, useAssistVersion, type ToastFn,
@@ -31,10 +32,9 @@ import {
 } from '../lib/quad'
 import { CompletionButton } from './CompletionButton'
 import { Icon } from './icons'
-import { RowMeta, type MetaChip } from './RowMeta'
+import { RowMeta } from './RowMeta'
 import { Popover } from './Popover'
 import { DatePanel } from './pickers'
-import { whenChip } from '../lib/item'
 import type { DateDraft, DateEditContext } from '../lib/date-model'
 import type { MenuAt } from './ItemRow'
 
@@ -49,8 +49,8 @@ type QN = keyof typeof CELL_META
 /** 左列（1/3）是「紧急」，右列（2/4）是「不紧急」——列号相同才能上下拖 */
 const colOf = (q: QN): 'urgent' | 'calm' => (q === 1 || q === 3 ? 'urgent' : 'calm')
 
-/* ── 行小标（返工 r1＋终验 D4）：顺序钉死——截止日、提醒、其余。
- * 放不下的从后往前收成一枚「+N」。量宽折叠与列表行共用 RowMeta（修复单 13-1）。 */
+/* ── 行尾文字（1.4.4 B3）：与列表行同一个 lib/row-tail + RowMeta——
+ * 步骤 → 时间词 → 「问题」→ 分类 → 状态 →（「全部」归属下）归属；放不下从后往前丢，被丢的进 title。 */
 
 const menuAt = (e: React.MouseEvent | React.KeyboardEvent): MenuAt => {
   if ('clientX' in e && (e.clientX || e.clientY)) return { x: e.clientX, y: e.clientY }
@@ -59,18 +59,20 @@ const menuAt = (e: React.MouseEvent | React.KeyboardEvent): MenuAt => {
 }
 
 const QuadRow = memo(function QuadRow({
-  item: it, day: t, viewDay, domain, selected, pending, marked, aiMarked,
-  onSelect, onNavigate, onToggle, onMenu, onPriority, onPlan, onDrag,
+  item: it, day: t, viewDay, domain, selected, pending, marked, aiMarked, current,
+  onSelect, onNavigate, onToggle, onMenu, onPriority, onPlan, onDrag, onFocusRow,
 }: {
   item: Item; day: string; viewDay: string; domain: DomainSel; selected: boolean; pending: boolean
+  /** 返工 r2 · R3：游走焦点——整页只有当前行（及它的操作按钮）在 Tab 顺序里 */
+  current: boolean
+  onFocusRow: (id: string) => void
   /** 规则体检点到：行首琥珀点。AI 建议点到：标题前紫点。 */
   marked: boolean; aiMarked: boolean
   onSelect: (id: string) => void; onNavigate: (id: string) => void; onToggle: (id: string) => void
   onMenu: (id: string, at: MenuAt) => void; onPriority: (id: string, priority: Priority) => void
   onPlan: (id: string, date: string | null) => void; onDrag: (id: string | null) => void
 }) {
-  const due = dueText(it.dueAt)
-  const hot = it.dueAt ? (due?.overdue || it.dueAt === t || (!!it.myDayDate && it.dueAt < it.myDayDate)) : false
+  const segs = rowTail(it, { typeTag: true, viewDay, myday: true, domainTag: domain === 'all' })
   return (
     <div
       key={it.id}
@@ -78,7 +80,8 @@ const QuadRow = memo(function QuadRow({
       data-item-id={it.id}
       role="option"
       aria-selected={selected}
-      tabIndex={0}
+      tabIndex={current ? 0 : -1}
+      onFocus={() => onFocusRow(it.id)}
       draggable
       onDragStart={e => {
         e.dataTransfer.setData('text/plain', it.id)
@@ -106,30 +109,28 @@ const QuadRow = memo(function QuadRow({
           word={doneWord(it.type)}
         />
         {it.type === 'SITE_ISSUE' && (
-          <span className="ty p" title="问题" role="img" aria-label="问题"><Icon name="warn" size="s" /></span>
+          <span className={`idot${it.severity === 'high' ? ' hi' : ''}`} role="img"
+            aria-label={issueDotLabel(it)} title={issueDotLabel(it)} />
         )}
         {aiMarked && <i className="mk2 ai" aria-hidden="true" title="AI 建议提到了这条" />}
         <div className="row-title" title={it.text}>{it.text}</div>
         <RowMeta className="row-meta qmeta" rowContent={JSON.stringify([
-          it.text, it.type, it.status, it.domain, it.dueAt, it.remindAt, it.myDayDate, marked,
-        ])} chips={(() => {
-          /* 顺序钉死：截止日 → 提醒 → 其余（今天做、归属）。
-             「从后往前收」意味着排最前的截止/提醒只要放得下就必须在 */
-          const chips: MetaChip[] = []
-          if (due) chips.push({ key: 'due', cls: ` num plain due${hot ? ' red' : ''}`, label: due.text, icon: 'due', title: it.myDayDate !== viewDay && it.dueAt! <= viewDay ? '截止到了，自动列进我的一天' : it.myDayDate && it.dueAt! < it.myDayDate ? `截止早于哪天做 ${it.myDayDate.slice(5).replace('-', '/')}` : due.text })
-          for (const chip of whenChip(it, viewDay)) chips.push({ ...chip, cls: 'num plain' })
-          if (domain === 'all') chips.push({ key: 'dom', label: DOMAIN_LABEL[it.domain] })
-          return chips
-        })()} key={it.id} />
+          /* priority：「↑ 重要 / ↓ 不重要」换字会改操作区宽度，行尾让位要重算（返工 r1） */
+          it.text, it.type, it.status, it.domain, it.dueAt, it.remindAt, it.myDayDate, marked, it.priority,
+          /* 返工 r2：紫点（在流）和「☀ 今天」在不在（按 day 判）也改宽度 */
+          aiMarked, t,
+        ])} segs={segs} key={it.id} />
         <span className="qops">
           {it.priority === 'high'
-            ? <button type="button" className="b sm" onClick={e => { e.stopPropagation(); onPriority(it.id, 'normal') }} title="移到下面一格">↓ 不重要</button>
-            : <button type="button" className="b sm" onClick={e => { e.stopPropagation(); onPriority(it.id, 'high') }} title="移到上面一格">↑ 重要</button>}
+            ? <button type="button" className="b sm" tabIndex={current ? 0 : -1} onClick={e => { e.stopPropagation(); onPriority(it.id, 'normal') }} title="移到下面一格">↓ 不重要</button>
+            : <button type="button" className="b sm" tabIndex={current ? 0 : -1} onClick={e => { e.stopPropagation(); onPriority(it.id, 'high') }} title="移到上面一格">↑ 重要</button>}
           {!isInMyDay(it, t) && (
-            <button type="button" className="b sm" onClick={e => { e.stopPropagation(); onPlan(it.id, t) }} title="加到今天">☀ 今天</button>
+            <button type="button" className="b sm" tabIndex={current ? 0 : -1} onClick={e => { e.stopPropagation(); onPlan(it.id, t) }} title="加到今天">☀ 今天</button>
           )}
         </span>
-        <button type="button" className="row-menu" tabIndex={-1}
+        {/* 返工 r2 · R3：和普通列表同一套游走焦点——当前行的 ⋯ 和主按钮 tabIndex 0，其余行 -1；
+            Tab 到按钮时 :focus-within 让它们显出来；方向键在行间移动（见 QuadView 的 onKeyDown） */}
+        <button type="button" className="row-menu" tabIndex={current ? 0 : -1}
           aria-label={`${it.text} 的更多操作`} title="更多操作"
           onClick={e => { e.stopPropagation(); onMenu(it.id, menuAt(e)) }}>
           <Icon name="more" size="s" />
@@ -175,6 +176,30 @@ export function QuadView({
     q, myDaySort(items.filter(it => quadrant(it, t) === q), t),
   ] as const), [items, t])
   const dragIt = dragId ? items.find(i => i.id === dragId) ?? null : null
+
+  /* ── 游走焦点（返工 r2 · R3，同普通列表）：整页只有一个行停靠点——上次聚焦的行 → 选中行 → 第一行。
+   * ↑/↓ 按四格的阅读顺序（重要且紧急 → 重要不紧急 → 紧急不重要 → 不重要不紧急）在行间移动焦点；
+   * Home / End 到头尾。只移焦点、不改选中（Enter 仍是打开详情）。 */
+  const flatIds = useMemo(() => cells.flatMap(([, list]) => list.map(it => it.id)), [cells])
+  const [focusId, setFocusId] = useState<string | null>(null)
+  const currentId = (focusId && flatIds.includes(focusId) ? focusId : null)
+    ?? (selectedId && flatIds.includes(selectedId) ? selectedId : null)
+    ?? flatIds[0] ?? null
+  const onQuadKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+    const row = (e.target as HTMLElement).closest<HTMLElement>('.qrow[data-item-id]')
+    if (!row) return
+    const cur = flatIds.indexOf(row.dataset['itemId'] ?? '')
+    const to = e.key === 'ArrowDown' ? cur + 1 : e.key === 'ArrowUp' ? cur - 1
+      : e.key === 'Home' ? 0 : e.key === 'End' ? flatIds.length - 1 : null
+    if (to === null) return
+    e.preventDefault()
+    const id = flatIds[Math.max(0, Math.min(flatIds.length - 1, to))]
+    if (!id) return
+    setFocusId(id)
+    const target = [...e.currentTarget.querySelectorAll<HTMLElement>('.qrow[data-item-id]')].find(r => r.dataset['itemId'] === id)
+    target?.focus()
+  }
   const dragFrom = dragIt ? quadrant(dragIt, t) : null
 
   const checkup = useMemo(() => quadCheckup(items, t), [items, t])
@@ -263,29 +288,63 @@ export function QuadView({
         <div className="qc-list">
           {list.length ? list.map(it => <QuadRow key={it.id} item={it} day={t} viewDay={viewDay} domain={domain}
             selected={selectedId === it.id} pending={pendingIds.has(it.id)}
-            marked={marked.has(it.id)} aiMarked={aiMarked.has(it.id)}
-            onSelect={onSelect} onNavigate={onNavigate} onToggle={onToggle} onMenu={onMenu}
+            marked={marked.has(it.id)} aiMarked={aiMarked.has(it.id)} current={currentId === it.id}
+            onFocusRow={setFocusId} onSelect={onSelect} onNavigate={onNavigate} onToggle={onToggle} onMenu={onMenu}
             onPriority={onPriority} onPlan={onPlan} onDrag={setDragId} />) : <div className="qc-empty" /> }
         </div>
       </section>
     )
   }
 
+  /* ── 体检建议区的游走焦点（1.4.4 B4，B3 复验 r2 · R3）：和事项行同一套——
+   * 整个建议区只有一个入口（当前建议行）加它自己的操作按钮在 Tab 顺序里，其余建议行和按钮都是 -1；
+   * ↑/↓ 在建议间移动（规则和 AI 两节连成一串），Home / End 到头尾。展开后整页 Tab 停靠数不随建议条数增长。 */
+  const chkKeyOf = (s: AssistSug) => `ai:${s.kind}:${s.id}`
+  const chkKeys = chkOpen
+    ? [...findings.map(c => c.key), ...(aiOn && aiState.kind === 'ready' ? aiSugs.map(chkKeyOf) : [])]
+    : []
+  const [chkFocus, setChkFocus] = useState<string | null>(null)
+  const chkCurrent = (chkFocus && chkKeys.includes(chkFocus) ? chkFocus : null) ?? chkKeys[0] ?? null
+  const onChkKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+    const row = (e.target as HTMLElement).closest<HTMLElement>('.chk-row[data-chk-key]')
+    if (!row) return
+    const cur = chkKeys.indexOf(row.dataset['chkKey'] ?? '')
+    const to = e.key === 'ArrowDown' ? cur + 1 : e.key === 'ArrowUp' ? cur - 1
+      : e.key === 'Home' ? 0 : e.key === 'End' ? chkKeys.length - 1 : null
+    if (to === null) return
+    e.preventDefault()
+    const key = chkKeys[Math.max(0, Math.min(chkKeys.length - 1, to))]
+    if (!key) return
+    setChkFocus(key)
+    const target = [...e.currentTarget.querySelectorAll<HTMLElement>('.chk-row[data-chk-key]')].find(r => r.dataset['chkKey'] === key)
+    target?.focus()
+  }
+  /** 建议行自身是入口：带名字、可聚焦；聚焦（Tab 进来或点了里面的按钮）就成为当前建议 */
+  const chkRowProps = (key: string, name: string) => ({
+    'data-chk-key': key,
+    role: 'group' as const,
+    'aria-label': name,
+    tabIndex: chkCurrent === key ? 0 : -1,
+    onFocus: () => setChkFocus(key),
+  })
+  const chkTab = (key: string) => chkCurrent === key ? 0 : -1
+
   const chkRow = (c: CheckupItem) => (
-    <div className="chk-row" key={c.key}>
+    <div className="chk-row" key={c.key} {...chkRowProps(c.key, c.text)}>
       <span className={`dot${c.kind !== 'over5' ? ' warn' : ''}`} aria-hidden="true" />
       <span className="t">{c.text}<small>{c.sub}</small></span>
       {c.kind === 'overdue' && c.itemId && (
-        <button type="button" className="b sm" onClick={() => onPlan(c.itemId!, t)}>加到今天</button>
+        <button type="button" className="b sm" tabIndex={chkTab(c.key)} onClick={() => onPlan(c.itemId!, t)}>加到今天</button>
       )}
       {c.kind === 'unplanned' && c.itemId && (
-        <button type="button" className="b sm"
+        <button type="button" className="b sm" tabIndex={chkTab(c.key)}
           onClick={e => setPlanPick({ id: c.itemId!, at: e.currentTarget })}>
           设哪天做
         </button>
       )}
       {c.itemId && (
-        <button type="button" className="b sm ghost"
+        <button type="button" className="b sm ghost" tabIndex={chkTab(c.key)}
           onClick={() => { dismissCheckup(c.key, t, toast); setChkVer(v => v + 1) }}>不用</button>
       )}
     </div>
@@ -299,13 +358,14 @@ export function QuadView({
     const label = s.kind === 'up' ? '标为重要'
       : s.kind === 'down' ? '改成不重要'
       : `安排到 ${s.date ? md(s.date) : ''}`
+    const key = chkKeyOf(s)
     return (
-      <div className="chk-row" key={`ai:${s.kind}:${s.id}`}>
+      <div className="chk-row" key={key} {...chkRowProps(key, `「${it?.text ?? s.id}」${s.reason}`)}>
         <span className="dot ai" aria-hidden="true" />
         <span className="t">「{it?.text ?? s.id}」{s.reason}</span>
-        <button type="button" className="b sm" onClick={() => runAi(s)}>{label}</button>
-        <button type="button" className="b sm ghost"
-          onClick={() => { dismissCheckup(`ai:${s.kind}:${s.id}`, t, toast); setChkVer(v => v + 1) }}>不用</button>
+        <button type="button" className="b sm" tabIndex={chkTab(key)} onClick={() => runAi(s)}>{label}</button>
+        <button type="button" className="b sm ghost" tabIndex={chkTab(key)}
+          onClick={() => { dismissCheckup(key, t, toast); setChkVer(v => v + 1) }}>不用</button>
       </div>
     )
   }
@@ -335,7 +395,7 @@ export function QuadView({
   }
 
   return (
-    <article className="quad-view" tabIndex={-1}>
+    <article className="quad-view" tabIndex={-1} onKeyDown={onQuadKeyDown}>
       {/* 标题由「我的一天」共用；说明句留在内容区一行（opt M3）。 */}
       <p className="lede">紧急看截止日（今明两天或已逾期），重要看优先级。格子之间只能上下拖——改的是重要不重要，不动日期。</p>
 
@@ -346,7 +406,7 @@ export function QuadView({
           <span>{collapsedText}</span><span className="sp">看体检 ▾</span>
         </button>
       ) : (
-        <div className="chk-box">
+        <div className="chk-box" onKeyDown={onChkKeyDown}>
           <div className="chk-top">
             <b>体检</b><span>只是建议，做了才生效</span>
             <span className="sp">

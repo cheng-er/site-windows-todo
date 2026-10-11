@@ -18,6 +18,7 @@
 import { addDays, businessDateTimeParts, diffDays, isDateKey } from '../domain/date.ts'
 import type { AssistPick, AssistSug } from '../domain/assist-prefs.ts'
 import type { Item, ItemDomain } from '../types.ts'
+import { localUpdatedAt } from './mapper.ts'
 import type { JsonSchema } from '../ai/types.ts'
 import type { AiGateway } from './ai-gateway.ts'
 
@@ -92,7 +93,7 @@ const toPayload = (it: Item, day: string, withTitle: boolean): PayloadItem => {
     priority: it.priority === 'high' ? 'high' : 'normal',
     overdue: !!it.dueAt && it.dueAt < day,
     ageDays: Math.max(0, diffDays(it.businessDate, day)),
-    idleDays: Math.max(0, diffDays(businessDateTimeParts(it.updatedAtMs).date, day)),
+    idleDays: Math.max(0, diffDays(businessDateTimeParts(localUpdatedAt(it)).date, day)),
     hasReminder: !!it.remindAt,
   }
   if (it.dueAt) row.dueAt = it.dueAt
@@ -119,7 +120,7 @@ function capPool(items: Item[], day: string): Item[] {
           it.priority === 'high' ? 0 : 1] as const }))
     .toSorted((a, b) =>
       a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2]
-      || b.it.updatedAtMs - a.it.updatedAtMs || a.i - b.i)
+      || localUpdatedAt(b.it) - localUpdatedAt(a.it) || a.i - b.i)
     .slice(0, PAYLOAD_MAX)
     .map(x => x.it)
 }

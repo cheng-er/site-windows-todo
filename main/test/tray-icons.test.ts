@@ -56,7 +56,7 @@ const h = vi.hoisted(() => {
 
 vi.mock('electron', () => ({
   app: { isPackaged: false },
-  Menu: { buildFromTemplate: (items: unknown) => items },
+  Menu: { buildFromTemplate: (items: { label?: string }[]) => { h.trays.at(-1)?.menus.push(items); return items } },
   nativeImage: { createEmpty: () => new h.FakeImage() },
   nativeTheme: h.theme,
   Tray: h.FakeTray,

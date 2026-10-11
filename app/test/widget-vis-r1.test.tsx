@@ -11,7 +11,7 @@
  *     webContents.send('app:changed', rev)），这里照它的契约复刻；
  *   · 真组件 WidgetApp（jsdom 整页）；
  *   · 窗口是逻辑桩：webContents.send 按 widget-preload.ts 的分法把
- *     'app:changed' 交给 onChanged、'widget:theme' 交给 onTheme——
+ *     'app:changed' 交给 onChanged（1.4.4 起没有 'widget:theme' 通道）——
  *     等价于真实 IPC 经 preload 的类型放行（数字 / 字符串各过各的检）。
  *
  * 覆盖两种到达顺序：
@@ -53,16 +53,15 @@ function item(p: Partial<Item> & { text: string }): Item {
 function makePrefs(patch: Partial<WidgetSettingsView> = {}): WidgetSettingsView {
   return {
     accelerator: 'Ctrl+Alt+D', status: 'ok',
-    view: 'month', domain: 'work', pinned: false, open: true, theme: 'light',
+    view: 'month', domain: 'work', pinned: false, open: true,
     ...patch,
   }
 }
 
-/* ── 假桥：call 计数，onChanged/onTheme 由桩窗 webContents.send 喂 ── */
+/* ── 假桥：call 计数，onChanged 由桩窗 webContents.send 喂（1.4.4 起没有主题通道） ── */
 let calls: { method: string; params?: unknown }[] = []
 let items: Item[] = []
 let changeCb: ((n: number) => void) | null = null
-let themeCb: ((p: string) => void) | null = null
 
 function installBridge(prefs: WidgetSettingsView): void {
   const bridge: WidgetBridge = {
@@ -78,7 +77,6 @@ function installBridge(prefs: WidgetSettingsView): void {
     openItem: () => {},
     openMain: () => {},
     onChanged: cb => { changeCb = cb; return () => { changeCb = null } },
-    onTheme: cb => { themeCb = cb; return () => { themeCb = null } },
   }
   installFakeBridge(bridge)
 }
@@ -108,11 +106,11 @@ class StubWin implements WidgetWindowLike {
   getBounds(): Rect { return { ...this.bounds } }
   setBounds(b: WidgetBounds): void { this.bounds = { ...this.bounds, ...b } }
   setAlwaysOnTop(): void {}
+  setOpacity(): void {}
   webContents = {
     send: (ch: string, payload?: unknown): void => {
-      /* widget-preload.ts：app:changed 放行数字、widget:theme 放行字符串 */
+      /* widget-preload.ts：app:changed 放行数字（1.4.4 删了 widget:theme 通道） */
       if (ch === 'app:changed' && typeof payload === 'number') changeCb?.(payload)
-      else if (ch === 'widget:theme' && typeof payload === 'string') themeCb?.(payload)
     },
   }
 }
@@ -135,14 +133,13 @@ function assemble(autoDoc: boolean): Assembly {
   const start = source.indexOf('widgetSvc = startWidget({')
   const end = source.indexOf('const s = loadSettings', start)
   const assemble = new Function(
-    'startWidget', 'tray', 'boot', 'DEV_URL', 'globalShortcut', 'uiState', 'nativeTheme', 'broadcastChange', 'BrowserWindow',
+    'startWidget', 'tray', 'boot', 'DEV_URL', 'globalShortcut', 'broadcastChange', 'BrowserWindow',
     `let widgetSvc=null;${source.slice(start, end)};return widgetSvc`)
   const svc = assemble(
     /* startWidget 桩：widget-window.ts:99–128 的等效物——拿装配参数建 WidgetService 并 start */
     (d: {
       db: Db
       ownedElsewhere?: (a: string) => boolean
-      themePref: () => string
       onVisibility?: () => void
     }) => {
       const s = new WidgetService({
@@ -156,7 +153,6 @@ function assemble(autoDoc: boolean): Assembly {
         register: () => true,
         unregister: () => {},
         ownedElsewhere: d.ownedElsewhere,
-        themePref: d.themePref,
         onVisibility: d.onVisibility,
       })
       s.start()
@@ -166,8 +162,6 @@ function assemble(autoDoc: boolean): Assembly {
     { db, bump: () => ++rev },                                    // boot（bump 与 svcRevisionBump 同源递增）
     undefined,                                                    // DEV_URL
     { isRegistered: () => false },                                // globalShortcut
-    { state: { prefs: { theme: 'light' } } },                     // uiState
-    { shouldUseDarkColors: false },                               // nativeTheme
     /* broadcastChange 桩：ipc.ts:302 契约——同一份 revision 推到每个窗 */
     (wins: StubWin[], n: number) => { for (const w of wins) w.webContents.send('app:changed', n) },
     { getAllWindows: () => (win ? [win] : []) },
@@ -203,7 +197,6 @@ afterEach(() => {
   cleanup()
   delete window.widget
   changeCb = null
-  themeCb = null
   vi.useRealTimers()
   delete (document as { visibilityState?: string }).visibilityState
 })

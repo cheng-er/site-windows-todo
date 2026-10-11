@@ -8,7 +8,7 @@ import { ItemRow } from '../src/components/ItemRow'
 import { ListPane } from '../src/components/ListPane'
 import { composeType } from '../src/lib/list-view'
 import { PhotoViewer } from '../src/components/PhotoViewer'
-import { setToday } from '../src/lib/date'
+import { md, setToday } from '../src/lib/date'
 
 afterEach(() => setToday(null))
 
@@ -133,18 +133,19 @@ describe('U3 全部改流水账', () => {
 })
 
 describe('U4 日期章去重', () => {
-  test('分节页记录行不出现日期章，左槽仍是 row-date（宽度与圆圈同一套）', () => {
+  /* 1.4.4 B3：日期章改成行尾的日期段（记录行左槽留空，和勾选框同宽，左缘对齐 L5） */
+  test('分节页记录行不出现日期段，左槽仍是 row-date（宽度与圆圈同一套）', () => {
     const note = item({ id: 'n', type: 'WORK_NOTE', status: 'OPEN', text: '现场记录' })
     const { rerender, container } = render(
       <ItemRow item={note} view="WORK_NOTE" dateGrouped {...rowHandlers} />,
     )
     expect(container.querySelector('.row-date')).toBeTruthy()
-    expect(container.querySelector('.row-date b')).toBeNull()
-    expect(screen.queryByText('8月')).not.toBeInTheDocument()
+    expect(container.querySelector('.row-date')!.textContent).toBe('')
+    expect(container.querySelector('[data-k="date"]')).toBeNull()
 
     rerender(<ItemRow item={note} view="WORK_NOTE" dateGrouped={false} {...rowHandlers} />)
-    expect(container.querySelector('.row-date b')?.textContent).toBe('26')
-    expect(screen.getByText('8月')).toBeInTheDocument()
+    expect(container.querySelector('.row-date')!.textContent).toBe('')
+    expect(container.querySelector('.row-meta [data-k="date"]')?.textContent).toBe(md(note.businessDate))
   })
 
   test('搜索结果不分节，记录行仍然出现日期章', () => {
@@ -154,7 +155,7 @@ describe('U4 日期章去重', () => {
       title: '搜索',
       items: [item({ id: 'n', type: 'WORK_NOTE', status: 'OPEN', text: '流水账一条' })],
     })} />)
-    expect(screen.getByText('8月')).toBeInTheDocument()
+    expect(document.querySelector('.row-meta [data-k="date"]')?.textContent).toBe(md('2026-08-26'))
     expect(screen.getByText('流水账一条')).toBeInTheDocument()
     expect(document.querySelector('.group-head')).toBeNull()
   })
@@ -221,8 +222,8 @@ describe('V1 关掉原生图片拖放', () => {
 describe('v3 墨色焦点圈与复合输入框例外', () => {
   const css = readFileSync(join(process.cwd(), 'app/src/styles/app.css'), 'utf8')
 
-  test('全局 :focus-visible 统一为墨色 2px，外扩 2px', () => {
-    expect(css).toMatch(/:focus-visible \{ outline: 2px solid var\(--ink\); outline-offset: 2px;[^}]*\}/)
+  test('全局 :focus-visible 统一为焦点环色（1.4.4 --ring）2px，外扩 2px', () => {
+    expect(css).toMatch(/:focus-visible \{ outline: 2px solid var\(--ring\); outline-offset: 2px;[^}]*\}/)
   })
 
   test('有容器焦点表达的裸输入框去掉内层圈', () => {
