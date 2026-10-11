@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openDb, type Db } from '@core/db.ts'
 import { ItemService } from '@core/service/items.ts'
-import { loadReminderSettings, saveReminderSettings, loadPendingReminders } from '@core/reminders.ts'
+import { loadReminderSettings, saveReminderSettings, loadPendingReminders, dueSnoozes } from '@core/reminders.ts'
 import {
   ReminderService, type CardWindowLike, type CardWinHandlers, type ReminderDeps,
 } from '../src/reminder-service.ts'
@@ -374,6 +374,19 @@ describe('reminder-service', () => {
     /* m1 的稍后到点会按普通卡回来 */
     advance(10 * MIN + 1000); r.svc.tick()
     expect(dueView(r).item.itemId).toBe('m1')
+  })
+
+  it('F1 合并卡文案与实际首档推迟时长一致', () => {
+    saveReminderSettings(r.db, { snooze: [{ kind: 'minutes', minutes: 30 }] })
+    insertItem(r.db, { id: 'm1', remindAt: '2025-06-15 09:00:00' })
+    insertItem(r.db, { id: 'm2', remindAt: '2025-06-15 10:00:00' })
+    r.svc.bootTick()
+    const view = r.lastView()
+    if (view.kind !== 'missed') throw new Error('expected missed')
+    expect(view.snooze).toEqual(['30 分钟'])
+    r.svc.act({ cardId: view.cardId, action: 'snooze', itemId: 'm1', option: 0 })
+    expect(dueSnoozes(r.db, NOW + 30 * MIN - 1)).toEqual([])
+    expect(dueSnoozes(r.db, NOW + 30 * MIN)).toEqual([{ itemId: 'm1', untilMs: NOW + 30 * MIN, remindAt: '2025-06-15 09:00:00' }])
   })
 
   it('B6 合并卡打开指定事项，只撤该行；陈旧卡和不存在的行不定位主窗', () => {

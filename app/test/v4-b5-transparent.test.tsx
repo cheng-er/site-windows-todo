@@ -65,16 +65,15 @@ test('r1 汇总的还有 N 条不受合并卡按钮宽度约束', () => {
   } finally { off() }
 })
 
-test('r1 稍后槽由内容撑高，首行菜单向下展开', () => {
+test('F1 稍后槽由内容撑高，合并菜单不撑高行区', () => {
   const off = inject(REMINDER_SHEETS)
   try {
-    const { container } = render(<div className="rc"><div className="action-slot" /><div className="mrows"><div className="row-menu down" /></div></div>)
+    const { container } = render(<div className="rc"><div className="action-slot" /><div className="mrows"><div className="row-menu" /></div></div>)
     const slot = cs(container.querySelector('.action-slot')!)
     expect(slot.height).toBe('')
     expect(slot.minHeight).toBe('60px')
-    expect(cs(container.querySelector('.row-menu')!).top).toBe('100%')
-    expect(cs(container.querySelector('.row-menu')!).bottom).toBe('auto')
-    expect(cs(container.querySelector('.mrows')!).minHeight).toBe('176px')
+    expect(cs(container.querySelector('.row-menu')!).position).toBe('absolute')
+    expect(cs(container.querySelector('.mrows')!).minHeight).toBe('')
   } finally { off() }
 })
 
@@ -209,9 +208,8 @@ describe('④ 段关键数值：提醒卡', () => {
     ['.rc .mnote', 'font-size', '13px'], ['.rc .mnote', 'line-height', '1.6'],
     ['.rc .action-slot', 'min-height', '60px'], ['.rc .meta', 'color', 'var(--ink2)'],
     ['.rc .snooze-menu button', 'height', '28px'], ['.rc .snooze-menu button', 'font-size', '12px'],
-    ['.rc .row-menu', 'bottom', '0'],
     ['.mrow', 'gap', '12px'], ['.mrow', 'height', '44px'],
-    ['.mrow .at', 'width', '40px'], ['.mrow .at', 'font', '400 12px/1.5 var(--sans)'],
+    ['.mrow .at', 'font', '400 12px/1.5 var(--sans)'],
     ['.mrow .t', 'font-size', '14px'], ['.mrow .rowops', 'gap', '4px'],
     ['.rsec', 'margin-top', '12px'], ['.rsec h5', 'font-size', '12px'], ['.rsec h5', 'font-weight', '600'],
     ['.nrow', 'min-height', '32px'], ['.nrow', 'font-size', '14px'],
@@ -239,7 +237,7 @@ describe('保留项：行为性规则一条不许丢（§9.0 精神）', () => {
   })
 
   test('提醒卡', () => {
-    /* 守卫期（弹出 / 得焦 600ms）按钮 disabled 但不压暗——否则每次弹卡整张闪一下 */
+    /* 守卫期（显示后 600ms）按钮 disabled 但不压暗——否则每次弹卡整张闪一下 */
     expect(decl('reminder/reminder.css', '.rc button:disabled', 'opacity')).toBe('1')
     /* 全局焦点圈与按钮复位保留 */
     expect(decl('reminder/reminder.css', ':focus-visible', 'outline')).toBe('2px solid var(--ring)')

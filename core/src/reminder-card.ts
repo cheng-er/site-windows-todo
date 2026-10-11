@@ -77,5 +77,5 @@ export type ReminderCardView =
       /** 「稍后」按钮上的标签，顺序即数字键 */
       snooze: string[]
     }
-  | { kind: 'missed'; cardId: string; rows: MissedReminder[] }
+  | { kind: 'missed'; cardId: string; rows: MissedReminder[]; snooze: string[] }
   | { kind: 'morning'; cardId: string; summary: MorningSummary; morningAt: string }

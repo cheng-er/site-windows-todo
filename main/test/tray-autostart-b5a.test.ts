@@ -79,6 +79,7 @@ test('连续 30 轮计数和同步刷新只用缓存，系统读取为 0；RPC g
   const readRegisteredPath = vi.fn(async () => null)
   const getLoginItemSettings = vi.fn(() => ({ openAtLogin: false, executableWillLaunchAtLogin: false, launchItems: [] }))
   const svc = new AutostartService({
+    fileExists: () => true,
     app: { isPackaged: true, getLoginItemSettings, setLoginItemSettings: vi.fn() },
     platform: 'win32', execPath: 'C:\\test\\test.exe', env: {}, name: 'test', readRegisteredPath,
   })

@@ -1,5 +1,8 @@
 // @vitest-environment node
 import { beforeEach, expect, test, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { win32 } from 'node:path'
 import { AutostartService } from '../src/autostart-service.ts'
 
 const path = 'C:\\Program Files\\闪记\\闪记.exe'
@@ -14,6 +17,7 @@ beforeEach(() => {
   getLoginItemSettings.mockReturnValue({ openAtLogin: false, executableWillLaunchAtLogin: false, launchItems: [] })
 })
 const rig = (extra = {}) => new AutostartService({
+  fileExists: () => true,
   app: { isPackaged: true, getLoginItemSettings, setLoginItemSettings },
   execPath: path, platform: 'win32', env: {}, name, readRegisteredPath, ...extra,
 })
@@ -114,4 +118,44 @@ test('旧 get 迟到不覆盖 set 回读的缓存', async () => {
   finish(null)
   expect((await pending).state).toBe('off')
   expect(svc.getCached()?.state).toBe('on')
+})
+
+test.each([true, false])('F1 替身文件系统：卸载程序存在=%s决定安装/zip便携版', async installed => {
+  const files = new Set(installed ? ['C:\\Program Files\\闪记\\Uninstall 闪记.exe'] : [])
+  const fileExists = vi.fn((candidate: string) => files.has(candidate))
+  expect((await rig({ fileExists }).get()).portable).toBe(!installed)
+  expect(fileExists).toHaveBeenCalledExactlyOnceWith('C:\\Program Files\\闪记\\Uninstall 闪记.exe')
+})
+
+test('F1 环境变量优先判便携；开发态不查文件系统', async () => {
+  const fileExists = vi.fn(() => true)
+  expect((await rig({ fileExists, env: { PORTABLE_EXECUTABLE_DIR: 'D:\\portable' } }).get()).portable).toBe(true)
+  expect(fileExists).not.toHaveBeenCalled()
+  const svc = rig({ fileExists, app: { isPackaged: false, getLoginItemSettings, setLoginItemSettings } })
+  expect(await svc.get()).toEqual({ supported: false, on: false, state: 'off', portable: false })
+  expect(svc.getCached()?.supported).toBe(false)
+  expect(fileExists).not.toHaveBeenCalled()
+})
+
+test('F1 r1 文件系统无法判断时保守显示便携提示，自启状态仍正常返回', async () => {
+  expect(await rig({ fileExists: () => { throw new Error('fs denied') } }).get())
+    .toEqual({ supported: true, on: false, state: 'off', portable: true })
+})
+
+test('F1 r1 卸载程序按配置主程序名推导，win.executableName 优先于 productName', async () => {
+  const { load } = createRequire(import.meta.url)('js-yaml') as { load(text: string): { productName: string; win?: { executableName?: string } } }
+  const config = load(readFileSync(new URL('../../electron-builder.yml', import.meta.url), 'utf8'))
+  const filename = config.win?.executableName ?? config.productName
+  expect(filename).toBeTruthy()
+  const execPath = win32.join('D:\\renamed-app', `${filename}.exe`)
+  const uninstallPath = win32.join(win32.dirname(execPath), `Uninstall ${filename}.exe`)
+  const fileExists = vi.fn((candidate: string) => candidate === uninstallPath)
+  expect((await rig({ execPath, fileExists }).get()).portable).toBe(false)
+  expect(fileExists).toHaveBeenCalledExactlyOnceWith(uninstallPath)
+})
+
+test('F1 r1 改名的主程序检查同名卸载文件，不依赖产品名常量', async () => {
+  const fileExists = vi.fn((candidate: string) => candidate === 'D:\\apps\\Uninstall 新名称.exe')
+  expect((await rig({ execPath: 'D:\\apps\\新名称.exe', fileExists }).get()).portable).toBe(false)
+  expect(fileExists).toHaveBeenCalledExactlyOnceWith('D:\\apps\\Uninstall 新名称.exe')
 })
