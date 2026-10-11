@@ -77,7 +77,7 @@ test('E-U3 已有原话换行追加，取消框选保留原话，后续可继续
 })
 test('E-U4 失败人话、no-vision、空文字、未知兜底',async()=>{
  await mount()
- for(const [failure,message] of [[{ok:false,reason:'http',message:'服务报错（HTTP 503）',status:503},'截图识别需要 AI，现在不可用。可以直接打字记下来。'],[{ok:false,reason:'no-vision',message:'x'},'当前模型不支持识图，请在设置 › AI 的「识图」中更换。'],[{ok:false,reason:'empty',message:'x'},'截图里没认出文字'],[{ok:false,reason:'network',message:'unknown secret'},'出错了']] as const){start();await finish(failure);expect(screen.getByRole('status')).toHaveTextContent(message)}
+ for(const [failure,message] of [[{ok:false,reason:'http',message:'服务报错（HTTP 503）',status:503},'截图识别需要 AI，现在不可用。可以直接打字记下来。'],[{ok:false,reason:'no-vision',message:'x'},'当前模型不支持识图，请在设置 › 高级 › AI 的「识图」中更换。'],[{ok:false,reason:'empty',message:'x'},'截图里没认出文字'],[{ok:false,reason:'network',message:'unknown secret'},'出错了']] as const){start();await finish(failure);expect(screen.getByRole('status')).toHaveTextContent(message)}
 })
 test('E-U5 读取中 Esc 取消且不追加迟到回复；卸载同样取消',async()=>{
  await mount();type('原来的字');start();const old=resolveShot;await act(async()=>reading());fireEvent.keyDown(document,{key:'Escape'});expect(cancellations).toEqual([shotIds[0]])

@@ -96,33 +96,70 @@
 /* ============================================================
  * 设置
  * ============================================================ */
-/* ── 设置对话框（新：.set-dlg；内容沿用 SettingsView 的 .set-group / .set-row） ── */
+/* ── 设置对话框（新：.set-dlg；内容沿用 SettingsView 的 .set-group / .set-row） ──
+ * 1.4.4 B5b：照方向稿 N02/N03 —— 导航不铺底色、没有图标；分组用 12px 弱色小标题隔开；
+ * 行是「标签 + 说明小字」在左、控件在右，行间不画线、卡片不画框。 */
 .set-dlg {
-  width: min(880px, calc(100% - 48px)); height: min(640px, calc(100% - 40px)); display: grid; grid-template-columns: 208px 1fr;
+  width: min(880px, calc(100% - 48px)); height: min(640px, calc(100% - 40px)); display: grid; grid-template-columns: 200px 1fr;
   border-radius: var(--r-lg); overflow: hidden; background: var(--raise); border: 1px solid var(--fline); box-shadow: var(--pop);
 }
-.set-nav { background: var(--side); border-right: 1px solid var(--rule); padding: 14px 8px; display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; }
-.set-nav h2 { padding: 0 10px 10px; font: 600 14px/1.3 var(--sans); color: var(--ink); }
-.set-nav .sn { height: 30px; font-size: 13px; }
-.set-nav .sn.danger { color: var(--red); }
-.set-nav .sn.ai svg.i { color: var(--ai); }
-.set-nav .sep { height: 1px; margin: 6px 10px; background: var(--rule); }
+.set-nav { background: transparent; border-right: 1px solid var(--line); padding: 20px 12px; display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
+.set-nav h2 { padding: 0 10px 10px; font: 600 12px/1.5 var(--sans); color: var(--ink3); }
+.set-nav .sn { height: 32px; flex: none; font-size: 14px; }
+.set-nav .sn.on { background: var(--sel); }
+.set-nav .sep { height: 12px; flex: none; }
 .set-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.set-head { height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 28px; }
-.set-head h3 { font: 600 var(--fs-lg)/1 var(--sans); color: var(--ink); }
-.set-head .ib { margin-left: auto; }
-.set-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 28px 24px; }
+.set-head { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 20px 16px 0 32px; margin-bottom: 8px; }
+.set-head h3 { font: 600 20px/1.5 var(--sans); color: var(--ink); }
+.set-head .ib { margin-left: auto; color: var(--ink3); }
+.set-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 32px 32px; }
 .set-dlg .set-group > h2 { display: none; }   /* 小节名已经在对话框标题里 */
-.set-sub { margin: 18px 0 2px; font: 600 12px/1.5 var(--sans); color: var(--ink2); }
+.set-sub { margin: 24px 0 4px; font: 600 12px/1.5 var(--sans); color: var(--ink3); }
 .set-sub:first-child { margin-top: 0; }
-.set-card { border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--raise); padding: 0 14px; }
-.set-row { background: transparent; display: flex; align-items: center; gap: 16px; min-height: 52px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
-.set-card > .set-row:last-child, .set-card > .set-fold:last-child, .set-card > .set-fold:last-child > .set-row:last-child { border-bottom: 0; }
+/* 每组仍包一张 .set-card（「每组各一张卡」的结构保护不变），只是不再画框、不铺底 */
+.set-card { border: 0; border-radius: 0; background: transparent; padding: 0; margin-top: 24px; }
+.set-callout + .set-card, .about-id + .set-card { margin-top: 0; }
+/* 标题下直接是提示框（提醒）或版本块（运行状态）时，与首组同样空 24px */
+.set-dlg .set-group > h2 + .set-callout, .set-dlg .set-group > h2 + .about-id { margin-top: 24px; }
+.set-part + .set-part > .set-sub:first-child { margin-top: 24px; }
+.set-row { background: transparent; display: flex; align-items: center; gap: 24px; padding: 12px 0; border-bottom: 0; }
+.set-row.set-row-sub { padding-top: 0; }
 .set-card > .set-callout { margin: 8px 0; }
 .set-text { flex: 1; min-width: 40%; }
 .set-label { font-size: 14px; color: var(--ink); }
 .set-row.danger .set-label { color: var(--red); }
-.set-hint { margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--ink2); }
+.set-hint { margin-top: 2px; font-size: 13px; line-height: 1.5; color: var(--ink2); }
+/* 说明下面的附注：状态提示、便携版提醒（方向稿 .warn） */
+.set-note { display: block; margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--ink3); }
+.set-note[role="alert"] { color: var(--red); }
+.set-note[role="status"] { color: var(--ink2); }
+.set-link {
+  display: block; margin-top: 4px; padding: 0; border: 0; background: transparent; cursor: pointer;
+  font-size: 12px; line-height: 1.5; color: var(--ink); text-decoration: underline; text-underline-offset: 2px;
+}
+.set-link:hover { color: var(--ink2); }
+.set-link:active { color: var(--ink3); }
+/* 不透明度滑杆（方向稿 .slider）：两端标、轨道 4px（已走部分 --ink）、16px 圆钮、右侧百分比 */
+.set-range { display: flex; align-items: center; gap: 12px; width: 260px; }
+.set-range-end { font-size: 12px; color: var(--ink3); }
+.set-range-val { width: 40px; text-align: right; font-size: 14px; color: var(--ink); }
+.set-range input[type="range"] {
+  flex: 1; min-width: 0; height: 16px; margin: 0; padding: 0; background: transparent; cursor: pointer;
+  appearance: none; -webkit-appearance: none;
+}
+.set-range input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--ink) var(--pct, 100%), var(--sel) var(--pct, 100%));
+}
+.set-range input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%;
+  background: var(--raise); box-shadow: 0 0 0 1px var(--fieldline), var(--knob);
+}
+.set-range input[type="range"]:hover::-webkit-slider-thumb { box-shadow: 0 0 0 1px var(--ink2), var(--knob); }
+.set-range input[type="range"]:active::-webkit-slider-thumb { box-shadow: 0 0 0 1px var(--ink), var(--knob); }
+/* 勾选（方向稿 .chk） */
+.set-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.set-check input[type="checkbox"] { width: 14px; height: 14px; margin: 0; accent-color: var(--btn); cursor: pointer; }
 .set-control { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .set-value { font-size: 13px; color: var(--ink2); }
 .set-muted { color: var(--ink2); font-size: 12px; }
@@ -145,15 +182,15 @@
 .set-value b { margin-left: 4px; font-weight: 600; color: var(--red); }
 .path.wrap { white-space: normal; word-break: break-all; }
 .set-value .path + .path { margin-left: 4px; }
-.set-edit { background: transparent; display: flex; flex-direction: column; gap: 6px; padding: 8px 0 12px 13px; border-bottom: 1px solid var(--rule); }
+.set-edit { background: transparent; display: flex; flex-direction: column; gap: 6px; padding: 8px 0 12px 13px; border-bottom: 0; }
 .snz { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink2); }
 .snz .set-input { width: 84px; }
-.set-group.danger-group .set-label { color: var(--red); }
+.danger-group .set-label { color: var(--red); }
 /* opt：运行状态在对话框里默认展开（产品是折起的长页面时代的做法，单独成页后折着只剩一行） */
 .about-id + .set-sub { margin-top: 0; }
 .set-chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .set-chips .ch { height: 22px; display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: var(--r-xs); background: var(--chip); font-size: 12px; color: var(--ink2); white-space: nowrap; }
-.set-fold { background: transparent; border: 0; border-bottom: 1px solid var(--rule); }
+.set-fold { background: transparent; border: 0; }
 .set-fold-summary { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; cursor: pointer; list-style: none; padding: 12px 0; user-select: none; }
 .set-fold-summary::before { content: ''; border-left: 5px solid var(--ink3); border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform var(--t-fast); width: 0; height: 0; flex: none; }
 .set-fold[open] > .set-fold-summary::before { transform: rotate(90deg); }
@@ -168,18 +205,17 @@
 .set-dlg[data-section="capture"] #set-capture,
 .set-dlg[data-section="widget"] #set-widget,
 .set-dlg[data-section="remind"] #set-remind,
-.set-dlg[data-section="ai"] #set-ai,
 .set-dlg[data-section="sync"] #set-sync,
 .set-dlg[data-section="remote"] #set-remote,
 .set-dlg[data-section="backup"] #set-backup,
 .set-dlg[data-section="templates"] #set-templates,
 .set-dlg[data-section="status"] #set-status,
-.set-dlg[data-section="danger"] #set-danger { display: block; }
+.set-dlg[data-section="advanced"] #set-advanced { display: block; }
 .set-dlg .set-group > h2 + .set-sub { margin-top: 0; }
 @media (max-width: 1279px) {
   .set-dlg { grid-template-columns: 188px 1fr; }
   .set-dlg .set-scroll { padding: 0 20px 20px; }
-  .set-dlg .set-head { padding-left: 20px; }
+  .set-dlg .set-head { padding-left: 20px; padding-right: 12px; }
 }
 
 /* §9.0：设计稿未覆盖的产品属性继续保留。 */
@@ -196,8 +232,7 @@
 .set-fold-summary:active { background: var(--selbg); }
 .set-fold .set-row {
   padding-left: 13px;
-  border-left: 0; border-right: 0; border-top: 1px solid var(--rule);
-  border-bottom: 0; border-radius: 0; background: transparent;
+  border: 0; border-radius: 0; background: transparent;
 }
 .set-fold .set-callout { margin: var(--sp-3) 0; }
 .set-fold .set-row:last-child { border-bottom: 0; }

@@ -125,14 +125,14 @@ describe('主题：1.4.4 起只有浅色一套', () => {
     }
   })
 
-  test('设置里没有主题组；「常规」临时放两行说明（B5 再重做）', async () => {
+  test('设置里没有主题组；「常规」是启动 / 关闭两组（1.4.4 B5b）', async () => {
     await ready()
     fireEvent.click(railBtn('设置'))
     const dlg = await screen.findByRole('dialog')
     expect(within(dlg).queryByRole('group', { name: '主题' })).toBeNull()
     expect(within(dlg).queryByRole('button', { name: '纸色' })).toBeNull()
-    expect(within(dlg).getByText('点 ✕ 会收进托盘，从托盘菜单退出')).toBeInTheDocument()
-    expect(within(dlg).getByText('开机自动启动：请在 Windows 设置 › 启动应用里设置')).toBeInTheDocument()
+    expect(within(dlg).getByText('开机自动启动', { selector: '.set-label' })).toBeInTheDocument()
+    expect(within(dlg).getByText('点窗口的关闭按钮时', { selector: '.set-label' })).toBeInTheDocument()
   })
 })
 
@@ -254,14 +254,14 @@ describe('设置对话框（v4 批次 3）', () => {
     expect(document.querySelector('.side-ctx')).toBeTruthy()
     expect(screen.getByRole('navigation', { name: '设置分组' })).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: '常规' })).toBeInTheDocument()
-    for (const id of ['set-general', 'set-capture', 'set-remind', 'set-sync', 'set-remote', 'set-backup', 'set-templates', 'set-status']) {
+    for (const id of ['set-general', 'set-capture', 'set-widget', 'set-remind', 'set-sync', 'set-backup', 'set-templates', 'set-remote', 'set-status', 'set-advanced', 'set-ai']) {
       expect(document.getElementById(id), `#${id}`).toBeTruthy()
     }
     expect(document.getElementById('set-danger')).toBeNull()
-    /* 1.4.4：主题开关删掉，「常规」临时放托盘 / 开机自启两行说明 */
+    /* 1.4.4：主题开关删掉；B5b 起「常规」是启动 / 关闭两组 */
     const general = document.getElementById('set-general')!.closest('section')!
     expect(within(general).queryByRole('group', { name: '主题' })).toBeNull()
-    expect(within(general).getByText('点 ✕ 会收进托盘，从托盘菜单退出')).toBeInTheDocument()
+    expect(within(general).getByText('点窗口的关闭按钮时', { selector: '.set-label' })).toBeInTheDocument()
   })
 })
 

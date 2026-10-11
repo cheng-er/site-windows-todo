@@ -362,19 +362,23 @@ describe('12 滚动', () => {
 })
 
 describe('14 细节质感', () => {
-  test('14-1 设置行只有一条底细线；折叠段不是带边框和底色的盒子', () => {
+  /* 1.4.4 B5b：方向稿「少线少框」——行间不再画底细线，靠 12px 上下留白分隔；折叠段同样不画线 */
+  test('14-1 设置行之间不画线、上下 12px 留白；折叠段不是带边框和底色的盒子', () => {
     const { container } = render(
       <section className="set-group"><h2>常规</h2><div className="set-row">a</div>
-        <details className="set-fold"><summary className="set-fold-summary">更多</summary></details><div className="set-row">b</div></section>,
+        <details className="set-fold"><summary className="set-fold-summary">更多</summary><div className="set-row">c</div></details><div className="set-row">b</div></section>,
     )
     const rows = [...container.querySelectorAll('.set-row')]
+    expect(rows).toHaveLength(3)
     for (const r of rows) {
-      expect(cs(r).borderBottom).toBe('1px solid var(--rule)')
+      expect(cs(r).borderBottom || '0', r.textContent!).toMatch(/^0(px)?$/)
+      expect(cs(r).borderTop || '0', r.textContent!).toMatch(/^0(px)?$/)
       expect(cs(r).borderRadius || '0').toMatch(/^0/)
     }
+    expect(cs(rows[0]!).padding).toBe('12px 0px')
     const fold = container.querySelector('.set-fold')!
     expect(cs(fold).background).toBe('transparent')
-    expect(cs(fold).borderBottom).toBe('1px solid var(--rule)')
+    expect(cs(fold).borderBottom || '0').toMatch(/^0(px)?$/)
   })
 
   test('14-3 样式令牌都有产品定义', () => {

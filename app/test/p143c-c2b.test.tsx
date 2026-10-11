@@ -310,7 +310,7 @@ test('c2b-r1 N03 lastAttempt 上屏：最近一次尝试的时间与结果', asy
 
 test('c2b 远程页（dataClient=null）不显示完整数据包、核实、检查入口', async () => {
   view({ dataClient: null, backup: null, backupSectionOpen: true })
-  await screen.findByText(/备份与导出/)
+  await screen.findByText(/备份与数据/)
   expect(document.body.textContent).not.toContain('导出完整数据包')
   expect(document.body.textContent).not.toContain('重新核实备份')
   expect(document.body.textContent).not.toContain('检查数据')
