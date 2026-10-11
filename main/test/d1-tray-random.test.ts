@@ -9,10 +9,10 @@ const h = vi.hoisted(() => {
   let labels: string[] = []
   class Image { addRepresentation() {} isEmpty() { return false } getScaleFactors() { return [1,2] } setTemplateImage() {} }
   class Tray { setImage() {} setToolTip() {} on() {} destroy() {} setContextMenu(menu: {label?:string}[]) { labels = menu.map(x => x.label ?? '') } }
-  return { Image, Tray, labels: () => labels }
+  return { Image, Tray, build: (menu: { label?: string }[]) => { labels = menu.map(x => x.label ?? ''); return menu }, labels: () => labels }
 })
 vi.mock('electron', () => ({ app: { isPackaged: false }, Tray: h.Tray,
-  Menu: { buildFromTemplate: (x: unknown) => x }, nativeTheme: { on() {}, off() {} },
+  Menu: { buildFromTemplate: h.build }, nativeTheme: { on() {}, off() {} },
   nativeImage: { createEmpty: () => new h.Image() } }))
 const dbs: Db[] = []
 const trays: AppTray[] = []

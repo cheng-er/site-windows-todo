@@ -284,6 +284,14 @@ export function captureShortcutProblem(accel: string): string | null {
 export type WidgetView = 'quad' | 'month'
 export type WidgetDomain = 'work' | 'daily' | 'all'
 
+/** 本机开机自启状态；开发态与非 Windows 平台不支持。 */
+export interface AutostartView {
+  supported: boolean
+  on: boolean
+  state: 'off' | 'on' | 'stale' | 'disabledBySystem'
+  portable: boolean
+}
+
 /** 组件自身偏好（meta `widget_prefs` 的 JSON 形状）。 */
 export interface WidgetPrefs {
   /** 上次停留在哪个视图 */
@@ -294,6 +302,10 @@ export interface WidgetPrefs {
   pinned: boolean
   /** 上次是否开着——启动按它恢复 */
   open: boolean
+  /** 整窗不透明度，0.4–1；旧偏好默认 1。 */
+  opacity: number
+  /** 悬停恢复全不透明，默认 true。 */
+  hoverOpaque: boolean
   /** 记住的位置和大小；没有 = 首摆右下角 */
   bounds?: { x: number; y: number; width: number; height: number }
 }
@@ -304,6 +316,8 @@ export interface WidgetPrefsPatch {
   domain?: WidgetDomain
   pinned?: boolean
   open?: boolean
+  opacity?: number
+  hoverOpaque?: boolean
 }
 
 /** `widget.settings` 返回的视图：偏好 + 快捷键现状 + 主题（首屏要）。 */

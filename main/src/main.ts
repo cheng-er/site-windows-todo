@@ -37,7 +37,8 @@ import { SyncScheduler } from './sync-scheduler.ts'
 import { createWebdavClient, davFor } from '@core/sync/webdav.ts'
 import { summarize } from '@core/sync/engine.ts'
 import { cleanProbeTraces } from '@core/sync/probe-cleanup.ts'
-import { AppTray, hookSettingChange, startedHidden } from './tray.ts'
+import { AppTray, autostart, hookSettingChange, startedHidden } from './tray.ts'
+import { handleMainClose } from './main-close.ts'
 import { RemoteServer } from '@core/remote/server.ts'
 import { canEnable, loadRemote, saveRemote, setRemotePassword } from '@core/remote/settings.ts'
 import { installPhotoProtocol, registerPhotoScheme } from './photo-protocol.ts'
@@ -265,7 +266,7 @@ function main(): void {
         showWindow: () => { showMainWindow() },
         interceptRaise: interceptMainRaise,
         syncNow: () => { void boot?.sync.runNow() },
-        quit: () => { quitting = true; app.quit() },
+        quit: requestQuit,
         stopRemote: () => {
           /* 托盘上一键关：**同时把配置改成关闭**，
            * 不然重启之后端口又自己开回来，而用户以为自己关过了。 */
@@ -344,8 +345,7 @@ function main(): void {
     await runStartupCheck(win, bootResult)
   })
 
-  /* **关窗口不退出，收进托盘**（形态稿定的）。
-   * 真退出只有两条路：托盘菜单的「退出」，或 app.quit()。
+  /* 点关闭默认收进托盘；closeAction=quit 与托盘菜单共用正常 app.quit()。
    * `quitting` 这个标志是必须的——不设的话托盘点「退出」时
    * close 事件又会把窗口藏起来，应用永远退不掉。 */
   app.on('before-quit', event => {
@@ -427,6 +427,8 @@ let shots: { isSelecting(): boolean; refocusSelectors(): void } | null = null
 let uiState: UiStateStore | null = null
 /** 真的要退出了吗。不设这个的话托盘的「退出」会被 close 事件拦回去。 */
 let quitting = false
+/** 主窗口 ✕ 与托盘退出共用；app.quit 仍经过 before-quit 的退出拦截。 */
+function requestQuit(): void { quitting = true; app.quit() }
 /* 主窗口的稳定引用。**不能再用 `getAllWindows()[0]`**——批次 6 起还有提醒卡窗，
  * 返回顺序不保证谁是主窗，拿错会把对话框挂到卡片上。 */
 let mainWin: BrowserWindow | null = null
@@ -707,11 +709,17 @@ function openDatabase(): BootResult {
         settings: () => widgetSvc?.settings() ?? {
           accelerator: null, status: 'all-taken',
           view: 'quad', domain: 'work', pinned: false, open: false,
+          opacity: 1, hoverOpaque: true,
           theme: uiState?.state.prefs.theme ?? 'system',
         },
         configure: (patch) => widgetSvc?.configure(patch) ?? null,
         record: (input) => widgetSvc?.record(input) ?? { ok: false, message: '数据未能打开，请在主窗口查看。' },
+        hover: (input) => {
+          if (!widgetSvc) throw new Error('桌面组件未接入')
+          return widgetSvc.hover(input)
+        },
       },
+      autostart,
     }, revision => {
       notifyChange(revision)
       /* 远程浏览器走 SSE 拿同一条广播。**同一份 revision**——
@@ -1005,10 +1013,10 @@ function createWindow(): BrowserWindow {
     if (boundsTimer) { clearTimeout(boundsTimer); boundsTimer = null }
     persistBounds()
     uiState?.flush()
-    if (quitting) return
-    if (!tray || !boot) return
-    e.preventDefault()
-    win.hide()
+    handleMainClose(e, {
+      quitting, closeAction: uiState?.state.prefs.closeAction ?? 'tray',
+      canHideToTray: Boolean(tray && boot), hide: () => win.hide(), quit: requestQuit,
+    })
   })
 
   /* 站内导航之外一律不接：新窗口不开，外链交给系统浏览器。

@@ -111,6 +111,7 @@ function mount(items = fixture(), prefs = makePrefs()): Rig {
       if (intercepted) return intercepted
       switch (method) {
         case 'widget.settings': return { ok: true, value: rig.prefs }
+        case 'widget.hover': return { ok: true, value: { ok: true } }
         case 'items.list': return { ok: true, value: rig.items }
         case 'items.toggleDone': {
           const id = (params as { id: string }).id
@@ -157,6 +158,15 @@ const callsOf = (rig: Rig, method: string) => rig.calls.filter(c => c.method ===
 
 beforeEach(() => { FakeRO.width = 420; vi.stubGlobal('ResizeObserver', FakeRO) })
 afterEach(() => { cleanup(); delete window.widget; vi.unstubAllGlobals() })
+
+test('B5a 鼠标进入/离开组件根节点通过窄桥发 widget.hover', async () => {
+  const r = mount()
+  await waitFor(() => expect(document.querySelector('.qg')).not.toBeNull())
+  const root = document.querySelector('.wdg')!
+  fireEvent.mouseEnter(root)
+  fireEvent.mouseLeave(root)
+  expect(callsOf(r, 'widget.hover').map(c => c.params)).toEqual([{ inside: true }, { inside: false }])
+})
 
 describe('四象限', () => {
   test('四格内容与主界面 quadrant 对拍：同夹具每行归同一格', async () => {

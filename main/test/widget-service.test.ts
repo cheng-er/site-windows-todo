@@ -48,6 +48,7 @@ class StubWin implements WidgetWindowLike {
   focus(): void { this.focused = true; this.calls.push('focus') }
   getBounds(): Rect { return { ...this.bounds } }
   setBounds(b: WidgetBounds): void { this.bounds = { ...this.bounds, ...b }; this.calls.push('setBounds') }
+  setOpacity(value: number): void { this.calls.push(`opacity:${value}`) }
   setAlwaysOnTop(f: boolean): void { this.onTop = f; this.calls.push(`aot:${f}`) }
   webContents = { send: (ch: string, payload?: unknown): void => { this.sent.push([ch, payload]) } }
   /* 事件捷径 */
@@ -117,6 +118,75 @@ const prefsOf = (db: Db): Record<string, unknown> =>
   JSON.parse(metaOf(db, 'widget_prefs') ?? '{}') as Record<string, unknown>
 
 afterEach(() => { vi.useRealTimers() })
+
+describe('B5a 不透明度', () => {
+  it.each([[-2, 0.4], [0.75, 0.75], [2, 1]])('夹取 %s → %s，持久化并在显示前恢复', (value, expected) => {
+    const r = makeRig()
+    r.svc.configure({ opacity: value, hoverOpaque: false })
+    expect(r.svc.settings()).toMatchObject({ opacity: expected, hoverOpaque: false })
+    expect(prefsOf(r.db)).toMatchObject({ opacity: expected, hoverOpaque: false })
+    const restored = makeRig(r.db)
+    expect(restored.svc.settings()).toMatchObject({ opacity: expected, hoverOpaque: false })
+    restored.svc.toggle()
+    expect(restored.wins[0]!.calls[0]).toBe(`opacity:${expected}`)
+    restored.svc.dispose(); r.svc.dispose(); r.db.close()
+  })
+  it('旧偏好默认 1/true；磁盘范围夹取，非法字段逐项丢弃', () => {
+    const r = makeRig()
+    expect(r.svc.settings()).toMatchObject({ opacity: 1, hoverOpaque: true })
+    r.db.run("INSERT INTO meta (k,v) VALUES ('widget_prefs', ?)", JSON.stringify({ view: 'month', opacity: 0.1, hoverOpaque: false }))
+    expect(makeRig(r.db).svc.settings()).toMatchObject({ view: 'month', opacity: 0.4, hoverOpaque: false })
+    r.db.run("UPDATE meta SET v=? WHERE k='widget_prefs'", JSON.stringify({ view: 'month', opacity: 'bad', hoverOpaque: 'bad' }))
+    expect(makeRig(r.db).svc.settings()).toMatchObject({ view: 'month', opacity: 1, hoverOpaque: true })
+    r.svc.dispose(); r.db.close()
+  })
+  it('配置立即生效；进入/离开最后一次去抖 150ms，悬停状态不持久化', () => {
+    vi.useFakeTimers()
+    const r = makeRig()
+    r.svc.toggle()
+    const calls = r.wins[0]!.calls
+    calls.length = 0
+    r.svc.configure({ opacity: 0.6 })
+    expect(calls).toEqual(['opacity:0.6'])
+    r.svc.hover({ inside: true }); vi.advanceTimersByTime(149)
+    expect(calls).toEqual(['opacity:0.6'])
+    r.svc.hover({ inside: false }); vi.advanceTimersByTime(100)
+    r.svc.hover({ inside: true }); vi.advanceTimersByTime(149)
+    expect(calls).toEqual(['opacity:0.6'])
+    vi.advanceTimersByTime(1)
+    expect(calls.at(-1)).toBe('opacity:1')
+    expect(prefsOf(r.db).opacity).toBe(0.6)
+    r.svc.hover({ inside: false }); vi.advanceTimersByTime(150)
+    expect(calls.at(-1)).toBe('opacity:0.6')
+    r.svc.dispose(); r.db.close()
+  })
+  it.each([{ opacity: 1 }, { opacity: 0.6, hoverOpaque: false }])('无须悬停恢复时不建定时器、不调用窗口：%j', patch => {
+    vi.useFakeTimers()
+    const r = makeRig()
+    r.svc.configure(patch); r.svc.toggle(); r.wins[0]!.calls.length = 0
+    r.svc.hover({ inside: true }); r.svc.hover({ inside: false })
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(150)
+    expect(r.wins[0]!.calls).toEqual([])
+    r.svc.dispose(); r.db.close()
+  })
+  it('配置取消在途悬停；隐藏、销毁、退出清理定时器，重新打开使用偏好值', () => {
+    vi.useFakeTimers()
+    const r = makeRig()
+    r.svc.configure({ opacity: 0.6 }); r.svc.toggle(); r.svc.hover({ inside: true })
+    r.svc.configure({ hoverOpaque: false })
+    expect(r.wins[0]!.calls.at(-1)).toBe('opacity:0.6')
+    expect(vi.getTimerCount()).toBe(0)
+    r.svc.configure({ hoverOpaque: true }); r.svc.hover({ inside: true }); vi.advanceTimersByTime(150)
+    r.svc.hide(); r.svc.toggle()
+    expect(r.wins[0]!.calls.filter(c => c.startsWith('opacity:')).at(-1)).toBe('opacity:0.6')
+    r.svc.hover({ inside: true }); r.wins[0]!.kill()
+    expect(vi.getTimerCount()).toBe(0)
+    r.svc.toggle(); r.svc.hover({ inside: true }); r.svc.dispose()
+    expect(vi.getTimerCount()).toBe(0)
+    r.db.close()
+  })
+})
 
 describe('快捷键', () => {
   it('默认 Ctrl+Alt+D 注册成功并存 meta', () => {

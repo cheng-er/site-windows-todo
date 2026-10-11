@@ -452,7 +452,9 @@ export default function WidgetApp() {
   const domSel: DomainSel = (view.domain ?? 'work') as DomainSel
 
   return (
-    <div className={`wdg${narrow ? ' narrow' : ''}`} ref={rootRef}>
+    <div className={`wdg${narrow ? ' narrow' : ''}`} ref={rootRef}
+      onMouseEnter={() => { void call('widget.hover', { inside: true }) }}
+      onMouseLeave={() => { void call('widget.hover', { inside: false }) }}>
       {/* 顶栏：整条可拖 */}
       <header className="tb">
         <span className="logo" aria-hidden="true" />

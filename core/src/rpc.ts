@@ -29,7 +29,7 @@ import { todayKey } from './domain/date.ts'
 import { normalizeReminderInstant } from './domain/date.ts'
 import { TemplateService, type TemplateRow } from './service/templates.ts'
 import { CANONICAL_STATUSES, CANONICAL_TYPES, ISSUE_CATEGORIES, captureShortcutProblem } from './types.ts'
-import type { BatchOp, CanonicalStatus, CaptureDraftInput, Priority, SearchParams, WidgetPrefsPatch } from './types.ts'
+import type { AutostartView, BatchOp, CanonicalStatus, CaptureDraftInput, Priority, SearchParams, WidgetPrefsPatch } from './types.ts'
 import type { RepeatRule, Filter } from './types.ts'
 
 /* 错误码定义在 errors.ts —— 那是个零依赖模块，
@@ -41,6 +41,10 @@ export type Caller = 'local' | 'remote'
 export type Permission = 'local-only' | 'remote-allowed'
 
 export interface Services {
+  autostart?: {
+    get(): Promise<AutostartView>
+    set(input: { on: boolean }): Promise<AutostartView>
+  } | null
   items: ItemService
   filters: FilterService
   templates: TemplateService
@@ -105,6 +109,7 @@ export interface CaptureFacade {
 
 /** 桌面组件与设置的门面。**全是 local-only**：窗口、快捷键、几何都只属这台电脑。 */
 export interface WidgetFacade {
+  hover?(input: { inside: boolean }): unknown
   /** 组件页与设置页看到的：快捷键现状 + 本机偏好 + 主题。 */
   settings(): unknown
   /** 合并写组件偏好（视图/归属/置顶/开合）。 */
@@ -979,6 +984,34 @@ export const METHODS: Record<string, MethodDef> = {
    * **全部 local-only**：窗口、快捷键、几何都只属这台电脑。
    * 组件页自己走 widget:call 白名单调进来；设置页走主窗的 app:rpc——
    * 两边进的是同一个 registry，校验只有一处。 */
+  'app.autostart.get': {
+    permission: 'local-only',
+    kind: 'read',
+    parse: object({}),
+    run: (svc) => {
+      if (!svc.autostart) throw new RpcError('INTERNAL', '开机自启未接入')
+      return svc.autostart.get()
+    },
+  },
+  'app.autostart.set': {
+    permission: 'local-only',
+    kind: 'write',
+    parse: object({ on: bool() }),
+    run: (svc, p: { on: boolean }) => {
+      if (!svc.autostart) throw new RpcError('INTERNAL', '开机自启未接入')
+      return svc.autostart.set(p)
+    },
+  },
+  'widget.hover': {
+    permission: 'local-only',
+    // 临时窗口状态：不落盘、不广播业务 revision、不生成幂等键。
+    kind: 'read',
+    parse: object({ inside: bool() }),
+    run: (svc, p: { inside: boolean }) => {
+      if (!svc.widget?.hover) throw new RpcError('INTERNAL', '桌面组件未接入')
+      return svc.widget.hover(p)
+    },
+  },
   'widget.settings': {
     permission: 'local-only',
     kind: 'read',
@@ -998,6 +1031,11 @@ export const METHODS: Record<string, MethodDef> = {
       domain: optional(oneOf(['work', 'daily', 'all'] as const)),
       pinned: optional(bool()),
       open: optional(bool()),
+      opacity: optional((raw: unknown, path = '') => {
+        if (typeof raw !== 'number' || !Number.isFinite(raw)) throw new ValidationError(path, '要求有限数字')
+        return Math.max(0.4, Math.min(1, raw))
+      }),
+      hoverOpaque: optional(bool()),
     }),
     run: (svc, p: WidgetPrefsPatch) => {
       if (!svc.widget) throw new RpcError('INTERNAL', '桌面组件未接入')

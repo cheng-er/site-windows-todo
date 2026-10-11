@@ -49,6 +49,8 @@ export type UiDomain = 'work' | 'daily' | 'all'
 
 /** renderer 允许提交的字段就这几个。窗口几何永远由 main 自己写。 */
 export interface UiPrefs {
+  /** 主窗口关闭：默认收进托盘；quit 走正常退出守卫。 */
+  closeAction?: 'tray' | 'quit'
   theme?: UiTheme
   /** 读出来时可能是旧值 `list`；写入只收新页面 */
   page?: UiPage | 'list' | 'quad'
@@ -98,6 +100,12 @@ export function parsePrefsPatch(raw: unknown): UiPrefs {
   }
   const src = raw as Record<string, unknown>
   const out: UiPrefs = {}
+  if ('closeAction' in src) {
+    if (src['closeAction'] !== 'tray' && src['closeAction'] !== 'quit') {
+      throw new RpcError('BAD_PARAMS', 'closeAction 只认 tray / quit')
+    }
+    out.closeAction = src['closeAction']
+  }
   if ('theme' in src) {
     if (typeof src['theme'] !== 'string' || !THEMES.has(src['theme'])) {
       throw new RpcError('BAD_PARAMS', 'theme 只认 light / dark / system')
@@ -177,6 +185,7 @@ export function sanitizeState(raw: unknown): UiState {
   const p = o['prefs']
   if (p !== null && typeof p === 'object' && !Array.isArray(p)) {
     const prefs = p as Record<string, unknown>
+    if (prefs['closeAction'] === 'tray' || prefs['closeAction'] === 'quit') st.prefs.closeAction = prefs['closeAction']
     if (typeof prefs['theme'] === 'string' && THEMES.has(prefs['theme'])) st.prefs.theme = prefs['theme'] as UiTheme
     if (typeof prefs['page'] === 'string' && (PAGES.has(prefs['page']) || LEGACY_PAGES.has(prefs['page']))) {
       st.prefs.page = prefs['page'] as UiPage | 'list' | 'quad'
