@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Step } from '../types'
 import type { ItemPatch } from '@core/domain/item.ts'
 import { isComposing } from '../lib/ime'
+import { pushEscape } from '../lib/esc-stack'
 import { Icon, IconCheck } from './icons'
 import '../styles/steps.css'
 
@@ -83,6 +84,27 @@ function sessionOf(owner: object, id: string, steps: Step[]): Session {
   return session
 }
 
+type Area = { left: number; top: number; right: number; bottom: number }
+/** 元素在屏上真正看得见的矩形：自身矩形依次与视口、每个会裁剪的祖先（overflow 非 visible）求交。
+ * html/body 不参与（由视口代表）。交集为空时返回 null。 */
+function visibleArea(el: HTMLElement): Area | null {
+  const r = el.getBoundingClientRect()
+  const view = document.documentElement
+  const area: Area = {
+    left: Math.max(r.left, 0), top: Math.max(r.top, 0),
+    right: Math.min(r.right, window.innerWidth || view.clientWidth),
+    bottom: Math.min(r.bottom, window.innerHeight || view.clientHeight),
+  }
+  for (let p = el.parentElement; p && p !== document.body && p !== view; p = p.parentElement) {
+    const style = getComputedStyle(p)
+    if ([style.overflow, style.overflowX, style.overflowY].every(v => !v || v === 'visible')) continue
+    const c = p.getBoundingClientRect()
+    area.left = Math.max(area.left, c.left); area.top = Math.max(area.top, c.top)
+    area.right = Math.min(area.right, c.right); area.bottom = Math.min(area.bottom, c.bottom)
+  }
+  return area.left < area.right && area.top < area.bottom ? area : null
+}
+
 export function Steps({ steps = EMPTY, onPatch, owner, itemId }: {
   steps?: Step[]
   onPatch: Submit
@@ -131,13 +153,30 @@ export function Steps({ steps = EMPTY, onPatch, owner, itemId }: {
     if (!d || e.pointerId !== d.pointer) return
     drag.current = null
     setPreview(null)
-    if (!cancel) {
+    // 1.4.4 F2（上屏次要-10）：松手点在步骤列表外（拖出页面、拖到别处）一律算取消，不提交最后一次预览位置。
+    // 返工 r1：只认列表真正看得见的部分——列表矩形 ∩ 视口 ∩ 各级滚动容器的可见区；长列表被裁掉或超出窗口的部分不算。
+    const area = list.current ? visibleArea(list.current) : null
+    const outside = !area || e.clientX < area.left || e.clientX >= area.right || e.clientY < area.top || e.clientY >= area.bottom
+    if (!cancel && !outside) {
       const latest = session.read().steps
       const next = ordered(latest, d.order)
       if (next.some((s, i) => s.id !== latest[i]?.id)) save(next, '调整步骤顺序')
     }
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
   }
+  // 1.4.4 F2（上屏次要-10）：拖动中按 Esc 取消——回到原位、不写库。走共享 Esc 栈：这一下只取消拖动，不连带关详情。
+  const dragging = preview !== null
+  useEffect(() => {
+    if (!dragging) return
+    return pushEscape(() => {
+      const d = drag.current
+      if (!d) return
+      drag.current = null
+      setPreview(null)
+      // 先清 drag 再放 capture：随之而来的 lostpointercapture 看到没有拖动，什么也不做。
+      if (list.current?.hasPointerCapture?.(d.pointer)) list.current.releasePointerCapture(d.pointer)
+    })
+  }, [dragging])
 
   const shown = preview ? ordered(value, preview.order) : value
   return (
