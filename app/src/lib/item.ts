@@ -3,7 +3,7 @@
 export { inDayTodo, inDayCarried } from '@core/domain/day-pools.ts'
 
 import type { CanonicalStatus, Item, RepeatRule, TimelineEntry } from '../types'
-import { STATUS_LABEL } from '../types'
+import { STATUS_LABEL, closable } from '../types'
 import {
   businessDateTimeParts, parseReminderInstant, reminderForPlan,
 } from '@core/domain/date.ts'
@@ -244,7 +244,7 @@ export function newItem(type: Item['type'], text: string): Item {
     // 问题分类必填（协议要求），新建时先给个默认值，详情面板里能改
     category: type === 'SITE_ISSUE' ? '安全' : undefined,
     severity: type === 'SITE_ISSUE' ? 'mid' : undefined,
-    steps: type === 'WORK_TASK' ? [] : undefined,
+    steps: closable(type) ? [] : undefined,
     timeline: [{ id: uid(), atMs: now, action: 'create', content: '创建' }],
   }
 }

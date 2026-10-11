@@ -307,7 +307,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
   background: var(--sheet); border-left: 1px solid var(--fline); box-shadow: var(--pop);
   animation: drawer-in var(--motion-state) var(--motion-emphasized);
 }
-.detail-host .detail-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 20px; }
+.detail-host .detail-scroll { --detail-pad-x: 20px; flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 20px; }
 .detail-host .detail-title { padding: 0; display: flex; gap: 10px; align-items: flex-start; }
 .detail-host .detail-title .row-box { width: 18px; height: 18px; margin-top: 4px; }
 /* 按实际宽度与文字换行增长；固定字数估算行数会裁掉长标题的末行。 */
@@ -336,7 +336,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .detail-host .photo-grid .thumb { height: 76px; }
 .detail-host .thumb i { position: absolute; inset: 0; display: grid; place-items: center; color: var(--phi); }
 @media (max-width: 1279px) {
-  .detail-host .detail-scroll { padding: 14px 16px 16px; }
+  .detail-host .detail-scroll { --detail-pad-x: 16px; padding: 14px 16px 16px; }
   .detail-host .photo-grid .thumb { height: 64px; }
 }
 .detail-host .dly { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin-top: 6px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--amberbg); font-size: 12px; }
