@@ -149,8 +149,16 @@ describe('键盘', () => {
     await key('Enter')
     expect(screen.queryByRole('button', { name: '类型', exact: true })).toBeNull()
     expect(screen.queryByRole('button', { name: '识别', exact: true })).toBeNull()
-    expect(document.querySelector('.qc-hint')).toHaveTextContent('↵ 保存Esc 返回修改')
+    /* 1.4.4 F2（上屏次要-1）：草稿只有一行底栏——左归属、右两个按钮；提示语义收进按钮 title */
+    expect(document.querySelector('.qc-hint')).toBeNull()
+    expect(document.querySelectorAll('.qc-foot')).toHaveLength(1)
+    expect(document.querySelector('.draft .qc-foot')).toBeNull()
     expect(document.querySelector('.qc')?.lastElementChild).toHaveClass('qc-bar')
+    const draftBar = document.querySelector('.qc')!.lastElementChild as HTMLElement
+    expect(within(draftBar).getByRole('button', { name: '归属', exact: true })).toBeInTheDocument()
+    expect(within(draftBar).getByRole('button', { name: '返回修改' })).toHaveAttribute('title', 'Esc 返回修改')
+    expect(within(draftBar).getByRole('button', { name: '保存 2 条' })).toHaveAttribute('title', '↵ 保存')
+    expect(draftBar.textContent).not.toMatch(/↵ 保存|Esc 返回修改/)
     const before = document.querySelector('.draft')!.textContent
     for (const k of ['1', '2', '3']) await key(k, { altKey: true, code: `Digit${k}` })
     expect(document.querySelector('.draft')!.textContent).toBe(before)

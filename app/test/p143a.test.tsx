@@ -109,10 +109,11 @@ describe('样式断言（注入真样式表）', () => {
     try {
       const { container } = render(
         <div className="sheet"><section className="listpane"><div className="bbar">批量栏</div></section></div>)
-      expect(declared(container.querySelector('.listpane')!, 'padding-bottom')).toBe('60px')
+      /* 1.4.4 F2（上屏次要-7）：栏 bottom 20 + 高 40，再加外扩 8px 的命中区 = 68px */
+      expect(declared(container.querySelector('.listpane')!, 'padding-bottom')).toBe('68px')
       /* 没有批量栏时不该有这坨留白 */
       const bare = render(<div className="sheet"><section className="listpane" data-x="1" /></div>)
-      expect(declared(bare.container.querySelector('.listpane')!, 'padding-bottom')).not.toBe('60px')
+      expect(declared(bare.container.querySelector('.listpane')!, 'padding-bottom')).not.toBe('68px')
     } finally { remove() }
   })
 

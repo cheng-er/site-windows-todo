@@ -440,17 +440,25 @@ export default function CaptureApp() {
     <span className="grow" />
     {mode === 'write' && !bottomBar && shotControl(mode, asking, shotAvailable) === 'shown' && <button type="button" className="qc-shot" aria-label="截图" title="框选屏幕一块区域，让 AI 读出文字；只读文字，不存附件"
       disabled={shot.busy || composing} onClick={() => { if (modeRef.current !== 'write' || askRef.current?.thinking) return; ai.cancel(); void shot.start() }}><Icon name="shot" size="s" /></button>}
-    <span className="qc-hint">
+    {/* 1.4.4 F2（上屏次要-1）：草稿阶段按 N05 只留一行——左归属、右「返回修改 / 保存」两个按钮。
+      * B6 r1 的草稿提示「↵ 保存 / Esc 返回修改」语义不变，收进两个按钮的 title。 */}
+    {mode === 'write' && inDraft && done === null ? <span className="qc-foot">
+      {shot.reading && <span className="qc-hint"><span>Esc 取消</span></span>}
+      <button type="button" className="b ghost" aria-label="返回修改" title="Esc 返回修改" onClick={backToInput}>返回修改</button>
+      <button type="button" className="b pri" disabled={busy || chosen.length === 0} title="↵ 保存"
+        aria-label={multi ? `保存 ${chosen.length} 条` : '保存'} onClick={() => void save()}>
+        {multi ? `保存 ${chosen.length} 条` : '保存'}
+      </button>
+    </span> : <span className="qc-hint">
       {shot.reading ? <span>Esc 取消</span>
         : mode === 'ask' && asking ? <><button type="button" className="qc-recognize" aria-label="取消问答" onClick={() => askRef.current?.cancel()}>↵ 取消</button><span>Esc 取消</span></>
-        : mode === 'write' && inDraft ? <><span>↵ 保存</span><span>Esc 返回修改</span></>
         : <>
           {done === null && <button type="button" className="qc-recognize" aria-label={mode === 'ask' ? '问一问' : '识别'}
             disabled={!(mode === 'ask' ? askText : s.text).trim()}
             onClick={() => { setPickMenu(null); if (mode === 'ask') askRef.current?.run(); else doRecognize() }}>↵ {mode === 'ask' ? '问一问' : '识别'}</button>}
           <span>Esc 收起</span>
         </>}
-    </span>
+    </span>}
   </div>
 
   return (
@@ -531,14 +539,6 @@ export default function CaptureApp() {
           {error && <div className="qc-err" role="alert">{error}</div>}
           {s.ai && <div className="qc-ai-source">AI 识别 · {s.ai.provider} · {s.ai.model}</div>}
 
-          <div className="qc-foot">
-            <span className="grow" />
-            <button type="button" className="b ghost" aria-label="返回修改" onClick={backToInput}>返回修改</button>
-            <button type="button" className="b pri" disabled={busy || chosen.length === 0}
-              aria-label={multi ? `保存 ${chosen.length} 条` : '保存'} onClick={() => void save()}>
-              {multi ? `保存 ${chosen.length} 条` : '保存'}
-            </button>
-          </div>
         </div>
       )}
 

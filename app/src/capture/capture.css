@@ -129,7 +129,9 @@ body.capture-body { height: auto; background: transparent; min-width: 0;
 .qc .fg-edit :focus-visible { outline-offset: -2px; }
 
 /* ── 底栏 ── */
-.qc-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--ink3); }
+/* 1.4.4 F2（上屏次要-1）：草稿的两个按钮并进底栏同一行的右侧，不再单独占一层 */
+.qc-foot { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink3); }
+.qc .draft ~ .qc-bar { margin-top: 12px; }
 .qc .qc-err {
   margin-top: 10px; padding: 8px 12px; border-radius: var(--r-md); background: var(--chip); color: var(--ink2);
   font-size: 13px; line-height: 1.5;

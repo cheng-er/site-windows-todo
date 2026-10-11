@@ -252,7 +252,7 @@ interface TimeScan { read: TimeRead | null; attempted: boolean; abandoned: numbe
 
 function readTime(text: string, date: DateRead | null, clockStarts: Set<number>): TimeScan {
   const dateEnd = date ? date.index + date.seg.length : -1
-  // 等长遮住已取出的日期，避免“下周三：”和“周三三点”被拼进钟点数字。
+  // 等长遮住已取出的日期，避免\u201C下周三：\u201D和\u201C周三三点\u201D被拼进钟点数字。
   const clockText = date ? text.slice(0, date.index) + ' '.repeat(date.seg.length) + text.slice(dateEnd) : text
   const periods: { index: number; name: string }[] = []
   for (const match of text.matchAll(RE_PERIOD)) {
@@ -380,8 +380,55 @@ function joinReasons(...reasons: (string | undefined)[]): string | undefined {
   return reasons.filter(Boolean).join('；') || undefined
 }
 
+/** 成对括号/引号：开 → 合。1.4.4 F2（上屏次要-2）：首尾的这些符号只要配得上对，就是标题的一部分，不能去。
+ *  中文弯引号用转义写：这里匹配的是用户输入，不是界面文案（check-copy 只拦字面弯引号）。 */
+const PAIRED_PUNCTUATION: Record<string, string> = {
+  '（': '）', '(': ')', '【': '】', '[': ']', '「': '」', '《': '》', '\u201C': '\u201D',
+}
+const CLOSING_PUNCTUATION = new Set(Object.values(PAIRED_PUNCTUATION))
+
+/** 配上对、且里面有正文的括号/引号所在位置（按嵌套配对；配不上的、交叉的、空的都不算）。
+ *  返工 r1（终验 M1）：只和栈顶配对——闭符对上更深的开符即为交叉（「（【复核资料）】」），两边都不算；
+ *  里面只有空白/标点的一对（「（）」「“”」，或剪掉日期后剩下的「（）」）是装饰，不保护。 */
+function pairedPositions(value: string): Set<number> {
+  const kept = new Set<number>()
+  const stack: { at: number; close: string }[] = []
+  for (let index = 0; index < value.length; index++) {
+    const character = value[index]!
+    const close = PAIRED_PUNCTUATION[character]
+    if (close) { stack.push({ at: index, close }); continue }
+    if (!CLOSING_PUNCTUATION.has(character)) continue
+    const match = stack.findLastIndex(open => open.close === character)
+    if (match < 0) continue
+    const open = stack[match]!
+    if (match === stack.length - 1 && /[^\s\p{P}]/u.test(value.slice(open.at + 1, index))) {
+      kept.add(open.at); kept.add(index)
+    }
+    stack.length = match
+  }
+  return kept
+}
+
+/** 去掉首尾的空白和标点；成对的括号/引号保留（「临边防护栏杆缺失（3号楼西侧）」「（重要）明天交资料」）。
+ *  剩下的全是标点（如一对空括号）时视为装饰，和原来一样返回空串。 */
 function trimPunctuation(value: string): string {
-  return value.replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, '')
+  const kept = pairedPositions(value)
+  const strippable = (index: number): boolean => !kept.has(index) && /[\s\p{P}]/u.test(value[index]!)
+  let start = 0
+  let end = value.length
+  while (start < end && strippable(start)) start++
+  while (end > start && strippable(end - 1)) end--
+  const trimmed = value.slice(start, end)
+  return /^[\s\p{P}]*$/u.test(trimmed) ? '' : trimmed
+}
+
+/** 识别剪掉日期/时间后会在原处留空格；括号现在保留了，就把贴着括号的空格收掉：
+ *  全角括号/引号内外都不留（「（ 建议）」「（重要） 交资料」），半角只收括号里侧。 */
+function tidyBracketSpaces(value: string): string {
+  return value
+    .replace(/([（【「《\u201C])[ \t\u3000]+/g, '$1').replace(/[ \t\u3000]+([）】」》\u201D])/g, '$1')
+    .replace(/([）】」》\u201D])[ \t\u3000]+/g, '$1').replace(/[ \t\u3000]+([（【「《\u201C])/g, '$1')
+    .replace(/([([])[ \t\u3000]+/g, '$1').replace(/[ \t\u3000]+([)\]])/g, '$1')
 }
 
 function parseOne(raw: string, ctx: ParseContext, original: string): Draft {
@@ -505,8 +552,8 @@ function parseOne(raw: string, ctx: ParseContext, original: string): Draft {
     if (date?.unsure) { draft.dateUnsure = true; draft.dateReason = date.reason }
   }
 
-  const title = trimPunctuation(trimPunctuation(rest.replace(/\s{2,}/g, ' ').replace(/[，,]{2,}/g, '，'))
-    .replace(/^(记得|要)/, ''))
+  const title = tidyBracketSpaces(trimPunctuation(trimPunctuation(rest.replace(/\s{2,}/g, ' ').replace(/[，,]{2,}/g, '，'))
+    .replace(/^(记得|要)/, '')))
   draft.title = (scan.abandoned.length ? title.replaceAll(colonMarker, ':') : title) || original
   return draft
 }

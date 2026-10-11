@@ -550,3 +550,72 @@ describe('1.4.3 r3：冒号标记选择保持线性且不碰撞', () => {
     assert.equal(draft.remind, null)
   })
 })
+
+describe('1.4.4 F2（上屏次要-2）：标题首尾成对的括号/引号保留，只去不成对或装饰性的标点', () => {
+  test('结尾的成对括号不吃掉', () => {
+    assert.equal(one('临边防护栏杆缺失（3号楼西侧）').title, '临边防护栏杆缺失（3号楼西侧）')
+    assert.equal(one('临边防护栏杆缺失(3号楼西侧)').title, '临边防护栏杆缺失(3号楼西侧)')
+  })
+
+  test('开头的成对括号不去', () => {
+    assert.equal(one('（重要）明天交资料').title, '（重要）交资料')
+    assert.equal(one('【急】整理验收资料').title, '【急】整理验收资料')
+    assert.equal(one('[待定]整理验收资料').title, '[待定]整理验收资料')
+  })
+
+  test('各种成对符号首尾都保留', () => {
+    assert.equal(one('复核「隐蔽验收」').title, '复核「隐蔽验收」')
+    assert.equal(one('学习《安全生产法》').title, '学习《安全生产法》')
+    assert.equal(one('“三检制”落实情况').title, '“三检制”落实情况')
+    assert.equal(one('复核【B区】').title, '复核【B区】')
+  })
+
+  test('句末标点、装饰性首尾标点照旧去掉', () => {
+    assert.equal(one('材料进场。').title, '材料进场')
+    assert.equal(one('！！材料进场！！').title, '材料进场')
+    assert.equal(one('——材料进场…').title, '材料进场')
+  })
+
+  test('不成对的括号照旧去掉', () => {
+    assert.equal(one('临边防护栏杆缺失（3号楼西侧').title, '临边防护栏杆缺失（3号楼西侧')
+    assert.equal(one('（整理验收资料').title, '整理验收资料')
+    assert.equal(one('整理验收资料）').title, '整理验收资料')
+    assert.equal(one('整理验收资料（').title, '整理验收资料')
+    assert.equal(one('》整理验收资料《').title, '整理验收资料')
+  })
+
+  test('成对括号外的句末标点去掉、括号留下', () => {
+    assert.equal(one('临边防护栏杆缺失（3号楼西侧）。').title, '临边防护栏杆缺失（3号楼西侧）')
+    assert.equal(one('，（重要）整理验收资料').title, '（重要）整理验收资料')
+  })
+
+  test('剪掉日期/时间后不在保留下来的括号旁边留空格', () => {
+    assert.equal(one('明天（八点建议领校准仪）').title, '（建议领校准仪）')
+    assert.equal(one('明天【八点建议】').title, '【建议】')
+    assert.equal(one('整理明天资料').title, '整理 资料')   /* 不贴括号的空格不在这次范围里，照旧 */
+  })
+
+  test('只有标点时仍回退原话', () => {
+    assert.equal(one('（）').title, '（）')
+  })
+
+  test('返工 r1（终验 M1）：首尾没有正文的空括号、空引号是装饰，照样去掉', () => {
+    assert.equal(one('（）复核资料（）').title, '复核资料')
+    assert.equal(one('“”复核资料“”').title, '复核资料')
+    assert.equal(one('【 】复核资料').title, '复核资料')
+    assert.equal(one('（（））复核资料').title, '复核资料')
+    assert.equal(one('（（重要））复核资料').title, '（（重要））复核资料')   /* 里面有正文就保留，含外层 */
+  })
+
+  test('返工 r1（终验 M1）：剪掉日期后剩下的空括号不留，安排日照常识别', () => {
+    const draft = one('（明天）复核资料')
+    assert.equal(draft.title, '复核资料')
+    assert.equal(draft.planDate, '2026-09-30')
+    assert.equal(one('复核资料（明天）').title, '复核资料')
+  })
+
+  test('返工 r1（终验 M1）：交叉的括号不配对，首尾按不成对去掉', () => {
+    assert.equal(one('（【复核资料）】').title, '复核资料')
+    assert.equal(one('【复核（资料】）').title, '复核（资料')
+  })
+})

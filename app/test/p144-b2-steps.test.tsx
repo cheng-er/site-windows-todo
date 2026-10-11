@@ -154,6 +154,11 @@ const add = (text: string) => {
   fireEvent.keyDown(input, { key: 'Enter' })
 }
 async function settle() { await act(async () => {}) }
+/** 步骤列表（section）的区域：左上角在原点，宽 320。jsdom 没布局，松手点是否在列表内靠它判定。 */
+function listArea(module: HTMLElement, height: number) {
+  return vi.spyOn(module, 'getBoundingClientRect').mockReturnValue(
+    { left: 0, top: 0, right: 320, bottom: height, width: 320, height, x: 0, y: 0 } as DOMRect)
+}
 
 /** jsdom 缺失的 Chromium capture 语义：持有者或其祖先被摘下/移动就失去 capture。
  * lost 在本次 DOM 操作完成后派发，避免在 React commit 中重入；下一次指针事件前已清空。
@@ -224,6 +229,8 @@ test.each([
     const four = [...steps, { id: 's3', text: '丁', done: false }]
     const { container, submit } = mount({ steps: four })
     const module = screen.getByRole('region', { name: '步骤' })
+    // 1.4.4 F2：松手点要在步骤列表区内才提交；jsdom 没布局，给列表一个真实区域（4 行 + 添加行）。
+    listArea(module, 5 * 34)
     // 矩形跟随当前 DOM 顺序，模拟真实布局，而非固定在初始步骤上。
     for (const row of container.querySelectorAll<HTMLElement>('[data-step-id]')) {
       vi.spyOn(row, 'getBoundingClientRect').mockImplementation(() => {
@@ -477,6 +484,7 @@ test.each([{ type: 'SITE_ISSUE' as const }, { domain: 'daily' as const }])('%j �
   await settle()
   expect(names(container)).toEqual(['甲', '乙', '丙', '丁'])
   // jsdom 没有布局，给每一行真实的命中区；触屏走 pointer capture 下的 pointermove。
+  listArea(screen.getByRole('region', { name: '步骤' }), 5 * 34)
   for (const [i, el] of [...container.querySelectorAll<HTMLElement>('.step-row[data-step-id]')].entries()) {
     vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({ top: i * 34, bottom: (i + 1) * 34, height: 34 } as DOMRect)
   }
@@ -638,4 +646,184 @@ test('真实层叠：完成文字提示灰与划线；手柄和删除由悬停/�
       expect(source).toContain(`${token[1]}:`)
     }
   } finally { remove() }
+})
+
+/* ── 1.4.4 F2（上屏次要-10）：拖动中 Esc 取消、拖出步骤列表松手取消 ── */
+function dragSetup() {
+  const simulation = chromiumCapture()
+  const four = [...steps, { id: 's3', text: '丁', done: false }]
+  const mounted = mount({ steps: four })
+  const module = screen.getByRole('region', { name: '步骤' })
+  listArea(module, 5 * 34)
+  for (const row of mounted.container.querySelectorAll<HTMLElement>('[data-step-id]')) {
+    vi.spyOn(row, 'getBoundingClientRect').mockImplementation(() => {
+      const index = [...module.querySelectorAll('[data-step-id]')].indexOf(row)
+      return { top: index * 34, bottom: (index + 1) * 34, height: 34 } as DOMRect
+    })
+  }
+  return { ...mounted, simulation, module }
+}
+
+test('F2 拖动中按 Esc：回到原位、不写库、释放 capture；Esc 不再往下传（不连带关详情），之后能正常再拖', async () => {
+  const { container, submit, simulation, module } = dragSetup()
+  try {
+    const below = vi.fn()
+    document.addEventListener('keydown', below)
+    fireEvent.pointerDown(screen.getByRole('button', { name: '移动步骤：甲' }), { pointerId: 9, pointerType: 'mouse', button: 0, buttons: 1, clientX: 10, clientY: 17 })
+    fireEvent.pointerMove(module, { pointerId: 9, pointerType: 'mouse', buttons: 1, clientX: 10, clientY: 85 })
+    await settle()
+    expect(names(container)).toEqual(['乙', '丙', '甲', '丁'])
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    await settle()
+    document.removeEventListener('keydown', below)
+    expect(below).not.toHaveBeenCalled()
+    expect(names(container)).toEqual(['甲', '乙', '丙', '丁'])
+    expect(container.querySelector('.dragging')).toBeNull()
+    expect(simulation.captures.size).toBe(0)
+    // Esc 之后同一指针接着移动、松手：拖动已经结束，不再改顺序、不提交
+    fireEvent.pointerMove(module, { pointerId: 9, pointerType: 'mouse', buttons: 1, clientX: 10, clientY: 119 })
+    fireEvent.pointerUp(module, { pointerId: 9, pointerType: 'mouse', clientX: 10, clientY: 119 })
+    await settle()
+    expect(names(container)).toEqual(['甲', '乙', '丙', '丁'])
+    expect(submit).not.toHaveBeenCalled()
+    // 再拖一次正常提交
+    fireEvent.pointerDown(screen.getByRole('button', { name: '移动步骤：甲' }), { pointerId: 9, pointerType: 'mouse', button: 0, buttons: 1, clientX: 10, clientY: 17 })
+    fireEvent.pointerMove(module, { pointerId: 9, pointerType: 'mouse', buttons: 1, clientX: 10, clientY: 51 })
+    await settle()
+    fireEvent.pointerUp(module, { pointerId: 9, pointerType: 'mouse', clientX: 10, clientY: 51 })
+    await settle()
+    expect(submit).toHaveBeenCalledTimes(1)
+    expect(submit.mock.calls[0]![0].steps!.map(s => s.text)).toEqual(['乙', '甲', '丙', '丁'])
+  } finally { simulation.restore() }
+})
+
+test('F2 不在拖动时 Esc 照常往下传（不吞详情的 Esc）', async () => {
+  const { simulation } = dragSetup()
+  try {
+    const below = vi.fn()
+    document.addEventListener('keydown', below)
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    document.removeEventListener('keydown', below)
+    expect(below).toHaveBeenCalledTimes(1)
+  } finally { simulation.restore() }
+})
+
+test.each([
+  ['下方，离开列表', { clientX: 10, clientY: 5 * 34 + 40 }],
+  ['上方', { clientX: 10, clientY: -20 }],
+  ['左侧（拖出详情）', { clientX: -200, clientY: 85 }],
+  ['右侧', { clientX: 500, clientY: 85 }],
+])('F2 拖出步骤列表在%s松手：判为取消，回到原位、不写库', async (_where, at) => {
+  const { container, submit, simulation, module } = dragSetup()
+  try {
+    fireEvent.pointerDown(screen.getByRole('button', { name: '移动步骤：甲' }), { pointerId: 9, pointerType: 'mouse', button: 0, buttons: 1, clientX: 10, clientY: 17 })
+    fireEvent.pointerMove(module, { pointerId: 9, pointerType: 'mouse', buttons: 1, clientX: 10, clientY: 119 })
+    await settle()
+    expect(names(container)).toEqual(['乙', '丙', '丁', '甲'])
+    // 指针拖出列表：最后一次预览仍在，但松手不提交
+    fireEvent.pointerMove(module, { pointerId: 9, pointerType: 'mouse', buttons: 1, ...at })
+    fireEvent.pointerUp(module, { pointerId: 9, pointerType: 'mouse', ...at })
+    await settle()
+    expect(names(container)).toEqual(['甲', '乙', '丙', '丁'])
+    expect(container.querySelector('.dragging')).toBeNull()
+    expect(simulation.captures.size).toBe(0)
+    expect(submit).not.toHaveBeenCalled()
+  } finally { simulation.restore() }
+})
+
+test('F2 松在列表内最后一行下方的添加行上：仍在列表区内，照常提交（排到末尾）', async () => {
+  const { container, submit, simulation, module } = dragSetup()
+  try {
+    fireEvent.pointerDown(screen.getByRole('button', { name: '移动步骤：甲' }), { pointerId: 9, pointerType: 'mouse', button: 0, buttons: 1, clientX: 10, clientY: 17 })
+    fireEvent.pointerMove(module, { pointerId: 9, pointerType: 'mouse', buttons: 1, clientX: 10, clientY: 119 })
+    await settle()
+    fireEvent.pointerUp(module, { pointerId: 9, pointerType: 'mouse', clientX: 10, clientY: 4 * 34 + 10 })
+    await settle()
+    expect(names(container)).toEqual(['乙', '丙', '丁', '甲'])
+    expect(submit).toHaveBeenCalledTimes(1)
+  } finally { simulation.restore() }
+})
+
+/* ── 1.4.4 F2 返工 r1（终验 I1）：长列表超出窗口/被详情滚动区裁掉时，有效松手区 = 列表 ∩ 视口 ∩ 滚动区可见部分 ── */
+const forty: Step[] = Array.from({ length: 40 }, (_, i) => ({ id: `L${i}`, text: `长步骤${i}`, done: false }))
+/** 40 步长列表：列表顶在 listTop，每行 34；详情滚动区 overflow-y:auto，可见区为 scroll（不传则不设滚动区样式）。 */
+function longSetup(listTop: number, scroll?: { top: number; bottom: number }) {
+  const simulation = chromiumCapture()
+  const mounted = mount({ steps: forty })
+  const module = screen.getByRole('region', { name: '步骤' })
+  const height = 41 * 34
+  vi.spyOn(module, 'getBoundingClientRect').mockReturnValue(
+    { left: 0, top: listTop, right: 320, bottom: listTop + height, width: 320, height, x: 0, y: listTop } as DOMRect)
+  for (const row of mounted.container.querySelectorAll<HTMLElement>('[data-step-id]')) {
+    vi.spyOn(row, 'getBoundingClientRect').mockImplementation(() => {
+      const index = [...module.querySelectorAll('[data-step-id]')].indexOf(row)
+      return { top: listTop + index * 34, bottom: listTop + (index + 1) * 34, height: 34 } as DOMRect
+    })
+  }
+  if (scroll) {
+    const pane = mounted.container.querySelector<HTMLElement>('.detail-scroll')!
+    pane.style.overflowY = 'auto'
+    vi.spyOn(pane, 'getBoundingClientRect').mockReturnValue(
+      { left: 0, top: scroll.top, right: 360, bottom: scroll.bottom, width: 360, height: scroll.bottom - scroll.top, x: 0, y: scroll.top } as DOMRect)
+  }
+  return { ...mounted, simulation, module }
+}
+const longNames = (container: HTMLElement) => names(container).slice(0, 14)
+const original = forty.slice(0, 14).map(s => s.text)
+
+test('F2 r1 长列表（40 步）比窗口高：拖到窗口下方松手（仍在未裁剪的列表矩形内）判为取消，不写库', async () => {
+  const { container, submit, simulation, module } = longSetup(100)
+  try {
+    expect(100 + 41 * 34).toBeGreaterThan(window.innerHeight + 20)
+    fireEvent.pointerDown(screen.getByRole('button', { name: '移动步骤：长步骤0' }), { pointerId: 9, pointerType: 'mouse', button: 0, buttons: 1, clientX: 10, clientY: 117 })
+    fireEvent.pointerMove(module, { pointerId: 9, pointerType: 'mouse', buttons: 1, clientX: 10, clientY: 185 })
+    await settle()
+    expect(names(container)[0]).toBe('长步骤1')
+    const below = { clientX: 10, clientY: window.innerHeight + 20 }
+    fireEvent.pointerMove(module, { pointerId: 9, pointerType: 'mouse', buttons: 1, ...below })
+    fireEvent.pointerUp(module, { pointerId: 9, pointerType: 'mouse', ...below })
+    await settle()
+    expect(longNames(container)).toEqual(original)
+    expect(container.querySelector('.dragging')).toBeNull()
+    expect(simulation.captures.size).toBe(0)
+    expect(submit).not.toHaveBeenCalled()
+  } finally { simulation.restore() }
+})
+
+test.each([
+  ['滚动区上方被裁掉的部分', 20],
+  ['滚动区下方被裁掉的部分（仍在窗口内）', 600],
+])('F2 r1 列表被详情滚动区裁掉一部分：在%s松手判为取消，不写库', async (_where, y) => {
+  const { container, submit, simulation, module } = longSetup(-300, { top: 40, bottom: 440 })
+  try {
+    expect(y).toBeLessThan(window.innerHeight)
+    // 第 10 步（屏上 40–74）抓起，挪到第 12 步位置
+    fireEvent.pointerDown(screen.getByRole('button', { name: '移动步骤：长步骤10' }), { pointerId: 9, pointerType: 'mouse', button: 0, buttons: 1, clientX: 10, clientY: 57 })
+    fireEvent.pointerMove(module, { pointerId: 9, pointerType: 'mouse', buttons: 1, clientX: 10, clientY: 125 })
+    await settle()
+    expect(names(container)[12]).toBe('长步骤10')
+    fireEvent.pointerMove(module, { pointerId: 9, pointerType: 'mouse', buttons: 1, clientX: 10, clientY: y })
+    fireEvent.pointerUp(module, { pointerId: 9, pointerType: 'mouse', clientX: 10, clientY: y })
+    await settle()
+    expect(longNames(container)).toEqual(original)
+    expect(container.querySelector('.dragging')).toBeNull()
+    expect(simulation.captures.size).toBe(0)
+    expect(submit).not.toHaveBeenCalled()
+  } finally { simulation.restore() }
+})
+
+test('F2 r1 列表被详情滚动区裁掉一部分：在可见区内松手照常提交', async () => {
+  const { container, submit, simulation, module } = longSetup(-300, { top: 40, bottom: 440 })
+  try {
+    fireEvent.pointerDown(screen.getByRole('button', { name: '移动步骤：长步骤10' }), { pointerId: 9, pointerType: 'mouse', button: 0, buttons: 1, clientX: 10, clientY: 57 })
+    fireEvent.pointerMove(module, { pointerId: 9, pointerType: 'mouse', buttons: 1, clientX: 10, clientY: 125 })
+    await settle()
+    fireEvent.pointerUp(module, { pointerId: 9, pointerType: 'mouse', clientX: 10, clientY: 125 })
+    await settle()
+    expect(submit).toHaveBeenCalledTimes(1)
+    const saved = submit.mock.calls[0]![0].steps!.map(s => s.text)
+    expect(saved.slice(9, 14)).toEqual(['长步骤9', '长步骤11', '长步骤12', '长步骤10', '长步骤13'])
+    expect(saved).toHaveLength(40)
+    expect(names(container)[12]).toBe('长步骤10')
+  } finally { simulation.restore() }
 })

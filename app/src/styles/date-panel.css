@@ -41,6 +41,10 @@
 .dp-cal .cal-day.due span::after { content: ''; position: absolute; bottom: var(--month-panel-dot-bottom); left: 50%; margin-left: var(--month-dot-half); width: var(--month-dot-size); height: var(--month-dot-size); border-radius: var(--r-full); background: var(--red); }
 .dp-cal .cal-day.plan.due span { box-shadow: 0 0 0 1.5px var(--raise), 0 0 0 3px var(--red); }
 .dp-cal .cal-day.plan.due span::after { display: none; }
+/* 1.4.4 F2（上屏次要-6）：当前模式的选中值（aria-selected）= --sel 实底圆 + 墨色字；今天只留细圈，
+ * 今天被选中时只显示实底、不叠圈（同 B6 M2 桌面组件月历）。哪天做的墨色实心圆形状不随模式变，不被盖掉；
+ * 截止的红点照常画在实底上。 */
+.dp-cal .cal-day[aria-selected="true"]:not(.plan) span { background: var(--sel); color: var(--ink); font-weight: 600; box-shadow: none; }
 /* 键盘焦点画在圆上，不画在格子上 */
 .dp-cal .cal-day:focus-visible { outline: none; }
 .dp-cal .cal-day:focus-visible span, .dp-cal .cal-day.kf span { outline: 2px solid var(--ring); outline-offset: 2px; }
