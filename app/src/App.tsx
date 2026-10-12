@@ -785,7 +785,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     inDayCarried(it, myDay)), [domItems, myDay, todayOverride])
   const mydayNew = useMemo(() => myDay !== todayOverride ? [] : domItems.filter(it =>
     closable(it.type) && it.status !== 'DONE' && !it.myDayDate
-    && businessDateTimeParts(it.createdAtMs).date === myDay && !(it.dueAt && it.dueAt <= myDay))
+    && it.businessDate === myDay && !(it.dueAt && it.dueAt <= myDay))
     .sort((a, b) => a.createdAtMs - b.createdAtMs), [domItems, myDay, todayOverride])
   const mydayDone = useMemo(() => domItems.filter(it => inDayDone(it, myDay))
     .sort((a, b) => a.createdAtMs - b.createdAtMs), [domItems, myDay])
@@ -860,9 +860,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   todayRef.current = todayOverride
   useEffect(() => () => { unsyncToday() }, [])
 
-  /* 日切校准（1.4.3 修复B）：业务日跟着墙上时间走，固定 +08:00。
+  /* 日切校准（1.4.3 修复B，1.4.5 改为本机时区）：业务日跟着本机墙上时间走。
    * 三个时机重新算业务日，变了才 setTodayOverride（不重复触发渲染）：
-   *   · 到下一个 +08:00 零点的定时器；
+   *   · 到下一个本机零点的定时器（按夏令时日的实际间隔）；
    *   · 30s 兜底轮询——睡眠/休眠会把零点定时器整段漏跑；
    *   · visibilitychange 变可见、window focus——恢复时立即校准，不等轮询。
    * manualToday 钉住的「今天」不动：DevPanel/测试注入优先于墙上时间。

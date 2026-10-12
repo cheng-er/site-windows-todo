@@ -4,7 +4,7 @@
 
 import type { Item, IssueCategory, Severity } from '../types'
 import { addDays, today } from '../lib/date'
-import { businessReminderInstant } from '@core/domain/date.ts'
+import { businessReminderInstant, todayKey } from '@core/domain/date.ts'
 
 export type Scenario = 'normal' | 'empty' | 'bulk' | 'longtext' | 'manyphotos'
 
@@ -26,7 +26,7 @@ function mk(p: Partial<Item> & Pick<Item, 'type' | 'text'>): Item {
     id: id(p.type === 'WORK_NOTE' ? 'record' : 'pc'),
     status: 'OPEN',
     createdBy: 'pc',
-    businessDate: today(),
+    businessDate: todayKey(created),
     createdAtMs: created,
     updatedAtMs: created,
     statusUpdatedAtMs: created,

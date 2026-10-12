@@ -32,10 +32,8 @@ export function todayIsOverridden(): boolean { return TODAY_MANUAL !== null }
 export function today(): string {
   if (TODAY_MANUAL) return TODAY_MANUAL
   if (TODAY_SYNCED) return TODAY_SYNCED
-  /* **按 +08:00 算,不用 `toKey(new Date())`。**
-   * 后者取机器本地年月日;机器时区不是 +08:00 时,
-   * 界面上的「今天」会和 main 落库的 `business_date` 差一天,
-   * 表现是「新建的事项不在今天分组里」——而重启换个时段又好了。 */
+  /* 本机业务日统一经 core todayKey 计算；远程页跟随浏览器所在设备的时区。
+   * business_date 是写入时冻结的日期键，读取后不再按时区换算。 */
   return todayKey(Date.now())
 }
 

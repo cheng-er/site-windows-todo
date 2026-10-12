@@ -68,7 +68,7 @@ const goDay = async (number: number) => {
   await waitFor(() => expect(document.querySelector('.greet')).toHaveTextContent(`10月${number}日`))
 }
 
-test('新记逐项筛选：问题/待办、上海创建日、未闭环、无安排日；截止日与来源不限', async () => {
+test('新记逐项筛选：问题/待办、冻结业务日、未闭环、无安排日；截止日与来源不限', async () => {
   const nullPlan = item('null-plan')
   Object.assign(nullPlan, { myDayDate: null })
   await mount([
@@ -76,8 +76,8 @@ test('新记逐项筛选：问题/待办、上海创建日、未闭环、无安�
     item('due', { dueAt: '2026-10-10' }), item('overdue', { dueAt: '2026-10-01' }),
     item('pc', { createdBy: 'pc' }), nullPlan, item('empty-plan', { myDayDate: '' }),
     item('note', { type: 'WORK_NOTE' }), item('done', { status: 'DONE' }),
-    item('yesterday', { createdAtMs: Date.parse('2026-10-01T12:00:00+08:00') }),
-    item('tomorrow', { createdAtMs: Date.parse('2026-10-03T12:00:00+08:00') }),
+    item('yesterday', { businessDate: '2026-10-01', createdAtMs: Date.parse('2026-10-01T12:00:00+08:00') }),
+    item('tomorrow', { businessDate: '2026-10-03', createdAtMs: Date.parse('2026-10-03T12:00:00+08:00') }),
     item('planned-today', { myDayDate: DAY }), item('planned-other', { myDayDate: '2026-10-05' }),
   ])
   /* 1.4.4 B3：默认露 4 条，其余在「展开其余」后面 */
@@ -120,7 +120,7 @@ test('都加到今天只写当前归属的新记条目，排除已有安排/闭�
 })
 
 test('看过去的日子不列今天新记，也没有加到这天入口', async () => {
-  await mount(['first', 'second'].map(id => item(id, { createdAtMs: Date.parse('2026-10-01T12:00:00+08:00') })))
+  await mount(['first', 'second'].map(id => item(id, { businessDate: '2026-10-01', createdAtMs: Date.parse('2026-10-01T12:00:00+08:00') })))
   expect(newSection()).toBeNull()
   await goDay(1)
   expect(newSection('这天新记')).toBeNull()
@@ -128,12 +128,12 @@ test('看过去的日子不列今天新记，也没有加到这天入口', async
   expect(planWrites).toEqual([])
 })
 
-test('上海 23:59/00:01 分别归前后两天，不受电脑时区或 businessDate 干扰', async () => {
+test('新记按冻结业务日归属，不受上海创建时刻跨零点干扰', async () => {
   await mount([
     item('before-midnight', { businessDate: DAY, createdAtMs: Date.parse('2026-10-01T23:59:00+08:00') }),
     item('after-midnight', { businessDate: '2026-10-01', createdAtMs: Date.parse('2026-10-02T00:01:00+08:00') }),
   ])
-  expect(ids(newSection()!)).toEqual(['after-midnight'])
+  expect(ids(newSection()!)).toEqual(['before-midnight'])
   await goDay(1)
   expect(newSection('这天新记')).toBeNull()
   expect(ids(todo())).toEqual([])

@@ -256,12 +256,17 @@ export default function WidgetApp() {
     }
   }, [applyBusinessDay])
 
-  /* 跨日：到下一个 +08:00 子夜就换「今天」。隐藏/休眠让这个回调迟到或
-   * 漏跑也不怕——恢复可见时 onRestored 会无查询校准一次（r1-I2）。 */
+  /* 跨日：到下一个本机午夜就换「今天」。回调早到、日期未变也重新计时；
+   * 隐藏/休眠导致迟到或漏跑时，恢复可见的 onRestored 会无查询校准（r1-I2）。 */
   useEffect(() => {
-    const tm = setTimeout(() => {
-      applyBusinessDay(businessToday())
-    }, msToNextBusinessDay(Date.now()))
+    let tm: ReturnType<typeof setTimeout>
+    const arm = (): void => {
+      tm = setTimeout(() => {
+        applyBusinessDay(businessToday())
+        arm()
+      }, msToNextBusinessDay(Date.now()))
+    }
+    arm()
     return () => clearTimeout(tm)
   }, [t, applyBusinessDay])
 
