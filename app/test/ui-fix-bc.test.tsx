@@ -1,6 +1,6 @@
 /* 前端显示修复 · B、C 级的回归锁（能用 jsdom 锁的那些；布局、居中、对比度实测见实机截图）。
  * 层叠做法见 css-cascade.ts。业务日钉死在 2026-09-29，不跟真实日期走。 */
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -46,9 +46,9 @@ const renderDetail = (item: Item) => render(
 )
 
 describe('1 图标与符号', () => {
-  /* 1.4.4 B3：行上去掉类型图标和旗标。问题改由行首外侧 6px 圆点表示（严重度高赭红、其余 ink3），
-   * 标题改回吃剩余宽（行尾靠右贴边，L4）。 */
-  test('1-1 问题行首外侧圆点：6px、绝对定位不占行宽；严重度高赭红，其余 ink3', () => {
+  /* 1.4.4 B3：行上去掉类型图标和旗标。问题改由行首外侧 6px 圆点表示（只给严重度高、赭红），
+   * 标题改回吃剩余宽（行尾靠右贴边，L4）。高还在行尾写「严重度高」（设计准则修正 ②）。 */
+  test('1-1 问题行首外侧圆点只给严重度高：6px、绝对定位不占行宽、赭红；中、低不画点、行尾也不写', () => {
     const { container } = renderRow({ ...base, type: 'SITE_ISSUE', severity: 'high' })
     expect(container.querySelector('.ty')).toBeNull()
     const dot = container.querySelector('.idot')!
@@ -57,9 +57,16 @@ describe('1 图标与符号', () => {
     expect(cs(dot).width).toBe('6px')
     expect(cs(dot).height).toBe('6px')
     expect(cs(dot).background).toBe('var(--red)')
-    const mid = renderRow({ ...base, id: 'bc-2', type: 'SITE_ISSUE', severity: 'mid' }).container.querySelector('.idot')!
-    expect(mid).not.toHaveClass('hi')
-    expect(cs(mid).background).toBe('var(--ink3)')
+    /* 高不只靠点——行尾写出「严重度高」（赭红，和逾期同色） */
+    const sev = [...container.querySelectorAll<HTMLElement>('.row-meta .ms')].find(s => s.textContent === '严重度高')
+    expect(sev).toBeTruthy()
+    expect(sev!).toHaveClass('red')
+    for (const severity of ['mid', 'low'] as const) {
+      const c = renderRow({ ...base, id: `bc-${severity}`, type: 'SITE_ISSUE', severity }).container
+      expect(c.querySelector('.idot')).toBeNull()
+      expect(c.querySelector('.row-meta')).not.toHaveTextContent('严重度高')
+      cleanup()
+    }
   })
 
   test('1-2 不再画旗标：标题吃剩余宽，行尾不伸缩', () => {
@@ -76,10 +83,10 @@ describe('1 图标与符号', () => {
     expect(cs(head.querySelector('button')!).display).toBe('grid')
   })
 
-  test('1-4 详情的关闭、删除是线条图标，不是 ✕ 字符和 🗑 emoji', () => {
+  test('1-4 详情的收起、删除是线条图标，不是 ✕ 字符和 🗑 emoji', () => {
     const { container } = renderDetail(base)
     expect(container.textContent).not.toMatch(/[✕🗑]/u)
-    expect(screen.getByRole('button', { name: '关闭详情' }).querySelector('svg.i')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '收起详情' }).querySelector('svg.i')).toBeTruthy()
     const del = screen.getByRole('button', { name: '删除' })
     expect(del.querySelector('svg.i')).toBeTruthy()
     /* 1.4.4 B4（N01 .dfoot）：底栏删除改成只有图标的灰色按钮 */

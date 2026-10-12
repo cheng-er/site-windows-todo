@@ -320,7 +320,7 @@ export interface Actions {
  */
 export function useActions(
   client: AppClient,
-  toast: (msg: string) => void,
+  toast: (msg: string, opts?: { undo?: () => void }) => void,
 ): Actions {
   const m = useItemMutation(client, toast)
   const qc = useQueryClient()
@@ -344,6 +344,14 @@ export function useActions(
     [m.isPending, m.variables])
 
   const toggleDone = useCallback((ids: string[]) => {
+    /* 完成提示条要带「撤销」，撤销必须回到完成前的状态——先从查询缓存记下每条
+       原状态（「跟进中」不能撤成「未处理」）。撤销走 items.setStatus，不再调
+       toggleDone：再切一次会把 FOLLOW_UP 落成 OPEN，那已经是改动不是复原。
+       撤销自己不再弹提示条。 */
+    const want = new Set(ids)
+    const prevStatus = new Map<string, CanonicalStatus>()
+    for (const it of qc.getQueryData<Item[]>(ITEMS_KEY) ?? [])
+      if (want.has(it.id)) prevStatus.set(it.id, it.status)
     m.mutate({
       method: 'items.toggleDone', ids, label: '闭环',
       optimistic: it => it.status === 'DONE'
@@ -352,10 +360,17 @@ export function useActions(
     }, {
       onSuccess: results => {
         // 只按成功回包反馈完成；乐观状态变化和写入失败都不能冒充成功。
-        for (const { item } of results) if (item.status === 'DONE') toast(`已${doneWord(item.type)}`)
+        for (const { item } of results) if (item.status === 'DONE') {
+          const backTo = prevStatus.get(item.id) ?? 'OPEN'
+          toast(`已${doneWord(item.type)}`, {
+            undo: () => m.mutate({ method: 'items.setStatus', ids: [item.id], label: '撤销',
+              params: () => ({ status: backTo }),
+              optimistic: it => ({ ...it, status: backTo, result: undefined, closedAtMs: undefined, closedBy: undefined }) }),
+          })
+        }
       },
     })
-  }, [m, toast])
+  }, [m, toast, qc])
 
   const setStatus = useCallback((ids: string[], to: CanonicalStatus) => {
     m.mutate({

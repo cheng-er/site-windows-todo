@@ -148,8 +148,9 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 /* 启动页（打不开）顶部拖动带，高度跟 --tb-h（§6.4：窗口顶部要有地方按住拖） */
 .solo-tb { position: absolute; left: 0; right: 0; top: 0; height: var(--tb-h); -webkit-app-region: drag; display: flex; align-items: center; gap: 8px; padding-left: 14px; user-select: none; }
 /* §6.4：盖到标题栏带上的浮层一律 no-drag，否则点击被当成拖窗口。
- * 1.4.4 B4：弹层、菜单、批量条、提示条都是浮起面 = --raise + --r-md + --shadow（自带 1px 淡描），不再另画边框。 */
-.toast-stack { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 50; display: flex; flex-direction: column; gap: 8px; align-items: center; -webkit-app-region: no-drag; }
+ * 1.4.4 B4：弹层、菜单、批量条、提示条都是浮起面 = --raise + --r-md + --shadow（自带 1px 淡描），不再另画边框。
+ * 底 64px：抬到「添加待办」输入条上方，不盖住输入条。 */
+.toast-stack { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 50; display: flex; flex-direction: column; gap: 8px; align-items: center; -webkit-app-region: no-drag; }
 .popover-backdrop { position: fixed; inset: 0; z-index: 40; -webkit-app-region: no-drag; }
 .ctx-backdrop { position: fixed; inset: 0; z-index: 40; -webkit-app-region: no-drag; }
 .popover {
@@ -372,13 +373,14 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .detail-host .detail-foot .detail-del:hover { color: var(--red); }
 @keyframes drawer-in { from { transform: translateX(24px); opacity: 0; } }
 .detail-host .detailpane { border: 0; border-radius: 0; box-shadow: none; flex: 1; min-height: 0; min-width: 0; width: 100%; display: flex; flex-direction: column; background: var(--sheet); }
-/* 详情头与标题栏带同高同底：停靠时它补在带子的右段，--wco-r 从这里让位（§6.3、§5.5） */
+/* 详情头与标题栏带同高同底：停靠时它补在带子的右段，--wco-r 从这里让位（§6.3、§5.5）。
+   左侧收窄到 12px：收起按钮挪到最左后，图标要和下面的标题左缘对齐（设计准则修正 ③）。 */
 .detail-host .detail-head {
   height: var(--tb-h); flex: none; display: flex; align-items: center; gap: 4px;
-  padding: 0 8px 0 20px; background: var(--canvas); border-bottom: 1px solid var(--rule);
+  padding: 0 8px 0 12px; background: var(--canvas); border-bottom: 1px solid var(--rule);
   -webkit-app-region: drag; user-select: none;
 }
-/* 1.4.4 F2（上屏次要-5）：停靠时详情 ✕ 离系统按钮（WCO）至少 16px，免得两个叉号挨着点错；抽屉不受影响 */
+/* 1.4.4 F2（上屏次要-5）：停靠时详情头最右的控件离系统按钮（WCO）至少 16px；抽屉不受影响 */
 .detail-host.inline .detail-head { padding-right: calc(16px + var(--wco-r)); }
 .detail-host.drawer .detail-head { background: var(--sheet); -webkit-app-region: no-drag; }
 .detail-head-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; -webkit-app-region: no-drag; }
@@ -491,6 +493,9 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .sheet .qd { display: grid; grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 26px auto auto; gap: 0; margin-top: 8px; }
 .sheet .qax { display: flex; align-items: center; gap: 6px; padding-left: 2px; font-size: 12px; font-weight: 600; color: var(--ink2); }
 .sheet .qax small { font-size: 12px; font-weight: 400; color: var(--ink2); }
+/* 四象限规则说明收进左上角的「?」（悬停 / 读屏都能拿到全文） */
+.sheet .quad-help { align-self: center; justify-self: center; width: 18px; height: 18px; display: grid; place-items: center; border: 1px solid var(--fieldline); border-radius: var(--r-full); font: 600 12px/1 var(--sans); color: var(--ink2); cursor: help; transition: background-color var(--t-fast), color var(--t-fast); }
+.sheet .quad-help:hover { background: var(--hover); color: var(--ink); }
 .sheet .qay { writing-mode: vertical-rl; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; letter-spacing: .2em; color: var(--ink2); }
 /* 1.4.4 B3：四格不染底、不描框，只用留白和一条十字发丝线分格 */
 .sheet .qc4 { min-height: 0; min-width: 0; overflow: hidden; display: flex; flex-direction: column; padding: 12px 16px 16px; border-radius: 0; background: transparent; border: 0 solid var(--line); transition: opacity var(--t-fast); }
@@ -520,6 +525,9 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .sheet .qrow[draggable="true"] { cursor: grab; }
 .sheet .qc-empty { padding: 6px 0; font-size: 12px; color: var(--ink3); }
 .sheet .mk2 { width: 6px; height: 6px; flex: none; margin-right: -4px; border-radius: 50%; background: var(--ink2); font-style: normal; }
+/* 体检标记放进行首外侧槽位（和问题红点同一处），不在流里挤歪勾选圈；两个都有时红点再往外让一格 */
+.sheet .qrow .mk2:not(.ai) { position: absolute; left: 3px; top: calc(var(--row-h) / 2 - 3px); margin: 0; }
+.sheet .qrow .mk2:not(.ai) ~ .idot { left: -7px; }
 .sheet .chk-box { margin-top: 4px; padding: 6px 12px 8px; border: 1px solid var(--rule); border-radius: var(--r-md); }
 .sheet .chk-top { display: flex; align-items: center; gap: 8px; height: 30px; font-size: 12px; color: var(--ink3); }
 .sheet .chk-top b { font-size: 13px; font-weight: 600; color: var(--ink); }
@@ -743,3 +751,19 @@ button.lk.sm { font-size: 12px; color: var(--ink3); margin-left: 10px; }
   border: 1px solid var(--line); background: transparent; color: var(--ink); font-size: 12px; cursor: pointer;
 }
 .toast .tu:hover { background: var(--hover); }
+
+/* ── 设计准则修正 ── */
+/* 小节标题右侧的动作按钮统一一种：和标题栏工具按钮同为常规字重、ink2（原来「都加到今天」「筛选」「多选」继承了组头的 600） */
+.sheet .h2row .tbb { font-weight: 400; }
+/* 「之前安排、还没做完的」：不再是细线框卡片，收成和「要做」同款的一行组头；展开后列出条目 */
+.sheet .carry-grp { margin-top: 16px; }
+.sheet .carry-grp > .h2row { margin-top: 0; }
+.sheet .carry-tog { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-left: -6px; padding: 0 6px; border-radius: var(--r-sm); font: inherit; color: inherit; transition: background-color var(--t-fast), color var(--t-fast); }
+.sheet .carry-tog:hover { background: var(--hover); color: var(--ink); }
+.sheet .carry-tog svg.i { transition: transform var(--t-fast); }
+.sheet .carry-tog[aria-expanded="true"] svg.i { transform: rotate(90deg); }
+.sheet .carry-tog small { font: 400 12px/1 var(--sans); color: var(--ink3); }
+.sheet .carry-grp .si { padding-left: 8px; }
+.sheet .carry-grp + .h2row { margin-top: 12px; }
+/* 详情收起按钮在头部最左：贴着收窄后的左缘，不再外让 */
+.detail-host .detail-head .detail-close { margin-left: 0; }

@@ -245,6 +245,8 @@ export function ListPane({
   /* 「今天新记」排在「要做」后面（1.4.4 B3 · L2），默认只露 NEW_PEEK 条。
    * 选中 / 通知定位到收起部分的那条时自动露出全部，免得选中的行看不见。 */
   const [newOpen, setNewOpen] = useState(false)
+  /* 「之前安排、还没做完的」默认收成一行，点开再看全部 */
+  const [carryOpen, setCarryOpen] = useState(false)
   const newShowAll = newOpen || !!newItems?.slice(NEW_PEEK).some(it => it.id === selectedId || it.id === flashId)
   const shownNew = useMemo(() => !newItems ? [] : newShowAll ? newItems : newItems.slice(0, NEW_PEEK), [newItems, newShowAll])
   const mydayRows = useMemo(() => variant === 'myday' && !loading && shownNew.length
@@ -613,12 +615,17 @@ export function ListPane({
         </p>}
         {myday.aiNote}
       </header>
-      {/* 非到期旧安排用细线框；到期条目直接在要做。「今天新记」去掉外框、挪到要做后面（见下方 .new-grp）。 */}
+      {/* 非到期旧安排收成一行组头（.carry-grp，默认收起）；到期条目直接在要做。「今天新记」去掉外框、挪到要做后面（见下方 .new-grp）。 */}
       {myday.carried.length > 0 && (
-        <aside className="sticky">
-          <h4><Icon name="hist" size="xs" />之前安排、还没做完的<small className="num">· {myday.carried.length}</small>
-            <button type="button" className="tbb carry-all" onClick={myday.onCarryAll}>都挪到今天</button></h4>
-          {myday.carried.map(it => (
+        <section className="carry-grp">
+          {/* 组头和「要做」「今天新记」同一种写法——名字 + 数字，右侧动作同一种按钮；默认收起 */}
+          <h2 className="h2row">
+            <button type="button" className="carry-tog" aria-expanded={carryOpen} onClick={() => setCarryOpen(v => !v)}>
+              <Icon name="chev" size="xs" />之前安排、还没做完的<small className="num">{myday.carried.length}</small>
+            </button>
+            <span className="r"><button type="button" className="tbb tool carry-all" onClick={myday.onCarryAll}>都挪到今天</button></span>
+          </h2>
+          {carryOpen && myday.carried.map(it => (
             <div className="si" key={it.id} data-item-id={it.id}>
               <span className="bx" aria-hidden="true" />
               <button type="button" className="si-t si-open" onClick={() => onSelect(it.id)}>{it.text}</button>
@@ -626,12 +633,12 @@ export function ListPane({
                 onClick={() => myday.onCarry?.(it.id)}>挪到今天</button>
             </div>
           ))}
-        </aside>
+        </section>
       )}
       {/* 空态下去掉「要做」小节标题（含首次使用）。筛选结果为零时标题也藏掉，
           但筛选按钮要留着——条件行只有「清除」，改条件得靠它再开面板。 */}
       {items.length > 0 || filtering ? (
-        <h2 className="h2row">{items.length > 0 && <>要做<small className="num">{items.length} 条</small></>}
+        <h2 className="h2row">{items.length > 0 && <>要做<small className="num">{items.length}</small></>}
           <span className="r">
             <button ref={filterButtonRef} type="button" className="tbb tool" aria-pressed={filtering} onClick={openFilter}>
               <Icon name="filter" size="s" />筛选{filtering && <span className="dot-badge" />}
@@ -702,7 +709,7 @@ export function ListPane({
       {/* 「今天新记」（1.4.4 B3）：无外框，排在「要做」后面；默认露 NEW_PEEK 条，下面一行「展开其余」 */}
       {variant === 'myday' && myday && !loading && !loadError && myday.newItems.length > 0 && (
         <section className="new-grp">
-          <h2 className="h2row">今天新记<small className="num">· {myday.newItems.length}</small>
+          <h2 className="h2row">今天新记<small className="num">{myday.newItems.length}</small>
             <span className="r"><button type="button" className="tbb tool"
               disabled={myday.newItems.some(it => pendingIds.has(it.id))}
               onClick={() => myday.onAddNew(myday.newItems.map(it => it.id))}>都加到今天</button></span>
@@ -752,7 +759,7 @@ export function ListPane({
       )}
       {variant === 'myday' && myday && myday.logs.length > 0 && (
         <>
-          <h2>记录<small className="num">{myday.logs.length} 条 · 随手记</small></h2>
+          <h2>记录<small className="num">{myday.logs.length} · 随手记</small></h2>
           <div className="logs">
             {myday.logs.map(it => {
               const at = businessDateTimeParts(it.createdAtMs)

@@ -80,7 +80,7 @@ describe('详情草稿', () => {
   test('关闭按钮叫 onClose', () => {
     const h = handlers()
     render(<DetailPane item={mk({})} {...h} />)
-    fireEvent.click(screen.getByRole('button', { name: '关闭详情' }))
+    fireEvent.click(screen.getByRole('button', { name: '收起详情' }))
     expect(h.onClose).toHaveBeenCalledTimes(1)
   })
 })

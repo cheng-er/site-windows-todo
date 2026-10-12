@@ -437,7 +437,7 @@ describe('四象限视图', () => {
       fireEvent.blur(input) // Tab 移开时提交的同一个 onBlur 路径
       await waitFor(async () => expect((await transport.send('items.list', {}) as Item[])
         .find(it => it.id === row.dataset.itemId)!.text).toBe(text))
-      fireEvent.click(screen.getByRole('button', { name: '关闭详情' }))
+      fireEvent.click(screen.getByRole('button', { name: '收起详情' }))
       await waitFor(() => expect(document.querySelector('.detailpane')).toBeNull())
       expect(rowByText(text)).toBe(row)
     }
@@ -452,7 +452,7 @@ describe('四象限视图', () => {
       expect(row.querySelector('.qmeta')!.getAttribute('title')).toContain('工程')
     }
 
-    test('终验 8.3：长标题改成「回传」并保存关闭详情，原行立即展开截止日（r4）', async () => {
+    test('终验 8.3：长标题改成「回传」并保存收起详情，原行立即展开截止日（r4）', async () => {
       layout()
       const row = await fourChips(longTitle)
       /* 修复单返工 r1（设计方定 Q-1 口径）：标题只保底 45%，不按自然宽度先占位——

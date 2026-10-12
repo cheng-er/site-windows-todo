@@ -154,8 +154,12 @@ test('1 我的一天与早上汇总跨归属共用今天和旧安排口径；记
   expect(ids().toSorted()).toEqual([planned, overdue, futureOverdue].toSorted())
   const summary = morningSummary(h.db, NOW)
   expect(summary.todayCount).toBe(3); expect(summary.carried.map(it => it.text)).toEqual(['旧安排未到期'])
-  expect(document.querySelector('.sticky:not(.new-sticky)')).toHaveTextContent('旧安排未到期')
-  expect(document.querySelector('.sticky:not(.new-sticky)')).not.toHaveTextContent('日常逾期')
+  /* 旧安排组默认收起，点开组头才见条目 */
+  const grp = document.querySelector('.carry-grp')!
+  expect(grp.querySelector('.carry-tog')).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(grp.querySelector('.carry-tog')!); await flush()
+  expect(grp).toHaveTextContent('旧安排未到期')
+  expect(grp).not.toHaveTextContent('日常逾期')
 })
 
 test('2 未来右键按这天设置和移出；今天文案仍为今天，截止不改', async () => {
@@ -182,6 +186,8 @@ test('3 便签可开详情；单条挪到今天只改自己，不触发延期或
   const first = seed('旧安排一', { myDayDate: '2026-10-01', dueAt: '2026-10-05' })
   const second = seed('旧安排二', { myDayDate: '2026-10-01' })
   await mount()
+  /* 旧安排组默认收起，先展开再点条目 */
+  fireEvent.click(document.querySelector('.carry-grp .carry-tog')!); await flush()
   const sticky = document.querySelector<HTMLElement>('.si[data-item-id="' + first + '"]')!
   expect(sticky).not.toHaveClass('row')
   fireEvent.click(within(sticky).getByRole('button', { name: '旧安排一' })); await flush()

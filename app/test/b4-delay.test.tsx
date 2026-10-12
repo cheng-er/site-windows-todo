@@ -353,10 +353,12 @@ describe('之前没做完的「都挪到今天」', () => {
   test('旧安排直接挪到今天，已逾期仍在要做；均不弹延期且保留截止', async () => {
     await mydayReady()
     await seedSecondOverdue()
-    const sticky = document.querySelector('.sticky') as HTMLElement
-    expect(sticky.textContent).not.toContain(OVERDUE)
-    expect(sticky.textContent).not.toContain('第二件逾期没做完的事')
-    fireEvent.click(within(sticky).getByRole('button', { name: '都挪到今天' }))
+    const grp = document.querySelector('.carry-grp') as HTMLElement
+    /* 默认收起，点开组头看条目：逾期的两条例旧在要做，不在这组里 */
+    fireEvent.click(grp.querySelector('.carry-tog')!)
+    expect(grp.textContent).not.toContain(OVERDUE)
+    expect(grp.textContent).not.toContain('第二件逾期没做完的事')
+    fireEvent.click(within(grp).getByRole('button', { name: '都挪到今天' }))
     await waitFor(() => expect(rowTexts()).toContain('整理隐蔽验收影像归档'))
     expect(rowTexts()).toContain(OVERDUE)
     expect(rowTexts()).toContain('第二件逾期没做完的事')

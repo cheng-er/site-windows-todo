@@ -204,10 +204,9 @@ describe('13-1 行尾文字：按顺序露出、放不下从后往前丢（1.4.4
       remindAt: '2026-09-29T15:00:00+08:00', status: 'FOLLOW_UP',
     })
     const keys = segs(container).map(c => c.textContent!)
-    expect(keys).toEqual(['逾期 9 天', '问题', '安全', '跟进中', baseItem.tags.map(t => `#${t}`).join(' ')])
-    /* 有截止就不显示提醒；严重度不再成段（交给行首圆点） */
+    expect(keys).toEqual(['逾期 9 天', '问题', '严重度高', '安全', '跟进中', baseItem.tags.map(t => `#${t}`).join(' ')])
+    /* 有截止就不显示提醒；「严重度高」成段、排在分类前面（中、低不占段） */
     expect(container.querySelector('.row-meta')!.textContent).not.toContain('15:00')
-    expect(container.querySelector('.row-meta')!.textContent).not.toContain('严重')
     const tags = segs(container).at(-1)!
     expect(tags).toHaveAttribute('title', baseItem.tags.map(t => `#${t}`).join(' '))
     expect(cs(tags).maxWidth).toBe('160px')
@@ -245,7 +244,8 @@ describe('13-1 行尾文字：按顺序露出、放不下从后往前丢（1.4.4
     layout(900, () => 44)
     const { container } = renderRow({ ...baseItem, severity: 'high', dueAt: '2026-09-20' })
     act(() => { window.dispatchEvent(new Event('resize')) })
-    await waitFor(() => expect(segs(container)).toHaveLength(3))
+    await waitFor(() => expect(segs(container)).toHaveLength(4))
+    expect(segs(container).map(c => c.textContent)).toContain('严重度高')
     expect(container.querySelector('.row-meta')!.hasAttribute('title')).toBe(false)
   })
 

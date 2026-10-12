@@ -5,10 +5,11 @@
  *   1. 步骤进度  有步骤才显示，写「已勾/总数」
  *   2. 时间词    只取一个：截止日（没做完时）→ 提醒 → 哪天做；记录取记录日期（分节页段首已有日期时不显示）
  *   3. 类型      混排的列表里问题写「问题」、记录写「记录」；单一类型的列表不写
- *   4. 分类      问题的分类
- *   5. 状态      跟进中 / 已完成 / 已闭环；「未处理」省略
- *   6. 其余      原有小标按原顺序改成文字：没回应 → 重复 → 标签 →（四象限「全部」归属下）归属
- * 只有「逾期」那段用赭红，其余一律 --ink3。严重度不再占段，交给行首圆点（高 = 赭红）。 */
+ *   4. 严重度    只有问题的「高」写成红字段；中、低不占段，行首也不再画点
+ *   5. 分类      问题的分类
+ *   6. 状态      跟进中 / 已完成 / 已闭环；「未处理」省略
+ *   7. 其余      原有小标按原顺序改成文字：没回应 → 重复 → 标签 →（四象限「全部」归属下）归属
+ * 赭红段只两个：逾期、严重度高；其余一律 --ink3。 */
 import type { Item } from '../types'
 import { closable } from '../types'
 import { dueText, md } from './date'
@@ -71,16 +72,19 @@ export function rowTail(item: Item, o: TailOpts): TailSeg[] {
   if (o.typeTag && item.type === 'SITE_ISSUE') segs.push({ key: 'ty', label: '问题' })
   if (o.typeTag && item.type === 'WORK_NOTE') segs.push({ key: 'ty', label: '记录' })
 
-  /* 4. 分类 */
+  /* 4. 严重度：高不只靠红点，行尾写出字（WCAG 1.4.1 不只靠颜色）。排在分类前，窄行先丢分类不丢它 */
+  if (item.type === 'SITE_ISSUE' && item.severity === 'high') segs.push({ key: 'sev', label: '严重度高', red: true })
+
+  /* 5. 分类 */
   if (item.type === 'SITE_ISSUE' && item.category) segs.push({ key: 'cat', label: item.category })
 
-  /* 5. 状态（叫法：待办说「完成」，问题说「闭环」；未处理省略） */
+  /* 6. 状态（叫法：待办说「完成」，问题说「闭环」；未处理省略） */
   if (closable(item.type)) {
     if (item.status === 'FOLLOW_UP') segs.push({ key: 'st', label: '跟进中' })
     else if (done) segs.push({ key: 'st', label: item.type === 'SITE_ISSUE' ? '已闭环' : '已完成' })
   }
 
-  /* 6. 其余 */
+  /* 7. 其余 */
   if (o.unanswered && closable(item.type)) segs.push({ key: 'unans', label: '提醒没回应' })
   if (item.repeat && closable(item.type)) segs.push({ key: 'rp', label: repeatLabel(item.repeat) })
   if (item.tags.length) {

@@ -51,21 +51,19 @@ test('S5 主窗口同一上下文里的选择器只定义一次', () => {
   expect(duplicates).toEqual([])
 })
 
-/* 1.4.4 B3：行尾不再有小标，全是一段提示灰文字；严重度交给行首圆点，状态也是文字段 */
-test('S5 行尾全是去底文字段：逾期赭红、其余 ink3；严重度不占段，选中行也不铺底', () => {
+/* 1.4.4 B3：行尾不再有小标，全是一段提示灰文字；严重度高的红字排在分类前，状态也是文字段 */
+test('S5 行尾全是去底文字段：逾期和严重度高赭红、其余 ink3，选中行也不铺底', () => {
   const { container } = row({ ...base, type: 'SITE_ISSUE', dueAt: '2026-09-28',
     remindAt: '2026-09-30T09:00', tags: ['交接'], severity: 'high', status: 'FOLLOW_UP' }, true)
   expect(container.querySelector('.row-meta .c')).toBeNull()
   const segs = [...container.querySelectorAll<HTMLElement>('.row-meta .ms')]
-  expect(segs.map(s => s.textContent)).toEqual(['逾期 1 天', '问题', '跟进中', '#交接'])
-  const due = segs.find(c => c.textContent!.includes('逾期'))!
-  expect(due).toHaveClass('red')
-  expect(cs(due).color).toBe('var(--red)')
+  expect(segs.map(s => s.textContent)).toEqual(['逾期 1 天', '问题', '严重度高', '跟进中', '#交接'])
+  const red = segs.filter(s => s.classList.contains('red'))
+  expect(red.map(s => s.textContent)).toEqual(['逾期 1 天', '严重度高'])
   for (const s of segs) {
     expect(cs(s).background || 'none').toMatch(/^(none|transparent)$/)
-    if (s !== due) { expect(s).not.toHaveClass('red'); expect(cs(s).color).toBe('var(--ink3)') }
+    expect(cs(s).color).toBe(red.includes(s) ? 'var(--red)' : 'var(--ink3)')
   }
-  expect(segs.some(s => s.textContent!.includes('严重'))).toBe(false)
   expect(container.querySelector('.idot.hi')).toBeTruthy()
 })
 

@@ -154,8 +154,9 @@ export const ItemRow = memo(function ItemRow({
     >
       <div className="row-line">
         {leftSlot}
-        {item.type === 'SITE_ISSUE' && (
-          <span className={`idot${item.severity === 'high' ? ' hi' : ''}`} role="img"
+        {/* 只给严重度高留红点；中、低的灰点没有区分作用，去掉 */}
+        {item.type === 'SITE_ISSUE' && item.severity === 'high' && (
+          <span className="idot hi" role="img"
             aria-label={issueDotLabel(item)} title={issueDotLabel(item)} />
         )}
         {aiOrder !== undefined && !done && <span className="aino" title={`AI 建议第 ${aiOrder} 个做`}>{aiOrder}</span>}

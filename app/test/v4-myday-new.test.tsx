@@ -86,7 +86,7 @@ test('新记逐项筛选：问题/待办、冻结业务日、未闭环、无安�
   expect(ids(newSection()!)).toEqual(['task', 'issue', 'follow', 'due', 'pc', 'null-plan', 'empty-plan'])
   expect(ids(todo())).toEqual(['overdue', 'planned-today'])
   expect(document.querySelector('.logs')).toHaveTextContent('note')
-  expect(screen.getByRole('heading', { name: /^今天新记\s*· 7/ })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: /^今天新记\s*7/ })).toBeInTheDocument()
 })
 
 test('新记遵守工程、日常、全部归属；缺省归工程', async () => {

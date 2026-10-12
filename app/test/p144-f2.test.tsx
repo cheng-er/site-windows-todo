@@ -37,18 +37,19 @@ describe('次要-5：详情 ✕ 与窗口控制区的间距', () => {
       onPlanDate={noop} onDomain={noop} onDelete={noop} onOpenPhoto={noop} onClose={noop} onMenu={noop} />
   </div>)
 
-  test('停靠：✕ 是头部最右一个控件，右侧让出 --wco-r 之外再留 ≥16px', () => {
+  test('停靠：头部右侧仍让出 --wco-r 之外 ≥16px；收起挪到最左、最右是更多操作', () => {
     const { container } = pane('inline')
     const head = container.querySelector('.detail-head')!
-    const close = screen.getByRole('button', { name: '关闭详情' })
-    /* ✕ 后面没有别的控件：头部右内边距就是它和系统按钮之间的空隙 */
-    expect(close.nextElementSibling).toBeNull()
-    expect(close.parentElement!.nextElementSibling).toBeNull()
+    const close = screen.getByRole('button', { name: '收起详情' })
+    /* 收起在头部最左（设计准则修正 ③），右侧最末仍是 .detail-head-actions——
+       头部右内边距就是它和系统按钮之间的空隙 */
+    expect(head.firstElementChild).toBe(close)
+    expect(head.lastElementChild).toHaveClass('detail-head-actions')
     const right = declared(head, 'padding-right')
     const m = /^calc\((\d+)px \+ var\(--wco-r\)\)$/.exec(right)
     expect(m, right).not.toBeNull()
     expect(Number(m![1])).toBeGreaterThanOrEqual(16)
-    /* ✕ 本身照旧（.ib 28px 图标按钮），没换样式 */
+    /* 收起本身照旧（.ib 28px 图标按钮），没换样式 */
     expect(declared(close, 'width')).toBe('28px')
   })
 

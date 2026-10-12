@@ -45,7 +45,7 @@ const labels = (root: ParentNode) => [...root.querySelectorAll('.props .pr .k')]
 const valueOf = (label: string) => screen.getByRole('button', { name: new RegExp(`^${label}：`) })
 
 describe('返工 r1：详情头部、照片与属性弹层', () => {
-  test('头部为归属 · 类型纯文字，更多操作交给现有行菜单，关闭用 x 图标', () => {
+  test('头部为归属 · 类型纯文字，更多操作交给现有行菜单，收起用面板图标、排在最左', () => {
     const { container, props } = detail(mk())
     const crumb = container.querySelector('.crumb')!
     expect(crumb.textContent).toBe('工程 · 待办')
@@ -55,8 +55,12 @@ describe('返工 r1：详情头部、照片与属性弹层', () => {
     more.focus()
     fireEvent.click(more)
     expect(props.onMenu).toHaveBeenCalledWith(more)
-    const close = screen.getByRole('button', { name: '关闭详情' })
-    expect(close.querySelector('path')).toHaveAttribute('d', 'M6.5 6.5l11 11M17.5 6.5l-11 11')
+    const close = screen.getByRole('button', { name: '收起详情' })
+    /* 收起挪到详情头最左、面包屑之前，图标换成「收起面板」，不再是 × */
+    expect(container.querySelector('.detail-head')!.firstElementChild).toBe(close)
+    expect(close).toHaveAttribute('title', '收起详情（Esc）')
+    expect(close.querySelector('rect')).toHaveAttribute('width', '17')
+    expect(close.querySelector('path')).toHaveAttribute('d', 'M14.5 4.5v15')
     close.focus()
     expect(close).toHaveFocus()
     fireEvent.click(close)
@@ -271,18 +275,22 @@ describe('弹层与对话框瘦身', () => {
     expect(fresh.container.querySelector('.dp-note')).toBeNull()
   })
 
-  test('死选择器 .side-ctx .mg .d span 已删；「之前安排、还没做完的」细线框、无底色、圆点、组头右侧按钮（opt M8）', () => {
+  test('死选择器 .side-ctx .mg .d span 已删；「之前安排、还没做完的」收成可展开组头：默认收起、圆点、组头右侧按钮', () => {
     expect(cssSource('date-panel.css')).not.toContain('.side-ctx .mg')
-    const { container } = render(<div className="sheet"><aside className="sticky">
-      <h4><svg className="i xs" />之前安排、还没做完的<small>· 1</small><button type="button" className="tbb carry-all">都挪到今天</button></h4>
+    const { container } = render(<div className="sheet"><section className="carry-grp">
+      <h2 className="h2row"><button type="button" className="carry-tog" aria-expanded="false"><svg className="i xs" />之前安排、还没做完的<small className="num">1</small></button>
+        <span className="r"><button type="button" className="tbb tool carry-all">都挪到今天</button></span></h2>
       <div className="si"><span className="bx" /><button type="button" className="si-t si-open">旧安排</button></div>
-    </aside></div>)
-    const box = container.querySelector('.sticky')!
-    expect(cs(box).border).toBe('1px solid var(--line)')
-    expect(cs(box).background).toBe('transparent')
-    expect(cs(box.querySelector('h4 > svg')!).color).toBe('var(--ink2)')
-    expect(cs(box.querySelector('.carry-all')!).marginLeft).toBe('auto')
-    expect(cs(box.querySelector('.bx')!).borderRadius).toBe('50%')
+    </section></div>)
+    const grp = container.querySelector('.carry-grp')!
+    expect(cs(grp).marginTop).toBe('16px')
+    const tog = grp.querySelector('.carry-tog')!
+    expect(cs(tog).font).toBe('inherit')
+    expect(cs(tog).color).toBe('inherit')
+    /* 展开箭头：展开态转 90°；组头右侧按钮常规字重 */
+    expect(cssSource('v3.css')).toContain('.sheet .carry-tog[aria-expanded="true"] svg.i { transform: rotate(90deg); }')
+    expect(cs(grp.querySelector('.carry-all')!).fontWeight).toBe('400')
+    expect(cs(grp.querySelector('.bx')!).borderRadius).toBe('50%')
   })
 })
 

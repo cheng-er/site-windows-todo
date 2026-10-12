@@ -363,7 +363,7 @@ describe('今天新记', () => {
     /* 在「要做」之后 */
     const todo = screen.getByRole('listbox', { name: '我的一天' })
     expect(todo.compareDocumentPosition(grp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(grp.querySelector('h2')).toHaveTextContent(/今天新记\s*· 6/)
+    expect(grp.querySelector('h2')).toHaveTextContent(/今天新记\s*6/)
     expect(box.querySelectorAll('.row')).toHaveLength(4)
     const more = screen.getByRole('button', { name: '展开其余 2 条' })
     expect(more).toHaveAttribute('aria-expanded', 'false')
@@ -395,18 +395,19 @@ const mk = (patch: Partial<Item> = {}): Item => ({
 })
 
 describe('行尾拼接（lib/row-tail）', () => {
-  test('顺序：步骤 → 时间词 → 问题 → 分类 → 状态 → 其余；只有逾期红；未处理省略', () => {
+  test('顺序：步骤 → 时间词 → 问题 → 严重度 → 分类 → 状态 → 其余；逾期和严重度高红；未处理省略', () => {
     const segs = rowTail(mk({
       type: 'SITE_ISSUE', category: '安全', severity: 'high', status: 'FOLLOW_UP',
       steps: [{ id: 'a', text: 'a', done: true }, { id: 'b', text: 'b', done: false }],
       dueAt: addDays(DAY, -2), remindAt: DAY + 'T15:00:00+08:00', tags: ['交接'], repeat: { kind: 'weekly' },
     }), { typeTag: true, unanswered: true })
-    expect(segs.map(s => s.key)).toEqual(['stp', 'due', 'ty', 'cat', 'st', 'unans', 'rp', 'tg'])
-    expect(segs.map(s => s.label).slice(0, 5)).toEqual(['1/2', '逾期 2 天', '问题', '安全', '跟进中'])
-    expect(segs.filter(s => s.red).map(s => s.key)).toEqual(['due'])
+    expect(segs.map(s => s.key)).toEqual(['stp', 'due', 'ty', 'sev', 'cat', 'st', 'unans', 'rp', 'tg'])
+    expect(segs.map(s => s.label).slice(0, 6)).toEqual(['1/2', '逾期 2 天', '问题', '严重度高', '安全', '跟进中'])
+    expect(segs.filter(s => s.red).map(s => s.key)).toEqual(['due', 'sev'])
     expect(segs.find(s => s.key === 'unans')!.label).toBe('提醒没回应')
-    /* 严重度不成段 */
-    expect(segs.some(s => /严重|高/.test(s.label))).toBe(false)
+    /* 「严重度高」排在分类前面；中、低不占段 */
+    expect(rowTail(mk({ type: 'SITE_ISSUE', severity: 'mid' }), { typeTag: true }).map(s => s.label)).toEqual(['问题'])
+    expect(rowTail(mk({ type: 'SITE_ISSUE', severity: 'low' }), { typeTag: true }).map(s => s.label)).toEqual(['问题'])
 
     /* 未处理省略；今天截止不红；没截止取提醒，提醒和哪天做只取一个 */
     const open = rowTail(mk({ dueAt: DAY }), { typeTag: false })
@@ -471,15 +472,20 @@ describe('行与状态的样式（注入真实 CSS）', () => {
     expect(cs(container.querySelector('.row-title')!).flexGrow).toBe('1')
   })
 
-  test('问题圆点：行首外侧 6px，严重度高赭红，中 / 低 / 未设 ink3；记录行左槽留空对齐（L5）', () => {
-    for (const [severity, hi] of [['high', true], ['mid', false], ['low', false], [undefined, false]] as const) {
-      const { container } = renderRow(mk({ id: `s-${severity}`, type: 'SITE_ISSUE', severity }))
-      const dot = container.querySelector<HTMLElement>('.idot')!
-      expect(dot.classList.contains('hi')).toBe(hi)
-      expect(dot).toHaveAttribute('role', 'img')
-      expect(dot.getAttribute('aria-label')).toMatch(/^问题/)
-      expect(cs(dot).background).toBe(hi ? 'var(--red)' : 'var(--ink3)')
-      expect(cs(dot).position).toBe('absolute')
+  test('问题圆点：行首外侧 6px、只给严重度高（赭红）；中 / 低 / 未设不画点、行尾不写；记录行左槽留空对齐（L5）', () => {
+    const { container: hi } = renderRow(mk({ id: 's-high', type: 'SITE_ISSUE', severity: 'high' }))
+    const dot = hi.querySelector<HTMLElement>('.idot')!
+    expect(dot).toHaveClass('hi')
+    expect(dot).toHaveAttribute('role', 'img')
+    expect(dot.getAttribute('aria-label')).toMatch(/^问题/)
+    expect(cs(dot).background).toBe('var(--red)')
+    expect(cs(dot).position).toBe('absolute')
+    expect(hi.querySelector('.row-meta')).toHaveTextContent('严重度高')
+    cleanup()
+    for (const severity of ['mid', 'low', undefined] as const) {
+      const c = renderRow(mk({ id: `s-${severity}`, type: 'SITE_ISSUE', severity })).container
+      expect(c.querySelector('.idot')).toBeNull()
+      expect(c.querySelector('.row-meta')).not.toHaveTextContent('严重度高')
       cleanup()
     }
     expect(renderRow(mk({ id: 'task' })).container.querySelector('.idot')).toBeNull()
@@ -778,7 +784,7 @@ describe('返工 r2 · 量宽替身：行尾段宽缓存（R1）与按钮层按�
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
       if (this.matches('.row-meta .ms')) return gone(this) ? 0 : SEG_W
       if (this.matches('.row-line > .row-box')) return 17
-      if (this.matches('.row-line > .mk2')) return 6
+      /* 体检标点 .mk2 已改绝对定位（设计准则修正 ⑥），不占行宽，不参与量宽 */
       return ow.call(this) as number
     })
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
@@ -800,14 +806,14 @@ describe('返工 r2 · 量宽替身：行尾段宽缓存（R1）与按钮层按�
   }
   const remeasure = () => fireEvent(window, new Event('resize'))
 
-  /** 按 flex 模型算标题矩形：左边是在流的勾选框 / 标点 + gap；右边让给行尾（露出的段 + 按钮出现时的 --acts-w） */
+  /** 按 flex 模型算标题矩形：左边是在流的勾选框 + gap（体检标点 .mk2 绝对定位，不占流）；
+   * 右边让给行尾（露出的段 + 按钮出现时的 --acts-w） */
   const titleBox = (line: Element) => {
     const meta = line.querySelector<HTMLElement>('.row-meta')!
     let left = 0
     for (const c of [...line.children]) {
       if (c.matches('.row-title')) break
       if (c.matches('.row-box')) left += 17 + GAP
-      if (c.matches('.mk2')) left += 6 + GAP
     }
     const segsW = [...meta.querySelectorAll<HTMLElement>('.ms')].reduce((s, m) => s + m.offsetWidth, 0)
     const pad = declared(meta, 'padding-right') === 'var(--acts-w, 0px)' ? parseFloat(meta.style.getPropertyValue('--acts-w') || '0') : 0
@@ -927,8 +933,8 @@ describe('返工 r2 · 量宽替身：行尾段宽缓存（R1）与按钮层按�
     expect(sel.container.querySelector('.qrow')).toHaveAttribute('aria-selected', 'true')
     assertClear(sel.container.querySelector('.qrow .row-line')!, '选中 324')
     sel.unmount()
-    /* 展开体检：逾期没安排的会被体检点到，行首多一个标点（在流 6px + gap）。
-     * 行宽 410：没标点时整套按钮放得下，有标点就放不下 → 藏主按钮。 */
+    /* 展开体检：逾期没安排的会被体检点到，行首外侧多一个标点。设计准则修正 ⑥：
+     * 标点改成绝对定位、不占行宽——行宽 410 时整套按钮照样放得下，不再被标点挤出去。 */
     W = 410
     const { container } = renderQuad(null)
     remeasure()
@@ -936,9 +942,11 @@ describe('返工 r2 · 量宽替身：行尾段宽缓存（R1）与按钮层按�
     expect(meta().classList.contains('nopri')).toBe(false)
     inState(container.querySelector('.qrow')!, ':hover', () => assertClear(container.querySelector('.qrow .row-line')!, '410 无标点 悬停'))
     fireEvent.click(screen.getByRole('button', { name: /^体检：/ }))
-    expect(container.querySelector('.qrow .mk2')).not.toBeNull()
+    const mk2 = container.querySelector<HTMLElement>('.qrow .mk2')!
+    expect(mk2).not.toBeNull()
+    expect(cs(mk2).position).toBe('absolute')
     remeasure()
-    expect(meta().classList.contains('nopri')).toBe(true)
+    expect(meta().classList.contains('nopri')).toBe(false)
     for (const state of [':hover', ':focus-within'] as const)
       inState(container.querySelector('.qrow')!, state, () => assertClear(container.querySelector('.qrow .row-line')!, `410 有标点 ${state}`))
   })

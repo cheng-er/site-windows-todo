@@ -40,9 +40,9 @@ import type { MenuAt } from './ItemRow'
 
 const CELL_META = {
   1: { name: '重要且紧急', hint: '先做' },
-  2: { name: '重要，不紧急', hint: '设哪天做' },
-  3: { name: '紧急，不重要', hint: '集中处理' },
-  4: { name: '不重要，不紧急', hint: '有空再做' },
+  2: { name: '重要不紧急', hint: '设哪天做' },
+  3: { name: '紧急不重要', hint: '集中处理' },
+  4: { name: '不重要不紧急', hint: '有空再做' },
 } as const
 
 type QN = keyof typeof CELL_META
@@ -108,8 +108,8 @@ const QuadRow = memo(function QuadRow({
           tabIndex={-1}
           word={doneWord(it.type)}
         />
-        {it.type === 'SITE_ISSUE' && (
-          <span className={`idot${it.severity === 'high' ? ' hi' : ''}`} role="img"
+        {it.type === 'SITE_ISSUE' && it.severity === 'high' && (
+          <span className="idot hi" role="img"
             aria-label={issueDotLabel(it)} title={issueDotLabel(it)} />
         )}
         {aiMarked && <i className="mk2 ai" aria-hidden="true" title="AI 建议提到了这条" />}
@@ -283,7 +283,7 @@ export function QuadView({
         onDragOver={e => e.preventDefault()}
         onDrop={drop(q)}
       >
-        <h3>{CELL_META[q].name}<small>{CELL_META[q].hint}</small><span className="r num">{list.length} 条</span></h3>
+        <h3>{CELL_META[q].name}<small>{CELL_META[q].hint}</small><span className="r num">{list.length}</span></h3>
         {q === 1 && list.length > QUAD_WARN_LIMIT && (
           <div className="qw">重要且紧急的事项超过 {QUAD_WARN_LIMIT} 条。可以把一两件拖到「不重要」，或与相关人员商量延后。</div>
         )}
@@ -333,9 +333,10 @@ export function QuadView({
   const chkTab = (key: string) => chkCurrent === key ? 0 : -1
 
   const chkRow = (c: CheckupItem) => (
-    <div className="chk-row" key={c.key} {...chkRowProps(c.key, c.text)}>
+    <div className="chk-row" key={c.key} {...chkRowProps(c.key, c.text)} title={c.sub || undefined}>
       <span className={`dot${c.kind !== 'over5' ? ' warn' : ''}`} aria-hidden="true" />
-      <span className="t">{c.text}<small>{c.sub}</small></span>
+      {/* 每条只留结论；附注挪进悬停提示 */}
+      <span className="t">{c.text}</span>
       {c.kind === 'overdue' && c.itemId && (
         <button type="button" className="b sm" tabIndex={chkTab(c.key)} onClick={() => onPlan(c.itemId!, t)}>加到今天</button>
       )}
@@ -398,8 +399,7 @@ export function QuadView({
 
   return (
     <article className="quad-view" tabIndex={-1} onKeyDown={onQuadKeyDown}>
-      {/* 标题由「我的一天」共用；说明句留在内容区一行（opt M3）。 */}
-      <p className="lede">紧急看截止日（今明两天或已逾期），重要看优先级。格子之间只能上下拖——改的是重要不重要，不动日期。</p>
+      {/* 说明句不常驻（紧急的定义两根轴上已经写了），剩下的规则收进「?」，要看再看 */}
 
       {!hidden && (collapsedText === null ? (
         <p className="chk-line chk-zero">体检：没有需要调整的</p>
@@ -454,7 +454,8 @@ export function QuadView({
       ))}
 
       <div className="qd">
-        <span />
+        <button type="button" className="quad-help" aria-label="四象限怎么分：紧急看截止日（今明两天或已逾期），重要看优先级。格子之间只能上下拖——改的是重要不重要，不动日期。"
+          title="紧急看截止日（今明两天或已逾期），重要看优先级。&#10;格子之间只能上下拖——改的是重要不重要，不动日期。">?</button>
         <div className="qax">紧急<small>今明两天截止或已逾期</small></div>
         <div className="qax">不紧急<small>没截止日，或在后天以后</small></div>
         <div className="qay">重要</div>

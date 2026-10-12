@@ -89,6 +89,13 @@ export function FilterPopover({
             <button key={k} {...seg(filter.due === k)}
               onClick={() => set({ due: filter.due === k ? undefined : k })}>{label}</button>
           ))}
+        </div>
+      </div>
+
+      {/* 高优先级和截止日不是一回事，单独成组（格式塔接近原则：挨在一块底板里就会被读成同一组） */}
+      <div className="filter-group">
+        <div className="filter-label">优先级</div>
+        <div className="segment">
           <button {...seg(filter.priority === 'high')}
             onClick={() => set({ priority: filter.priority === 'high' ? undefined : 'high' as Priority })}><Icon name="flagF" size="xs" />高优先级</button>
         </div>
