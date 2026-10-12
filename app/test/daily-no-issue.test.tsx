@@ -152,7 +152,7 @@ test('DNI-10 日常详情、批量菜单、四象限与统计图表和表格均�
   render(<App />); await flush()
   fireEvent.click(screen.getByText('买打印纸和墨盒')); await flush()
   expect(screen.getByRole('region', { name: '详情' })).not.toHaveTextContent('问题')
-  fireEvent.click(screen.getByRole('button', { name: '关闭详情' }))
+  fireEvent.click(screen.getByRole('button', { name: '收起详情' }))
   // 冻结业务日决定记录分组顺序；明确选择待办，不能假定第一行一定可改状态。
   const row = screen.getByText('买打印纸和墨盒').closest<HTMLElement>('[data-item-id]')!
   fireEvent.contextMenu(row, { clientX: 100, clientY: 100 })

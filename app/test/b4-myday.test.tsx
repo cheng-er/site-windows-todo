@@ -267,14 +267,18 @@ describe('我的一天页', () => {
 
   test('截止逾期进要做，便签只保留非到期的旧安排；全部挪动不延期', async () => {
     await mydayReady()
-    const sticky = document.querySelector('.sticky')!
-    expect(sticky.querySelector('h4 small.num')).toHaveTextContent('· 1')
-    expect(sticky.textContent).toContain('整理隐蔽验收影像归档')
-    expect(sticky.textContent).not.toContain('塔吊维保联系单回传')
+    const grp = document.querySelector('.carry-grp')!
+    const tog = grp.querySelector<HTMLElement>('.carry-tog')!
+    expect(tog).toHaveAttribute('aria-expanded', 'false')
+    expect(tog.querySelector('small.num')).toHaveTextContent('1')
+    /* 默认收起：点开组头才看条目 */
+    fireEvent.click(tog)
+    expect(grp.textContent).toContain('整理隐蔽验收影像归档')
+    expect(grp.textContent).not.toContain('塔吊维保联系单回传')
     expect(rowTexts()).toContain('塔吊维保联系单回传')
-    fireEvent.click(within(sticky as HTMLElement).getByRole('button', { name: '都挪到今天' }))
+    fireEvent.click(within(grp as HTMLElement).getByRole('button', { name: '都挪到今天' }))
     await waitFor(() => expect(rowTexts()).toContain('整理隐蔽验收影像归档'))
-    expect(document.querySelector('.sticky')).toBeNull()
+    expect(document.querySelector('.carry-grp')).toBeNull()
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(calls).toContain('items.setPlanDate')
   })

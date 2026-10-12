@@ -196,11 +196,12 @@ export function DetailPane({
     <section className="detailpane" aria-label="详情">
       {/* 顶条不参与 remount：面包屑与操作按钮不随条目切换重挂。 */}
       <div className="detail-head">
+        {/* 收起按钮放到详情头最左，换成「收起面板」图标——不再是第二个 ×，也不和系统最小化 / 关闭挤在一起 */}
+        <button type="button" className="ib detail-close" onClick={onClose} aria-label="收起详情" title="收起详情（Esc）"><Icon name="panelR" size="s" /></button>
         <span className="crumb">{DOMAIN_LABEL[item.domain ?? 'work']} · {TYPE_LABEL[item.type]}</span>
         <div className="detail-head-actions">
           {onMenu && <button type="button" className="ib detail-more" onClick={e => onMenu(e.currentTarget)}
             aria-label="详情更多操作" title="更多操作" aria-haspopup="menu" aria-expanded={menuOpen}><Icon name="more" size="s" /></button>}
-          <button type="button" className="ib detail-close" onClick={onClose} aria-label="关闭详情" title="关闭详情（Esc）"><Icon name="x" size="s" /></button>
         </div>
       </div>
       {/* key=item.id：换一条就重挂整棵子树——

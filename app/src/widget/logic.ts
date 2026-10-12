@@ -29,7 +29,7 @@ export function inDomain(it: Item, sel: 'work' | 'daily' | 'all'): boolean {
 export type QuadKey = 1 | 2 | 3 | 4
 export const QUAD_ORDER: QuadKey[] = [1, 2, 3, 4]
 export const QUAD_NAME: Record<QuadKey, string> = {
-  1: '重要且紧急', 2: '重要，不紧急', 3: '紧急，不重要', 4: '不重要，不紧急',
+  1: '重要且紧急', 2: '重要不紧急', 3: '紧急不重要', 4: '不重要不紧急',
 }
 
 export function quadBuckets(items: Item[], t: string): Record<QuadKey, Item[]> {

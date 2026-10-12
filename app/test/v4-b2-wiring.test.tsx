@@ -83,24 +83,31 @@ test.each(['all', 'myday'] as const)('B4 %s 已存清单只有标签，没有单
   expect(within(container).queryByRole('button', { name: /^去掉条件/ })).toBeNull()
 })
 
-test('S9 非到期旧安排：挪日入口在组头，计数圆点保留，不提示延期', () => {
+test('S9 非到期旧安排收成可展开组头：默认收起只露组头，「都挪到今天」收起态也能点', () => {
   const carry = vi.fn()
   const { container } = render(<ListPane {...props} variant="myday" myday={{ ...myday,
       carried: [{ ...item, dueAt: null }], onCarryAll: carry }} />)
-  const heading = container.querySelector('.sticky h4')!
-  expect(heading.querySelector('svg.i.xs')).toBeTruthy()
-  expect(heading.querySelector('small.num')).toHaveTextContent('· 1')
-  const button = within(heading as HTMLElement).getByRole('button', { name: '都挪到今天' })
-  expect(button).toHaveClass('tbb', 'carry-all')
-  expect(container.querySelector('.sticky > button')).toBeNull()
+  const grp = container.querySelector('.carry-grp')!
+  const tog = grp.querySelector<HTMLElement>('.carry-tog')!
+  /* 默认收起：aria-expanded=false、有箭头图标和纯数字计数，条目一个都不渲染 */
+  expect(tog).toHaveAttribute('aria-expanded', 'false')
+  expect(tog.querySelector('svg.i.xs')).toBeTruthy()
+  expect(tog.querySelector('small.num')).toHaveTextContent('1')
+  expect(container.querySelector('.si')).toBeNull()
+  /* 收起态组头右侧仍挂着「都挪到今天」 */
+  const button = within(grp.querySelector('.h2row') as HTMLElement).getByRole('button', { name: '都挪到今天' })
+  expect(button).toHaveClass('tbb', 'tool', 'carry-all')
+  fireEvent.click(button)
+  expect(carry).toHaveBeenCalledTimes(1)
+  /* 点开组头才渲染条目：圆点、行名照旧，细线框注释没有 */
+  fireEvent.click(tog)
+  expect(tog).toHaveAttribute('aria-expanded', 'true')
   expect(container.querySelector('.si .bx')).toBeTruthy()
   expect(container.querySelector('.si-t')).toHaveTextContent(item.text)
   expect(container.querySelector('.si-note')).toBeNull()
-  fireEvent.click(button)
-  expect(carry).toHaveBeenCalledTimes(1)
 })
 
-test('S5 四象限行尾是去底文字（1.4.4 B3：时间词只取截止、只有逾期红），页头说明仍在内容区', () => {
+test('S5 四象限行尾是去底文字（1.4.4 B3：时间词只取截止、只有逾期红），说明收进「?」', () => {
   const { container } = render(<div className="sheet"><QuadView items={[{ ...item,
     dueAt: '2026-09-29', remindAt: '2026-09-30T09:00' }]} domain="work" selectedId={null}
     pendingIds={new Set()} onSelect={noop} onNavigate={noop} onToggle={noop} onMenu={noop}
@@ -109,5 +116,9 @@ test('S5 四象限行尾是去底文字（1.4.4 B3：时间词只取截止、只
   const segs = [...container.querySelectorAll('.qrow .qmeta .ms')]
   expect(segs.map(s => s.getAttribute('data-k'))).toEqual(['due'])
   expect(segs[0]).not.toHaveClass('red')
-  expect(container.querySelector('.quad-view > .lede')).toHaveTextContent('格子之间只能上下拖')
+  /* 拖拽说明句从页头挪进右上「?」的悬浮说明 */
+  expect(container.querySelector('.quad-view > .lede')).toBeNull()
+  const help = container.querySelector<HTMLElement>('.quad-view .quad-help')!
+  expect(help.getAttribute('aria-label')).toContain('格子之间只能上下拖')
+  expect(help.getAttribute('title')).toContain('格子之间只能上下拖')
 })

@@ -132,7 +132,7 @@ describe('v4 b4 · 弹层与对话框', () => {
     const view = (open: boolean) => <div className="app">
       <div className="tb"><button data-band>筛选</button></div>
       <div className="side-tb"><button data-band>收起侧栏</button></div>
-      <div className="detail-host inline"><div className="detail-head"><button data-band>关闭详情</button></div></div>
+      <div className="detail-host inline"><div className="detail-head"><button data-band>收起详情</button></div></div>
       <div className="detail-host drawer"><div className="detail-head"><button data-drawer>抽屉关闭</button></div></div>
       {open && <div className={overlay} />}
     </div>

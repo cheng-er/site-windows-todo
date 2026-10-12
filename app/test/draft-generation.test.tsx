@@ -226,7 +226,7 @@ describe('整页', () => {
     const title = screen.getByLabelText('标题') as HTMLTextAreaElement
     act(() => title.focus())
     fireEvent.change(title, { target: { value: '关详情前的草稿 必须留下' } })
-    fireEvent.click(screen.getByRole('button', { name: '关闭详情' }))
+    fireEvent.click(screen.getByRole('button', { name: '收起详情' }))
     await waitFor(() => expect(gates).toHaveLength(1))
     await act(async () => gates[0].fail('UNMOUNT_FAILURE'))
     await screen.findByText('操作没有完成，请重试。')
