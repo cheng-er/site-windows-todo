@@ -438,3 +438,29 @@ describe('往返：导出与摄取必须互逆', () => {
     assert.equal(row(h, 'sj-1')!.remind_at, '2026-09-15T00:30:00.000Z')
   })
 })
+
+describe('1.4.5 · 本机时区换成太平洋，上行摄取结果不变', () => {
+  test('手机发来的无偏移 remind_at 仍按北京时间解析；截止日取表面日期', () => {
+    const prior = process.env.TZ ?? 'Asia/Shanghai'
+    try {
+      const run = (zone: string) => {
+        process.env.TZ = zone
+        const h = makeHarness()
+        ingestUplink(deps(h), uplink([
+          mkItem({ id: 'sj-1', remind_at: '2026-10-11 09:00', remind_updated_at_ms: 1_900_000_000_000,
+            due_at: '2026-10-12T00:00:00.000+08:00', due_at_ms: Date.parse('2026-10-12T00:00:00+08:00'),
+            due_updated_at_ms: 1_900_000_000_000 }),
+          mkItem({ id: 'sj-2', remind_at: '2026-03-08 10:30', remind_updated_at_ms: 1_900_000_000_000 }),
+        ]))
+        const r1 = row(h, 'sj-1')!, r2 = row(h, 'sj-2')!
+        return { r1: [r1.remind_at, r1.due_at, r1.business_date], r2: [r2.remind_at, r2.due_at, r2.business_date] }
+      }
+      const pacific = run('America/Los_Angeles')
+      assert.deepEqual(pacific.r1, ['2026-10-11T01:00:00.000Z', '2026-10-12', '2026-08-13'])
+      assert.deepEqual(pacific.r2, ['2026-03-08T02:30:00.000Z', null, '2026-08-13'])
+      assert.deepEqual(run('Asia/Shanghai'), pacific)
+    } finally {
+      process.env.TZ = prior
+    }
+  })
+})

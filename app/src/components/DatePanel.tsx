@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { addDays, dayLabel, md, parse, today, toKey, dateName } from '../lib/date'
 import { changeClock, changePlan, dateDraft, dateEditContext, DATE_FIELDS, sameDateField, observeSavedDates, normalizeTime, reminderClock, reminderException, reminderParts, type DateDraft, type DateValues, type DateField, type DateEditContext } from '../lib/date-model'
 import { isComposing } from '../lib/ime'
-import { reminderExpired } from '@core/domain/date.ts'
+import { localInstant, reminderExpired } from '@core/domain/date.ts'
 import { Icon } from './icons'
 
 const WEEK = ['一', '二', '三', '四', '五', '六', '日']
@@ -76,6 +76,10 @@ export function MonthGrid({ value, planDate, dueAt, min, onPick, onEnter, autoFo
 }
 
 const CLOCKS = [null, '09:00', '14:00', 'custom'] as const
+const clockInstant = (date: string, clock: string): number => {
+  const [hour, minute] = clock.split(':').map(Number)
+  return localInstant(date, hour, minute)
+}
 export function DatePanel({ item, initialDraft, initialMode = 'plan', onCommit, onCancel, onDraftChange }: {
   item: DateValues; initialMode?: 'plan' | 'due'
   initialDraft?: DateDraft
@@ -149,7 +153,7 @@ export function DatePanel({ item, initialDraft, initialMode = 'plan', onCommit, 
   const custom = clock === 'custom'
   const [radioFocus, setRadioFocus] = useState(0)
   const radioStop = typeof clock === 'string' && ['09:00', '14:00'].includes(clock) && draft.planDate
-    && Date.parse(`${draft.planDate}T${clock}:00+08:00`) <= now ? 0
+    && clockInstant(draft.planDate, clock) <= now ? 0
     : CLOCKS.includes(clock as typeof CLOCKS[number]) ? CLOCKS.indexOf(clock as typeof CLOCKS[number]) : radioFocus
   const selectClock = (index: number) => {
     const value = CLOCKS[index]
@@ -189,7 +193,7 @@ export function DatePanel({ item, initialDraft, initialMode = 'plan', onCommit, 
       <div className="dp-rem"><span className="k">提醒</span>
         <div className="segment" role="radiogroup" aria-label="提醒" aria-describedby={!draft.planDate && !exception ? hintId : undefined}>
           {CLOCKS.map((value, i) => {
-            const expired = !!draft.planDate && typeof value === 'string' && value !== 'custom' && Date.parse(`${draft.planDate}T${value}:00+08:00`) <= now
+            const expired = !!draft.planDate && typeof value === 'string' && value !== 'custom' && clockInstant(draft.planDate, value) <= now
             return <button type="button" key={i} role="radio" aria-checked={clock === value} disabled={!draft.planDate || expired}
               title={expired ? '已经过了' : undefined} tabIndex={i === radioStop ? 0 : -1}
               onClick={() => selectClock(i)} onKeyDown={e => {

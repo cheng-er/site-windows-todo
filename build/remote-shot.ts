@@ -20,6 +20,7 @@ import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { openDb } from '@core/db.ts'
+import { todayKey } from '@core/domain/date.ts'
 import { ItemService } from '@core/service/items.ts'
 import { FilterService } from '@core/service/filters.ts'
 import { TemplateService } from '@core/service/templates.ts'
@@ -52,7 +53,7 @@ async function run(): Promise<number> {
   let n = 0
   const svc = new ItemService({
     db,
-    clock: { nowMs: () => Date.now(), today: () => new Date().toISOString().slice(0, 10) },
+    clock: { nowMs: () => Date.now(), today: () => todayKey(Date.now()) },
     ids: {
       item: () => `pv-${(n++).toString(36)}`,
       batch: () => `b-${(n++).toString(36)}`,

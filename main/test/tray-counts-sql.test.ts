@@ -184,12 +184,13 @@ describe('D1 · 托盘「今天 / 已逾期」走真实 AppTray 的生产路径�
     db, getWindow: () => undefined, showWindow() {}, syncNow() {}, quit() {},
     taskbarTone: { readSync: () => 'light', read: async () => 'light', debounceMs: 300 },
   })
-  beforeEach(() => { process.env['TZ'] = 'America/Los_Angeles' })
+  // 1.4.5 起业务日跟随本机时区：这里的时刻按 +08:00 业务日设计
+  beforeEach(() => { process.env['TZ'] = 'Asia/Shanghai' })
   afterEach(() => {
     tray?.destroy()
     tray = undefined
     vi.restoreAllMocks()
-    if (priorTZ === undefined) delete process.env['TZ']; else process.env['TZ'] = priorTZ
+    process.env['TZ'] = priorTZ ?? 'Asia/Shanghai'  // 不能 delete：不会回到系统时区
   })
 
   test('生产路径走 SQL 聚合：refresh() 不把 items 整表读进 JS，计数由一条 COUNT 查询给出', () => {

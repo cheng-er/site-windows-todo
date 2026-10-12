@@ -222,6 +222,8 @@ export function QuadView({
   const aiPending = assistPending('quad', t, domain)
   useEffect(() => {
     if (!chkOpen || !client || !aiOn) return
+    /* t 是 render 时的 today()：effect 跑时可能已过零点，旧 t 发了也是白发（1.4.5 C） */
+    if (t !== today()) return
     if (quadAssistState(t, domain, quadIds).kind !== 'none') return
     void requestQuadCheckup(client, t, domain, quadIds)
     /* quadIdsKey 涵盖 quadIds 内容；数组本体引用不稳定不进依赖 */

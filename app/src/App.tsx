@@ -785,7 +785,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     inDayCarried(it, myDay)), [domItems, myDay, todayOverride])
   const mydayNew = useMemo(() => myDay !== todayOverride ? [] : domItems.filter(it =>
     closable(it.type) && it.status !== 'DONE' && !it.myDayDate
-    && businessDateTimeParts(it.createdAtMs).date === myDay && !(it.dueAt && it.dueAt <= myDay))
+    && it.businessDate === myDay && !(it.dueAt && it.dueAt <= myDay))
     .sort((a, b) => a.createdAtMs - b.createdAtMs), [domItems, myDay, todayOverride])
   const mydayDone = useMemo(() => domItems.filter(it => inDayDone(it, myDay))
     .sort((a, b) => a.createdAtMs - b.createdAtMs), [domItems, myDay])
@@ -860,11 +860,12 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   todayRef.current = todayOverride
   useEffect(() => () => { unsyncToday() }, [])
 
-  /* 日切校准（1.4.3 修复B）：业务日跟着墙上时间走，固定 +08:00。
-   * 三个时机重新算业务日，变了才 setTodayOverride（不重复触发渲染）：
-   *   · 到下一个 +08:00 零点的定时器；
+  /* 日切校准（1.4.3 修复B，1.4.5 改为本机时区）：业务日跟着本机墙上时间走。
+   * 以下时机重新算业务日，变了才 setTodayOverride（不重复触发渲染）：
+   *   · 到下一个本机零点的定时器（按夏令时日的实际间隔）；
    *   · 30s 兜底轮询——睡眠/休眠会把零点定时器整段漏跑；
    *   · visibilitychange 变可见、window focus——恢复时立即校准，不等轮询。
+   *   · 主进程换日复用变更广播——隐藏时也立即校准，并按新时区重挂零点定时器。
    * manualToday 钉住的「今天」不动：DevPanel/测试注入优先于墙上时间。
    * 手动选过的 myDaySel 也不在日切时改——「跟随今天」是 myDaySel===null
    * 的派生，用户点过的日期在另一个 state 里，跨零点天然不挪。 */
@@ -883,15 +884,21 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     const onFocus = (): void => calibrate()
     arm()
     const poll = setInterval(calibrate, 30_000)
+    const offChange = backend.client?.subscribe(() => {
+      calibrate()
+      if (timer !== undefined) clearTimeout(timer)
+      arm()
+    })
     document.addEventListener('visibilitychange', onVis)
     window.addEventListener('focus', onFocus)
     return () => {
       if (timer !== undefined) clearTimeout(timer)
       clearInterval(poll)
+      offChange?.()
       document.removeEventListener('visibilitychange', onVis)
       window.removeEventListener('focus', onFocus)
     }
-  }, [])
+  }, [backend.client])
 
   /* 缓存里依赖业务日的只有「近 7 天/近 30 天」这一族搜索：items.search 的
    * queryKey 由查询条件组成、不含日期（FindView），窗口跨零点即过期。

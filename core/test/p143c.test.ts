@@ -61,14 +61,41 @@ test('CSV 超长单元格定位且正文无损，正常导出无提示', () => {
   assert.deepEqual(buildExport([item()], 'csv', '2026-10-07').csvWarnings, [])
 })
 
-test('CSV 跨系统时区相同，提醒和闭环保留秒、毫秒及原值', () => {
+const csvHeader = (out: string) => out.replace(/^\uFEFF/, '').split('\r\n')[0]!.split(',')
+const p2 = (n: number) => String(n).padStart(2, '0')
+
+test('CSV 提醒和闭环按本机时间、每格带偏移，保留秒、毫秒及原值（1.4.5 Q3）', () => {
   const ms = Date.parse('2026-10-07T00:00:12.345+08:00')
-  const code = `import {toCsv} from './core/src/service/export-file.ts'; console.log(toCsv([${JSON.stringify(item({ closedAtMs: ms, remindAt: '2026-10-06T16:00:12.345Z' }))}]))`
+  const remindAt = '2026-10-06T16:00:12.345Z'
+  const code = `import {toCsv} from './core/src/service/export-file.ts'; console.log(toCsv([${JSON.stringify(item({ closedAtMs: ms, remindAt }))}]))`
   const run = (tz: string) => execFileSync(process.execPath, ['--input-type=module', '-e', code], { cwd: process.cwd(), env: { ...process.env, TZ: tz }, encoding: 'utf8' })
-  const a = run('Asia/Shanghai'); assert.equal(a, run('America/Los_Angeles'))
-  assert.ok(a.includes('2026-10-07 00:00:12.345+08:00')); assert.ok(a.includes(String(ms)))
-  assert.ok(a.includes('北京时间')); assert.ok(a.includes('闭环时间原始毫秒'))
-  assert.ok(buildExport([item({ closedAtMs: 0 })], 'csv', '').content.includes('1970-01-01 08:00:00.000+08:00'))
+  const sh = run('Asia/Shanghai')
+  const la = run('America/Los_Angeles')
+  // 东八区：与 1.4.4 的数值相同
+  assert.ok(sh.includes('2026-10-07 00:00:12.345+08:00'))  // 提醒与闭环恰是同一时刻
+  // 太平洋：同一绝对时刻换算成本机钟点，偏移写在格内
+  assert.ok(la.includes('2026-10-06 09:00:12.345-07:00'), la)
+  // 两地导出都保留原始毫秒列和原始值列
+  for (const out of [sh, la]) {
+    assert.ok(out.includes(String(ms))); assert.ok(out.includes(remindAt))
+    assert.ok(out.includes('提醒（本机时间）')); assert.ok(out.includes('闭环时间（本机时间）'))
+    assert.ok(!out.includes('北京时间')); assert.ok(out.includes('闭环时间原始毫秒'))
+  }
+  // 列数和列序不变
+  assert.deepEqual(csvHeader(sh), csvHeader(la))
+  assert.equal(csvHeader(sh).length, 19)
+  assert.deepEqual(csvHeader(sh).map(h => h.replace('本机时间', '北京时间')), [
+    '编号', '类型', '状态', '内容', '业务日', '截止', '提醒（北京时间）',
+    '分类', '严重度', '优先级', '标签', '照片数', '闭环结果', '闭环时间（北京时间）', '备注', '归属', '哪天做',
+    '闭环时间原始毫秒', '提醒原始值',
+  ])
+  // 本机时区由外部决定（整套测试可能在别的 TZ 下抽查），这里按当前本机偏移核对 0 毫秒
+  const zero = new Date(0)
+  const off = -zero.getTimezoneOffset()
+  const zeroCell = `${zero.getFullYear()}-${p2(zero.getMonth() + 1)}-${p2(zero.getDate())} ${p2(zero.getHours())}:${p2(zero.getMinutes())}:00.000`
+    + `${off < 0 ? '-' : '+'}${p2(Math.floor(Math.abs(off) / 60))}:${p2(Math.abs(off) % 60)}`
+  assert.ok(buildExport([item({ closedAtMs: 0 })], 'csv', '').content.includes(zeroCell), zeroCell)
+  if (process.env.TZ === 'Asia/Shanghai') assert.equal(zeroCell, '1970-01-01 08:00:00.000+08:00')
 })
 
 test('数据字典逐表逐列等于空库 DDL（含 sqlite_sequence）', () => {

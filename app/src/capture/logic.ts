@@ -88,7 +88,7 @@ export function initialSide(setting: DefaultSide, mainDomain: Side | undefined):
   return mainDomain ?? 'work'
 }
 
-/** 业务日与钟点（+08:00，和 core 同一口径） */
+/** 本机时区的业务日与钟点（和 core 同一口径） */
 function clockOf(nowMs: number): { today: string; now: string } {
   const p = businessDateTimeParts(nowMs)
   return { today: todayKey(nowMs), now: `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}` }

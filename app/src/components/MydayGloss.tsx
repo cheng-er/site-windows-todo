@@ -18,6 +18,7 @@ import type { AssistPick, MyDayAssistCache } from '@core/domain/assist-prefs.ts'
 import type { Item } from '../types'
 import type { DomainSel } from '../lib/item'
 import { humanizeProbeError } from '../lib/ai-fail'
+import { today } from '../lib/date'
 import {
   adoptMydayOrder, assistPending, dismissMydayGloss, mydayGlossState,
   requestMydayFirst, useAiAvail, useAssistVersion, type MydayGlossState,
@@ -152,9 +153,12 @@ export function MydayGloss({
   const pending = assistPending('myday', day, domain)
 
   /* 自动发：每天每槽第一见、待办 ≥3、AI 确认可用、还没发过。
-   * 失败/没配好都记在模块里，同一天同一槽不会再自动发——想再试只有「重新检查」。 */
+   * 失败/没配好都记在模块里，同一天同一槽不会再自动发——想再试只有「重新检查」。
+   * day 不是本机业务日（零点前后父级还没刷新）时绝不发——回包注定被丢，
+   * 回了 none 再发就是无限循环（1.4.5 C）。 */
   useEffect(() => {
     if (!client || !aiOn || state.kind !== 'none' || todoIds.length < 3) return
+    if (day !== today()) return
     void requestMydayFirst(client, day, domain, todoIds)
     /* idsKey 涵盖 todoIds 内容；todoIds 数组本体不放进依赖（引用不稳定） */
     // eslint-disable-next-line react-hooks/exhaustive-deps
