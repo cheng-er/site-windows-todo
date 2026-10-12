@@ -418,6 +418,10 @@ function fullItemPayload(row: ItemRow): Record<string, unknown> {
  * 与界面上「今天」分组的口径一致。
  *
  * 这条**契约没规定**，是我们定的；两端换 APK 时要一起确认。
+ *
+ * **这里的 +08:00 是线上锚点（`WIRE_TZ_OFFSET_MIN`），与本机时区无关。**
+ * 1.4.5 起业务日跟随本机时区，但截止日仍按「北京午夜」编码下发——手机迁移
+ * `MIGRATION_12_13` 按这个锚点存瞬时值，改成本机午夜会让东八区以东差一天。
  */
 function isoOfDate(d: string | null): string {
   if (!d) return ''

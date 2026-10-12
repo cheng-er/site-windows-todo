@@ -35,9 +35,11 @@ const dir = mkdtempSync(join(tmpdir(), 'widget-shot-'))
 app.setPath('userData', dir)
 app.setPath('sessionData', dir)
 
-/* 假数据：业务日 +08:00 的「今天」由页面自己算，这里给相对日——截图哪天跑都成立。 */
+/* 假数据：业务日按本机时区（1.4.5，与 core 的 todayKey 同一口径），「今天」由页面自己算，
+ * 这里给相对日——截图哪天跑都成立。日期在本机日历上加减，不写 +86400000（夏令时日不是 24 小时）。 */
 const ITEMS = `
-function day(n) { const d = new Date(Date.now() + n * 86400000 + 8 * 3600000); return d.toISOString().slice(0, 10) }
+function day(n) { const d = new Date(); d.setDate(d.getDate() + n); const p = v => String(v).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) }
+function at(key, h, m) { const [y, mo, d] = key.split('-').map(Number); return new Date(y, mo - 1, d, h, m).toISOString() }
 function it(p) { return Object.assign({
   type: 'WORK_TASK', status: 'OPEN', businessDate: day(0), createdBy: 'pc',
   createdAtMs: Date.now(), updatedAtMs: Date.now(), statusUpdatedAtMs: Date.now(),
@@ -49,7 +51,7 @@ const items = [
   it({ id: 'q2a', text: '整理四季度安全检查台账', priority: 'high', dueAt: day(9) }),
   it({ id: 'q2b', text: '复核深基坑支护图纸会审纪要', priority: 'high' }),
   it({ id: 'q3a', text: 'B区柱混凝土蜂窝修补', dueAt: day(1), myDayDate: day(1) }),
-  it({ id: 'q3b', text: '提交8月进度款报审表', dueAt: day(0), remindAt: day(0) + 'T15:30:00+08:00' }),
+  it({ id: 'q3b', text: '提交8月进度款报审表', dueAt: day(0), remindAt: at(day(0), 15, 30) }),
   it({ id: 'q3c', text: '塔吊维保联系单回传', dueAt: day(-1) }),
   it({ id: 'q4a', text: '催甲方确认外墙涂料样板', dueAt: day(10) }),
   it({ id: 'q4b', text: '归档隐蔽验收影像' }),

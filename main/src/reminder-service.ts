@@ -106,6 +106,7 @@ export class ReminderService {
   #stopped = false
   #pollTimer: ReturnType<typeof setInterval> | null = null
   #bootTimer: ReturnType<typeof setTimeout> | null = null
+  #booted = false
   readonly #invalidSeen = new Set<string>()
 
   constructor(deps: ReminderDeps) { this.#d = deps }
@@ -134,6 +135,7 @@ export class ReminderService {
   /** 启动那一次：先把上次没答完/还在队列的卡恢复出来，再跑常规收集。 */
   bootTick(): void {
     if (this.#stopped) return
+    this.#booted = true
     try {
       const db = this.#d.db
       const s = loadReminderSettings(db)
@@ -162,6 +164,15 @@ export class ReminderService {
     } catch (e) {
       console.error('提醒启动收集出错：', e instanceof Error ? e.message : e)
     }
+  }
+
+  /**
+   * 换日（1.4.5，本机零点、时区变化、resume）：立刻跑一轮常规收集，不等下一次 30 秒轮询——
+   * 早上汇总的「今天」「设定时刻」都按本机时区现算。开机收集还没跑过时不抢先，留给 bootTick。
+   */
+  dayChanged(): void {
+    if (this.#stopped || !this.#booted) return
+    this.tick()
   }
 
   /** 收「错过了」的：7 天窗口、没弹过的聚合一张卡；只有 1 条且没做完就按普通卡弹。 */

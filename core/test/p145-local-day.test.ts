@@ -173,3 +173,15 @@ describe('本机拼时刻与显示改为本机时区', () => {
     assert.equal(after, '2026-11-02T17:00:00.000Z')
   })
 })
+
+describe('随手记 AI：告诉模型的时区与今天按本机', () => {
+  test('太平洋时间下 timezone 是本机 IANA 名，today 是本机日期', async (t) => {
+    const { setup } = await import('./capture-ai-fixture.ts')
+    const { calls, run } = setup(t) // Date.now = 2026-10-04T10:00+08:00 = 太平洋 10-03 19:00
+    await run('明天联系监理')
+    const content = JSON.parse(String(calls[0]!.messages[0]!.content)) as { timezone: string; today: string; weekday: string }
+    assert.equal(content.timezone, PACIFIC)
+    assert.equal(content.today, '2026-10-03')
+    assert.equal(content.weekday, '星期六')
+  })
+})

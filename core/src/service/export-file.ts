@@ -15,7 +15,7 @@
 
 import type { Item } from '../types.ts'
 import { TYPE_LABEL, STATUS_LABEL, SEVERITY_LABEL } from '../types.ts'
-import { WIRE_TZ_OFFSET_MIN, parseReminderInstant } from '../domain/date.ts'
+import { localOffsetText, parseReminderInstant, toKey } from '../domain/date.ts'
 
 export type ExportFormat = 'csv' | 'markdown' | 'json'
 
@@ -45,8 +45,8 @@ export function buildExport(items: readonly Item[], format: ExportFormat, today:
 /* ── CSV ──────────────────────────────────────────────────────── */
 
 const COLUMNS = [
-  '编号', '类型', '状态', '内容', '业务日', '截止', '提醒（北京时间）',
-  '分类', '严重度', '优先级', '标签', '照片数', '闭环结果', '闭环时间（北京时间）', '备注', '归属', '哪天做',
+  '编号', '类型', '状态', '内容', '业务日', '截止', '提醒（本机时间）',
+  '分类', '严重度', '优先级', '标签', '照片数', '闭环结果', '闭环时间（本机时间）', '备注', '归属', '哪天做',
   '闭环时间原始毫秒', '提醒原始值',
 ] as const
 
@@ -138,8 +138,15 @@ export function toJson(items: readonly Item[]): string {
   return JSON.stringify(items.map(({ doneToken: _token, ...item }) => ({ ...item, domain: item.domain ?? 'work', myDayDate: item.myDayDate ?? null })), null, 2)
 }
 
-/** 可读时间固定使用业务时区，并保留秒和毫秒。 */
+const pad = (n: number, w = 2): string => String(n).padStart(w, '0')
+
+/**
+ * 可读时间用本机时区（1.4.5 起，与界面显示一致），保留秒和毫秒，**每格带偏移**：
+ * `2026-10-06 18:00:12.345-07:00`。夏令时前后各行的偏移各自写对，不会有歧义；
+ * 机器可读的原始毫秒列和原始值列照旧保留。
+ */
 function businessTime(ms: number): string {
-  const d = new Date(ms + WIRE_TZ_OFFSET_MIN * 60_000)
-  return d.toISOString().slice(0, -1).replace('T', ' ') + '+08:00'
+  const d = new Date(ms)
+  return `${toKey(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`
+    + localOffsetText(ms)
 }

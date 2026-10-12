@@ -112,7 +112,7 @@ export function pruneFired(db: Db, beforeMs: number): void {
  * ══════════════════════════════════════════════════════════════════ */
 
 import { inDayTodo, inDayCarried, type DayItem } from './domain/day-pools.ts'
-import { addDays, businessDateTimeParts, todayKey } from './domain/date.ts'
+import { addDays, businessDateTimeParts, localInstant, todayKey } from './domain/date.ts'
 import type { CanonicalStatus, CanonicalType } from './types.ts'
 import { closable } from './types.ts'
 
@@ -247,8 +247,8 @@ export function snoozeLabel(o: SnoozeOption, nowMs: number = Date.now()): string
   /* 标签跟 v3 稿走：小时不补零（「明早 9:00」，不是「明早 09:00」） */
   const t = `${o.hour}:${String(o.minute).padStart(2, '0')}`
   if (o.kind === 'todayAt') {
-    const at = parseReminderInstant(`${todayKey(nowMs)} ${hm(o.hour, o.minute)}:00`)
-    if (at !== null && at <= nowMs) {
+    const at = localInstant(todayKey(nowMs), o.hour, o.minute)
+    if (at <= nowMs) {
       return o.hour >= 17 ? `明晚 ${t}` : o.hour < 12 ? `明早 ${t}` : `明天 ${t}`
     }
     return o.hour >= 17 ? `今晚 ${t}` : `今天 ${t}`
@@ -259,19 +259,19 @@ export function snoozeLabel(o: SnoozeOption, nowMs: number = Date.now()): string
 /**
  * 算出「稍后」要响的时刻（毫秒）。
  *
- * **按业务日表面时刻算**（+08:00），与 remind_at 的口径一致——
- * 机器时区是什么跟它无关，见 domain/date.ts 的说明。
+ * **按本机时区的业务日和钟点算**（1.4.5 起），与「今天」同一口径。
+ * 不能拼无偏移串交给 parseReminderInstant——那条兜底是线上锚点 +08:00，
+ * 会变成「今天是本机的、钟点是北京的」。夏令时不存在的钟点往后推，见 domain/date.ts。
  */
 export function resolveSnooze(o: SnoozeOption, nowMs: number): number {
   if (o.kind === 'minutes') return nowMs + o.minutes * 60_000
   const day = todayKey(nowMs)
   if (o.kind === 'todayAt') {
-    const at = parseReminderInstant(`${day} ${hm(o.hour, o.minute)}:00`)!
+    const at = localInstant(day, o.hour, o.minute)
     /* 那个钟点已经过了 → 推到明天，不然「稍后」等于立刻响 */
-    return at > nowMs ? at
-      : parseReminderInstant(`${addDays(day, 1)} ${hm(o.hour, o.minute)}:00`)!
+    return at > nowMs ? at : localInstant(addDays(day, 1), o.hour, o.minute)
   }
-  return parseReminderInstant(`${addDays(day, 1)} ${hm(o.hour, o.minute)}:00`)!
+  return localInstant(addDays(day, 1), o.hour, o.minute)
 }
 
 /* ── 「稍后」账本 ────────────────────────────────────────────────── */
@@ -554,9 +554,10 @@ export function morningDue(db: Db, nowMs: number): boolean {
   const day = todayKey(nowMs)
   const last = db.get<{ v: string }>('SELECT v FROM meta WHERE k = ?', META_MORNING_LAST)?.v
   if (last === day) return false
-  const atMs = parseReminderInstant(`${day} ${s.morningAt}:00`)
-  const noonMs = parseReminderInstant(`${day} 12:00:00`)
-  if (atMs === null || noonMs === null) return false
+  /* 设定时刻与中午都按本机时区（1.4.5）。morningAt 已由 HHMM 校验过。 */
+  const [hh, mm] = s.morningAt.split(':').map(Number) as [number, number]
+  const atMs = localInstant(day, hh, mm)
+  const noonMs = localInstant(day, 12, 0)
   const deadline = Math.max(noonMs, atMs + MORNING_SLACK_MS)
   return nowMs >= atMs && nowMs <= deadline
 }

@@ -166,7 +166,7 @@ interface ExportParams {
   today?: string
 }
 
-/** 今天的 `YYYY-MM-DD`，只用来起导出文件名。**同样按业务日（+08:00）**——
+/** 今天的 `YYYY-MM-DD`，只用来起导出文件名。**同样按业务日（本机时区，1.4.5 起）**——
  *  导出文件名上的日期与库里的 `business_date` 不该差一天。 */
 const todayLocal = (): string => todayKey(Date.now())
 

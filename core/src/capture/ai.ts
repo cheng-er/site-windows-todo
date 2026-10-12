@@ -1,6 +1,6 @@
 /** 随手记 AI 的提示词、结构和逐字段校验。只产草稿，不保存。 */
 import { parseCapture, captureReminderPlan, type Draft, type CaptureSide, type ParseContext } from './parse.ts'
-import { businessDateTimeParts, isDateKey, todayKey } from '../domain/date.ts'
+import { businessDateTimeParts, isDateKey, localZoneName, todayKey } from '../domain/date.ts'
 import type { JsonSchema, CompleteFail } from '../ai/types.ts'
 import type { AiGateway } from '../service/ai-gateway.ts'
 import { CANONICAL_TYPES, ISSUE_CATEGORIES } from '../types.ts'
@@ -136,7 +136,7 @@ export async function recognizeCaptureAi(input: { text: string; side: CaptureSid
   const titles = allowTitles ? existing() : []
   const content = { text: input.text, today: context.today,
     weekday: `星期${'日一二三四五六'[new Date(`${context.today}T00:00:00Z`).getUTCDay()]}`,
-    timezone: 'Asia/Shanghai', side: { work: '工程', daily: '日常', all: '全部' }[input.side],
+    timezone: localZoneName(), side: { work: '工程', daily: '日常', all: '全部' }[input.side],
     categories: ISSUE_CATEGORIES,
     ...(allowTitles ? { existingItems: titles } : {}),
   }

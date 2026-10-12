@@ -12,6 +12,7 @@ import { mkdtempSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { openDb } from '../core/src/db.ts'
+import { todayKey } from '../core/src/domain/date.ts'
 import { ItemService } from '../core/src/service/items.ts'
 import { FilterService } from '../core/src/service/filters.ts'
 import { TemplateService } from '../core/src/service/templates.ts'
@@ -34,7 +35,7 @@ const db = openDb(join(dir, 'data.db'))
 db.exec(readFileSync(join(process.cwd(), 'core', 'schema', '001-init.sql'), 'utf8'))
 
 let n = 0
-const clock = { nowMs: () => Date.now(), today: () => new Date().toISOString().slice(0, 10) }
+const clock = { nowMs: () => Date.now(), today: () => todayKey(Date.now()) }
 const ids = {
   item: () => `pv-${Date.now().toString(36)}-${(n++).toString(36)}`,
   batch: () => `b-${(n++).toString(36)}`,
