@@ -2,7 +2,7 @@
  *
  * 钉死的几条：
  *   · 四格分格/格内排序 = lib/item 的 quadrant + myDaySort（与 QuadView 同一个函数）；
- *   · 归日 = 截止日 / 哪天做 / 提醒日 / 记录日，业务日一律 +08:00（core 的 date 模块）；
+ *   · 归日 = 截止日 / 哪天做 / 提醒日 / 记录日，业务日跟随本机时区（core 的 date 模块）；
  *   · 截止文案 = lib/date 的 dueText（「逾期 N 天」「今天截止」…同一处措辞）。
  */
 
@@ -11,7 +11,7 @@ import { closable } from '../types'
 import { DOMAIN_LABEL, myDaySort, quadrant } from '../lib/item'
 import { addDays, addMonths, diffDays, md, parse, weekOf } from '../lib/date'
 import { widgetDays } from '../lib/days'
-import { businessDateTimeParts, todayKey } from '@core/domain/date.ts'
+import { msToNextDay, todayKey } from '@core/domain/date.ts'
 
 export { DOMAIN_LABEL }
 export type { DomainSel } from '../lib/item'
@@ -159,12 +159,9 @@ export function nextMonth(month: string): string { return addMonths(`${month}-01
 export const monthOf = (day: string): string => day.slice(0, 7)
 
 /* ── 跨日 ───────────────────────────────────────────────────
- * 业务日按 +08:00 走。下一个业务日子夜的间隔 = 「今天」该换的时刻。 */
+ * 业务日跟随本机时区；夏令时日到下一个午夜的间隔可能是 23 或 25 小时。 */
 export function msToNextBusinessDay(nowMs: number): number {
-  const parts = businessDateTimeParts(nowMs)
-  const next = addDays(parts.date, 1)
-  /* `T00:00:00+08:00` = 下一个业务日子夜的瞬时——Date.parse 认这个偏移写法 */
-  return Math.max(1000, Date.parse(`${next}T00:00:00+08:00`) - nowMs)
+  return msToNextDay(nowMs)
 }
 
 /** 组件内今天的取值——不用 lib/date 的 today()（那个有 DevPanel 覆写），

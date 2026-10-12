@@ -21,13 +21,14 @@ import {
   requestMydayFirst, useAiAvail, type ToastFn,
 } from '../src/lib/assist'
 import { parseAssistPrefs } from '@core/domain/assist-prefs.ts'
+import { localInstant } from '@core/domain/date.ts'
 import { resetCheckupMemory } from '../src/lib/quad'
 import { addDays } from '../src/lib/date'
 import { ClientError, type AppClient } from '@core/client.ts'
 import type { Item } from '../src/types'
 import type { MyDayFirstResult, QuadCheckupResult } from '@core/service/assist.ts'
 
-const NOW = Date.parse('2026-01-31T10:00:00+08:00')
+const NOW = localInstant('2026-01-31', 10, 0)
 const DAY = '2026-01-31'
 
 const mk = (id: string, over: Partial<Item> = {}): Item => ({
@@ -700,7 +701,7 @@ describe('跨天清理与迟到的旧回包（R1-I2 / 复验 P1·P3）', () => {
     })
     expect(mydayOrderIds(DAY, 'work')).toEqual(['a', 'b'])
     /* 翻过日界 */
-    vi.setSystemTime(Date.parse('2026-02-01T09:00:00+08:00'))
+    vi.setSystemTime(localInstant('2026-02-01', 9, 0))
     mydayResult = { ok: true, provider: 'P', model: 'M', first: [{ id: 'a', reason: '新一天' }], addToday: [] }
     await requestMydayFirst(client, NEXT, 'work', ['a', 'b', 'c'])
     /* 旧日槽连缓存带号码全没 */

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { typesForSide, type ItemSide } from '@core/domain/item-types.ts'
 import type { Item, Severity } from '../types'
 import { ISSUE_CATEGORIES, SEVERITY_LABEL, closable } from '../types'
-import { parse, today } from '../lib/date'
+import { addDays, parse, today, toKey } from '../lib/date'
 import { delayOf } from '../lib/item'
 import type { DelayRow } from '../lib/queries'
 import { TbSlot } from './TbSlot'
@@ -22,8 +22,6 @@ import { EmptyState } from './EmptyState'
  *
  * 无障碍：两序列有图例；提供表格视图；网格线退到 --chart-grid。
  */
-
-const MS_DAY = 864e5
 
 type Bar = { key: string; label: string; value: number; sub?: string; dot?: Severity }
 
@@ -75,12 +73,13 @@ export function StatsView({ items, domain = 'all', delays = [] }: {
     const overdue = openItems.filter(it => it.dueAt && it.dueAt < t)
     const issues = items.filter(it => it.type === 'SITE_ISSUE')
 
-    // 近 8 周，周一为界
+    // 近 8 周，按日期键取本机周一午夜，避免夏令时周偏移一小时。
     const monday = parse(t)
     monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7))
     const weeks = Array.from({ length: 8 }, (_, i) => {
-      const start = new Date(monday.getTime() - (7 - i) * 7 * MS_DAY)
-      const end = start.getTime() + 7 * MS_DAY
+      const startKey = addDays(toKey(monday), -(7 - i) * 7)
+      const start = parse(startKey)
+      const end = parse(addDays(startKey, 7)).getTime()
       return {
         label: `${start.getMonth() + 1}/${start.getDate()}`,
         start: start.getTime(),
@@ -94,7 +93,7 @@ export function StatsView({ items, domain = 'all', delays = [] }: {
     // 从业务日算，不用 Date.now()：
     //   ① render 期间读墙钟是不纯的，重渲染时"近 7 天"的边界会跳
     //   ② 这样才跟 DevPanel 里改「今天」一致，否则改了日期统计不动
-    const weekAgo = parse(t).getTime() - 7 * MS_DAY
+    const weekAgo = parse(addDays(t, -7)).getTime()
     return {
       open: openItems.length,
       done: doneItems.length,
@@ -116,7 +115,7 @@ export function StatsView({ items, domain = 'all', delays = [] }: {
       /* 延期原因（近 30 天）：只数当前归属池里的事。
        * 「其他」和只写了说明没选原因的，都归进「其他」（§3.5）。 */
       ...(() => {
-        const since = parse(t).getTime() - 30 * MS_DAY
+        const since = parse(addDays(t, -30)).getTime()
         const ids = new Set(items.map(i => i.id))
         const recent = delays.filter(d => ids.has(d.itemId) && d.atMs >= since)
         const byReason = new Map<string, number>()
