@@ -16,7 +16,7 @@
     "test": "node --test core/test/*.test.ts && npm run test:renderer",
     "test:renderer": "vitest run --config vitest.config.ts",
     "accept": "node build/accept-1e.mjs",
-    "lint": "oxlint && node build/check-copy.mjs",
+    "lint": "oxlint --max-warnings=73 && node build/check-copy.mjs",
     "db:import": "node core/import/import.mjs",
     "db:verify": "node core/import/verify.mjs",
     "db:migrate:v3": "node core/migrate/v2-to-v3.ts",
@@ -27,7 +27,7 @@
     "remote:shot": "node build/run-remote-shot.mjs",
     "refusal:shot": "node build/run-startup-refusal-shot.mjs",
     "widget:shot": "node build/run-widget-shot.mjs",
-    "sync:check": "cross-env SYNCCHECK=1 npm run dev",
+    "sync:check": "node build/sync-check.mjs",
     "release": "node build/release.mjs",
     "docs:check": "node build/check-doc-links.mjs"
   },
