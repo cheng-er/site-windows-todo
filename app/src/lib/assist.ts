@@ -268,6 +268,9 @@ export async function requestMydayFirst(
   const reqKey = requestKey('myday', k)
   if (inflight.has(reqKey)) return
   sweep()
+  /* 槽日不是本机业务日：live() 必假、回包注定被丢——不登记 attempted、不发、
+   * 不 notify（1.4.5 C；否则回 none → effect 再发，无限重发真实 AI 请求）。 */
+  if (day !== today()) return
   mydayAttempted.add(k)
   const gen = ++assistGen
   reqGen.set(reqKey, gen)
@@ -356,6 +359,8 @@ export async function requestQuadCheckup(
   const k = slotKey(day, domain)
   const reqKey = requestKey('quad', k)
   sweep()
+  /* 同 myday：槽日不是本机业务日就不发——force（「重新检查」）也不例外（1.4.5 C）。 */
+  if (day !== today()) return
   if (inflight.has(reqKey) || (!force && quadAttempted.has(k))) return
   quadAttempted.add(k)
   const gen = ++assistGen
