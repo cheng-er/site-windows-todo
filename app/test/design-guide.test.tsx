@@ -5,9 +5,11 @@
  *  ⑨ 说明句收进左上「?」；体检行只留结论，附注挪进 title
  *  ⑩ 「高优先级」单独成「优先级」组，不在「截止日」组里
  *  ⑪ 完成提示条带「撤销」，撤销走 items.setStatus 回到完成前的状态；重复待办不弹
+ *  ⑫ 提示条抬到「添加待办」输入条上方（v3.css .toast-stack 底 64px；有多选底栏时仍 76px）
  * ⑧（旧安排组默认收起 / 展开 / 收起态可点「都挪到今天」）见 v4-b2-wiring「S9」。 */
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import postcss from 'postcss'
 import App from '../src/App'
 import { DetailPane } from '../src/components/DetailPane'
 import { FilterPopover } from '../src/components/FilterPopover'
@@ -16,6 +18,7 @@ import { addDays, setToday, today } from '../src/lib/date'
 import { resetCheckupMemory } from '../src/lib/quad'
 import { createMockTransport } from '../src/lib/mock-transport'
 import { QUAD_NAME } from '../src/widget/logic'
+import { cssSource } from './css-cascade'
 import type { UiPrefs } from '../src/lib/ui-prefs'
 import type { Item } from '../src/types'
 
@@ -186,4 +189,15 @@ test('⑪ 带重复规则的待办完成后不进 DONE，不弹完成提示条',
   })
   expect(document.querySelector('.toast-stack .toast')).toBeNull()
   expect(screen.queryByRole('button', { name: '撤销' })).toBeNull()
+})
+
+test('⑫ 提示条抬到「添加待办」输入条上方：.toast-stack 底 64px，有多选底栏时仍 76px', () => {
+  const bottoms = new Map<string, string>()
+  postcss.parse(cssSource('v3.css')).walkRules(rule => {
+    if (rule.selector === '.toast-stack' || rule.selector === '.app:has(.bbar) .toast-stack') {
+      rule.walkDecls('bottom', decl => bottoms.set(rule.selector, decl.value))
+    }
+  })
+  expect(bottoms.get('.toast-stack')).toBe('64px')
+  expect(bottoms.get('.app:has(.bbar) .toast-stack')).toBe('76px')
 })

@@ -88,7 +88,7 @@ describe('v4 b4 · 弹层与对话框', () => {
     </div>
     const { container, rerender } = render(view(false))
     const stack = container.querySelector('.toast-stack')!
-    expect(cs(stack).bottom).toBe('20px')
+    expect(cs(stack).bottom).toBe('64px')
     rerender(view(true))
     const bar = container.querySelector('.bbar')!
     expect(cs(bar).height).toBe('40px')
@@ -105,7 +105,7 @@ describe('v4 b4 · 弹层与对话框', () => {
     fireEvent.click(screen.getByRole('button', { name: '改状态' }))
     expect(cs(screen.getByRole('button', { name: '改状态' })).background).toBe('var(--hover)')
     rerender(view(false))
-    expect(cs(stack).bottom).toBe('20px')
+    expect(cs(stack).bottom).toBe('64px')
   })
 
   test('B4-C4 toast 前置 16px 勾圈（1.4.4 成功用提示灰），失败为赭红叹号圈，删除旧左色条', () => {
