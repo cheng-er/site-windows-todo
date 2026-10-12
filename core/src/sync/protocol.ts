@@ -13,7 +13,7 @@
  */
 
 import type { CanonicalStatus, CanonicalType, IssueCategory } from '../types.ts'
-import { BUSINESS_TZ_OFFSET_MIN } from '../domain/date.ts'
+import { WIRE_TZ_OFFSET_MIN } from '../domain/date.ts'
 
 export const ENVELOPE_SCHEMA_VERSION = '1.0'
 export const PROTOCOL_VERSION = '1.1'
@@ -167,8 +167,8 @@ export function readMs(raw: Record<string, unknown>, key: string): number {
   return 0
 }
 
-/** ms → 线上的 ISO 串。协议要求每个时间戳都带 ISO 与 ms 两份。 */
-export function isoOf(ms: number, tzOffsetMinutes = BUSINESS_TZ_OFFSET_MIN): string {
+/** ms → 线上的 ISO 串。协议要求每个时间戳都带 ISO 与 ms 两份。偏移固定线上锚点 +08:00，与本机时区无关。 */
+export function isoOf(ms: number, tzOffsetMinutes = WIRE_TZ_OFFSET_MIN): string {
   if (!ms) return ''
   const sign = tzOffsetMinutes >= 0 ? '+' : '-'
   const abs = Math.abs(tzOffsetMinutes)

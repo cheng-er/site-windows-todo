@@ -13,39 +13,92 @@
  */
 
 /**
- * 业务日的时区基准：**固定 +08:00,不跟机器时区走**。
+ * 业务日跟随**本机时区**（1.4.5 起）。线上格式与存储锚点仍是 +08:00。
  *
- * ## 为什么不能用机器本地时间
+ * ## 两类时区来源，严格分开
  *
- * 实测踩到的:开发机时区是 `America/Los_Angeles`,而协议把线上格式钉死在
- * `+08:00`(`isoOf` 的默认值、金标 fixture 里全部是 `+08:00`)。
- * 两者不一致的后果是**每天有约 15 小时,「今天」比北京慢一天**——
- * 太平洋 09:00 之后北京已经是第二天了。
+ * 1. **本机时区**：「现在是哪天、几点」「本机拼出来的时刻」——
+ *    `todayKey`、`businessDateTimeParts`、`localInstant`、`businessReminderInstant`、
+ *    `nextDayStartMs`/`msToNextDay`、`localOffsetText`、`localZoneName`。
+ *    本机时区由运行环境决定（主进程靠 `process.env.TZ`，见 main 的 day-clock）。
+ * 2. **线上锚点 `WIRE_TZ_OFFSET_MIN`（+08:00）**：同步协议的 ISO 串（`isoOf`、截止日编码）、
+ *    以及**无偏移时刻串**的解析兜底（`parseReminderInstant`）。手机上行的 `remind_at`
+ *    是按北京时间格式化的无偏移串，这条兜底一旦改成本机，在太平洋时间下每条提醒都会偏 15 小时。
  *
- * 影响的不是显示,是**数据**:新建事项的 `business_date`、
- * repeat 推进 due 的基准、「今天」分组与逾期口径,全都会落到错误的那一天。
- * 而且它**只在一天里的某些时段出错**,换个时间点复现不了——最难查的那一类。
- *
- * 这条不是「支持多时区」,恰恰相反:**这个产品的业务日就是北京的业务日**,
- * 工地在中国,手机端也按 +08:00 发。机器时区是什么与它无关。
+ * 1.4.4 及以前业务日固定 +08:00；那时的理由（机器时区与线上格式不一致导致「今天」漂移）
+ * 现在由「业务日只经过本文件的几个函数」来保证：别处不要自己 `new Date()` 取年月日。
  */
-export const BUSINESS_TZ_OFFSET_MIN = 480
+
+/** 线上格式与旧数据兜底的锚点（+08:00）。只给 sync 编解码和 parseReminderInstant 的无偏移兜底用。 */
+export const WIRE_TZ_OFFSET_MIN = 480
+
+const pad2 = (n: number): string => String(n).padStart(2, '0')
 
 /**
- * 某个时刻属于哪个业务日。
+ * 某个时刻属于本机时区的哪个业务日。
  *
  * **只有这个函数负责「时刻 → 业务日」的转换。** 别处再写一遍
- * `new Date()` 取本地年月日,就会重新引入机器时区依赖。
+ * `new Date()` 取本地年月日，就会让「今天」的口径散落各处。
  */
-export function todayKey(nowMs: number, tzOffsetMinutes = BUSINESS_TZ_OFFSET_MIN): string {
-  const d = new Date(nowMs + tzOffsetMinutes * 60_000)
-  const p = (n: number): string => String(n).padStart(2, '0')
-  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`
+export function todayKey(nowMs: number): string {
+  return toKey(new Date(nowMs))
 }
 
 /**
- * Parse a reminder timestamp without consulting the machine timezone.
- * Offset-bearing input is authoritative; offset-less input is business-local +08:00.
+ * 本机墙上时间 → 毫秒。
+ *
+ * - 夏令时开始那天不存在的钟点往后推（太平洋 03-08 02:30 → 03:30 PDT），提醒只会晚、不会早；
+ * - 夏令时结束那天重复的钟点取较早那次（太平洋 11-01 01:30 → PDT）；
+ * - 午夜不存在的时区（如智利 09-06 00:00）落在当天最早的时刻 01:00。
+ *
+ * 这是 ECMAScript 本地时间构造的既定行为（与 Temporal 的 'compatible' 一致）。
+ * 日期键或钟点不合法时抛 RangeError。
+ */
+export function localInstant(dateKey: string, hour: number, minute: number, second = 0): number {
+  if (!isDateKey(dateKey)) throw new RangeError(`日期不合法：${String(dateKey)}`)
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23
+    || !Number.isInteger(minute) || minute < 0 || minute > 59
+    || !Number.isInteger(second) || second < 0 || second > 59) {
+    throw new RangeError(`钟点不合法：${hour}:${minute}:${second}`)
+  }
+  const [y, m, d] = dateKey.split('-').map(Number) as [number, number, number]
+  return new Date(y, m - 1, d, hour, minute, second, 0).getTime()
+}
+
+/**
+ * 下一个本机午夜的毫秒值（午夜不存在的时区取次日最早时刻）。
+ * 跨零点的间隔必须这样算，**不能写 `+86_400_000`**：夏令时切换日只有 23 或 25 小时。
+ */
+export function nextDayStartMs(nowMs: number): number {
+  return localInstant(addDays(todayKey(nowMs), 1), 0, 0)
+}
+
+/** 距下一个本机业务日的毫秒数，至少 1 秒：max(1000, nextDayStartMs(now) - now)。 */
+export function msToNextDay(nowMs: number): number {
+  return Math.max(1000, nextDayStartMs(nowMs) - nowMs)
+}
+
+/** 本机 IANA 时区名，如 'America/Los_Angeles'。取不到时返回 'UTC'。 */
+export function localZoneName(): string {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    if (typeof zone === 'string' && zone.length > 0) return zone
+  } catch { /* 运行环境不支持 Intl 时按 UTC */ }
+  return 'UTC'
+}
+
+/** 本机在该时刻的偏移串，如 '-07:00'、'+08:00'、'+05:45'（给 CSV 用）。 */
+export function localOffsetText(instantMs: number): string {
+  const offset = -Math.round(new Date(instantMs).getTimezoneOffset())
+  const sign = offset < 0 ? '-' : '+'
+  const abs = Math.abs(offset)
+  return `${sign}${pad2(Math.floor(abs / 60))}:${pad2(abs % 60)}`
+}
+
+/**
+ * 解析提醒时刻串，不看本机时区。
+ * 带偏移（含 Z）的按偏移；**无偏移的按线上锚点 +08:00**（手机上行格式与旧数据）。
+ * 本机拼时刻请用 `localInstant`，不要拼无偏移串交给这里。
  */
 export function parseReminderInstant(raw: string): number | null {
   if (typeof raw !== 'string' || raw.length === 0) return null
@@ -69,11 +122,11 @@ export function parseReminderInstant(raw: string): number | null {
     return Number.isFinite(parsed) ? parsed : null
   }
 
-  const local = new Date(0)
-  local.setUTCFullYear(year, month - 1, day)
-  local.setUTCHours(hour, minute, second, millis)
-  const utc = local.getTime()
-  return Number.isFinite(utc) ? utc - BUSINESS_TZ_OFFSET_MIN * 60_000 : null
+  const wire = new Date(0)
+  wire.setUTCFullYear(year, month - 1, day)
+  wire.setUTCHours(hour, minute, second, millis)
+  const utc = wire.getTime()
+  return Number.isFinite(utc) ? utc - WIRE_TZ_OFFSET_MIN * 60_000 : null
 }
 
 /** Normalize a valid reminder to the one canonical wire/storage form. */
@@ -83,14 +136,12 @@ export function normalizeReminderInstant(raw: string): string {
   return new Date(instant).toISOString()
 }
 
-/** Build a reminder from a business-local date and time (used by renderer pickers). */
+/** 本机日期与钟点 → 规范存储形式（UTC ISO）。界面选择器、本机拼提醒用。不合法时抛 RangeError。 */
 export function businessReminderInstant(dateKey: string, hour: number, minute: number): string {
-  const hh = String(hour).padStart(2, '0')
-  const mm = String(minute).padStart(2, '0')
-  return normalizeReminderInstant(`${dateKey} ${hh}:${mm}:00`)
+  return new Date(localInstant(dateKey, hour, minute)).toISOString()
 }
 
-/** 哪天做变更后的提醒：清空一起取消，同日提醒平移，异日或孤立提醒保留。 */
+/** 哪天做变更后的提醒：清空一起取消，同日提醒平移，异日或孤立提醒保留。「同日」与钟点按本机时区。 */
 export function reminderForPlan(
   remindAt: string | null | undefined, previous: string | null | undefined, next: string | null | undefined,
 ): string | undefined {
@@ -113,16 +164,13 @@ export interface BusinessDateTimeParts {
   minute: number
 }
 
-/** Convert an instant to business-local parts for display and datetime-local inputs. */
+/** 时刻 → 本机时区的日期、时、分（显示与 datetime-local 输入框用）。 */
 export function businessDateTimeParts(instantMs: number): BusinessDateTimeParts {
-  const d = new Date(instantMs + BUSINESS_TZ_OFFSET_MIN * 60_000)
-  return {
-    date: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`,
-    hour: d.getUTCHours(),
-    minute: d.getUTCMinutes(),
-  }
+  const d = new Date(instantMs)
+  return { date: toKey(d), hour: d.getHours(), minute: d.getMinutes() }
 }
 
+/** 存储的提醒 → 本机 'YYYY-MM-DDTHH:mm'（datetime-local 输入框）。 */
 export function reminderInputValue(raw: string | undefined): string {
   if (!raw) return ''
   const instant = parseReminderInstant(raw)
@@ -131,6 +179,7 @@ export function reminderInputValue(raw: string | undefined): string {
   return `${p.date}T${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`
 }
 
+/** 时刻 → 本机 'YYYY/MM/DD HH:mm'。 */
 export function formatBusinessDateTime(instantMs: number): string {
   const p = businessDateTimeParts(instantMs)
   return `${p.date.replace(/-/g, '/')} ${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`
@@ -139,14 +188,13 @@ export function formatBusinessDateTime(instantMs: number): string {
 /**
  * 日期键 ↔ Date 的互转用的是**本地**年月日构造。
  *
- * 这看着和上面矛盾,其实不是:`parse` 与 `toKey` 是**对称**的一对,
- * 同一个时区里转过去再转回来必然得到同一个键,所以
- * `addDays`/`addMonths` 这类**键上的算术与时区无关**。
- * 有时区依赖的只有「现在是哪一天」,那一条已经收进 `todayKey` 了。
+ * `parse` 与 `toKey` 是**对称**的一对，同一个时区里转过去再转回来必然得到同一个键，
+ * 所以 `addDays`/`addMonths` 这类**键上的算术与时区无关**，夏令时切换日也正确
+ * （午夜不存在的时区 `parse` 落在 01:00，键不变）。
+ * 有时区依赖的只有「现在是哪一天」，那一条已经收进 `todayKey` 了。
  */
 export function toKey(d: Date): string {
-  const p = (n: number): string => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
 }
 
 export function parse(key: string): Date {

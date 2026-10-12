@@ -15,7 +15,7 @@
 
 import type { Item } from '../types.ts'
 import { TYPE_LABEL, STATUS_LABEL, SEVERITY_LABEL } from '../types.ts'
-import { BUSINESS_TZ_OFFSET_MIN, parseReminderInstant } from '../domain/date.ts'
+import { WIRE_TZ_OFFSET_MIN, parseReminderInstant } from '../domain/date.ts'
 
 export type ExportFormat = 'csv' | 'markdown' | 'json'
 
@@ -140,6 +140,6 @@ export function toJson(items: readonly Item[]): string {
 
 /** 可读时间固定使用业务时区，并保留秒和毫秒。 */
 function businessTime(ms: number): string {
-  const d = new Date(ms + BUSINESS_TZ_OFFSET_MIN * 60_000)
+  const d = new Date(ms + WIRE_TZ_OFFSET_MIN * 60_000)
   return d.toISOString().slice(0, -1).replace('T', ' ') + '+08:00'
 }

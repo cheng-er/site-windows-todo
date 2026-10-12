@@ -29,7 +29,7 @@ vi.mock('electron', () => ({
 let db: Db, tray: AppTray
 const priorTZ = process.env['TZ']
 beforeEach(() => {
-  process.env['TZ'] = 'America/Los_Angeles'
+  process.env['TZ'] = 'Asia/Shanghai'  // 1.4.5 起业务日跟随本机时区：这里的时刻按 +08:00 业务日设计
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-09-30T00:30:00Z'))
   db = openDb(':memory:')
@@ -41,7 +41,7 @@ afterEach(() => {
   tray.destroy()
   db.close()
   vi.useRealTimers()
-  if (priorTZ === undefined) delete process.env['TZ']; else process.env['TZ'] = priorTZ
+  process.env['TZ'] = priorTZ ?? 'Asia/Shanghai'  // 不能 delete：不会回到系统时区
 })
 function add(id: string, plan: string | null, due: string | null, status = 'OPEN', type = 'WORK_TASK', domain = 'work') {
   db.run('INSERT INTO items(id,canonical_type,canonical_status,text,business_date,created_at_ms,updated_at_ms,status_updated_at_ms,domain,due_at,my_day_date) VALUES(?,?,?,?,?,?,?,?,?,?,?)',

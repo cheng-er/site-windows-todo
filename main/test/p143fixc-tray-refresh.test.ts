@@ -109,7 +109,7 @@ const created = (method: string, params: unknown): { item: { id: string } } =>
   rpc.dispatch(method, params, 'local') as { item: { id: string } }
 
 beforeEach(() => {
-  process.env['TZ'] = 'America/Los_Angeles'
+  process.env['TZ'] = 'Asia/Shanghai'  // 1.4.5 起业务日跟随本机时区：这里的时刻按 +08:00 业务日设计
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-09-30T00:30:00Z'))   // +08:00 业务日 = 2026-09-30
 
@@ -149,7 +149,7 @@ afterEach(() => {
   db.close()
   vi.useRealTimers()
   vi.restoreAllMocks()
-  if (priorTZ === undefined) delete process.env['TZ']; else process.env['TZ'] = priorTZ
+  process.env['TZ'] = priorTZ ?? 'Asia/Shanghai'  // 不能 delete：不会回到系统时区
 })
 
 /* r1：只替换 Electron 边界；真 HTTP、调度器、引擎和事务。
