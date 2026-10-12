@@ -26,6 +26,7 @@ afterEach(() => {
   setToday(null)
   vi.useRealTimers()
   vi.restoreAllMocks()
+  process.env.TZ = 'America/Los_Angeles'
 })
 
 const flush = async (ms = 1): Promise<void> => {
@@ -37,7 +38,7 @@ function item(id: string, patch: Partial<Item> = {}): Item {
     updatedAtMs: Date.now(), statusUpdatedAtMs: Date.now(), photos: [], tags: [], timeline: [], ...patch }
 }
 
-async function mountApp(items: Item[] = []): Promise<void> {
+async function mountApp(items: Item[] = [], changes?: Set<(revision: number) => void>): Promise<void> {
   const transport = createMockTransport({ scenario: 'empty', net: 'instant', today })
   window.api = {
     request: async (method, params) => {
@@ -56,7 +57,11 @@ async function mountApp(items: Item[] = []): Promise<void> {
         default: return { ok: true, value: await transport.send(method, params) }
       }
     },
-    subscribe: cb => transport.onChange(cb),
+    subscribe: cb => {
+      if (!changes) return transport.onChange(cb)
+      changes.add(cb)
+      return () => { changes.delete(cb) }
+    },
     onFocusItem: () => () => {}, onQuickAdd: () => () => {},
     onUiWarning: () => () => {}, onOpenMyDay: () => () => {},
   }
@@ -65,7 +70,7 @@ async function mountApp(items: Item[] = []): Promise<void> {
   expect(document.querySelector('.listpane-rows')).not.toBeNull()
 }
 
-async function mountWidget(): Promise<void> {
+async function mountWidget(changes?: Set<(revision: number) => void>): Promise<void> {
   installFakeBridge({
     call: async method => {
       switch (method) {
@@ -76,12 +81,46 @@ async function mountWidget(): Promise<void> {
         default: return { ok: true, value: {} }
       }
     },
-    openItem: () => {}, openMain: () => {}, onChanged: () => () => {},
+    openItem: () => {}, openMain: () => {}, onChanged: cb => {
+      changes?.add(cb)
+      return () => { changes?.delete(cb) }
+    },
   })
   render(<WidgetApp />)
   await flush()
 }
 const widgetToday = (): string | null => document.querySelector('[aria-label*=" 今天"]')?.getAttribute('aria-label') ?? null
+
+test('隐藏的主窗口和组件收到换日广播立即校准，正反向切时区均不推进定时器', async () => {
+  vi.setSystemTime('2026-10-12T11:00:00Z')
+  const changes = new Set<(revision: number) => void>()
+  await mountApp([], changes)
+  await mountWidget(changes)
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  for (const [revision, zone, day, greeting] of [
+    [1, 'Pacific/Kiritimati', '2026-10-13', '10月13日'],
+    [2, 'America/Los_Angeles', '2026-10-12', '10月12日'],
+  ] as const) {
+    process.env.TZ = zone
+    await act(async () => { for (const cb of changes) cb(revision) })
+    expect(today()).toBe(day)
+    expect(document.querySelector('.greet')?.textContent).toContain(greeting)
+    expect(widgetToday()).toContain(day)
+  }
+  cleanup()
+  expect(changes.size).toBe(0)
+})
+
+test('换日广播仍尊重主窗口手动钉住的今天', async () => {
+  vi.setSystemTime('2026-10-12T11:00:00Z')
+  setToday('2026-10-11')
+  const changes = new Set<(revision: number) => void>()
+  await mountApp([], changes)
+  vi.setSystemTime('2026-10-13T11:00:00Z')
+  await act(async () => { for (const cb of changes) cb(1) })
+  expect(today()).toBe('2026-10-11')
+  expect(document.querySelector('.greet')?.textContent).toContain('10月11日')
+})
 
 test.each(['2026-10-11T23:59:59-07:00', '2026-11-01T23:59:59-08:00'])('主窗口和桌面组件在本机零点换日：%s', async start => {
   vi.setSystemTime(start)

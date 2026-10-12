@@ -180,6 +180,15 @@ export default function WidgetApp() {
     setT(next)
   }, [])
 
+  const midnightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const armMidnight = useCallback(function arm(): void {
+    if (midnightTimer.current !== null) clearTimeout(midnightTimer.current)
+    midnightTimer.current = setTimeout(() => {
+      applyBusinessDay(businessToday())
+      arm()
+    }, msToNextBusinessDay(Date.now()))
+  }, [applyBusinessDay])
+
   useEffect(() => {
     const b = widgetBridge()
     let offChange: (() => void) | undefined
@@ -229,6 +238,10 @@ export default function WidgetApp() {
       // 首屏仍加载一次；广播若在首拉期间到达，同样记 dirty 并串行补拉。
       void refresh(true)
       offChange = b.onChanged(() => {
+        // 换日通知与数据变更共用广播；日期校准不受隐藏状态或取数队列阻挡。
+        const next = businessToday()
+        if (next !== tRef.current) applyBusinessDay(next)
+        armMidnight()
         dirty = true
         if (isHidden() || refreshing) return
         // 恢复补拉等待中继续合并；普通可见变化保持原有即时刷新。
@@ -254,21 +267,14 @@ export default function WidgetApp() {
       for (const tm of pending.values()) clearTimeout(tm)
       if (info) clearTimeout(info)
     }
-  }, [applyBusinessDay])
+  }, [applyBusinessDay, armMidnight])
 
   /* 跨日：到下一个本机午夜就换「今天」。回调早到、日期未变也重新计时；
-   * 隐藏/休眠导致迟到或漏跑时，恢复可见的 onRestored 会无查询校准（r1-I2）。 */
+   * 主进程换日复用变更广播，隐藏时也校准；恢复可见仍由 onRestored 兜底（r1-I2）。 */
   useEffect(() => {
-    let tm: ReturnType<typeof setTimeout>
-    const arm = (): void => {
-      tm = setTimeout(() => {
-        applyBusinessDay(businessToday())
-        arm()
-      }, msToNextBusinessDay(Date.now()))
-    }
-    arm()
-    return () => clearTimeout(tm)
-  }, [t, applyBusinessDay])
+    armMidnight()
+    return () => { if (midnightTimer.current !== null) clearTimeout(midnightTimer.current) }
+  }, [t, armMidnight])
 
   /* 窄宽度：<360 → .narrow。jsdom 没有 ResizeObserver 时退回一次性量宽。 */
   useEffect(() => {

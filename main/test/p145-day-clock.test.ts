@@ -7,6 +7,8 @@
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { buildSync } from 'esbuild'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { openDb, type Db } from '@core/db.ts'
 import { DayClock, detectSystemZone, isUsableZone, type DayChange } from '../src/day-clock.ts'
@@ -134,6 +136,59 @@ describe('零点：按本机零点换日', () => {
 })
 
 describe('时区变化（WM_TIMECHANGE）', () => {
+  test('新进程 TZ 未赋：启动固定 Date 不发事件，Intl 先变后仍切 TZ 一次', () => {
+    const bundle = buildSync({ entryPoints: [join(__dirname, '../src/day-clock.ts')], bundle: true,
+      write: false, platform: 'node', format: 'cjs', alias: { '@core': join(__dirname, '../../core/src') } })
+    const env = { ...process.env }
+    // 仅移除子进程的继承值，不删除本测试进程的 TZ，也不改系统时区。
+    delete env['TZ']
+    const probe = `
+      (async () => {
+        const unset = process.env.TZ === undefined
+        let zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+        const initial = zone, events = [], logs = []
+        const c = new module.exports.DayClock({ currentZone: () => zone, detectZone: async () => zone,
+          now: () => Date.parse('2026-10-12T11:00:00Z'), checkEveryMs: 0, log: msg => logs.push(msg) })
+        c.onChange(e => events.push(e))
+        c.start()
+        const startup = { tz: process.env.TZ, events: events.length, logs: logs.length }
+        zone = initial === 'Pacific/Kiritimati' ? 'America/Los_Angeles' : 'Pacific/Kiritimati'
+        await c.refreshZone('timechange')
+        await c.refreshZone('timechange')
+        c.stop()
+        process.stdout.write(JSON.stringify({ unset, initial, startup, target: zone, tz: process.env.TZ, events, logs }))
+      })().catch(e => { console.error(e); process.exitCode = 1 })`
+    const r = JSON.parse(execFileSync(process.execPath, ['-e', bundle.outputFiles[0]!.text + probe],
+      { env, windowsHide: true, encoding: 'utf8', timeout: 10_000 }))
+    expect(r.unset).toBe(true)
+    expect(r.startup).toEqual({ tz: r.initial, events: 0, logs: 0 })
+    expect(r.tz).toBe(r.target)
+    expect(r.events).toHaveLength(1)
+    expect(r.events[0]).toMatchObject({ reason: 'timezone', previousZone: r.initial, zone: r.target })
+    expect(r.logs).toEqual([`换日时钟：系统时区 ${r.initial} → ${r.target}（timechange）`])
+  })
+
+  test.each(['timechange', 'resume'])('Intl 名已变、TZ 未赋新值：%s 仍切 Date 时区且只发一次 timezone', async source => {
+    vi.setSystemTime(Date.parse('2026-10-12T11:00:00Z'))
+    let intlZone = PACIFIC
+    const target = 'Pacific/Kiritimati'
+    const applyZone = vi.fn((zone: string) => { process.env['TZ'] = zone })
+    const log = vi.fn()
+    const { c, events } = makeClock({ currentZone: () => intlZone, detectZone: async () => target, applyZone, log })
+    c.start()
+    // 模拟 Electron：Intl 先跟上系统，Date 仍用旧偏移；尚未调用 applyZone。
+    intlZone = target
+    if (source === 'resume') await c.resume()
+    else { c.timeChanged(); c.timeChanged(); await vi.advanceTimersByTimeAsync(500) }
+    expect(applyZone).toHaveBeenCalledExactlyOnceWith(target)
+    expect(c.today).toBe('2026-10-13')
+    expect(events.map(e => [e.reason, e.previousZone, e.zone])).toEqual([['timezone', PACIFIC, target]])
+    expect(log).toHaveBeenCalledExactlyOnceWith(`换日时钟：系统时区 ${PACIFIC} → ${target}（${source}）`)
+    await c.refreshZone(source)
+    expect(applyZone).toHaveBeenCalledTimes(1)
+    expect(events).toHaveLength(1)
+  })
+
   test('系统换到东八区：切 TZ、发 timezone、零点定时器改挂北京零点；连发合并成一次读取', async () => {
     vi.setSystemTime(Date.parse('2026-10-11T17:00:00Z'))   // 太平洋 10-11 10:00 = 北京 10-12 01:00
     const detectZone = vi.fn(async () => 'Asia/Shanghai')

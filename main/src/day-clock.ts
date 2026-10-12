@@ -38,7 +38,7 @@ export interface DayClockDeps {
   detectZone?: () => Promise<string | null>
   /** 让本进程改用新时区。默认 `process.env.TZ = zone`（不能 delete，不能设成 ''）。 */
   applyZone?: (zone: string) => void
-  /** 本进程当前时区名。默认 core 的 `localZoneName()`。 */
+  /** 启动时本进程的时区名。默认 core 的 `localZoneName()`；后续跟踪成功赋给 Date 的值。 */
   currentZone?: () => string
   /** 兜底比对周期，默认 60 秒；0 表示不挂（测试手动驱动）。 */
   checkEveryMs?: number
@@ -96,6 +96,8 @@ export class DayClock {
   readonly #listeners = new Set<(e: DayChange) => void>()
   #day = ''
   #zone = ''
+  /** Date 已固定使用的时区；Intl 名可能先跟上系统，不能用它判断 Date 是否已切换。 */
+  #dateZone = ''
   #midnightTimer: ReturnType<typeof setTimeout> | null = null
   #checkTimer: ReturnType<typeof setInterval> | null = null
   #timeChangeTimer: ReturnType<typeof setTimeout> | null = null
@@ -106,7 +108,7 @@ export class DayClock {
   constructor(deps: DayClockDeps = {}) { this.#d = deps }
 
   #now(): number { return this.#d.now?.() ?? Date.now() }
-  #currentZone(): string { return this.#d.currentZone?.() ?? localZoneName() }
+  #currentZone(): string { return this.#dateZone || this.#d.currentZone?.() || localZoneName() }
 
   /** 当前记着的本机业务日。 */
   get today(): string { return this.#day || todayKey(this.#now()) }
@@ -121,6 +123,10 @@ export class DayClock {
   start(): void {
     if (this.#running) return
     this.#running = true
+    /* 在 Intl 与 Date 尚一致的启动阶段固定 Date 的时区；不发事件、不记切换日志。
+     * 后续只认成功 applyZone 的值，避免系统已改 Intl、Date 却仍用旧偏移。 */
+    this.#dateZone = this.#currentZone()
+    if (!this.#d.applyZone && !process.env['TZ']) process.env['TZ'] = this.#dateZone
     this.#day = todayKey(this.#now())
     this.#zone = this.#currentZone()
     this.#armMidnight()
@@ -200,7 +206,7 @@ export class DayClock {
       this.#log(`换日时钟：读系统时区失败（${source}）：${e instanceof Error ? e.message : String(e)}`)
       return false
     }
-    if (detected === null || detected === before) return before !== this.#zone
+    if (detected === null || detected === before) return false
     if (!isUsableZone(detected)) {
       this.#log(`换日时钟：系统时区名不认得，不切换（${source}）：${JSON.stringify(detected)}`)
       return false
@@ -208,6 +214,7 @@ export class DayClock {
     try {
       if (this.#d.applyZone) this.#d.applyZone(detected)
       else process.env['TZ'] = detected
+      this.#dateZone = detected
     } catch (e) {
       this.#log(`换日时钟：切换时区失败（${source}）：${e instanceof Error ? e.message : String(e)}`)
       return false
