@@ -277,3 +277,30 @@ describe('F5 · deleted_at_ms 不许把 0 发出去', () => {
     )
   })
 })
+
+describe('1.4.5 · 本机时区换成太平洋，下行线上字节不变', () => {
+  test('create / due / remind / close 同一份数据在东八区与太平洋组装出的信封逐字节相同', () => {
+    const prior = process.env.TZ ?? 'Asia/Shanghai'
+    try {
+      const h = makeHarness()
+      const ids = ['create', 'due', 'remind', 'close'].map(() => h.seed({ dueAt: '2026-11-01' }))
+      for (const [i, ev] of ['create', 'due', 'remind', 'close'].entries()) {
+        h.db.run('UPDATE items SET due_updated_at_ms=?, remind_at=?, remind_updated_at_ms=?, closed_at_ms=?, result=? WHERE id=?',
+          1_793_500_000_123, '2026-11-01T01:30:00.000Z', 1_793_500_000_456, 1_793_500_000_789, '结果', ids[i]!)
+        h.db.run('INSERT INTO sync_outbox (at_ms, event, item_id, payload) VALUES (1, ?, ?, ?)', ev, ids[i]!, '{}')
+      }
+      process.env.TZ = 'Asia/Shanghai'
+      const beijing = JSON.stringify(buildDownlink(deps(h)).envelope)
+      process.env.TZ = 'America/Los_Angeles'
+      const pacific = buildDownlink(deps(h)).envelope
+      assert.equal(JSON.stringify(pacific), beijing)
+      // 截止日仍按北京午夜编码；时间戳仍带 +08:00
+      const due = pacific.events.find(e => e.event === 'due')!.payload
+      assert.equal(due['due_at'], '2026-11-01T00:00:00.000+08:00')
+      assert.equal(due['due_at_ms'], Date.parse('2026-11-01T00:00:00+08:00'))
+      assert.ok(pacific.generated_at.endsWith('+08:00'), pacific.generated_at)
+    } finally {
+      process.env.TZ = prior
+    }
+  })
+})

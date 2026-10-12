@@ -5,7 +5,7 @@
  * （`build/check-boundaries.mjs` 会拦住 main 直接碰 node:sqlite。）
  */
 
-import { app, Menu, safeStorage, BrowserWindow, clipboard, dialog, globalShortcut, screen, shell } from 'electron'
+import { app, Menu, safeStorage, BrowserWindow, clipboard, dialog, globalShortcut, powerMonitor, screen, shell } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { dirname, extname, join } from 'node:path'
@@ -38,7 +38,8 @@ import { SyncScheduler } from './sync-scheduler.ts'
 import { createWebdavClient, davFor } from '@core/sync/webdav.ts'
 import { summarize } from '@core/sync/engine.ts'
 import { cleanProbeTraces } from '@core/sync/probe-cleanup.ts'
-import { AppTray, autostart, hookSettingChange, startedHidden } from './tray.ts'
+import { AppTray, autostart, hookSettingChange, hookTimeChange, startedHidden } from './tray.ts'
+import { DayClock, detectSystemZone, type DayChange } from './day-clock.ts'
 import { handleMainClose } from './main-close.ts'
 import { RemoteServer } from '@core/remote/server.ts'
 import { canEnable, loadRemote, saveRemote, setRemotePassword } from '@core/remote/settings.ts'
@@ -233,6 +234,12 @@ function main(): void {
       })
 
     if (boot) {
+      /* 换日时钟（1.4.5）：本机零点、系统时区变化（WM_TIMECHANGE，钩在主窗口上）、resume 时发事件，
+       * 托盘与提醒调度各自订阅；这里再广播一次 app:changed，让各窗口重拉、重算「今天」。 */
+      dayClock.start()
+      dayClock.onChange(e => { onDayChange(e) })
+      powerMonitor.on('resume', () => { void dayClock.resume() })
+
       /* 提醒（批次 6）：自己的置顶卡片窗取代裸系统通知。
        * 「算什么」在 core/reminders.ts，「编排」在 reminder-service.ts，
        * 这里只接真窗口/真通知/主窗定位/托盘小点。 */
@@ -244,6 +251,7 @@ function main(): void {
         showMainWindow: presentMainWindow,
         trayDot: n => tray?.setReminderDot(n),
         broadcast: () => notifyChange(boot!.bump()),
+        subscribeDay: fn => dayClock.onChange(() => { fn() }),
       })
 
       /* 同步调度（阶段 3d）。配置没齐就只是待命——
@@ -283,6 +291,7 @@ function main(): void {
           toggle: () => { widgetSvc?.toggle() },
           isOpen: () => widgetSvc?.isOpen() ?? false,
         },
+        subscribeDay: fn => dayClock.onChange(() => { fn() }),
       })
       tray.create()
       boot.sync.onStatus = (st) => tray?.updateSync(st)
@@ -356,6 +365,7 @@ function main(): void {
      * 这里兜底强写一次——防抖挂着的最后一版不能丢。 */
     uiState?.flush()
     tray?.destroy()
+    dayClock.stop()
     stopAutomaticBackupScheduler?.()
     /* **退出必须关掉监听端口。** 不关的话进程虽然退了，
      * socket 还可能在 TIME_WAIT 里挂着，下次启动撞 EADDRINUSE。 */
@@ -417,6 +427,28 @@ let shots: { isSelecting(): boolean; refocusSelectors(): void } | null = null
 let uiState: UiStateStore | null = null
 /** 真的要退出了吗。不设这个的话托盘的「退出」会被 close 事件拦回去。 */
 let quitting = false
+/** 换日时钟（1.4.5）。库开好以后才 start；主窗口的 WM_TIMECHANGE 钩子随时可以调它（没 start 时忽略）。 */
+const dayClock = new DayClock({ detectZone: () => detectSystemZone() })
+
+/** 换日事件的主进程收口：广播给各窗口；时区变了再核对一次渲染进程是否也跟上了（只写日志）。 */
+function onDayChange(e: DayChange): void {
+  console.log(`  换日：${e.reason} ${e.previousDay} → ${e.today}（${e.previousZone} → ${e.zone}）`)
+  if (boot) notifyChange(boot.bump())
+  if (e.reason !== 'timezone') return
+  /* 渲染进程的时区由 Chromium 自己跟系统（按机制推断，待上屏验证）。
+   * 跟不上的话两边「今天」会不一致——先只记日志，上屏作业据此决定要不要降级成「提示重启」。 */
+  const t = setTimeout(() => {
+    const w = mainWindow()
+    if (!w) return
+    w.webContents.executeJavaScript('Intl.DateTimeFormat().resolvedOptions().timeZone', false)
+      .then((zone: unknown) => {
+        const ok = zone === e.zone
+        console.log(`  换日：渲染进程时区 ${String(zone)}${ok ? '，与主进程一致' : `，与主进程 ${e.zone} 不一致`}`)
+      })
+      .catch(() => { /* 页面还没加载完就算了，下次换日再看 */ })
+  }, 2000)
+  t.unref?.()
+}
 /** 主窗口 ✕ 与托盘退出共用；app.quit 仍经过 before-quit 的退出拦截。 */
 function requestQuit(): void { quitting = true; app.quit() }
 /* 主窗口的稳定引用。**不能再用 `getAllWindows()[0]`**——批次 6 起还有提醒卡窗，
@@ -463,9 +495,8 @@ async function openDatabase(): Promise<BootResult> {
      * 版本戳的铸造权归 main，这是协议级约束（`01-架构` §3.1）。 */
     const clock: Clock = {
       nowMs: () => Date.now(),
-      /* **业务日按 +08:00 算,不跟机器时区走。** 理由见 `domain/date.ts`
-       * 的 `BUSINESS_TZ_OFFSET_MIN`——机器时区曾经是 America/Los_Angeles,
-       * 那样每天有约 15 小时「今天」比北京慢一天。 */
+      /* **业务日按本机时区算（1.4.5 起）。** 规则与线上锚点的区分见 `domain/date.ts`；
+       * 运行中改系统时区由 DayClock 重新赋 `process.env.TZ`，这里每次现算，自动跟上。 */
       today: () => todayKey(Date.now()),
     }
     let n = 0
@@ -971,6 +1002,8 @@ function createWindow(): BrowserWindow {
   /* 系统设置变了（其中包括切换任务栏深浅）叫托盘重读任务栏深浅。
    * 托盘比窗口晚建，所以回调里现取 `tray`。窗口关掉是隐藏不是销毁，钩子一直有效。 */
   hookSettingChange(win, () => tray?.recheckTaskbar('WM_SETTINGCHANGE'))
+  /* 系统时间或时区变了（1.4.5）：换日时钟重读系统时区。同样随主窗口存活，关窗是隐藏不销毁。 */
+  hookTimeChange(win, () => { dayClock.timeChanged() })
 
   /* ── 窗口几何保存 ─────────────────────────────────────────
    * move/resize 拖动时会连发，这里合进 UiStateStore 的防抖写。

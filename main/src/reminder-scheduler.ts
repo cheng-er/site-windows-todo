@@ -28,6 +28,9 @@ export interface ReminderWiring {
   trayDot: (count: number) => void
   /** 数据账本变了 → 让主窗口重拉（没回应小标等） */
   broadcast: () => void
+  /** 换日事件（1.4.5，main 的 DayClock.onChange）。提醒按绝对时刻存，不用重挂；
+   *  换日时立刻跑一轮收集，早上汇总不等下一次轮询。 */
+  subscribeDay?: (onDay: () => void) => () => void
 }
 
 /* 等页面就绪再把「定位到这条」发过去——窗口若是刚重建的，直接 send 会丢。 */
@@ -72,6 +75,7 @@ export function startReminders(d: ReminderWiring): ReminderService {
     pollMs: 30_000,
   })
   svc.start(3000)
+  d.subscribeDay?.(() => { svc.dayChanged() })
 
   /* 触发账本的卫生扫尾跟着调度走（原来在 tick 里做的事） */
   const prune = setInterval(() => { pruneFired(d.db, Date.now() - KEEP_FIRED_MS) }, 3600_000)

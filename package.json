@@ -13,7 +13,7 @@
     "build": "npm run typecheck && npm test && node build/esbuild.mjs && vite build",
     "pack": "npm run build && node build/pack.mjs",
     "dist": "npm run build && node build/pack.mjs --dist",
-    "test": "node --test core/test/*.test.ts && npm run test:renderer",
+    "test": "node --import ./core/test/tz-default.ts --test core/test/*.test.ts &&npm run test:renderer",
     "test:renderer": "vitest run --config vitest.config.ts",
     "accept": "node build/accept-1e.mjs",
     "lint": "oxlint && node build/check-copy.mjs",

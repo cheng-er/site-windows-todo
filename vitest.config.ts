@@ -5,6 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 
+/* 业务日跟随本机时区（1.4.5）：测试默认固定东八区，老断言里的 +08:00 原样成立。
+ * 外部已设 TZ 时以外部为准（抽查用 PowerShell `$env:TZ='America/Los_Angeles'`；Git Bash 会吞掉 TZ）。
+ * 必须保持 forks 池：threads 池里运行时改 TZ 不生效。与 core/test/tz-default.ts 同一默认值。 */
+process.env.TZ ??= 'Asia/Shanghai'
+
 const at = (p: string): string => fileURLToPath(new URL(p, import.meta.url))
 const timingSensitive = ['./main/test/p143fixc-tray-refresh.test.ts', './main/test/db-upgrade.test.ts']
 

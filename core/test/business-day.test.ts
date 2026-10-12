@@ -1,72 +1,92 @@
-/* 业务日的时区基准 —— 固定 +08:00，不跟机器时区走
+/* 业务日跟随本机时区（1.4.5 起）
  *
- * 这组测试的价值不在「算得对」，在于**它在任何时区的机器上都得出同一个答案**。
- * 实测踩到过：开发机时区是 `America/Los_Angeles`，
- * 而协议把线上格式钉死在 `+08:00`。两者不一致时，
- * **每天有约 15 小时「今天」比北京慢一天**——
- * 而且换个时间点就复现不了，是最难查的那一类。
+ * 1.4.4 及以前这里断言的是「业务日固定 +08:00、与机器时区无关」；1.4.5 起规则反过来：
+ * 「今天」「几点」按本机时区，线上格式与无偏移串的解析兜底仍是 +08:00。
+ * 本文件在几个时区之间显式切换，验证两类来源各走各的，互不串。
+ *
+ * 切换时区只用显式赋值，结束时还原成之前的显式值（不能 delete，不能设成 ''）。
  */
 
-import { test, describe } from 'node:test'
+import { test, describe, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { todayKey, BUSINESS_TZ_OFFSET_MIN, addDays, toKey, parse } from '../src/domain/date.ts'
+import {
+  todayKey, WIRE_TZ_OFFSET_MIN, addDays, toKey, parse, parseReminderInstant, businessDateTimeParts,
+} from '../src/domain/date.ts'
 import { isoOf } from '../src/sync/protocol.ts'
 
-describe('todayKey：时刻 → 业务日', () => {
-  test('北京基准是 480 分钟', () => {
-    assert.equal(BUSINESS_TZ_OFFSET_MIN, 480)
-  })
+const ORIGINAL_TZ = process.env.TZ ?? 'Asia/Shanghai'
+function useTz(zone: string): void { process.env.TZ = zone }
+afterEach(() => { process.env.TZ = ORIGINAL_TZ })
 
-  test('**跨日边界按北京算**', () => {
-    // 2026-08-24T15:59:59Z = 北京 23:59:59 当天
+describe('todayKey：时刻 → 本机业务日', () => {
+  test('东八区：跨日边界在北京零点', () => {
+    useTz('Asia/Shanghai')
     assert.equal(todayKey(Date.parse('2026-08-24T15:59:59Z')), '2026-08-24')
-    // 再过一秒，北京进入次日
     assert.equal(todayKey(Date.parse('2026-08-24T16:00:00Z')), '2026-08-25')
   })
 
-  test('**这正是机器时区会算错的那个时段**', () => {
-    /* 太平洋 09:47（UTC 16:47）——北京已经是次日 00:47。
-     * 机器本地取年月日会得到 08-24，正确答案是 08-25。 */
-    const ms = Date.parse('2026-08-24T16:47:00Z')
-    assert.equal(todayKey(ms), '2026-08-25')
+  test('太平洋时间：北京零点（本机 09:00）不换日，本机零点才换日', () => {
+    useTz('America/Los_Angeles')
+    // 2026-08-24T16:47Z = 太平洋 09:47，北京已是 08-25 00:47
+    assert.equal(todayKey(Date.parse('2026-08-24T16:47:00Z')), '2026-08-24')
+    // 太平洋 23:59:59 → 当天；再过一秒 → 次日
+    assert.equal(todayKey(Date.parse('2026-08-25T06:59:59Z')), '2026-08-24')
+    assert.equal(todayKey(Date.parse('2026-08-25T07:00:00Z')), '2026-08-25')
   })
 
-  test('不依赖机器时区：换任何偏移，同一时刻仍是同一个业务日', () => {
-    const ms = Date.parse('2026-08-24T09:47:28Z')
-    /* `todayKey` 只用 `getUTC*`，机器 TZ 影响不了它。
-     * 这里显式传不同的 tz 参数，验证「换基准才会变」——
-     * 也就是说变化只可能来自我们自己的选择，不会来自运行环境。 */
-    assert.equal(todayKey(ms), '2026-08-24', '北京 17:47')
-    assert.equal(todayKey(ms, -420), '2026-08-24', '太平洋 02:47，同一天')
-    assert.equal(todayKey(ms, 0), '2026-08-24', 'UTC 09:47，同一天')
-    // 挑一个真会分歧的时刻
-    const ms2 = Date.parse('2026-08-24T20:00:00Z')
-    assert.equal(todayKey(ms2), '2026-08-25', '北京 04:00 次日')
-    assert.equal(todayKey(ms2, -420), '2026-08-24', '太平洋 13:00 当天')
+  test('同一时刻在不同本机时区落到不同的业务日', () => {
+    const ms = Date.parse('2026-08-24T20:00:00Z')
+    useTz('Asia/Shanghai')
+    assert.equal(todayKey(ms), '2026-08-25', '北京 04:00 次日')
+    useTz('America/Los_Angeles')
+    assert.equal(todayKey(ms), '2026-08-24', '太平洋 13:00 当天')
+    useTz('UTC')
+    assert.equal(todayKey(ms), '2026-08-24', 'UTC 20:00 当天')
+  })
+
+  test('businessDateTimeParts 与 todayKey 同一口径', () => {
+    useTz('America/Los_Angeles')
+    const ms = Date.parse('2026-08-24T16:47:00Z')
+    assert.deepEqual(businessDateTimeParts(ms), { date: todayKey(ms), hour: 9, minute: 47 })
   })
 })
 
-describe('与协议线格式同一个基准', () => {
-  test('`isoOf` 与 `todayKey` 用的是同一个常量', () => {
-    /* 两者若各写各的 480，改一处漏一处时会出现
-     * 「线上时间是 +08:00、业务日却按别的算」——那种不一致极难发现。 */
+describe('线上锚点仍是 +08:00，不跟本机走', () => {
+  test('锚点常量是 480 分钟', () => {
+    assert.equal(WIRE_TZ_OFFSET_MIN, 480)
+  })
+
+  test('太平洋时间下 isoOf 的字节不变', () => {
     const ms = Date.parse('2026-08-24T16:00:00Z')
-    assert.equal(todayKey(ms), '2026-08-25')
-    assert.ok(isoOf(ms).startsWith('2026-08-25'), isoOf(ms))
-    assert.ok(isoOf(ms).endsWith('+08:00'))
+    useTz('Asia/Shanghai')
+    const beijing = isoOf(ms)
+    useTz('America/Los_Angeles')
+    assert.equal(isoOf(ms), beijing)
+    assert.equal(isoOf(ms), '2026-08-25T00:00:00.000+08:00')
+  })
+
+  test('太平洋时间下无偏移串仍按北京时间解析', () => {
+    useTz('America/Los_Angeles')
+    assert.equal(parseReminderInstant('2026-08-25 09:00'), Date.parse('2026-08-25T01:00:00Z'))
   })
 })
 
 describe('键上的算术与时区无关（所以那部分不用改）', () => {
-  test('parse 与 toKey 对称，转一圈还是自己', () => {
-    for (const k of ['2026-01-01', '2026-08-24', '2026-12-31', '2026-02-28']) {
-      assert.equal(toKey(parse(k)), k)
+  test('parse 与 toKey 对称，转一圈还是自己（含夏令时切换日）', () => {
+    for (const zone of ['Asia/Shanghai', 'America/Los_Angeles', 'America/Santiago']) {
+      useTz(zone)
+      for (const k of ['2026-01-01', '2026-03-08', '2026-08-24', '2026-09-06', '2026-11-01', '2026-12-31', '2026-02-28']) {
+        assert.equal(toKey(parse(k)), k, `${zone} ${k}`)
+      }
     }
   })
 
   test('加减天数只在键上做，不经过「现在」', () => {
+    useTz('America/Los_Angeles')
     assert.equal(addDays('2026-08-24', 1), '2026-08-25')
     assert.equal(addDays('2026-12-31', 1), '2027-01-01')
     assert.equal(addDays('2026-08-24', -1), '2026-08-23')
+    assert.equal(addDays('2026-03-07', 2), '2026-03-09')
+    assert.equal(addDays('2026-11-01', 1), '2026-11-02')
   })
 })

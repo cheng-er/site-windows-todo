@@ -49,6 +49,9 @@ export interface TrayDeps {
   autostart?: Pick<AutostartService, 'get' | 'set' | 'getCached'>
   /** 任务栏深浅从哪读。不给就读注册表（`REGISTRY_TASKBAR_TONE`）；测试注入假的。 */
   taskbarTone?: TaskbarToneSource
+  /** 换日事件（1.4.5，main 的 DayClock.onChange）：本机零点、时区变化、resume 时重算「今天 / 已逾期」。
+   *  返回退订函数，destroy 时调用。 */
+  subscribeDay?: (onDay: () => void) => () => void
 }
 
 type IconState = TrayIconState
@@ -72,6 +75,7 @@ export class AppTray {
   /** 数据变更后重查「今天 / 已逾期」的合并定时器（1.4.3 修复C / B01）。 */
   #countsTimer: ReturnType<typeof setTimeout> | null = null
   #autostartReadFailed = false
+  #unsubscribeDay: (() => void) | null = null
   /** 防抖窗口里攒下的触发原因，只用来打日志。 */
   readonly #recheckReasons = new Set<string>()
   /** 异步读的序号：先发后到的旧结果不许盖掉新结果。 */
@@ -108,11 +112,16 @@ export class AppTray {
 
     // 右键菜单打开时重建，系统设置或设置页改动后立即显示真实状态。
     this.#tray.on('right-click', () => { void this.#openContextMenu() })
+    /* 换日：托盘自己没有零点定时器，跨零点、换时区以后靠这条立刻重算（1.4.5）。 */
+    this.#unsubscribeDay?.()
+    this.#unsubscribeDay = this.#deps.subscribeDay?.(() => { this.refresh() }) ?? null
     this.refresh()
   }
 
   destroy(): void {
     nativeTheme.off('updated', this.#onThemeUpdated)
+    this.#unsubscribeDay?.()
+    this.#unsubscribeDay = null
     if (this.#recheckTimer) clearTimeout(this.#recheckTimer)
     this.#recheckTimer = null
     if (this.#countsTimer) clearTimeout(this.#countsTimer)
@@ -481,6 +490,8 @@ export const REGISTRY_TASKBAR_TONE: TaskbarToneSource = {
 }
 
 export const WM_SETTINGCHANGE = 0x001a
+/** 系统时间或时区变了（1.4.5）。改时区、手动改时钟、自动对时都会发。 */
+export const WM_TIMECHANGE = 0x001e
 
 /**
  * 主窗口收到 WM_SETTINGCHANGE 时叫托盘重读——**不管参数是什么，所有设置变化都重读**。
@@ -502,6 +513,19 @@ export function hookSettingChange(
 ): void {
   if (process.platform !== 'win32') return
   win.hookWindowMessage(WM_SETTINGCHANGE, () => { onChange() })
+}
+
+/**
+ * 主窗口收到 WM_TIMECHANGE 时通知换日时钟重读系统时区（1.4.5）。写法同 `hookSettingChange`：
+ * 不看参数（这条消息本来就没有参数），合并连发由 DayClock 做。
+ * 主窗口关掉是隐藏不是销毁，钩子在托盘存活期间一直有效。
+ */
+export function hookTimeChange(
+  win: Pick<BrowserWindow, 'hookWindowMessage'>,
+  onChange: () => void,
+): void {
+  if (process.platform !== 'win32') return
+  win.hookWindowMessage(WM_TIMECHANGE, () => { onChange() })
 }
 
 /**
