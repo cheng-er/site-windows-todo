@@ -61,7 +61,7 @@
 | `npm run typecheck` | 架构边界与 core / main / app 类型检查 |
 | `npm test` | Node core 测试及 Vitest app / main 测试 |
 | `npm run build` | 类型检查 → 全部测试 → main/preload 与 renderer 编译 |
-| `npm run lint` | oxlint；警告上限 73，由 package.json 的 --max-warnings 强制，只许降不许升 |
+| `npm run lint` | oxlint；警告上限 72，由 package.json 的 --max-warnings 强制，只许降不许升 |
 | `npm run docs:check` | Markdown 相对文件链接扫描 |
 | `npm run pack` | 生成 `release/win-unpacked/` 验证目录 |
 | `npm run dist` | 构建并生成 NSIS 与 ZIP |

@@ -23,7 +23,7 @@ Use Windows x64, Node 24.15.0 or later in Node 24, npm and Git. Dependency versi
 | Command | Purpose |
 | --- | --- |
 | `npm run build` | Boundaries, type checks, all tests and compilation |
-| `npm run lint` | Static checks; warning cap 73 enforced by --max-warnings in package.json |
+| `npm run lint` | Static checks; warning cap 72 enforced by --max-warnings in package.json |
 | `npm run docs:check` | Check local Markdown file links |
 | `npm run pack` | Unpacked Windows application |
 | `npm run release` | NSIS + ZIP + SHA-256 + release notes |
