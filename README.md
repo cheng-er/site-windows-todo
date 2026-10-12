@@ -2,7 +2,7 @@
 
 闪记是一款 Windows 桌面事项管理工具，用问题、待办、记录组织工程与日常工作，并通过 WebDAV 与手机端闪记同步。
 
-[English](README.en.md) · 当前正式版 **1.0.0** · Windows x64
+[English](README.en.md) · 版本见[变更日志](CHANGELOG.md) · Windows x64
 
 ## 主要功能
 
@@ -28,12 +28,12 @@
 
 当前产物只在本地交付，尚无在线下载地址。
 
-电脑端从 1.2.0 起改名为「闪记」；届时安装包及免安装 ZIP 使用 `shanji-<版本>-x64-setup.exe` 和 `shanji-<版本>-x64-portable.zip`，仍运行 `工程记录.exe`。下面保留已发布 1.0.0 的实际文件名。改名只影响展示，原数据目录、exe 文件名与应用身份保持不变。
+电脑端从 1.2.0 起展示名为「闪记」；安装包及免安装 ZIP 使用 `shanji-<版本>-x64-setup.exe` 和 `shanji-<版本>-x64-portable.zip`，仍运行 `工程记录.exe`。改名只影响展示，原数据目录、exe 文件名与应用身份保持不变。
 
 | 方式 | 文件与操作 |
 | --- | --- |
-| 安装包 | `release/1.0.0/gongcheng-jilu-1.0.0-x64-setup.exe`，运行向导并选择安装目录 |
-| 免安装版 | `release/1.0.0/gongcheng-jilu-1.0.0-x64-portable.zip`，完整解压后运行 `工程记录.exe` |
+| 安装包 | `release/<版本>/shanji-<版本>-x64-setup.exe`，运行向导并选择安装目录 |
+| 免安装版 | `release/<版本>/shanji-<版本>-x64-portable.zip`，完整解压后运行 `工程记录.exe` |
 
 先用同目录的 `SHA256SUMS.txt` 校验文件。安装器完成后不会自动启动，卸载保留用户数据。ZIP 版也默认使用下述数据目录；“免安装”并不表示数据跟随可执行文件。系统通知来源名称建议使用 NSIS 安装版，详见[安装与通知说明](docs/guide/安装与通知说明.md)。
 
@@ -49,7 +49,7 @@
 
 电脑端和手机端闪记需要配置相同的 WebDAV 服务与同步目录。建议先在手机完成同步，再在电脑设置页检查同步配置和只试跑结果；确认切换条件满足后才关闭“只试跑”写闸。新建空库未获切换标记时，写闸会被强制锁定。
 
-下行发送成功不等于手机消费成功，桌面会等待手机明确确认。工程 / 日常归属、安排日、延期历史等本机字段目前不参加手机同步，手机仍使用现有协议。旧库切换与归档顺序见[切换手册](docs/guide/切换手册.md)、[切换方案](docs/history/cutover/P1-切换方案.md)；不要把应用版本 1.0.0 与数据库 schema v2 混为一谈。
+下行发送成功不等于手机消费成功，桌面会等待手机明确确认。1.4.0 起，安排日（哪天做）和工程 / 日常归属已随同步协议 v2 与手机互相同步；手机是旧版时自动按旧协议（1.1）同步。延期历史目前不同步。旧库切换与归档顺序见[切换手册](docs/guide/切换手册.md)、[切换方案](docs/history/cutover/P1-切换方案.md)；应用版本号和数据库 schema 版本（当前 v3）是两套编号，不要混为一谈。
 
 ## 开发
 
@@ -61,7 +61,7 @@
 | `npm run typecheck` | 架构边界与 core / main / app 类型检查 |
 | `npm test` | Node core 测试及 Vitest app / main 测试 |
 | `npm run build` | 类型检查 → 全部测试 → main/preload 与 renderer 编译 |
-| `npm run lint` | oxlint；1.0.0 存量基线为 65 条警告 |
+| `npm run lint` | oxlint；警告上限 73，由 package.json 的 --max-warnings 强制，只许降不许升 |
 | `npm run docs:check` | Markdown 相对文件链接扫描 |
 | `npm run pack` | 生成 `release/win-unpacked/` 验证目录 |
 | `npm run dist` | 构建并生成 NSIS 与 ZIP |
@@ -73,9 +73,9 @@
 
 ## 构建与发版
 
-运行 `npm run release` 后，`release/1.0.0/` 包含 NSIS、ZIP、`SHA256SUMS.txt` 和从[变更日志](CHANGELOG.md)提取的 `RELEASE_NOTES.md`。构建必须先通过测试，打包禁用 npmRebuild 和自动发布，安装 / 卸载图标使用定稿“日食光环”。完整流程见[构建与发版](docs/guide/构建与发版.md)。
+运行 `npm run release` 后，`release/<版本>/` 包含 NSIS、ZIP、`SHA256SUMS.txt` 和从[变更日志](CHANGELOG.md)提取的 `RELEASE_NOTES.md`。构建必须先通过测试，打包禁用 npmRebuild 和自动发布，安装 / 卸载图标使用定稿“日食光环”。完整流程见[构建与发版](docs/guide/构建与发版.md)。
 
-CI 已配置 Windows 构建、lint 与文档检查；仓库当前没有远端，因此不会运行托管 CI。版本号仅在 `package.json` 和锁文件根包信息维护，界面与安装包从这里取值。
+CI 已配置 Windows 构建、lint 与文档检查；仓库有私有 GitHub 远端，不公开发布，托管 CI 是否实际运行未核实。版本号仅在 `package.json` 和锁文件根包信息维护，界面与安装包从这里取值。
 
 ## 目录结构
 
