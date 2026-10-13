@@ -305,8 +305,8 @@ export class ItemService {
     }
   }
 
-  /** BEGIN IMMEDIATE 保护读取、版本校验、普通取消完成写入的整个区间。 */
-  undoDone(id: string, token: DoneToken): UndoDoneResult {
+  /** BEGIN IMMEDIATE 保护版本校验、原状态读取及恢复写入；旧调用仍取消完成到 OPEN。 */
+  undoDone(id: string, token: DoneToken, restorePrevious = false): UndoDoneResult {
     const env: Env = { nowMs: this.#clock.nowMs(), today: this.#clock.today() }
     const result = this.#db.tx(() => {
       const row = this.#db.get<ItemRow>('SELECT * FROM items WHERE id = ?', id)
@@ -317,8 +317,20 @@ export class ItemService {
         || version?.itemVersion !== token.itemVersion) {
         return { outcome: 'conflict' as const, item: current }
       }
+      let backTo: CanonicalStatus = 'OPEN'
+      if (restorePrevious) {
+        // 原状态只信任服务端审计；必须属于令牌对应的最后一次写入批次。
+        const completed = this.#db.get<{ old_value: string | null }>(
+          `SELECT old_value FROM edit_log WHERE item_id=? AND field='status' AND op='set' AND new_value='DONE'
+           AND batch_id=(SELECT batch_id FROM edit_log WHERE id=? AND item_id=?)`, id, token.localEditId, id,
+        )
+        if (completed?.old_value !== 'OPEN' && completed?.old_value !== 'FOLLOW_UP') {
+          return { outcome: 'conflict' as const, item: current }
+        }
+        backTo = completed.old_value
+      }
       // 与普通取消完成共享领域与四表写入；stamp 铸造新戳，旧 DONE 无法 LWW 盖回。
-      this.#applyIn(id, (item, e) => toggleDone(item, e), env)
+      this.#applyIn(id, (item, e) => setStatus(item, backTo, e), env)
       return { outcome: 'restored' as const, item: this.get(id) }
     })
     if (result.outcome === 'restored') this.#revision++

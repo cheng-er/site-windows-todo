@@ -4,12 +4,11 @@
  *  ⑦ 四象限格名新写法，桌面组件 widget/logic.ts 同一组名
  *  ⑨ 说明句收进左上「?」；体检行只留结论，附注挪进 title
  *  ⑩ 「高优先级」单独成「优先级」组，不在「截止日」组里
- *  ⑪ 完成提示条带「撤销」，撤销走 items.setStatus 回到完成前的状态；重复待办不弹
- *  ⑫ 提示条抬到「添加待办」输入条上方（v3.css .toast-stack 底 64px；有多选底栏时仍 76px）
+ *  ⑪ 完成提示条带「撤销」，撤销走 items.undoDone 恢复服务端记录的原状态；重复待办不弹
+ *  ⑫ 提示条按实际边界避开添加框，覆盖滚到底场景
  * ⑧（旧安排组默认收起 / 展开 / 收起态可点「都挪到今天」）见 v4-b2-wiring「S9」。 */
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import postcss from 'postcss'
 import App from '../src/App'
 import { DetailPane } from '../src/components/DetailPane'
 import { FilterPopover } from '../src/components/FilterPopover'
@@ -18,7 +17,8 @@ import { addDays, setToday, today } from '../src/lib/date'
 import { resetCheckupMemory } from '../src/lib/quad'
 import { createMockTransport } from '../src/lib/mock-transport'
 import { QUAD_NAME } from '../src/widget/logic'
-import { cssSource } from './css-cascade'
+import { injectAppCss } from './css-cascade'
+import { intersects, mockToastGeometry } from './toast-geometry'
 import type { UiPrefs } from '../src/lib/ui-prefs'
 import type { Item } from '../src/types'
 
@@ -164,7 +164,7 @@ test('⑪ 完成 OPEN 待办出「已完成」提示条，点撤销回到 OPEN',
 test('⑪ 完成 FOLLOW_UP 问题出「已闭环」，撤销回到 FOLLOW_UP 而不是 OPEN', async () => {
   const h = await mount([{ type: 'SITE_ISSUE', text: '跟进中的问题' }])
   await h.transport.send('items.setStatus', { id: h.ids['跟进中的问题'], status: 'FOLLOW_UP' })
-  /* 让查询缓存重拉到 FOLLOW_UP 再发起完成——撤销记的是缓存里的原状态 */
+  /* 等行显示 FOLLOW_UP 再从真实主窗完成；原状态由服务端保存。 */
   await waitFor(async () => expect(await screen.findByText('跟进中的问题')).toBeInTheDocument())
   await waitFor(() => expect(screen.getByText('跟进中的问题').closest('.row')!).toHaveTextContent('跟进中'))
   fireEvent.click(markBtn('跟进中的问题', '标记闭环'))
@@ -191,13 +191,34 @@ test('⑪ 带重复规则的待办完成后不进 DONE，不弹完成提示条',
   expect(screen.queryByRole('button', { name: '撤销' })).toBeNull()
 })
 
-test('⑫ 提示条抬到「添加待办」输入条上方：.toast-stack 底 64px，有多选底栏时仍 76px', () => {
-  const bottoms = new Map<string, string>()
-  postcss.parse(cssSource('v3.css')).walkRules(rule => {
-    if (rule.selector === '.toast-stack' || rule.selector === '.app:has(.bbar) .toast-stack') {
-      rule.walkDecls('bottom', decl => bottoms.set(rule.selector, decl.value))
-    }
+test('⑪ R3 两笔同毫秒完成都有独立入口，撤销一笔不会移除另一笔', async () => {
+  const h = await mount([{ type: 'WORK_TASK', text: '同时完成甲' }, { type: 'WORK_TASK', text: '同时完成乙' }])
+  vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
+  vi.spyOn(performance, 'now').mockReturnValue(100)
+  fireEvent.click(markBtn('同时完成甲', '标记完成'))
+  fireEvent.click(markBtn('同时完成乙', '标记完成'))
+  await waitFor(() => expect(screen.getAllByRole('button', { name: '撤销' })).toHaveLength(2))
+  expect(await h.status('同时完成甲')).toBe('DONE')
+  expect(await h.status('同时完成乙')).toBe('DONE')
+  fireEvent.click(screen.getAllByRole('button', { name: '撤销' })[0])
+  await waitFor(() => expect(screen.getAllByRole('button', { name: '撤销' })).toHaveLength(1))
+  expect([await h.status('同时完成甲'), await h.status('同时完成乙')].toSorted()).toEqual(['DONE', 'OPEN'])
+  fireEvent.click(screen.getByRole('button', { name: '撤销' }))
+  await waitFor(async () => {
+    expect(await h.status('同时完成甲')).toBe('OPEN')
+    expect(await h.status('同时完成乙')).toBe('OPEN')
   })
-  expect(bottoms.get('.toast-stack')).toBe('64px')
-  expect(bottoms.get('.app:has(.bbar) .toast-stack')).toBe('76px')
+})
+
+test('⑫ 滚到底时主窗实际提示框与添加框不相交，跟随实际上沿留 8px', async () => {
+  const removeCss = injectAppCss()
+  const layout = mockToastGeometry()
+  try {
+    await mount([{ type: 'WORK_TASK', text: '几何验收待办' }])
+    fireEvent.click(markBtn('几何验收待办', '标记完成'))
+    await screen.findByRole('button', { name: '撤销' })
+    const r = document.querySelector('.toast-stack')!.getBoundingClientRect()
+    expect(intersects(r, layout.add)).toBe(false)
+    expect(layout.add.top - r.bottom).toBe(8)
+  } finally { cleanup(); removeCss() }
 })

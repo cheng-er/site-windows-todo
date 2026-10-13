@@ -46,6 +46,7 @@ import { AllIndex } from './components/IndexPane'
 import { EmptyState } from './components/EmptyState'
 import { TbContext } from './components/TbContext'
 import { TbSlot } from './components/TbSlot'
+import { ToastStack } from './components/ToastStack'
 import { Icon } from './components/icons'
 import { detailLayout, detailWidth, NARROW_QUERY, PAGE_LABEL, resolveNav, showsDetail, type AllView, type Page, type MydayView } from './lib/nav'
 import { MydayHeader } from './components/MydayHeader'
@@ -647,6 +648,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   /* AI 写（P2 线 D1）的 toast 多两样：副文案「按 AI 建议」和「撤销」按钮——
    * 撤销按钮要多给几秒，3200ms 不够找到按钮。 */
   const [toasts, setToasts] = useState<{ id: number; text: string; sub?: string; undo?: () => void }[]>([])
+  const toastId = useRef(0)
 
   const [filter, setFilter] = useState<Filter>({})
   const [savedId, setSavedId] = useState<string | null>(null)
@@ -917,7 +919,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   }, [qc, todayOverride])
 
   const toast = useCallback<ToastFn>((text, opts) => {
-    const id = Date.now() + Math.round(performance.now())
+    const id = ++toastId.current
     setToasts(t => [...t, { id, text, sub: opts?.sub, undo: opts?.undo }])
     setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), opts?.undo ? 6500 : 3200)
   }, [])
@@ -1793,7 +1795,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         />
       )}
 
-      <div className="toast-stack" role="status" aria-live="polite">
+      <ToastStack>
         {/* 失败的提示条左边红色，其余中性（修复单 8-2）。AI 写的多一行副文案和撤销。 */}
           {toasts.map(t => (
             <div key={t.id} className={`toast${isFailureText(t.text) ? ' err' : ''}`}>
@@ -1805,7 +1807,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
               )}
             </div>
           ))}
-      </div>
+      </ToastStack>
 
       {import.meta.env.DEV && (
         <Suspense fallback={null}>

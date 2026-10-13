@@ -149,8 +149,9 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .solo-tb { position: absolute; left: 0; right: 0; top: 0; height: var(--tb-h); -webkit-app-region: drag; display: flex; align-items: center; gap: 8px; padding-left: 14px; user-select: none; }
 /* §6.4：盖到标题栏带上的浮层一律 no-drag，否则点击被当成拖窗口。
  * 1.4.4 B4：弹层、菜单、批量条、提示条都是浮起面 = --raise + --r-md + --shadow（自带 1px 淡描），不再另画边框。
- * 底 64px：抬到「添加待办」输入条上方，不盖住输入条。 */
-.toast-stack { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 50; display: flex; flex-direction: column; gap: 8px; align-items: center; -webkit-app-region: no-drag; }
+ * ToastStack 实测右侧空白与添加框上沿，位置改变不加动画。 */
+.toast-stack { position: fixed; left: 0; bottom: 20px; z-index: 50; display: flex; flex-direction: column; gap: 8px; align-items: center; width: max-content; -webkit-app-region: no-drag; }
+.toast-stack > .toast { flex-shrink: 0; max-width: min(480px, 100%); }
 .popover-backdrop { position: fixed; inset: 0; z-index: 40; -webkit-app-region: no-drag; }
 .ctx-backdrop { position: fixed; inset: 0; z-index: 40; -webkit-app-region: no-drag; }
 .popover {
@@ -263,7 +264,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 /* m3：「添加待办」钉在列表可视区下沿——列表长高时它不跟着滚走；
  * sheet 无底色，背景取 mainwrap 的 --canvas，滚过的行不透视出来。 */
 /* 1.4.4 B3：左右外扩 12（与行的悬停底同宽），吸底时盖住行首 6px 问题圆点，不让它从左边漏出来 */
-.sheet .newl { min-height: var(--row-h); display: flex; align-items: center; gap: 10px; margin: 6px -12px 0; padding: 0 12px; border-radius: var(--r-sm); color: var(--ink3); border: 1px solid transparent; scroll-margin: 8px; position: sticky; bottom: 0; z-index: 2; background: var(--canvas); }
+.sheet .newl { min-height: var(--row-h); display: flex; align-items: center; gap: 10px; margin: calc(6px + var(--toast-clearance, 0px)) -12px 0; padding: 0 12px; border-radius: var(--r-sm); color: var(--ink3); border: 1px solid transparent; scroll-margin: 8px; position: sticky; bottom: 0; z-index: 2; background: var(--canvas); }
 .sheet .newl:hover { background: var(--hover); }
 .sheet .newl kbd { margin-left: auto; }
 /* 统一空状态模板（1.4.4 B3 · C4）：标题一句（16/600）、提示一句（13 提示灰）、可选一个按钮；
@@ -601,8 +602,6 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 /* 1.4.4 F2（上屏次要-7）：栏的可见边缘（--shadow 的 1px 浅环和软阴影）不吃点击，点到边上会落到后面的行。
  * 用一层透明的 ::before 把命中区向外扩 8px，压在栏底色下面、行的上面；点在这里等于点在栏上，什么也不发生。 */
 .bbar::before { content: ''; position: absolute; inset: -8px; z-index: -1; border-radius: calc(var(--r-md) + 8px); }
-/* M7：底 20 + 栏高 40 + 间隔 16。 */
-.app:has(.bbar) .toast-stack { bottom: 76px; }
 /* 「完成 / 闭环」和它右边改状态的 ▾ 是一组 */
 .bbar .bbar-split { display: flex; align-items: center; }
 .bbar .bbar-name { display: flex; align-items: center; gap: 2px; }

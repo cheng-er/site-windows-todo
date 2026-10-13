@@ -15,7 +15,7 @@ import {
 } from '@tanstack/react-query'
 import type { AppClient } from '@core/client.ts'
 import { ClientError } from '@core/client.ts'
-import type { BatchOp, CanonicalStatus, Filter, Item, Priority, SavedFilter, Template, TemplateRow } from '@core/types.ts'
+import type { BatchOp, CanonicalStatus, DoneToken, Filter, Item, Priority, SavedFilter, Template, TemplateRow, UndoDoneResult } from '@core/types.ts'
 import type { CsvWarning } from '@core/service/export-file.ts'
 import type { ItemPatch } from '@core/domain/item.ts'
 import { applyOptimistic, reconcile, rollback } from '@core/optimistic.ts'
@@ -36,7 +36,7 @@ export const REMINDER_UNANSWERED_KEY = ['reminder-unanswered'] as const
 export interface DelayRow { itemId: string; atMs: number; content: string }
 
 /** main 写方法的返回。**权威版本在这里**，renderer 的乐观值只用于显示。 */
-interface WriteResult { item: Item; revision: number }
+interface WriteResult { item: Item; revision: number; undoToken?: DoneToken }
 
 /* ── 读 ──────────────────────────────────────────────────────── */
 
@@ -171,6 +171,8 @@ export interface MutationInput {
   label: string
   /** 仅失败后的步骤提交可确认服务端已处于目标值。 */
   acceptNoChange?: boolean
+  /** 每条权威写入独立反馈，不依赖共享 mutation observer 的最后一次回调。 */
+  onItemSuccess?: (result: WriteResult) => void
 }
 
 interface Ctx { prev: Map<string, Item> }
@@ -215,9 +217,11 @@ export function useItemMutation(client: AppClient, onError: (msg: string) => voi
       const out: WriteResult[] = []
       for (const id of input.ids) {
         try {
-          out.push(await client.mutate<WriteResult>(input.method, {
+          const result = await client.mutate<WriteResult>(input.method, {
             id, ...(input.params?.(id) ?? {}),
-          }))
+          })
+          out.push(result)
+          input.onItemSuccess?.(result)
         } catch (e) {
           if (!(input.acceptNoChange && e instanceof ClientError && e.code === 'NO_CHANGE' &&
             !e.message.startsWith('正在同步'))) throw e
@@ -344,33 +348,33 @@ export function useActions(
     [m.isPending, m.variables])
 
   const toggleDone = useCallback((ids: string[]) => {
-    /* 完成提示条要带「撤销」，撤销必须回到完成前的状态——先从查询缓存记下每条
-       原状态（「跟进中」不能撤成「未处理」）。撤销走 items.setStatus，不再调
-       toggleDone：再切一次会把 FOLLOW_UP 落成 OPEN，那已经是改动不是复原。
-       撤销自己不再弹提示条。 */
-    const want = new Set(ids)
-    const prevStatus = new Map<string, CanonicalStatus>()
-    for (const it of qc.getQueryData<Item[]>(ITEMS_KEY) ?? [])
-      if (want.has(it.id)) prevStatus.set(it.id, it.status)
     m.mutate({
       method: 'items.toggleDone', ids, label: '闭环',
       optimistic: it => it.status === 'DONE'
         ? { ...it, status: 'OPEN', closedAtMs: undefined, closedBy: undefined }
         : { ...it, status: 'DONE' },
-    }, {
-      onSuccess: results => {
-        // 只按成功回包反馈完成；乐观状态变化和写入失败都不能冒充成功。
-        for (const { item } of results) if (item.status === 'DONE') {
-          const backTo = prevStatus.get(item.id) ?? 'OPEN'
+      onItemSuccess: ({ item, undoToken }) => {
+        // 每笔成功各绑定自己的令牌；原状态由服务端审计恢复，不信任查询缓存。
+        if (item.status === 'DONE' && undoToken) {
           toast(`已${doneWord(item.type)}`, {
-            undo: () => m.mutate({ method: 'items.setStatus', ids: [item.id], label: '撤销',
-              params: () => ({ status: backTo }),
-              optimistic: it => ({ ...it, status: backTo, result: undefined, closedAtMs: undefined, closedBy: undefined }) }),
+            undo: async () => {
+              try {
+                const result = await client.mutate<UndoDoneResult>('items.undoDone', {
+                  id: item.id, token: undoToken, restorePrevious: true,
+                })
+                if (result.outcome === 'conflict') toast('状态已变化，未撤销')
+                if (result.item) patchCache(qc, list => reconcile(list, [result.item!]))
+              } catch {
+                toast('没能撤销')
+              } finally {
+                void qc.invalidateQueries({ queryKey: ITEMS_KEY })
+              }
+            },
           })
         }
       },
     })
-  }, [m, toast, qc])
+  }, [m, toast, qc, client])
 
   const setStatus = useCallback((ids: string[], to: CanonicalStatus) => {
     m.mutate({
