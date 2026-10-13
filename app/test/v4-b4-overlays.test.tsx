@@ -1,12 +1,14 @@
 /* v4-opt §10 b4：核对产品 CSS 层叠、令牌定义与现有菜单内容。
  * 布局、var() 解析与系统标题栏另用隔离免安装产物实机验收。 */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import postcss from 'postcss'
 import { BatchBar } from '../src/components/BatchBar'
 import { FilterPopover } from '../src/components/FilterPopover'
 import { ItemMenu } from '../src/components/ItemMenu'
 import { ConfirmDialog, Popover } from '../src/components/Popover'
+import { ToastStack } from '../src/components/ToastStack'
+import { intersects, mockToastGeometry } from './toast-geometry'
 import { cs, cssSource, declared, injectAppCss } from './css-cascade'
 
 const noop = () => {}
@@ -14,7 +16,7 @@ const batchProps = { count: 2, allDone: false, kinds: { task: 2, issue: 0 }, onS
   onMyDay: noop, onDelete: noop, onClear: noop, onSaveTemplate: noop }
 let removeCss: () => void
 beforeEach(() => { removeCss = injectAppCss() })
-afterEach(() => { cleanup(); removeCss() })
+afterEach(() => { cleanup(); removeCss(); vi.restoreAllMocks() })
 
 describe('v4 b4 · 弹层与对话框', () => {
   test('B4-C0 产品令牌提供 6 / 10px 圆角（1.4.4 三档，--r-lg 并进 --r-md）与 48px 标题带（1.4.4 B3：40 → 48）', () => {
@@ -81,14 +83,15 @@ describe('v4 b4 · 弹层与对话框', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: '删除' }))
   })
 
-  test('B4-C3 批量浮条高 40px、raise 底、按钮高 30px，toast 在有栏时抬到 76px', () => {
+  test('B4-C3 批量浮条高 40px、raise 底、按钮高 30px，toast 实测避让浮条', () => {
+    const layout = mockToastGeometry()
     const view = (selected: boolean) => <div className="app">
-      {selected && <BatchBar {...batchProps} />}
-      <div className="toast-stack"><div className="toast">已加到今天：2 条</div></div>
+      <div className="mainwrap"><div className="sheet">{selected && <BatchBar {...batchProps} />}</div></div>
+      <ToastStack><div className="toast">已加到今天：2 条</div></ToastStack>
     </div>
     const { container, rerender } = render(view(false))
     const stack = container.querySelector('.toast-stack')!
-    expect(cs(stack).bottom).toBe('64px')
+    expect(stack.getBoundingClientRect().bottom).toBe(620)
     rerender(view(true))
     const bar = container.querySelector('.bbar')!
     expect(cs(bar).height).toBe('40px')
@@ -101,11 +104,12 @@ describe('v4 b4 · 弹层与对话框', () => {
     expect(cs(bar.querySelector('.danger')!).color).toBe('var(--ink)')
     expect(cs(bar).boxShadow).toBe('var(--shadow)')
     expect(cs(bar).border).toBe('')
-    expect(cs(stack).bottom).toBe('76px')
+    expect(intersects(stack.getBoundingClientRect(), layout.bar)).toBe(false)
+    expect(layout.bar.top - stack.getBoundingClientRect().bottom).toBe(8)
     fireEvent.click(screen.getByRole('button', { name: '改状态' }))
     expect(cs(screen.getByRole('button', { name: '改状态' })).background).toBe('var(--hover)')
     rerender(view(false))
-    expect(cs(stack).bottom).toBe('64px')
+    expect(stack.getBoundingClientRect().bottom).toBe(620)
   })
 
   test('B4-C4 toast 前置 16px 勾圈（1.4.4 成功用提示灰），失败为赭红叹号圈，删除旧左色条', () => {

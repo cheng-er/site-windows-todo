@@ -16,7 +16,7 @@
 
 import type { Transport } from '@core/client.ts'
 import { ClientError } from '@core/client.ts'
-import type { Item, SearchParams } from '@core/types.ts'
+import type { CanonicalStatus, Item, SearchParams } from '@core/types.ts'
 import { closable } from '@core/types.ts'
 import {
   setStatus, toggleDone, toggleMyDay, setPlanDate, setDomain, patchItem, delay as delayItem,
@@ -54,6 +54,7 @@ export function createMockTransport(opts: MockOptions): Transport {
   let revision = 0
   const listeners = new Set<(rev: number) => void>()
   let nowMs = Date.now()
+  const completions = new Map<string, { itemVersion: string; before: CanonicalStatus }>()
 
   const find = (id: string): Item => {
     const it = items.find(x => x.id === id)
@@ -82,6 +83,9 @@ export function createMockTransport(opts: MockOptions): Transport {
     after.localUpdatedAtMs = Math.max(env.nowMs, localUpdatedAt(after))
     after.timeline = [...before.timeline,
       { id: `tl-mock-${++mockSeq}`, atMs: env.nowMs, action: change.timeline.action, content: change.timeline.content }]
+    if (change.patch.status === 'DONE' && before.status !== 'DONE') {
+      completions.set(id, { itemVersion: doneToken(after).itemVersion, before: before.status })
+    }
     items = items.map(x => (x.id === id ? after : x))
     return { item: after, revision: ++revision }
   }
@@ -130,11 +134,15 @@ export function createMockTransport(opts: MockOptions): Transport {
           return notify(result.item.status === 'DONE' ? { ...result, undoToken: doneToken(result.item) } : result)
         }
         case 'items.undoDone': {
-          const input = params as { id: string; token: { localEditId: number; itemVersion: string } }
+          const input = params as { id: string; token: { localEditId: number; itemVersion: string }; restorePrevious?: boolean }
           const it = find(input.id), token = doneToken(it)
           if (it.status !== 'DONE' || token.localEditId !== input.token.localEditId || token.itemVersion !== input.token.itemVersion)
             return { outcome: 'conflict', item: it, revision }
-          return notify({ ...apply(input.id, toggleDone), outcome: 'restored' })
+          const completion = completions.get(input.id)
+          if (input.restorePrevious && (!completion || completion.itemVersion !== token.itemVersion))
+            return { outcome: 'conflict', item: it, revision }
+          const backTo = input.restorePrevious ? completion!.before : 'OPEN'
+          return notify({ ...apply(input.id, (item, env) => setStatus(item, backTo, env)), outcome: 'restored' })
         }
         case 'items.setStatus':
           return notify(apply(p['id']!, (it, env) => setStatus(it, p['status'] as never, env)))

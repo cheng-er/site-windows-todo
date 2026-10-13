@@ -352,8 +352,10 @@ export const METHODS: Record<string, MethodDef> = {
     parse: object({
       id: str({ min: 1, max: 128 }),
       token: object({ localEditId: int({ min: 0, max: Number.MAX_SAFE_INTEGER }), itemVersion: str({ min: 1 }) }),
+      restorePrevious: optional(bool()),
     }),
-    run: (svc, p: { id: string; token: { localEditId: number; itemVersion: string } }) => svc.items.undoDone(p.id, p.token),
+    run: (svc, p: { id: string; token: { localEditId: number; itemVersion: string }; restorePrevious?: boolean }) =>
+      svc.items.undoDone(p.id, p.token, p.restorePrevious),
   },
 
   'items.setStatus': {
