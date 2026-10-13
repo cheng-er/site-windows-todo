@@ -13,11 +13,12 @@ export function ToastStack({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const stack = ref.current!
     const root = stack.closest('.app') ?? document.body
+    const obstacleRoot = document.body
     const reserved = new Set<HTMLElement>()
     const observed = new Set<Element>()
     let frame = 0
     const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(() => { frame = 0; measure() })
+      if (stack.childElementCount && !frame) frame = requestAnimationFrame(() => { frame = 0; measure() })
     }
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)
     const clearReservations = (keep?: HTMLElement) => {
@@ -27,10 +28,14 @@ export function ToastStack({ children }: { children: ReactNode }) {
       }
     }
     const measure = () => {
+      if (!stack.childElementCount) {
+        clearReservations(); ro?.disconnect(); observed.clear()
+        return
+      }
       const mainEl = root.querySelector<HTMLElement>('.mainwrap')
       const sheetEl = mainEl?.querySelector<HTMLElement>('.sheet')
-      if (!mainEl || !sheetEl || !stack.childElementCount) { clearReservations(); return }
-      const elements = [...root.querySelectorAll<HTMLElement>(OBSTACLES)]
+      if (!mainEl || !sheetEl) { clearReservations(); return }
+      const elements = [...obstacleRoot.querySelectorAll<HTMLElement>(OBSTACLES)]
       const targets = new Set<Element>([stack, mainEl, sheetEl, ...elements])
       for (const el of observed) if (!targets.has(el)) { ro?.unobserve(el); observed.delete(el) }
       for (const el of targets) if (!observed.has(el)) { ro?.observe(el); observed.add(el) }
@@ -67,22 +72,23 @@ export function ToastStack({ children }: { children: ReactNode }) {
     }
     measureRef.current = measure
     measure()
-    // 捕获内部滚动；DOM 监听涵盖切页、批量栏、详情/弹层开关及样式定位。
+    // 布局锚点留在当前 app；障碍物与监听覆盖 body 下的 portal 菜单。
     const mo = new MutationObserver(records => {
       if (records.some(r => !stack.contains(r.target))) schedule()
     })
-    mo.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] })
+    mo.observe(obstacleRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] })
+    const onMotionEnd = (event: Event) => { if (!stack.contains(event.target as Node)) schedule() }
     window.addEventListener('resize', schedule)
     document.addEventListener('scroll', schedule, true)
-    root.addEventListener('animationend', schedule)
-    root.addEventListener('transitionend', schedule)
+    obstacleRoot.addEventListener('animationend', onMotionEnd)
+    obstacleRoot.addEventListener('transitionend', onMotionEnd)
     return () => {
       cancelAnimationFrame(frame)
       ro?.disconnect(); mo.disconnect()
       window.removeEventListener('resize', schedule)
       document.removeEventListener('scroll', schedule, true)
-      root.removeEventListener('animationend', schedule)
-      root.removeEventListener('transitionend', schedule)
+      obstacleRoot.removeEventListener('animationend', onMotionEnd)
+      obstacleRoot.removeEventListener('transitionend', onMotionEnd)
       clearReservations()
     }
   }, [])

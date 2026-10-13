@@ -157,4 +157,3 @@ test('CONTROL: failed completion must not offer Undo', async () => {
  expect(x.toasts.mock.calls.filter(c => c[1]?.undo)).toHaveLength(0)
  expect((await x.get(x.a.id)).status).toBe('OPEN')
 })
-
