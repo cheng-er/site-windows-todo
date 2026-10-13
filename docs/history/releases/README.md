@@ -20,3 +20,4 @@
 - [1.4.3](1.4.3/RELEASE_NOTES.md)
 - [1.4.4](1.4.4/RELEASE_NOTES.md)
 - [1.4.5](1.4.5/RELEASE_NOTES.md)
+- [1.4.6](1.4.6/RELEASE_NOTES.md)
