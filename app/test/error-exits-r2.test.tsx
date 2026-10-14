@@ -31,11 +31,11 @@ test('I5 随手记保存 INTERNAL 原文不显示',async()=>{
 });
 test('I5 同步catch INTERNAL 原文不显示',async()=>{
  const toast=vi.fn();const client={request:async()=>({}),mutate:async()=>{throw new ClientError('INTERNAL',RAW)},subscribe:()=>()=>{},invalidate:()=>{}};
- const {result}=renderHook(()=>useSyncUi(client as never,toast));act(()=>result.current.runNow(false));await waitFor(()=>expect(toast).toHaveBeenCalled());console.log('sync rejected',toast.mock.calls);expect(toast).toHaveBeenCalledWith('操作没有完成，请重试。');
+ const {result}=renderHook(()=>useSyncUi(client as never,toast));act(()=>result.current.runNow(false));await waitFor(()=>expect(toast).toHaveBeenCalled());console.log('sync rejected',toast.mock.calls);expect(toast).toHaveBeenCalledWith('操作没有完成，请重试。', { tone: 'error' });
 });
 test('I5 批量catch INTERNAL 原文不显示',async()=>{
  const toast=vi.fn(),q=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});const client={request:async()=>[],mutate:async()=>{throw new ClientError('INTERNAL',RAW)},subscribe:()=>()=>{},invalidate:()=>{}};
- const {result}=renderHook(()=>useActions(client as never,toast),{wrapper:({children})=><QueryClientProvider client={q}>{children}</QueryClientProvider>});await act(async()=>{await result.current.batch(['fixture'],'delete')});console.log('batch',toast.mock.calls);expect(toast).toHaveBeenCalledWith('操作没有完成，请重试。');
+ const {result}=renderHook(()=>useActions(client as never,toast),{wrapper:({children})=><QueryClientProvider client={q}>{children}</QueryClientProvider>});await act(async()=>{await result.current.batch(['fixture'],'delete')});console.log('batch',toast.mock.calls);expect(toast).toHaveBeenCalledWith('操作没有完成，请重试。', { tone: 'error' });
 });
 test('I5 拒开页IPC INTERNAL 原文不显示',async()=>{
  window.api=api(async(method)=>method==='app.startupStatus'?{ok:true,value:{ok:false,code:'DB_OPEN_FAILED',failureKind:'corrupt',dbPath:'D:/fixture/data.db',reportPath:'D:/fixture/check.json',summary:''}}:method==='app.getUiState'?{ok:true,value:{prefs:{},warning:null}}:{ok:false,code:'INTERNAL',message:RAW}) as never;

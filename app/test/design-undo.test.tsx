@@ -49,7 +49,7 @@ test('REQUIREMENT: old Undo must not overwrite a later FOLLOW_UP edit', async ()
  })
  expect((await x.get(x.a.id)).status).toBe('FOLLOW_UP')
  await act(async () => { await undo() })
- expect(x.toasts).toHaveBeenLastCalledWith('状态已变化，未撤销')
+ expect(x.toasts).toHaveBeenLastCalledWith('状态已变化，未撤销', { tone: 'error' })
  expect(x.q.getQueryState(ITEMS_KEY)?.isInvalidated).toBe(true)
  const state = await x.get(x.a.id)
  expect(state.status).toBe('FOLLOW_UP')
@@ -98,7 +98,7 @@ test('R1: 撤销失败提示「没能撤销」，保留 DONE 并刷新', async (
  const undo = x.toasts.mock.calls[0][1].undo
  vi.spyOn(x.client, 'mutate').mockRejectedValue(new Error('injected undo failure'))
  await act(async () => { await undo() })
- expect(x.toasts).toHaveBeenLastCalledWith('没能撤销')
+ expect(x.toasts).toHaveBeenLastCalledWith('没能撤销', { tone: 'error' })
  expect((await x.get(x.a.id)).status).toBe('DONE')
  expect(x.q.getQueryState(ITEMS_KEY)?.isInvalidated).toBe(true)
 })
@@ -114,7 +114,7 @@ test('R1: 再次完成后旧撤销冲突，新的撤销仍可恢复', async () =
  const newUndo = x.toasts.mock.calls[1][1].undo
  await act(async () => { await oldUndo() })
  expect((await x.get(x.a.id)).status).toBe('DONE')
- expect(x.toasts).toHaveBeenLastCalledWith('状态已变化，未撤销')
+ expect(x.toasts).toHaveBeenLastCalledWith('状态已变化，未撤销', { tone: 'error' })
  await act(async () => { await newUndo() })
  expect((await x.get(x.a.id)).status).toBe('OPEN')
 })
@@ -136,7 +136,7 @@ test('R3: 完成与其他编辑并发，完成仍有独立撤销且保护后续�
  await waitFor(() => expect(x.toasts.mock.calls.filter(c => c[1]?.undo)).toHaveLength(1))
  await act(async () => { await x.toasts.mock.calls[0][1].undo() })
  expect((await x.get(x.a.id)).status).toBe('FOLLOW_UP')
- expect(x.toasts).toHaveBeenLastCalledWith('状态已变化，未撤销')
+ expect(x.toasts).toHaveBeenLastCalledWith('状态已变化，未撤销', { tone: 'error' })
 })
 
 test('R3: 一次完成多条各有撤销，部分失败仍保留成功条的撤销', async () => {

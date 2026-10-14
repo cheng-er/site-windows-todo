@@ -400,7 +400,9 @@ export async function requestQuadCheckup(
 /* ── AI 写（点了才算）────────────────────────────────────── */
 
 export interface AiAttribution { provider: string; model: string }
-export type ToastFn = (text: string, opts?: { sub?: string; undo?: () => void }) => void
+/** 提示条语气：error 左边画红（`.toast.err`），其余中性。由调用处显式给，不从文案猜。 */
+export type ToastTone = 'info' | 'error'
+export type ToastFn = (text: string, opts?: { sub?: string; undo?: () => void; tone?: ToastTone }) => void
 
 interface AiUndoResult { undone: number; skipped: unknown[]; alreadyUndone?: boolean }
 interface BatchLike { done?: string[]; failed?: { id: string; code: string }[] }
@@ -417,7 +419,7 @@ async function undoAiOp(client: AppClient, opId: string, toast: ToastFn): Promis
     else if (r.undone > 0) toast('已撤销')
     else toast('没有可撤销的改动')
   } catch (e) {
-    toast(rpcErrorText(e, '撤销没能完成'))
+    toast(rpcErrorText(e, '撤销没能完成'), { tone: 'error' })
   }
 }
 
@@ -442,7 +444,7 @@ export async function aiWrite(
       __ai: { opId, provider: attr.provider, model: attr.model },
     })
   } catch (e) {
-    toast(rpcErrorText(e, `${label}没能完成`))
+    toast(rpcErrorText(e, `${label}没能完成`), { tone: 'error' })
     return false
   }
   /* items.batch 逐条报失败（M-2）：有人没动成不装成功；
@@ -451,7 +453,7 @@ export async function aiWrite(
   if (real.length) {
     const n = r?.done?.length ?? 0
     toast(`${label}：${n} 条已处理，${real.length} 条未处理：${batchFailureText(real[0]!.code)}`,
-      n > 0 ? { sub: '按 AI 建议', undo: () => { void undoAiOp(client, opId, toast) } } : undefined)
+      n > 0 ? { sub: '按 AI 建议', undo: () => { void undoAiOp(client, opId, toast) }, tone: 'error' } : { tone: 'error' })
     return n > 0
   }
   toast(`已${label}：${title}`, {

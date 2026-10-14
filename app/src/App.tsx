@@ -12,11 +12,10 @@ import { daySummaryParts } from './lib/day-summary'
 import type { CanonicalStatus, Item } from './types'
 import { closable } from './types'
 import { setToday, syncToday, today as todayKey, todayIsOverridden, unsyncToday } from './lib/date'
-import { businessToday, msToNextBusinessDay } from './widget/logic'
 import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
 import type { DatabaseUpgradeBlock, DatabaseUpgradeResult } from '@core/db-upgrade-result.ts'
 import { typesForSide } from '@core/domain/item-types.ts'
-import { delayOf, doneWord, inDayTodo, inDayCarried, inDayDone, isInMyDay, myDaySort, reminderDay, DOMAIN_LABEL, type DelayRecord, type DomainSel } from './lib/item'
+import { delayOf, doneWord, inDayTodo, isInMyDay, reminderDay, DOMAIN_LABEL, type DelayRecord, type DomainSel } from './lib/item'
 import { filterForSide, isEmptyFilter, matches, type Filter } from './lib/filter'
 import { type Scenario } from './mock/data'
 import { type NetMode } from './lib/mock-transport'
@@ -35,7 +34,7 @@ import { restoreCheckupPrefs } from './lib/quad'
 import { rpcErrorText } from './lib/errors'
 import {
   adoptMydayOrder, aiWrite, mydayGlossState, mydayGlossVisible, mydayOrderIds,
-  restoreAssistPrefs, useAiAvail, useAssistVersion, type ToastFn,
+  restoreAssistPrefs, useAiAvail, useAssistVersion, type ToastFn, type ToastTone,
 } from './lib/assist'
 import type { AssistPick } from '@core/domain/assist-prefs.ts'
 import { loadUiPrefs, saveUiPrefs, type UiPrefsSnapshot } from './lib/ui-prefs'
@@ -66,10 +65,10 @@ import { ItemMenu, SEP, type MenuAction } from './components/ItemMenu'
 import { type MenuAt } from './components/ItemRow'
 import { ConfirmDialog, Popover } from './components/Popover'
 import { installRingReveal } from './lib/focus-ring'
+import { useMyDayPools } from './hooks/useMyDayPools'
+import { useDayRollover } from './hooks/useDayRollover'
+import { useSelectionReconcile } from './hooks/useSelectionReconcile'
 
-/** 提示条是不是在报失败（修复单 8-2）：失败的左边红色，其余中性。
- *  提示条的文案来自各处（备份、同步、保存……），统一按这几个词判断，只写这一处。 */
-const isFailureText = (text: string): boolean => /失败|没能|无法|出错|错误|不可用/.test(text)
 import { DatePanel } from './components/pickers'
 import { DelayDialog, type DelayRequest } from './components/DelayDialog'
 import { PhotoViewer } from './components/PhotoViewer'
@@ -647,7 +646,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const deferredQuery = useDeferredValue(query)
   /* AI 写（P2 线 D1）的 toast 多两样：副文案「按 AI 建议」和「撤销」按钮——
    * 撤销按钮要多给几秒，3200ms 不够找到按钮。 */
-  const [toasts, setToasts] = useState<{ id: number; text: string; sub?: string; undo?: () => void }[]>([])
+  const [toasts, setToasts] = useState<{ id: number; text: string; sub?: string; undo?: () => void; tone?: ToastTone }[]>([])
   const toastId = useRef(0)
 
   const [filter, setFilter] = useState<Filter>({})
@@ -733,15 +732,16 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     void backend.client!.mutate<{ ok: boolean; error?: string }>('backup.run')
       .then(r => {
         if (!r.ok) console.warn('备份失败原始诊断：', r.error)
-        toast(r.ok ? '备份已生成' : '备份没有完成，请重试。')
+        if (r.ok) toast('备份已生成')
+        else toast('备份没有完成，请重试。', { tone: 'error' })
       })
-      .catch(() => toast('备份失败，请查看设置页状态'))
+      .catch(() => toast('备份失败，请查看设置页状态', { tone: 'error' }))
       /* 成功要刷新「上次备份」，失败要刷新出 `lastError`——两条路都得刷。 */
       .finally(() => { void qc.invalidateQueries({ queryKey: ['backup-status'] }) })
   }
   const openBackupDirectory = () => {
     void backend.client!.request('backup.openDirectory')
-      .catch(() => toast('无法打开备份目录'))
+      .catch(() => toast('无法打开备份目录', { tone: 'error' }))
   }
 
   useChangeSubscription(backend.client!, qc)
@@ -781,20 +781,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   useLayoutEffect(() => {
     if (mainwrapRef.current) mainwrapRef.current.scrollTop = 0
   }, [page, view, mydayView, savedId, myDay, domain])
-  const mydayTodo = useMemo(() => myDaySort(domItems.filter(it => inDayTodo(it, myDay, todayOverride)), todayOverride), [domItems, myDay, todayOverride])
-  const quadItems = useMemo(() => domItems.filter(it => closable(it.type) && it.status !== 'DONE'), [domItems])
-  const mydayCarried = useMemo(() => myDay !== todayOverride ? [] : domItems.filter(it =>
-    inDayCarried(it, myDay)), [domItems, myDay, todayOverride])
-  const mydayNew = useMemo(() => myDay !== todayOverride ? [] : domItems.filter(it =>
-    closable(it.type) && it.status !== 'DONE' && !it.myDayDate
-    && it.businessDate === myDay && !(it.dueAt && it.dueAt <= myDay))
-    .sort((a, b) => a.createdAtMs - b.createdAtMs), [domItems, myDay, todayOverride])
-  const mydayDone = useMemo(() => domItems.filter(it => inDayDone(it, myDay))
-    .sort((a, b) => a.createdAtMs - b.createdAtMs), [domItems, myDay])
-  /* 记录按业务日落在那一天，按创建时间排 */
-  const mydayLogs = useMemo(() => domItems.filter(it =>
-    it.type === 'WORK_NOTE' && it.businessDate === myDay)
-    .sort((a, b) => a.createdAtMs - b.createdAtMs), [domItems, myDay])
+  /* 我的一天各池（要做/四象限/顺延/新建/做完/记录/归属小字）：见 hooks/useMyDayPools */
+  const { mydayTodo, quadItems, mydayCarried, mydayNew, mydayDone, mydayLogs, mydayRemain } =
+    useMyDayPools({ domItems, items, myDay, todayOverride })
 
   /* 1.4.4 B3：侧栏的迷你月历与「记录」日志撤掉——看别的日子走日历页（点日期回到我的一天），
    * 记录在「全部事项」里按类型筛出。 */
@@ -832,14 +821,6 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       {!summary.deadlines && !summary.reminders && summary.text}。</>
   }, [domItems, items, myDay, todayOverride, mydayTodo, mydayDone])
 
-  /* 归属切换上的小字：该归属今天还剩几件没做（只有我的一天页显示） */
-  const mydayRemain = useMemo(() => {
-    const n = (d: 'work' | 'daily') => items.filter(it =>
-      (it.domain ?? 'work') === d && closable(it.type) && it.status !== 'DONE'
-      && inDayTodo(it, myDay, todayOverride)).length
-    return { work: n('work'), daily: n('daily') }
-  }, [items, myDay, todayOverride])
-
   // DevPanel 场景/网络切换：client 身份已变，固定 queryKey 会被 staleTime: Infinity 判为新鲜，
   // 不能依赖订阅首次 resubscribe 的隐式失效（时序上仍可能用旧 queryFn）。显式失效当前 active 查询，
   // 并清理旧场景的选中态，避免右栏残留。
@@ -862,45 +843,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   todayRef.current = todayOverride
   useEffect(() => () => { unsyncToday() }, [])
 
-  /* 日切校准（1.4.3 修复B，1.4.5 改为本机时区）：业务日跟着本机墙上时间走。
-   * 以下时机重新算业务日，变了才 setTodayOverride（不重复触发渲染）：
-   *   · 到下一个本机零点的定时器（按夏令时日的实际间隔）；
-   *   · 30s 兜底轮询——睡眠/休眠会把零点定时器整段漏跑；
-   *   · visibilitychange 变可见、window focus——恢复时立即校准，不等轮询。
-   *   · 主进程换日复用变更广播——隐藏时也立即校准，并按新时区重挂零点定时器。
-   * manualToday 钉住的「今天」不动：DevPanel/测试注入优先于墙上时间。
-   * 手动选过的 myDaySel 也不在日切时改——「跟随今天」是 myDaySel===null
-   * 的派生，用户点过的日期在另一个 state 里，跨零点天然不挪。 */
-  useEffect(() => {
-    if (manualToday.current) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const calibrate = (): void => {
-      if (manualToday.current) return
-      const t = businessToday()
-      if (t !== todayRef.current) setTodayOverride(t)
-    }
-    const arm = (): void => {
-      timer = setTimeout(() => { calibrate(); arm() }, msToNextBusinessDay(Date.now()))
-    }
-    const onVis = (): void => { if (document.visibilityState !== 'hidden') calibrate() }
-    const onFocus = (): void => calibrate()
-    arm()
-    const poll = setInterval(calibrate, 30_000)
-    const offChange = backend.client?.subscribe(() => {
-      calibrate()
-      if (timer !== undefined) clearTimeout(timer)
-      arm()
-    })
-    document.addEventListener('visibilitychange', onVis)
-    window.addEventListener('focus', onFocus)
-    return () => {
-      if (timer !== undefined) clearTimeout(timer)
-      clearInterval(poll)
-      offChange?.()
-      document.removeEventListener('visibilitychange', onVis)
-      window.removeEventListener('focus', onFocus)
-    }
-  }, [backend.client])
+  /* 日切校准：业务日跟着本机墙上时间走（零点定时器、30s 兜底、可见/聚焦、主进程换日广播），
+   * manualToday 钉住的「今天」不动。见 hooks/useDayRollover。 */
+  useDayRollover({ client: backend.client, manualToday, todayRef, onDayChange: setTodayOverride })
 
   /* 缓存里依赖业务日的只有「近 7 天/近 30 天」这一族搜索：items.search 的
    * queryKey 由查询条件组成、不含日期（FindView），窗口跨零点即过期。
@@ -920,16 +865,18 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
 
   const toast = useCallback<ToastFn>((text, opts) => {
     const id = ++toastId.current
-    setToasts(t => [...t, { id, text, sub: opts?.sub, undo: opts?.undo }])
+    setToasts(t => [...t, { id, text, sub: opts?.sub, undo: opts?.undo, tone: opts?.tone }])
     setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), opts?.undo ? 6500 : 3200)
   }, [])
+  /* 只有一句话的失败回调（偏好落盘、设置页迟到的失败、旁注/体检的偏好写入）：报错语气的 toast。 */
+  const toastError = useCallback((text: string) => toast(text, { tone: 'error' }), [toast])
 
   /* 提醒设置写入：mutate 直接把最新设置视图喂回缓存，省一次拉取；
    * 本地门面不该败，败了就提示一声。 */
   const onReminderConfigure = useCallback((patch: Record<string, unknown>) => {
     void backend.client!.mutate<ReminderSettingsView>('reminders.configure', patch)
       .then(v => qc.setQueryData(REMINDER_SETTINGS_KEY, v))
-      .catch(e => toast(rpcErrorText(e, '提醒设置没能保存')))
+      .catch(e => toast(rpcErrorText(e, '提醒设置没能保存'), { tone: 'error' }))
   }, [backend.client, qc, toast])
 
   /* 界面偏好落盘：防抖合并，写失败也要让用户知道「没记住」而不是假记住。
@@ -941,8 +888,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       && prev.indexCollapsed === indexCollapsed && prev.domain === domain && prev.mydayView === mydayView
       && prev.startCardDismissed === startCardDismissed) return
     persistedRef.current = { page, view, indexCollapsed, domain, mydayView, startCardDismissed }
-    saveUiPrefs({ page, view, indexCollapsed, domain, mydayView, startCardDismissed }, toast)
-  }, [page, view, indexCollapsed, domain, mydayView, startCardDismissed, toast])
+    saveUiPrefs({ page, view, indexCollapsed, domain, mydayView, startCardDismissed }, toastError)
+  }, [page, view, indexCollapsed, domain, mydayView, startCardDismissed, toastError])
 
   /* 日常归属下问题不出现：停在「问题」视图时切归属，一并挪到「全部」，
    * 不然那页只剩一个空壳入口还被藏着。 */
@@ -950,7 +897,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     if (view === 'SITE_ISSUE' && !typesForSide(domain).includes(view)) setView('all')
   }, [domain, view])
 
-  /* 偏好文件损坏/写不进磁盘：启动时提示一次，不重复刷。 */
+  /* 偏好文件损坏/写不进磁盘：启动时提示一次，不重复刷。
+   * main 推来的提示（含「正在升级」）文案混着几类，通道里没有语气字段，按中性显示、不传 tone。 */
   const warnedRef = useRef(false)
   useEffect(() => {
     if (!warnedRef.current && initialUi.warning) {
@@ -1199,7 +1147,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   useEffect(() => {
     if (itemsQuery.isError && itemsQuery.data && itemsQuery.data.length > 0) {
       const e = itemsQuery.error
-      toast(rpcErrorText(e, '载入失败'))
+      toast(rpcErrorText(e, '载入失败'), { tone: 'error' })
     }
     // toast 每次 render 都是新函数，不进依赖表，否则每帧都弹
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1288,52 +1236,12 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const detailOpen = canShowDetail && selected !== null && !selecting
   const layout = detailLayout(workWidth, page, narrow, mydayView)
 
-  /* 对账关掉详情后的替代焦点（M4）。
-   * 焦点若原本在详情里（标题框、日期弹层……），会随详情一起卸掉、掉到 body——
-   * 不只通知落空（第三轮复检 C1），数据变化让条目流出结果集
-   * （同步改了状态、被删掉）也一样（P1 批次 1）。
-   * **不在对账那一刻判**：条目只是改了状态时，那一刻详情还挂着、焦点还在标题框里；
-   * setSelectedId(null) 引起的卸载要到后面那次提交才发生，跟下一帧谁先到没有保证。
-   * 所以对账只记下 id，等 selectedId 真变成 null 的那次提交（详情已卸载）之后，
-   * 下一帧再看：焦点确实丢了才接手，按 focusRowOrList 的约定落回列表（日历页落日历）；
-   * 焦点在搜索框、筛选按钮这类还能用的控件上就不动。
-   * 切到统计/设置页的关闭不记 id，焦点归新页面管。
-   * **必须声明在对账 effect 之前**：同一次提交里 effect 按声明顺序跑——
-   * 放在后面，会在「选中刚变成通知目标」那次提交里把对账刚记下的 id 当场吃掉。 */
-  const closedByReconcile = useRef<string | null>(null)
-  useEffect(() => {
-    const lost = closedByReconcile.current
-    closedByReconcile.current = null
-    if (lost === null || selectedId !== null) return
-    requestAnimationFrame(() => {
-      const a = document.activeElement
-      if (!a || a === document.body) focusRowOrList(lost)
-    })
-  }, [selectedId])
-
-  /* ── 选中与结果集对账（M4）───────────────────────────────
-   * 详情面板必须属于当前结果集合：切页/换视图/改筛选/条目流出集合，
-   * 都按这张表结算——还在就保留（含收进已闭环分组的），不在了才关掉。
-   * **加载中不结算**：旧结果集先亮着，等数据到了再判，免得闪一下空。 */
-  useEffect(() => {
-    if (!selectedId) return
-    if (!showsDetail(page)) { setSelectedId(null); return }
-    if (loading) return
-    /* query 走 deferredQuery——通知定位「清搜索→选中」与
-     * 旧 deferredQuery 还在用的那一帧会撞车：对账若抢在
-     * 筛选真正清空前跑，会把刚选中的目标又关掉。
-     * 等 deferredQuery 追平了再结算。 */
-    if (deferredQuery !== query) return
-    if (!detailScope.some(i => i.id === selectedId)) {
-      /* 通知定位落空：只多这一句提示。焦点处理与其它原因共用——见上面的替代焦点 effect。 */
-      if (noticeId.current === selectedId) {
-        noticeId.current = null
-        toast('这条事项已不在列表中（可能已删除）')
-      }
-      closedByReconcile.current = selectedId
-      setSelectedId(null)
-    }
-  }, [page, selectedId, loading, detailScope, toast, deferredQuery, query])
+  /* 选中与结果集对账（M4）+ 对账关掉详情后的替代焦点：见 hooks/useSelectionReconcile。
+   * 两段 effect 的先后（替代焦点在前、对账在后）由 hook 内部保证。 */
+  useSelectionReconcile({
+    selectedId, setSelectedId, page, loading, query, deferredQuery,
+    scope: detailScope, noticeId, toast, refocus: focusRowOrList,
+  })
 
   /* 通知定位的行：滚到视口中央 + 闪烁提示。visible 进依赖是因为
    * 数据可能此刻才到——行渲染出来之前谈不上滚过去。 */
@@ -1497,7 +1405,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const glossProps = {
     client: glossClient, day: myDay, domain, todoIds: mydayIds, items: domItems,
     onAddToday: handleAiAddToday,
-    toast,
+    /* 旁注只拿它报偏好写入失败（知道了 / 采纳顺序） */
+    toast: toastError,
   }
   const aiNote = glossOn && !railFits ? <MydayGloss variant="fold" {...glossProps} /> : null
 
@@ -1604,7 +1513,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
               onOpenSync={openSyncSettings}
               onOpenWidget={() => {
                 void backend.client?.mutate('widget.configure', { open: true })
-                  .catch(() => toast('桌面组件没能打开'))
+                  .catch(() => toast('桌面组件没能打开', { tone: 'error' }))
               }}
               onDismiss={() => setStartCardDismissed(true)}
             />
@@ -1620,7 +1529,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           /* 「知道了」之后号码还在（M-4）：lede 后面挂个取消入口；
            * 同样只在 deep 确认可用时出现（R1-I1）。 */
           aiOrderCount: aiOrderShown?.size ?? 0,
-          onClearAiOrder: () => adoptMydayOrder(myDay, domain, null, toast),
+          onClearAiOrder: () => adoptMydayOrder(myDay, domain, null, toastError),
         } : undefined}
         query={deferredQuery}
         filter={activeFilter}
@@ -1730,7 +1639,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         /* 1.4.4 B5b：开机自启、关闭方式只在本机窗口可调 */
         systemClient={backend.kind === 'ipc' ? backend.client : null}
         /* 设置关掉后才落定的失败（如补发的不透明度尾值）走全局提示 */
-        onNotice={toast}
+        onNotice={toastError}
       />}
 
       {viewerItem && (
@@ -1796,9 +1705,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       )}
 
       <ToastStack>
-        {/* 失败的提示条左边红色，其余中性（修复单 8-2）。AI 写的多一行副文案和撤销。 */}
+        {/* 报错语气（tone: 'error'）的提示条左边红色，其余中性（修复单 8-2）。AI 写的多一行副文案和撤销。 */}
           {toasts.map(t => (
-            <div key={t.id} className={`toast${isFailureText(t.text) ? ' err' : ''}`}>
+            <div key={t.id} className={`toast${t.tone === 'error' ? ' err' : ''}`}>
               <span className="tt">{t.text}</span>
               {t.sub && <span className="ts">{t.sub}</span>}
               {t.undo && (

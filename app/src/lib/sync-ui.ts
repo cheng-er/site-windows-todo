@@ -11,6 +11,7 @@ import type { AppClient } from '@core/client.ts'
 import { ClientError } from '@core/client.ts'
 import { rpcErrorText } from './errors'
 import { syncStatusText } from '@core/sync/status-text.ts'
+import type { ToastFn } from './assist'
 import type { SyncSettingsView, SyncStatusView } from '../components/SettingsView'
 export function syncRejectionReason(reason: string): string {
   const labels: Record<string,string> = { ISSUE_MUST_BE_WORK: '问题只能归工程', VERSION_COLLISION: '同一版本出现了不同值',
@@ -61,7 +62,7 @@ export interface SyncUi {
   acknowledge: (input: SyncAcknowledgeInput) => Promise<void>
 }
 
-export function useSyncUi(client: AppClient, toast: (m: string) => void): SyncUi {
+export function useSyncUi(client: AppClient, toast: ToastFn): SyncUi {
   const [settings, setSettings] = useState<SyncSettingsView | null>(null)
   const [status, setStatus] = useState<SyncStatusView | null>(null)
 
@@ -83,7 +84,7 @@ export function useSyncUi(client: AppClient, toast: (m: string) => void): SyncUi
         setSettings(s)
         void client.request<SyncStatusView>('sync.status', {}).then(setStatus).catch(() => {})
       })
-      .catch((e: unknown) => toast(rpcErrorText(e, '保存同步设置失败')))
+      .catch((e: unknown) => toast(rpcErrorText(e, '保存同步设置失败'), { tone: 'error' }))
   }, [client, toast])
 
   const runNow = useCallback((dryRun: boolean) => {
@@ -91,9 +92,14 @@ export function useSyncUi(client: AppClient, toast: (m: string) => void): SyncUi
       .then(s => {
         setStatus(s)
         // 检查连接的结果值得单独说一句：用户按它就是想知道配置对不对
-        if (dryRun) toast(s.lastOutcome === 'SUCCESS' ? '检查完成' : syncStatusText(s) || '检查完成')
+        /* 只有 FAILURE 算检查失败（与托盘「同步失败」同一口径）；其余结局是中性结论 */
+        if (dryRun) {
+          const text = s.lastOutcome === 'SUCCESS' ? '检查完成' : syncStatusText(s) || '检查完成'
+          if (s.lastOutcome === 'FAILURE') toast(text, { tone: 'error' })
+          else toast(text)
+        }
       })
-      .catch((e: unknown) => toast(rpcErrorText(e, '同步失败')))
+      .catch((e: unknown) => toast(rpcErrorText(e, '同步失败'), { tone: 'error' }))
   }, [client, toast])
 
   /* 把「这条没采用 / 两端同时改过」标成已处理。失败必须抛出去，设置页才留得住那一行。 */
@@ -101,7 +107,7 @@ export function useSyncUi(client: AppClient, toast: (m: string) => void): SyncUi
     try {
       await client.mutate('sync.acknowledge', input)
     } catch (e: unknown) {
-      toast(rpcErrorText(e, '没能标成已处理'))
+      toast(rpcErrorText(e, '没能标成已处理'), { tone: 'error' })
       throw e
     }
     try {
@@ -127,7 +133,7 @@ export function useSyncUi(client: AppClient, toast: (m: string) => void): SyncUi
             : '当前没有待发送的改动')
         void client.request<SyncStatusView>('sync.status', {}).then(setStatus).catch(() => {})
       })
-      .catch((e: unknown) => toast(rpcErrorText(e)))
+      .catch((e: unknown) => toast(rpcErrorText(e), { tone: 'error' }))
   }, [client, toast])
 
   return { settings, status, configure, runNow, abandonPendingDelivery, acknowledge }

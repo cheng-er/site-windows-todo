@@ -49,7 +49,7 @@ test('r3 M3 真实模板service经RPC成功返回：界面无异常原文，日�
     act(() => result.current.applyTemplate(template.id))
     await waitFor(() => expect(toast).toHaveBeenCalled())
     expect(toast.mock.calls.flat().join('')).not.toContain(RAW)
-    expect(toast).toHaveBeenCalledWith('已建 0 条，1 条失败：操作没有完成，请重试。')
+    expect(toast).toHaveBeenCalledWith('已建 0 条，1 条失败：操作没有完成，请重试。', { tone: 'error' })
     expect(log.mock.calls.some(args => args.includes(error))).toBe(true)
   } finally { h.db.close(); q.clear() }
 })
@@ -62,7 +62,7 @@ test('r3 M3 模板成功信封夹带英文失败诊断也不进入toast', async 
   })
   act(() => result.current.applyTemplate('synthetic'))
   await waitFor(() => expect(toast).toHaveBeenCalled())
-  expect(toast).toHaveBeenCalledWith('已建 0 条，1 条失败：操作没有完成，请重试。')
+  expect(toast).toHaveBeenCalledWith('已建 0 条，1 条失败：操作没有完成，请重试。', { tone: 'error' })
   expect(toast.mock.calls.flat().join('')).not.toContain(RAW)
   q.clear()
 })

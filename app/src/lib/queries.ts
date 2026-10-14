@@ -22,6 +22,7 @@ import { applyOptimistic, reconcile, rollback } from '@core/optimistic.ts'
 import { batchFailureText, rpcErrorText } from './errors'
 import { delayPatch, doneWord, planDatePatch, type DelayInput } from './item'
 import { isRemotePage } from './http-transport'
+import type { ToastTone } from './assist'
 import { downloadRemotePhotos } from './photo-download'
 
 export const ITEMS_KEY = ['items'] as const
@@ -324,9 +325,10 @@ export interface Actions {
  */
 export function useActions(
   client: AppClient,
-  toast: (msg: string, opts?: { undo?: () => void }) => void,
+  toast: (msg: string, opts?: { undo?: () => void; tone?: ToastTone }) => void,
 ): Actions {
-  const m = useItemMutation(client, toast)
+  /* 写失败一律报错语气（mutation 的 onError 只给一句话） */
+  const m = useItemMutation(client, msg => toast(msg, { tone: 'error' }))
   const qc = useQueryClient()
 
   /** 不做乐观更新的写：直接发，回来再全量刷。用于会改变条数的操作。 */
@@ -337,7 +339,7 @@ export function useActions(
       await client.mutate(method, params)
       for (const id of more) await client.mutate(method, { ...params, id })
     } catch (e) {
-      toast(rpcErrorText(e, `${label}失败`))
+      toast(rpcErrorText(e, `${label}失败`), { tone: 'error' })
     } finally {
       void qc.invalidateQueries({ queryKey: ITEMS_KEY })
     }
@@ -362,10 +364,10 @@ export function useActions(
                 const result = await client.mutate<UndoDoneResult>('items.undoDone', {
                   id: item.id, token: undoToken, restorePrevious: true,
                 })
-                if (result.outcome === 'conflict') toast('状态已变化，未撤销')
+                if (result.outcome === 'conflict') toast('状态已变化，未撤销', { tone: 'error' })
                 if (result.item) patchCache(qc, list => reconcile(list, [result.item!]))
               } catch {
-                toast('没能撤销')
+                toast('没能撤销', { tone: 'error' })
               } finally {
                 void qc.invalidateQueries({ queryKey: ITEMS_KEY })
               }
@@ -422,7 +424,7 @@ export function useActions(
         const r = await client.mutate<{ item: Item }>('items.create', input)
         if (domain !== 'work') await client.mutate('items.setDomain', { id: r.item.id, domain })
       } catch (e) {
-        toast(rpcErrorText(e, '新建失败'))
+        toast(rpcErrorText(e, '新建失败'), { tone: 'error' })
       } finally {
         void qc.invalidateQueries({ queryKey: ITEMS_KEY })
       }
@@ -466,10 +468,10 @@ export function useActions(
       // **失败要说清楚是几条**，只说「批量失败」等于让人自己去猜
       // 码一律翻成中文（T13）：用户界面不出现 NOT_CLOSABLE 这类内部码
       const real = r.failed.filter(f => f.code !== 'NO_CHANGE')
-      if (real.length) toast(`${r.done.length} 条已处理，${real.length} 条未处理：${batchFailureText(real[0]!.code)}`)
+      if (real.length) toast(`${r.done.length} 条已处理，${real.length} 条未处理：${batchFailureText(real[0]!.code)}`, { tone: 'error' })
       return r.done.length
     } catch (e) {
-      toast(rpcErrorText(e, '批量操作失败'))
+      toast(rpcErrorText(e, '批量操作失败'), { tone: 'error' })
       return null
     } finally {
       void qc.invalidateQueries({ queryKey: ITEMS_KEY })
@@ -479,7 +481,7 @@ export function useActions(
   const saveFilter = useCallback((input: { id?: string; name: string; filter: Filter }) => {
     void (async () => {
       try { await client.mutate('filters.save', input) }
-      catch (e) { toast(rpcErrorText(e, '保存清单失败')) }
+      catch (e) { toast(rpcErrorText(e, '保存清单失败'), { tone: 'error' }) }
       finally { void qc.invalidateQueries({ queryKey: FILTERS_KEY }) }
     })()
   }, [client, qc, toast])
@@ -487,7 +489,7 @@ export function useActions(
   const deleteFilter = useCallback((id: string) => {
     void (async () => {
       try { await client.mutate('filters.delete', { id }) }
-      catch (e) { toast(rpcErrorText(e, '删除清单失败')) }
+      catch (e) { toast(rpcErrorText(e, '删除清单失败'), { tone: 'error' }) }
       finally { void qc.invalidateQueries({ queryKey: FILTERS_KEY }) }
     })()
   }, [client, qc, toast])
@@ -518,7 +520,7 @@ export function useActions(
         /* 取消保存时警告不回界面——文件没写出去，超长提示无从谈起（N01）。 */
         return { saved: r.saved, warnings: r.saved ? r.csvWarnings : undefined }
       } catch (e) {
-        toast(rpcErrorText(e, '导出失败'))
+        toast(rpcErrorText(e, '导出失败'), { tone: 'error' })
         return null
       }
     })()
@@ -531,7 +533,8 @@ export function useActions(
           const results = await downloadRemotePhotos(itemId, indices)
           const ok = results.filter(x => x.ok).length
           const failed = results.length - ok
-          toast(failed ? `已下载 ${ok} 张，${failed} 张失败` : `已下载 ${ok} 张照片`)
+          if (failed) toast(`已下载 ${ok} 张，${failed} 张失败`, { tone: 'error' })
+          else toast(`已下载 ${ok} 张照片`)
           return
         }
         const result = await client.request<{
@@ -541,11 +544,14 @@ export function useActions(
         for (const failure of result.results.filter(x => !x.ok)) console.warn('照片导出原始诊断：', failure)
         const ok = result.results.filter(x => x.ok).length
         const failed = result.results.length - ok
-        toast(result.saved
+        const text = result.saved
           ? (failed ? `已导出 ${ok} 张，${failed} 张失败` : `已导出 ${ok} 张照片`)
-          : (failed ? '照片导出没有完成，请重试。' : '已取消导出'))
+          : (failed ? '照片导出没有完成，请重试。' : '已取消导出')
+        /* 有失败的才是报错语气；全成功、取消导出都是中性 */
+        if (failed) toast(text, { tone: 'error' })
+        else toast(text)
       } catch (e) {
-        toast(rpcErrorText(e, '照片导出失败'))
+        toast(rpcErrorText(e, '照片导出失败'), { tone: 'error' })
       }
     })()
   }, [client, toast])
@@ -556,7 +562,7 @@ export function useActions(
         await client.mutate('templates.save', { name, rows })
         toast(`已存为模板「${name}」（${rows.length} 条）`)
       } catch (e) {
-        toast(rpcErrorText(e, '存模板失败'))
+        toast(rpcErrorText(e, '存模板失败'), { tone: 'error' })
       } finally { void qc.invalidateQueries({ queryKey: TEMPLATES_KEY }) }
     })()
   }, [client, qc, toast])
@@ -568,11 +574,10 @@ export function useActions(
           'templates.apply', { id, domain })
         /* **失败的要说出来。** 服务端是「建成几条算几条」，
          * 只报成功数的话用户不会知道有一条没建上。 */
-        toast(r.failed.length === 0
-          ? `已建 ${r.created.length} 条`
-          : `已建 ${r.created.length} 条，${r.failed.length} 条失败：操作没有完成，请重试。`)
+        if (r.failed.length === 0) toast(`已建 ${r.created.length} 条`)
+        else toast(`已建 ${r.created.length} 条，${r.failed.length} 条失败：操作没有完成，请重试。`, { tone: 'error' })
       } catch (e) {
-        toast(rpcErrorText(e, '应用模板失败'))
+        toast(rpcErrorText(e, '应用模板失败'), { tone: 'error' })
       } finally { void qc.invalidateQueries({ queryKey: ITEMS_KEY }) }
     })()
   }, [client, qc, toast])
@@ -580,7 +585,7 @@ export function useActions(
   const deleteTemplate = useCallback((id: string) => {
     void (async () => {
       try { await client.mutate('templates.delete', { id }) }
-      catch (e) { toast(rpcErrorText(e, '删除模板失败')) }
+      catch (e) { toast(rpcErrorText(e, '删除模板失败'), { tone: 'error' }) }
       finally { void qc.invalidateQueries({ queryKey: TEMPLATES_KEY }) }
     })()
   }, [client, qc, toast])
