@@ -1,15 +1,55 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
 import { readFileSync } from 'node:fs'
 
 const at = (p: string): string => fileURLToPath(new URL(p, import.meta.url))
 
+/* **构建产物的 Content-Security-Policy（Electron 安全清单第 7 条）。**
+ *
+ * 打包态页面走 file://，没有响应头可设，Electron 文档给的办法就是 `<meta http-equiv>`；
+ * 远程访问时同一份 dist/renderer 经 HTTPS 静态提供，meta 同样生效。两种载入方式下
+ * 'self' 都指页面自己的来源（file: 本地文件 / 远程服务的同源）；capture-shot.html 自带的
+ * `script-src 'self'` 早已在 file:// 下随包运行，可作旁证。
+ *
+ * 逐项依据（按 app/src 实际用到的资源核过）：
+ *   · script-src 'self'：只有 Vite 产出的外链模块脚本，无内联脚本、无 eval、无 Worker。
+ *   · style-src 'unsafe-inline'：React 的 style 属性与少量内联样式。
+ *   · img-src data:：Vite 把小图标内联成 data:，CSS 的 mask-image 也是 data: SVG。
+ *   · img-src / connect-src photo:：照片走自定义协议（main/src/photo-protocol.ts 的
+ *     PHOTO_SCHEME，bypassCSP=false），失败诊断还会 fetch 一次 photo://。
+ *   · connect-src 'self'：远程页面同源 fetch /api/* 与 EventSource /api/events。
+ *   · blob: 只用于 <a download> 下载（不受 img-src / connect-src 管），所以不放行。
+ *
+ * 只在 build 注入：开发态 Vite 与 React Refresh 要插内联脚本。
+ * 自带更严 CSP 的页面（capture-shot.html：default-src 'none'）保持原样，不再叠加第二条。 */
+const RENDERER_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: photo:",
+  "connect-src 'self' photo:",
+  "font-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+].join('; ')
+
+function rendererCsp(): Plugin {
+  return {
+    name: 'renderer-csp-meta',
+    apply: 'build',
+    transformIndexHtml(html) {
+      if (/http-equiv=["']Content-Security-Policy["']/i.test(html)) return html
+      return [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: RENDERER_CSP }, injectTo: 'head-prepend' }]
+    },
+  }
+}
+
 export default defineConfig(({ command }) => ({
   root: 'app',
   // 打包后 renderer 走 file://，绝对路径会 404。必须相对。
   base: './',
-  plugins: [react()],
+  plugins: [react(), rendererCsp()],
   /* **`define` 必须在顶层，不能塞进 `resolve`。**
    * 放错地方时 vite 不报错也不生效——产物里留着字面的 `__APP_VERSION__`，
    * 界面显示「开发中」。**静默失效比报错难查。** */
