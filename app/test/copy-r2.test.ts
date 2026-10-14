@@ -24,9 +24,9 @@ test('B06 批量动作都加到今天', () => {
   expect(source('components/BatchBar.tsx')).toContain('都加到今天')
 })
 test('B01 稍后选项、提醒快捷键完整定稿', () => {
-  expect(source('components/SettingsView.tsx')).toContain('「稍后」选项')
+  expect(source('components/settings/RemindSection.tsx')).toContain('「稍后」选项')
   expect(source('reminder/ReminderApp.tsx')).toContain('稍后时间')
 })
 test('B02/A37 地址未开启时说明远程访问', () => {
-  expect(source('components/SettingsView.tsx')).not.toContain("remote?.lastError || '未开启'")
+  expect(source('components/settings/RemoteSection.tsx')).not.toContain("remote?.lastError || '未开启'")
 })

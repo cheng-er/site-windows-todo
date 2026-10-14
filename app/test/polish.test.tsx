@@ -67,7 +67,11 @@ describe('G9 颜色一律走令牌', () => {
 
   test('组件里的静态样式不写成内联（远程登录、设置、提醒卡、详情、筛选）', () => {
     const files = ['components/RemoteLogin.tsx', 'components/SettingsView.tsx', 'reminder/ReminderApp.tsx',
-      'components/DetailPane.tsx', 'components/FilterPopover.tsx']
+      'components/DetailPane.tsx', 'components/FilterPopover.tsx',
+      /* 整理批 T2-2：SettingsView 的各段拆进 components/settings/，路径跟着搬 */
+      ...['Sync', 'Backup', 'Templates', 'Remind', 'Remote', 'Status', 'Advanced', 'Capture', 'Widget']
+        .map(s => `components/settings/${s}Section.tsx`),
+      'components/settings/ShortcutRow.tsx', 'components/settings/Fold.tsx']
     const found = files.flatMap(f => [...read(f).matchAll(/style=\{\{[^}]*\}\}/g)].map(m => `${f}: ${m[0]}`))
     expect(found).toEqual([])
   })
@@ -674,7 +678,11 @@ describe('r2 全站输入框清点：每一个输入框 / 文本域都归到一�
     'components/pickers.tsx': ['带框：.picker-custom input（天数）'],
     'components/DatePanel.tsx': ['带框：.dp-time .ti（提醒钟点）'],
     'components/RemoteLogin.tsx': ['带框：.set-input'],
-    'components/SettingsView.tsx': Array(12).fill('带框：.set-input'),
+    /* 整理批 T2-2：原 SettingsView.tsx 的 12 个按段拆进 components/settings/（同步 5、提醒 5、远程 2） */
+    'components/settings/SyncSection.tsx': Array(5).fill('带框：.set-input'),
+    'components/settings/RemindSection.tsx': Array(5).fill('带框：.set-input'),
+    'components/settings/RemoteSection.tsx': Array(2).fill('带框：.set-input'),
+    'components/SettingsView.tsx': [],
     /* P2 线 A：AI 一节的输入框都在这个新文件里（添加/编辑两副表单各 4 个） */
     'components/AiSettings.tsx': Array(8).fill('带框：.set-input'),
     /* 1.4.4 B5b：桌面组件 › 外观的不透明度滑杆和「鼠标移上去时恢复不透明」勾选（原生控件，走全局 :focus-visible 圈） */
