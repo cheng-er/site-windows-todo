@@ -18,8 +18,6 @@
 
 ![我的一天，纸色主题](docs/assets/screenshots/my-day-light.png)
 
-![四象限，暖墨主题](docs/assets/screenshots/quadrants-dark.png)
-
 ![问题详情与合成照片](docs/assets/screenshots/item-detail-light.png)
 
 ![随手记小窗](docs/assets/screenshots/capture-light.png)
