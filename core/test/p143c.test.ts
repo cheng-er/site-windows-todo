@@ -10,6 +10,7 @@ import { BackupService } from '../src/backup.ts'
 import { buildExport } from '../src/service/export-file.ts'
 import type { Item } from '../src/types.ts'
 import { ingestV2 } from '../src/sync/v2-ingest.ts'
+import { tarBin } from './tar-bin.ts'
 import { ownCapabilities, saveSession, type Session } from '../src/sync/v2-protocol.ts'
 
 const schema = readFileSync(new URL('../schema/001-init.sql', import.meta.url), 'utf8')
@@ -235,7 +236,7 @@ test('完整包 tar 独立解包核对所有表、文件和 manifest；越界联
     const output = join(f.dir, 'package.zip')
     const r = await exportDataPackage({ db: f.db, photoRoot: photos, dictionaryPath: dictPath, appVersion: '1.4.2' }, output)
     assert.equal(r.ok, true, r.error); assert.equal(existsSync(`${output}.partial`), false)
-    const dest = join(f.dir, 'extract'); mkdirSync(dest); execFileSync('tar', ['-xf', output, '-C', dest])
+    const dest = join(f.dir, 'extract'); mkdirSync(dest); execFileSync(tarBin(), ['-xf', output, '-C', dest])
     const manifest = JSON.parse(readFileSync(join(dest, 'manifest.json'), 'utf8'))
     assert.equal(Object.keys(manifest.tableRows).length, 20)
     assert.ok(Object.values(manifest.tableRows).every(n => Number(n) > 0), '每张物理表都有合成数据，包含 sqlite_sequence')

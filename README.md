@@ -18,8 +18,6 @@
 
 ![我的一天，纸色主题](docs/assets/screenshots/my-day-light.png)
 
-![四象限，暖墨主题](docs/assets/screenshots/quadrants-dark.png)
-
 ![问题详情与合成照片](docs/assets/screenshots/item-detail-light.png)
 
 ![随手记小窗](docs/assets/screenshots/capture-light.png)
@@ -86,7 +84,6 @@ main/                Electron 壳、preload、IPC、凭据与多窗口
 build/               构建、发版、检查脚本和定稿图标
   legacy/            无运行引用的一次性脚本
 docs/                使用手册、架构、ADR、交付历史与设计资产
-archive/             已脱离构建与测试的历史参考资料
 .github/             CI、issue 和 PR 模板
 release/             本地构建产物，Git 忽略
 ```
@@ -96,7 +93,7 @@ main 是唯一写者；renderer 通过受限 IPC 请求操作，core 可脱离 E
 ## 文档索引
 
 - [全部文档](docs/README.md)、[用户手册](docs/guide/README.md)、[架构](docs/architecture/README.md)、[决策记录](docs/adr/README.md)。
-- [交付与验收历史](docs/history/README.md)、[设计资产](docs/assets/README.md)、[历史参考](archive/README.md)。
+- [交付与验收历史](docs/history/README.md)、[设计资产](docs/assets/README.md)。
 - [参与开发](CONTRIBUTING.md)、[安全边界](SECURITY.md)、[变更日志](CHANGELOG.md)。
 
 ## 许可
