@@ -34,7 +34,7 @@ import { restoreCheckupPrefs } from './lib/quad'
 import { rpcErrorText } from './lib/errors'
 import {
   adoptMydayOrder, aiWrite, mydayGlossState, mydayGlossVisible, mydayOrderIds,
-  restoreAssistPrefs, useAiAvail, useAssistVersion, type ToastFn,
+  restoreAssistPrefs, useAiAvail, useAssistVersion, type ToastFn, type ToastTone,
 } from './lib/assist'
 import type { AssistPick } from '@core/domain/assist-prefs.ts'
 import { loadUiPrefs, saveUiPrefs, type UiPrefsSnapshot } from './lib/ui-prefs'
@@ -69,9 +69,6 @@ import { useMyDayPools } from './hooks/useMyDayPools'
 import { useDayRollover } from './hooks/useDayRollover'
 import { useSelectionReconcile } from './hooks/useSelectionReconcile'
 
-/** 提示条是不是在报失败（修复单 8-2）：失败的左边红色，其余中性。
- *  提示条的文案来自各处（备份、同步、保存……），统一按这几个词判断，只写这一处。 */
-const isFailureText = (text: string): boolean => /失败|没能|无法|出错|错误|不可用/.test(text)
 import { DatePanel } from './components/pickers'
 import { DelayDialog, type DelayRequest } from './components/DelayDialog'
 import { PhotoViewer } from './components/PhotoViewer'
@@ -649,7 +646,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const deferredQuery = useDeferredValue(query)
   /* AI 写（P2 线 D1）的 toast 多两样：副文案「按 AI 建议」和「撤销」按钮——
    * 撤销按钮要多给几秒，3200ms 不够找到按钮。 */
-  const [toasts, setToasts] = useState<{ id: number; text: string; sub?: string; undo?: () => void }[]>([])
+  const [toasts, setToasts] = useState<{ id: number; text: string; sub?: string; undo?: () => void; tone?: ToastTone }[]>([])
   const toastId = useRef(0)
 
   const [filter, setFilter] = useState<Filter>({})
@@ -735,15 +732,16 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     void backend.client!.mutate<{ ok: boolean; error?: string }>('backup.run')
       .then(r => {
         if (!r.ok) console.warn('备份失败原始诊断：', r.error)
-        toast(r.ok ? '备份已生成' : '备份没有完成，请重试。')
+        if (r.ok) toast('备份已生成')
+        else toast('备份没有完成，请重试。', { tone: 'error' })
       })
-      .catch(() => toast('备份失败，请查看设置页状态'))
+      .catch(() => toast('备份失败，请查看设置页状态', { tone: 'error' }))
       /* 成功要刷新「上次备份」，失败要刷新出 `lastError`——两条路都得刷。 */
       .finally(() => { void qc.invalidateQueries({ queryKey: ['backup-status'] }) })
   }
   const openBackupDirectory = () => {
     void backend.client!.request('backup.openDirectory')
-      .catch(() => toast('无法打开备份目录'))
+      .catch(() => toast('无法打开备份目录', { tone: 'error' }))
   }
 
   useChangeSubscription(backend.client!, qc)
@@ -867,16 +865,18 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
 
   const toast = useCallback<ToastFn>((text, opts) => {
     const id = ++toastId.current
-    setToasts(t => [...t, { id, text, sub: opts?.sub, undo: opts?.undo }])
+    setToasts(t => [...t, { id, text, sub: opts?.sub, undo: opts?.undo, tone: opts?.tone }])
     setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), opts?.undo ? 6500 : 3200)
   }, [])
+  /* 只有一句话的失败回调（偏好落盘、设置页迟到的失败、旁注/体检的偏好写入）：报错语气的 toast。 */
+  const toastError = useCallback((text: string) => toast(text, { tone: 'error' }), [toast])
 
   /* 提醒设置写入：mutate 直接把最新设置视图喂回缓存，省一次拉取；
    * 本地门面不该败，败了就提示一声。 */
   const onReminderConfigure = useCallback((patch: Record<string, unknown>) => {
     void backend.client!.mutate<ReminderSettingsView>('reminders.configure', patch)
       .then(v => qc.setQueryData(REMINDER_SETTINGS_KEY, v))
-      .catch(e => toast(rpcErrorText(e, '提醒设置没能保存')))
+      .catch(e => toast(rpcErrorText(e, '提醒设置没能保存'), { tone: 'error' }))
   }, [backend.client, qc, toast])
 
   /* 界面偏好落盘：防抖合并，写失败也要让用户知道「没记住」而不是假记住。
@@ -888,8 +888,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       && prev.indexCollapsed === indexCollapsed && prev.domain === domain && prev.mydayView === mydayView
       && prev.startCardDismissed === startCardDismissed) return
     persistedRef.current = { page, view, indexCollapsed, domain, mydayView, startCardDismissed }
-    saveUiPrefs({ page, view, indexCollapsed, domain, mydayView, startCardDismissed }, toast)
-  }, [page, view, indexCollapsed, domain, mydayView, startCardDismissed, toast])
+    saveUiPrefs({ page, view, indexCollapsed, domain, mydayView, startCardDismissed }, toastError)
+  }, [page, view, indexCollapsed, domain, mydayView, startCardDismissed, toastError])
 
   /* 日常归属下问题不出现：停在「问题」视图时切归属，一并挪到「全部」，
    * 不然那页只剩一个空壳入口还被藏着。 */
@@ -897,7 +897,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     if (view === 'SITE_ISSUE' && !typesForSide(domain).includes(view)) setView('all')
   }, [domain, view])
 
-  /* 偏好文件损坏/写不进磁盘：启动时提示一次，不重复刷。 */
+  /* 偏好文件损坏/写不进磁盘：启动时提示一次，不重复刷。
+   * main 推来的提示（含「正在升级」）文案混着几类，通道里没有语气字段，按中性显示、不传 tone。 */
   const warnedRef = useRef(false)
   useEffect(() => {
     if (!warnedRef.current && initialUi.warning) {
@@ -1146,7 +1147,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   useEffect(() => {
     if (itemsQuery.isError && itemsQuery.data && itemsQuery.data.length > 0) {
       const e = itemsQuery.error
-      toast(rpcErrorText(e, '载入失败'))
+      toast(rpcErrorText(e, '载入失败'), { tone: 'error' })
     }
     // toast 每次 render 都是新函数，不进依赖表，否则每帧都弹
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1404,7 +1405,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const glossProps = {
     client: glossClient, day: myDay, domain, todoIds: mydayIds, items: domItems,
     onAddToday: handleAiAddToday,
-    toast,
+    /* 旁注只拿它报偏好写入失败（知道了 / 采纳顺序） */
+    toast: toastError,
   }
   const aiNote = glossOn && !railFits ? <MydayGloss variant="fold" {...glossProps} /> : null
 
@@ -1511,7 +1513,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
               onOpenSync={openSyncSettings}
               onOpenWidget={() => {
                 void backend.client?.mutate('widget.configure', { open: true })
-                  .catch(() => toast('桌面组件没能打开'))
+                  .catch(() => toast('桌面组件没能打开', { tone: 'error' }))
               }}
               onDismiss={() => setStartCardDismissed(true)}
             />
@@ -1527,7 +1529,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           /* 「知道了」之后号码还在（M-4）：lede 后面挂个取消入口；
            * 同样只在 deep 确认可用时出现（R1-I1）。 */
           aiOrderCount: aiOrderShown?.size ?? 0,
-          onClearAiOrder: () => adoptMydayOrder(myDay, domain, null, toast),
+          onClearAiOrder: () => adoptMydayOrder(myDay, domain, null, toastError),
         } : undefined}
         query={deferredQuery}
         filter={activeFilter}
@@ -1637,7 +1639,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         /* 1.4.4 B5b：开机自启、关闭方式只在本机窗口可调 */
         systemClient={backend.kind === 'ipc' ? backend.client : null}
         /* 设置关掉后才落定的失败（如补发的不透明度尾值）走全局提示 */
-        onNotice={toast}
+        onNotice={toastError}
       />}
 
       {viewerItem && (
@@ -1703,9 +1705,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       )}
 
       <ToastStack>
-        {/* 失败的提示条左边红色，其余中性（修复单 8-2）。AI 写的多一行副文案和撤销。 */}
+        {/* 报错语气（tone: 'error'）的提示条左边红色，其余中性（修复单 8-2）。AI 写的多一行副文案和撤销。 */}
           {toasts.map(t => (
-            <div key={t.id} className={`toast${isFailureText(t.text) ? ' err' : ''}`}>
+            <div key={t.id} className={`toast${t.tone === 'error' ? ' err' : ''}`}>
               <span className="tt">{t.text}</span>
               {t.sub && <span className="ts">{t.sub}</span>}
               {t.undo && (

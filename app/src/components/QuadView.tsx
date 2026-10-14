@@ -171,6 +171,8 @@ export function QuadView({
   /* 「不用」/「今天不再显示」记的是模块内存——本地 bump 一下让它重渲。
    * chkVer 也进 aiSugs 的 memo 依赖：缓存对象引用稳定，忽略键的变化只有 bump 能带进重算 */
   const [chkVer, setChkVer] = useState(0)
+  /* 体检「不用」/「今天不再显示」只在偏好没写进去时回调：报错语气 */
+  const failToast = (text: string) => toast(text, { tone: 'error' })
 
   const cells = useMemo(() => ([1, 2, 3, 4] as QN[]).map(q => [
     q, myDaySort(items.filter(it => quadrant(it, t) === q), t),
@@ -348,7 +350,7 @@ export function QuadView({
       )}
       {c.itemId && (
         <button type="button" className="b sm ghost" tabIndex={chkTab(c.key)}
-          onClick={() => { dismissCheckup(c.key, t, toast); setChkVer(v => v + 1) }}>不用</button>
+          onClick={() => { dismissCheckup(c.key, t, failToast); setChkVer(v => v + 1) }}>不用</button>
       )}
     </div>
   )
@@ -368,7 +370,7 @@ export function QuadView({
         <span className="t">「{it?.text ?? s.id}」{s.reason}</span>
         <button type="button" className="b sm" tabIndex={chkTab(key)} onClick={() => runAi(s)}>{label}</button>
         <button type="button" className="b sm ghost" tabIndex={chkTab(key)}
-          onClick={() => { dismissCheckup(key, t, toast); setChkVer(v => v + 1) }}>不用</button>
+          onClick={() => { dismissCheckup(key, t, failToast); setChkVer(v => v + 1) }}>不用</button>
       </div>
     )
   }
@@ -412,7 +414,7 @@ export function QuadView({
           <div className="chk-top">
             <b>体检</b><span>只是建议，做了才生效</span>
             <span className="sp">
-              <button type="button" className="fb" onClick={() => { hideCheckupToday(t, toast); setChkVer(v => v + 1); setChkOpen(false) }}>今天不再显示体检</button>
+              <button type="button" className="fb" onClick={() => { hideCheckupToday(t, failToast); setChkVer(v => v + 1); setChkOpen(false) }}>今天不再显示体检</button>
               <button type="button" className="fb" onClick={() => setChkOpen(false)}>收起 ▴</button>
             </span>
           </div>

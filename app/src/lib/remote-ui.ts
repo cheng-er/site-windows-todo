@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { AppClient } from '@core/client.ts'
 import { rpcErrorText } from './errors'
+import type { ToastFn } from './assist'
 
 export interface RemoteStatusView {
   running: boolean
@@ -35,7 +36,7 @@ export interface RemoteUi {
 const POLL_ON_MS = 5_000
 const POLL_OFF_MS = 30_000
 
-export function useRemoteUi(client: AppClient, toast: (m: string) => void): RemoteUi {
+export function useRemoteUi(client: AppClient, toast: ToastFn): RemoteUi {
   const [status, setStatus] = useState<RemoteStatusView | null>(null)
 
   const refresh = useCallback(() => {
@@ -64,10 +65,10 @@ export function useRemoteUi(client: AppClient, toast: (m: string) => void): Remo
         /* **起失败要说出来。** 端口被占是最常见的一种，
          * 静默失败的话开关显示「已开启」而实际没在听。 */
         if (patch['enabled'] === true && !s.running) {
-          toast(s.lastError ? `远程没能启动：${s.lastError}` : '远程没能启动（是不是没设口令？）')
+          toast(s.lastError ? `远程没能启动：${s.lastError}` : '远程没能启动（是不是没设口令？）', { tone: 'error' })
         }
       })
-      .catch((e: unknown) => toast(rpcErrorText(e, '保存远程设置失败')))
+      .catch((e: unknown) => toast(rpcErrorText(e, '保存远程设置失败'), { tone: 'error' }))
   }, [client, toast])
 
   return { status, configure }

@@ -119,7 +119,7 @@ test('失败时 toast，那一行保留', async () => {
   const mutate = vi.fn(async () => { throw new ClientError('NOT_FOUND', '没有这条没采用的记录') })
   render(<Host client={clientFor(two(), mutate)} toast={toast} />)
   fireEvent.click(await screen.findByRole('button', { name: '知道了：浇筑底板' }))
-  await waitFor(() => expect(toast).toHaveBeenCalledWith('没有这条没采用的记录'))
+  await waitFor(() => expect(toast).toHaveBeenCalledWith('没有这条没采用的记录', { tone: 'error' }))
   expect(screen.getByRole('button', { name: '知道了：浇筑底板' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '知道了：绑扎钢筋' })).toBeInTheDocument()
   expect(mutate).toHaveBeenCalledWith('sync.acknowledge', { kind: 'rejection', identity: 'rej-1' })
