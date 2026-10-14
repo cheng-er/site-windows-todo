@@ -13,6 +13,7 @@ import { checkDataFile } from '../src/service/check-data.ts'
 import { exportDataPackage } from '../src/service/data-package.ts'
 import { ZipWriter } from '../src/service/zip-writer.ts'
 import { ingestV2 } from '../src/sync/v2-ingest.ts'
+import { tarBin } from './tar-bin.ts'
 import { ownCapabilities, saveSession, type Session } from '../src/sync/v2-protocol.ts'
 
 const schema = readFileSync(new URL('../schema/001-init.sql', import.meta.url), 'utf8')
@@ -157,7 +158,7 @@ test('r1 S02 判定后打开前祖先被换根外 junction，跳过并记录原�
     assert.ok(swapped); assert.equal(result.ok, true, result.error)
     if (!result.ok) return
     assert.ok(result.manifest.skipped.some(s => s.path === '照片/inner/proof' && /身份|改变|归属/.test(s.reason)))
-    const dest = join(f.dir, 'extract'); mkdirSync(dest); execFileSync('tar', ['-xf', target, '-C', dest], { windowsHide: true })
+    const dest = join(f.dir, 'extract'); mkdirSync(dest); execFileSync(tarBin(), ['-xf', target, '-C', dest], { windowsHide: true })
     assert.equal(existsSync(join(dest, '照片', 'inner', 'proof')), false)
   } finally { ZipWriter.prototype.addFile = original; f.close() }
 })
