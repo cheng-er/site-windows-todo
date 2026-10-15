@@ -10,7 +10,7 @@
 
 import { useState } from 'react'
 import { login } from '../lib/http-transport'
-import logoUrl from '../assets/eclipse-ring-32.svg'
+import logoUrl from '../assets/check-ring-32.svg'
 
 export function RemoteLogin({ onDone }: { onDone: () => void }) {
   const [pwd, setPwd] = useState('')

@@ -294,9 +294,9 @@ describe('9 颜色（1.4.4 起只有浅色一套）', () => {
     expect(tokenContrast('ink3', 'sheet')).toBeGreaterThanOrEqual(3)
   })
 
-  test('9-2 侧栏标志是定稿的「日食光环」（v4：标志从图标栏挪进 .side-tb，Sidebar.tsx）', () => {
+  test('9-2 侧栏标志是定稿的「勾破环」（v4：标志从图标栏挪进 .side-tb，Sidebar.tsx）', () => {
     const side = readFileSync(join(process.cwd(), 'app', 'src', 'components', 'Sidebar.tsx'), 'utf8')
-    expect(side).toContain("import logoUrl from '../assets/eclipse-ring-32.svg'")
+    expect(side).toContain("import logoUrl from '../assets/check-ring-32.svg'")
     expect(side).not.toContain('className="mark"')
   })
 })

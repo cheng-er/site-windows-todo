@@ -3,7 +3,7 @@ import { syncStatusText } from '@core/sync/status-text.ts'
 import { Row } from '../settings-ui'
 import { rpcErrorText, backupMessageText } from '../../lib/errors'
 import type { AppClient } from '@core/client.ts'
-import logoUrl from '../../assets/eclipse-ring-32.svg'
+import logoUrl from '../../assets/check-ring-32.svg'
 import { Fold } from './Fold'
 import { formatBytes, sinceText, type BackupStatusView, type DataCheckView, type SyncStatusView } from './shared'
 

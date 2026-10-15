@@ -6,7 +6,7 @@ import type { SyncSettingsView, SyncStatusView } from './SettingsView'
 import { businessDateTimeParts } from '@core/domain/date.ts'
 import { md, today } from '../lib/date'
 import { Icon, type IconName } from './icons'
-import logoUrl from '../assets/eclipse-ring-32.svg'
+import logoUrl from '../assets/check-ring-32.svg'
 import { syncStatusText } from '@core/sync/status-text.ts'
 import { Popover } from './Popover'
 

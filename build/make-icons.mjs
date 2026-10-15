@@ -4,15 +4,15 @@
  *   node build/make-icons.mjs --from <定稿目录>   先把定稿目录整份导入 build/resources/icon/，再铺
  *
  * **这个脚本不画图、不缩放、不依赖 Python。** 图标由设计方逐尺寸手调定稿
- * （「日食光环」：主图 + 6 个手调小尺寸 + 12 个托盘图），这里只做字节拷贝；
+ * （「勾破环」：10 个尺寸逐个手调 + 12 个托盘图），这里只做字节拷贝；
  * 自己再缩一遍只会把手调的小尺寸抹掉。
  *
- * 事实源：`build/resources/icon/` —— 定稿目录（`svg/`、`png/`、`日食光环.ico`）的原样拷贝。
+ * 事实源：`build/resources/icon/` —— 定稿目录（`svg/`、`png/`、`勾破环.ico`）的原样拷贝。
  * 产出：
- *   · `build/resources/icon.ico` ← `日食光环.ico`（10 个尺寸），electron-builder 的 `win.icon`，
+ *   · `build/resources/icon.ico` ← `勾破环.ico`（10 个尺寸），electron-builder 的 `win.icon`，
  *     安装包、exe、快捷方式都从这里取，小尺寸用的是手调版本
- *   · `build/resources/icon.png` ← `png/日食光环-256.png`，需要 png 的地方用
- *   · `app/public/favicon.png`   ← `png/日食光环-32.png`，renderer 标签页图标
+ *   · `build/resources/icon.png` ← `png/勾破环-256.png`，需要 png 的地方用
+ *   · `app/public/favicon.png`   ← `png/勾破环-32.png`，renderer 标签页图标
  *   · `main/src/tray-icons.ts`   ← `png/托盘-{浅色,深色}任务栏-{平常,同步中,同步失败}-{16,32}.png`，
  *     两套 × 三态 × 两个尺寸，内联成 base64 常量
  *
@@ -41,9 +41,11 @@ import { dirname, join, relative, resolve } from 'node:path'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const ICON_DIR = join(ROOT, 'build/resources/icon')
 
-const APP_ICO = '日食光环.ico'
-const APP_PNG_256 = 'png/日食光环-256.png'
-const FAVICON_PNG = 'png/日食光环-32.png'
+/** 定稿名。换图标时改这里，并同步 build/pack.mjs 里的校验路径。 */
+const NAME = '勾破环'
+const APP_ICO = `${NAME}.ico`
+const APP_PNG_256 = `png/${NAME}-256.png`
+const FAVICON_PNG = `png/${NAME}-32.png`
 /** 定稿的 ico 里必须有的尺寸（设计方交付的 10 个）。 */
 const ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
 
@@ -158,7 +160,7 @@ writeFileSync(join(ROOT, 'main/src/tray-icons.ts'), `\
 /* 托盘图标 —— **本文件由 \`node build/make-icons.mjs\` 生成，不要手改。**
  *
  * 来源：\`build/resources/icon/png/托盘-{浅色,深色}任务栏-{平常,同步中,同步失败}-{16,32}.png\`
- * （定稿「日食光环」原样拷贝），这里是那些 PNG 文件的字节原样转 base64。
+ * （定稿「${NAME}」原样拷贝），这里是那些 PNG 文件的字节原样转 base64。
  *
  *   · 两套：\`light\` 给浅色任务栏，\`dark\` 给深色任务栏——按任务栏深浅挑，不按应用主题
  *   · 每张两个尺寸：16 是 100% 缩放用的，32 是 200% 用的；
@@ -181,7 +183,7 @@ ${blocks.join('\n')}
 }
 `)
 
-console.log('✓ build/resources/icon.ico ← 日食光环.ico（' + ICO_SIZES.join('/') + '）')
-console.log('✓ build/resources/icon.png ← png/日食光环-256.png')
-console.log('✓ app/public/favicon.png ← png/日食光环-32.png')
+console.log(`✓ build/resources/icon.ico ← ${APP_ICO}（${ICO_SIZES.join('/')}）`)
+console.log(`✓ build/resources/icon.png ← ${APP_PNG_256}`)
+console.log(`✓ app/public/favicon.png ← ${FAVICON_PNG}`)
 console.log('✓ main/src/tray-icons.ts（浅色/深色任务栏 × 平常/同步中/同步失败 × 16/32，内联 base64 PNG）')

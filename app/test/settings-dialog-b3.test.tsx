@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 import type { AppClient } from '@core/client.ts'
 import { SettingsDialog, type SettingsSection } from '../src/components/SettingsDialog'
 import { SettingsView } from '../src/components/SettingsView'
-import logoUrl from '../src/assets/eclipse-ring-32.svg'
+import logoUrl from '../src/assets/check-ring-32.svg'
 import { escDepth, pushEscape } from '../src/lib/esc-stack'
 import { cs, injectAppCss } from './css-cascade'
 

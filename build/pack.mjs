@@ -25,7 +25,7 @@ function readIcon(rel) {
   const p = join(ROOT, rel)
   if (!existsSync(p)) {
     console.error(`✗ 缺少图标: ${rel}`)
-    console.error(`  请先运行 node build/make-icons.mjs 生成（事实源为 build/resources/icon/，定稿「日食光环」）`)
+    console.error(`  请先运行 node build/make-icons.mjs 生成（事实源为 build/resources/icon/，定稿「勾破环」）`)
     process.exit(1)
   }
   return readFileSync(p)
@@ -75,7 +75,7 @@ function assertIco(rel, sourceRel, sizes) {
 
 // 生产图标必须已提交、尺寸齐全，否则 electron-builder 会静默回退到默认 Electron 图标
 // （或者退回自己从 256 缩小图）
-assertIco('build/resources/icon.ico', 'build/resources/icon/日食光环.ico', [16, 20, 24, 32, 40, 48, 64, 96, 128, 256])
+assertIco('build/resources/icon.ico', 'build/resources/icon/勾破环.ico', [16, 20, 24, 32, 40, 48, 64, 96, 128, 256])
 assertPng('build/resources/icon.png', 256, 256)
 
 const MIRRORS = {

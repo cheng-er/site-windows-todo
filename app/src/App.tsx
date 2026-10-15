@@ -73,7 +73,7 @@ import { DatePanel } from './components/pickers'
 import { DelayDialog, type DelayRequest } from './components/DelayDialog'
 import { PhotoViewer } from './components/PhotoViewer'
 import { SystemShapes } from './components/SystemShapes'
-import logoUrl from './assets/eclipse-ring-32.svg'
+import logoUrl from './assets/check-ring-32.svg'
 
 /* DevPanel 与系统形态稿**只在开发模式加载**（`01-架构` §5.4）。
  *

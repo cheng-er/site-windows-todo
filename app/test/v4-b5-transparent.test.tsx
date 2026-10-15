@@ -250,7 +250,7 @@ describe('保留项：行为性规则一条不许丢（§9.0 精神）', () => {
 
 test('B6 随手记顶栏标记和键位方框移除，类型/提醒用行尾文字', () => {
   const src = read('capture/CaptureApp.tsx')
-  expect(src).not.toMatch(/assets\/eclipse-ring|<kbd>|<RowChips/)
+  expect(src).not.toMatch(/assets\/(eclipse|check)-ring|<kbd>|<RowChips/)
   expect(src).toContain('qc-mode')
   expect(src).toContain('RowSummary')
 })

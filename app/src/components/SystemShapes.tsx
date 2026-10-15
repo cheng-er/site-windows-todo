@@ -10,7 +10,7 @@
  * 落地时整个文件删掉。 */
 
 import { useEffect } from 'react'
-/* 托盘示意用真的托盘图：定稿「日食光环」的深色任务栏那套（这块画布画的就是深色任务栏）。
+/* 托盘示意用真的托盘图：定稿「勾破环」的深色任务栏那套（这块画布画的就是深色任务栏）。
  * 与 main/src/tray-icons.ts 同源——都是 build/resources/icon/ 里的定稿原件。 */
 import trayIdle16 from '../../../build/resources/icon/png/托盘-深色任务栏-平常-16.png'
 import trayIdle32 from '../../../build/resources/icon/png/托盘-深色任务栏-平常-32.png'

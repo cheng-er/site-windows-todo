@@ -1,8 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-  <defs>
-    <mask id="t32le-m" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><circle cx="24.546" cy="8.305" r="6.1" fill="#000"/></mask>
-  </defs>
-
-  <g mask="url(#t32le-m)"><circle cx="16" cy="16" r="11.5" fill="none" stroke="#1F2027" stroke-width="3" opacity="0.42"/></g>
-  <circle cx="24.546" cy="8.305" r="4.5" fill="#E0313B"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><defs><mask id="t32lf" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><circle cx="26" cy="26" r="8" fill="#000"/></mask></defs><g mask="url(#t32lf)" opacity=".45"><path d="M27.41 10.894A12.5 12.5 0 1 1 19.909 4.127" fill="none" stroke="#1A1A1A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.563 16.813L14.638 20.888L24.262 6.619" fill="none" stroke="#1A1A1A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></g><circle cx="26" cy="26" r="6" fill="#D13438"/></svg>
