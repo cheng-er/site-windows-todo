@@ -1,8 +1,9 @@
-// 定稿「勾破环」：墨色勾 + 圆环，白底板。每个尺寸单独给环半径、线宽、缝宽（小尺寸对齐像素网格），
+// 定稿「勾破环」：应用图标为蓝色渐变底板 + 白色勾环（1.4.9 起；1.4.8 为白底墨勾），托盘和软件内标志为墨色 / 单色。每个尺寸单独给环半径、线宽、缝宽（小尺寸对齐像素网格），
 // 另出托盘两套 × 三态、软件内标志（无底板）、ico。用法：node final.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const OUT = path.resolve(import.meta.dirname, 'out');
 const ELECTRON = 'D:/CCSwitch/claude/site-windows-todo/node_modules/electron/dist/electron.exe';
@@ -19,7 +20,7 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1], len = (a) => Math.hypot(a[0], a
 const BASE = { S: [-0.435, 0.065], V: [-0.109, 0.391], armDeg: 56 };
 
 /** 画勾破环（像素坐标）。c 中心，Rout 外沿半径，w 线宽，gap 环端与勾之间的缝；check 可覆盖勾的形状 */
-function mark({ c, Rout, w, gap, color, check = {} }) {
+export function mark({ c, Rout, w, gap, color, check = {} }) {
   const R = Rout - w / 2, k = check.scale ?? 1;
   const S = add([c, c], mul(check.S ?? BASE.S, R * k)), V = add([c, c], mul(check.V ?? BASE.V, R * k));
   const ang = ((check.armDeg ?? BASE.armDeg) * Math.PI) / 180, d = [Math.cos(ang), -Math.sin(ang)];
@@ -35,28 +36,32 @@ function mark({ c, Rout, w, gap, color, check = {} }) {
   return `<path d="M${fp(on(a0))}A${f(R)} ${f(R)} 0 1 1 ${fp(on(a1))}" ${st}/><path d="M${fp(S)}L${fp(V)}L${fp(E)}" ${st}/>`;
 }
 
-// 白底板：超椭圆（n=5），边缘内侧一道淡描边，浅色任务栏上才分得出底板
-function plate(s, m, borderAlpha) {
+// 底板：超椭圆（n=5），边缘内侧一道淡描边，浅色任务栏上才分得出底板。st 可给上下渐变和描边色
+export function plate(s, m, borderAlpha, st = { c0: '#FFFFFF', c1: '#FFFFFF', edge: '#000' }, id = 'pl') {
   const h = s / 2 - m, c = s / 2, pts = [];
   for (let i = 0; i < 720; i++) { const t = (2 * Math.PI * i) / 720, co = Math.cos(t), si = Math.sin(t); pts.push([c + h * Math.sign(co) * Math.abs(co) ** 0.4, c + h * Math.sign(si) * Math.abs(si) ** 0.4]); }
   const d = (k) => 'M' + pts.map(([x, y]) => fp([c + (x - c) * k, c + (y - c) * k])).join('L') + 'Z';
-  return `<path d="${d(1)}" fill="#FFFFFF"/><path d="${d((h - 0.5) / h)}" fill="none" stroke="#000" stroke-opacity="${borderAlpha}" stroke-width="1"/>`;
+  const flat = st.c0 === st.c1, grad = flat ? '' : `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${st.c0}"/><stop offset="1" stop-color="${st.c1}"/></linearGradient></defs>`;
+  return `${grad}<path d="${d(1)}" fill="${flat ? st.c0 : `url(#${id})`}"/><path d="${d((h - 0.5) / h)}" fill="none" stroke="${st.edge}" stroke-opacity="${borderAlpha}" stroke-width="1"/>`;
 }
 
-// 应用图标各尺寸：底板边距 m、外沿半径 Rout、线宽 w、缝 gap（全是像素）。小尺寸让边缘落在整像素上
+// 应用图标（1.4.9 起）：蓝色渐变底板 + 白色勾环，勾环外径约占底板宽 86%。
+// 各尺寸：底板边距 m、外沿半径 Rout、线宽 w、缝 gap（全是像素）。小尺寸让边缘落在整像素上，线宽比大图略粗
+// （1.4.8 的白底墨勾、68% 参数见 git 历史）
+const APP_PLATE = { c0: '#4C8DFF', c1: '#2157E6', edge: '#000' };
 export const APP = {
-  256: { m: 12, Rout: 74, w: 12, gap: 9, ba: 0.08 },
-  128: { m: 6, Rout: 37, w: 6, gap: 4.5, ba: 0.1 },
-  96: { m: 4, Rout: 28, w: 4.5, gap: 3.5, ba: 0.1 },
-  64: { m: 3, Rout: 19, w: 3, gap: 2.5, ba: 0.12 },
-  48: { m: 2, Rout: 15, w: 3, gap: 2, ba: 0.12 },
-  40: { m: 2, Rout: 12, w: 2.5, gap: 1.75, ba: 0.12 },
-  32: { m: 1, Rout: 11, w: 2.25, gap: 1.5, ba: 0.14 },
-  24: { m: 1, Rout: 9, w: 2, gap: 1.25, ba: 0.14 },
-  20: { m: 0, Rout: 7.5, w: 1.75, gap: 1, ba: 0.16 },
-  16: { m: 0, Rout: 6, w: 1.5, gap: 1, ba: 0.16, check: { scale: 1.06 } },
+  256: { m: 12, Rout: 100, w: 18, gap: 11, ba: 0.08 },
+  128: { m: 6, Rout: 50, w: 9, gap: 5.5, ba: 0.08 },
+  96: { m: 4, Rout: 38, w: 7, gap: 4.5, ba: 0.08 },
+  64: { m: 3, Rout: 25, w: 5, gap: 3, ba: 0.1 },
+  48: { m: 2, Rout: 19, w: 4, gap: 2.25, ba: 0.1 },
+  40: { m: 2, Rout: 16, w: 3.5, gap: 2, ba: 0.1 },
+  32: { m: 1, Rout: 13, w: 3, gap: 1.75, ba: 0.1 },
+  24: { m: 1, Rout: 10, w: 2, gap: 1.25, ba: 0.1 },
+  20: { m: 0, Rout: 9, w: 2, gap: 1.25, ba: 0.1 },
+  16: { m: 0, Rout: 7, w: 2, gap: 1, ba: 0.1 },
 };
-const appSvg = (s, p = APP[s]) => `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 ${s} ${s}">${plate(s, p.m, p.ba)}${mark({ c: s / 2, Rout: p.Rout, w: p.w, gap: p.gap, color: INK, check: p.check })}</svg>`;
+const appSvg = (s, p = APP[s]) => `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 ${s} ${s}">${plate(s, p.m, p.ba, APP_PLATE, `pl${s}`)}${mark({ c: s / 2, Rout: p.Rout, w: p.w, gap: p.gap, color: '#FFFFFF', check: p.check })}</svg>`;
 
 // 托盘：无底板单色；同步中 / 同步失败在右下角加一个圆点角标，角标周围让出一圈缝
 export const TRAY = {
@@ -75,7 +80,8 @@ function traySvg(s, tb, state) {
 // 软件内标志：无底板，32 网格，界面里按 18 / 32 / 44 缩放显示
 const logoSvg = () => `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">${mark({ c: 16, Rout: 14.5, w: 2.75, gap: 1.75, color: INK })}</svg>`;
 
-// ---------- 写文件、栅格化、打 ico ----------
+// ---------- 写文件、栅格化、打 ico（只在直接运行时） ----------
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
 fs.rmSync(OUT, { recursive: true, force: true });
 for (const d of ['svg', 'png']) fs.mkdirSync(path.join(OUT, d), { recursive: true });
 const jobs = [];
@@ -104,3 +110,4 @@ pngs.forEach((buf, i) => {
 });
 fs.writeFileSync(path.join(OUT, `${NAME}.ico`), Buffer.concat([head, ...pngs]));
 console.log('ok', jobs.length, 'png +', `${NAME}.ico`);
+}

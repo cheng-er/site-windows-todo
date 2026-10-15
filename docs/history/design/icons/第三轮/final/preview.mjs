@@ -7,7 +7,7 @@ const HERE = import.meta.dirname, OUT = path.join(HERE, 'out'), PNG = path.join(
 const ELECTRON = 'D:/CCSwitch/claude/site-windows-todo/node_modules/electron/dist/electron.exe';
 const RENDER = path.resolve(HERE, '../src/render.cjs');
 const REF = path.resolve(HERE, '../参照');
-const OLD = 'D:/CCSwitch/claude/site-windows-todo/build/resources/icon/png';
+const OLD = path.join(HERE, 'out-148', 'png'); // 1.4.8 白底墨勾，作对照
 
 const cache = new Map();
 const b64 = (file) => { if (!cache.has(file)) cache.set(file, 'data:image/png;base64,' + fs.readFileSync(file).toString('base64')); return cache.get(file); };
@@ -21,11 +21,11 @@ const ladder = (bg) => `<div class="lad ${bg}">${SIZES.map((s) => `<figure>${img
 const zoomRow = (bg) => `<div class="lad ${bg}">${[16, 20, 24, 32].map((s) => `<figure>${img(app(s), s, 6)}<figcaption>${s} ×6</figcaption></figure>`).join('')}</div>`;
 const trayBlock = (tb, bg) => `<div class="lad ${bg}">${STATES.map((st) => `<figure>${img(tray(tb, st, 16), 16)} ${img(tray(tb, st, 32), 32)}<br>${img(tray(tb, st, 16), 16, 6)}<figcaption>${st}</figcaption></figure>`).join('')}</div>`;
 const slot = (file) => `<div class="slot">${img(file, 24)}</div>`;
-const taskbar = (bg) => `<div class="tb ${bg}">${slot(path.join(REF, 'edge-24.png'))}${slot(path.join(REF, 'uu-24.png'))}${slot(path.join(OLD, '日食光环-24.png'))}${slot(app(24))}</div><div class="tbl"><span>Edge</span><span>UU远程</span><span>现在</span><span>新</span></div>`;
+const taskbar = (bg) => `<div class="tb ${bg}">${slot(path.join(REF, 'edge-24.png'))}${slot(path.join(REF, 'uu-24.png'))}${slot(path.join(OLD, '勾破环-24.png'))}${slot(app(24))}</div><div class="tbl"><span>Edge</span><span>UU远程</span><span>1.4.8</span><span>1.4.9</span></div>`;
 const trayArea = (tb, bg) => `<div class="tray ${bg}">${STATES.map((st) => `<span class="ti">${img(tray(tb, st, 16), 16)}</span>`).join('')}<span class="clk">21:30<br>2026/10/15</span></div>`;
 const logoRow = `<div class="lad side">${[18, 32, 44].map((s) => `<figure>${img(path.join(PNG, `logo-${s}.png`), s)}<figcaption>${s}</figcaption></figure>`).join('')}<figure class="sidetb">${img(path.join(PNG, 'logo-18.png'), 18)}<b>闪记</b><figcaption>侧栏顶部示意</figcaption></figure></div>`;
 
-const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>闪记 · 图标定稿：勾破环</title><style>
+const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>闪记 · 图标定稿：勾破环（1.4.9）</title><style>
 body{margin:0;padding:24px 32px 64px;font:14px/1.6 "Microsoft YaHei UI","Segoe UI",sans-serif;color:#1d1d1f}
 h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:30px 0 10px;padding-top:12px;border-top:1px solid #e5e5ea}.sub{color:#6e6e73;margin:0 0 12px}
 .light{background:#F3F3F3}.dark{background:#202020;color:#ddd}.side{background:#f1f0ed}
@@ -41,8 +41,8 @@ figure{margin:0;text-align:center}figcaption{font-size:11px;color:#888;margin-to
 .dk{width:84px;text-align:center;color:#fff;font-size:12px;text-shadow:0 1px 2px rgba(0,0,0,.6)}
 .sidetb{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#f1f0ed}.sidetb b{font-size:14px;color:#1f1e1b}
 </style><body>
-<h1>闪记 · 图标定稿：勾破环（墨色 · 白底板）</h1>
-<p class="sub">2026-10-15 · 请在 100% 缩放下看。小尺寸各自手调：环半径、线宽、缝宽对齐整像素。墨色与界面 --ink（#1F1E1B）一致。</p>
+<h1>闪记 · 图标定稿：勾破环（蓝底板 · 白勾环，1.4.9）</h1>
+<p class="sub">2026-10-15 · 请在 100% 缩放下看。小尺寸各自手调：环半径、线宽、缝宽对齐整像素。应用图标为蓝色渐变底板、白色勾环（约占底板宽 86%）；托盘与软件内标志仍是墨色 / 单色。</p>
 <h2>一、应用图标 10 个尺寸（实际像素）</h2>${ladder('light')}${ladder('dark')}
 <h2>二、小尺寸放大 6 倍（看像素）</h2>${zoomRow('light')}${zoomRow('dark')}
 <h2>三、任务栏（24px）</h2>${taskbar('light')}${taskbar('dark')}
