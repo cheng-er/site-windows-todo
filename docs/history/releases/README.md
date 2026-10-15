@@ -23,3 +23,4 @@
 - [1.4.6](1.4.6/RELEASE_NOTES.md)
 - [1.4.7](1.4.7/RELEASE_NOTES.md)
 - [1.4.8](1.4.8/RELEASE_NOTES.md)
+- [1.4.9](1.4.9/RELEASE_NOTES.md)
