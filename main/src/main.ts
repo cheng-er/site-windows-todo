@@ -945,9 +945,9 @@ function once(win: BrowserWindow): Promise<void> {
 
 /** 主窗底色 = tokens.css 的 --bg（1.4.4 只有一套浅色主题）。
  *  建窗时就定下，必须和 --bg 同值，否则启动时先闪一下别的底色。 */
-const WINDOW_BG = '#f8f7f5'
+const WINDOW_BG = '#ffffff'
 /** 标题栏带底色与系统按钮符号色：与 tokens.css 的 --bg / --ink2 对应 */
-const TITLEBAR_COLOR = { color: WINDOW_BG, symbolColor: '#55514a' } as const
+const TITLEBAR_COLOR = { color: WINDOW_BG, symbolColor: '#52525b' } as const
 const TITLEBAR_H = 48   // = tokens.css --tb-h（1.4.4 B3：40 → 48）
 
 function titleBarOverlay(): Electron.TitleBarOverlayOptions {

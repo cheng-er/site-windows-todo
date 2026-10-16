@@ -110,7 +110,7 @@ describe('§8 卡片外壳：圆角 --r-lg（1.4.4 起指向 --r-md = 10）、--
   test('产品令牌提供 10px 圆角及浮窗投影（1.4.4 只有浅色一套）', () => {
     expect(decl('styles/tokens.css', ':root', '--r-lg')).toBe('var(--r-md)')
     expect(decl('styles/tokens.css', ':root', '--r-md')).toBe('10px')
-    expect(decl('styles/tokens.css', ':root', '--raise')).toBe('#fdfdfb')
+    expect(decl('styles/tokens.css', ':root', '--raise')).toBe('#ffffff')
     expect(decl('styles/tokens.css', ':root', '--float')).toBeTruthy()
     expect(read('styles/tokens.css')).not.toMatch(/:root\s*\[/)  /* 没有按属性切换的第二套 */
   })

@@ -35,7 +35,7 @@ export const WIDGET_OPEN_ITEM_CHANNEL = 'widget:open-item'
 
 /** 组件窗底色：与 tokens.css 的 --bg 同值（1.4.4 只有一套浅色主题）。
  *  建窗时就定下，必须和 --bg 一致，否则首帧先闪一下别的底色。 */
-export const WIDGET_WINDOW_BG = '#f8f7f5'
+export const WIDGET_WINDOW_BG = '#ffffff'
 
 /** 组件窗允许调的 RPC 方法——任务单的白名单：看数据、勾完成/撤销、自身偏好。
  *  打开主窗口/定位条目不走 RPC，走上面两个 send 通道（sender 校验在 ipc.ts）。 */
