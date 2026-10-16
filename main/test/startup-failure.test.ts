@@ -26,11 +26,21 @@ test('r1-M2：found 是 0 / NaN / 负数时不给专门说明——那种库交�
     expect(d.migration, `found=${found}`).toBeUndefined()
     expect(d.summary).toBe('无法打开本地数据库，业务功能已停用；请保留当前数据并查看诊断报告。')
   }
-  /* 只有明确的旧版本（1/2 有命令）或明确比本版新（无命令）才出专门说明 */
+  /* 只有明确的旧版本（比本版小，有命令）或明确比本版新（无命令）才出专门说明 */
   expect(describeOpenFailure(new SchemaVersionError('x', 4, 3, 'v', [])).migration)
     .toMatchObject({ found: 4, commands: [] })
   expect(describeOpenFailure(new SchemaVersionError('x', 1, 3, 'v', ['a', 'b'])).migration?.commands)
     .toEqual(['a', 'b'])
+})
+
+test('1.5.1：本版为 4 时，第 1、2、3 版都是可升级的旧库，给 migration；本版、0 版不给', () => {
+  for (const found of [1, 2, 3]) {
+    expect(describeOpenFailure(new SchemaVersionError('x', found, 4, 'v', ['cmd'])).migration, `found=${found}`)
+      .toEqual({ found, expected: 4, commands: ['cmd'] })
+  }
+  expect(describeOpenFailure(new SchemaVersionError('x', 5, 4, 'v', [])).migration).toMatchObject({ found: 5, commands: [] })
+  expect(describeOpenFailure(new SchemaVersionError('x', 4, 4, 'v', [])).migration).toBeUndefined()
+  expect(describeOpenFailure(new SchemaVersionError('x', 0, 4, 'v', [])).migration).toBeUndefined()
 })
 
 /* ── app.copyMigrationCommand：零参数窄通道，只认可信窗口 ── */

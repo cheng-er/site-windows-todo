@@ -70,10 +70,13 @@ const SQLITE_NAME: Record<number, string> = {
 
 export function describeOpenFailure(e: unknown): OpenFailureView {
   if (e instanceof SchemaVersionError) {
-    /* 只有明确的旧版本（1/2，有迁移命令）或**明确比本版新**才给专门说明。
-     * 0 / NaN / 负数说明 meta 读坏或库不是本应用的——「第 0 版比本版新」是假话，
+    /* 只有明确的旧版本（第 1 版到本版前一版，有迁移命令、能「备份并升级」）或**明确比本版新**才给专门说明。
+     * 旧版本按「比本版小」判断，不逐个写版本号：1.5.0 把本版升到 4 时这里还写死 1/2，
+     * 第 3 版库落进通用文案、拒开页没有「备份并升级」（1.5.1 修）。
+     * 0 / NaN / 负数 / 小数说明 meta 读坏或库不是本应用的——「第 0 版比本版新」是假话，
      * 那种库交给通用文案，别把用户引向「换更新版本」这种错误操作（终验 r1-M2）。 */
-    if (e.found === 1 || e.found === 2 || e.found > e.expected) {
+    const known = Number.isInteger(e.found) && e.found >= 1
+    if (known && e.found !== e.expected) {
       return {
         summary: OPEN_FAILURE_SUMMARY,
         migration: { found: e.found, expected: e.expected, commands: e.commands },
