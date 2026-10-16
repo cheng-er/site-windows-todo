@@ -446,7 +446,7 @@ describe('窗口选项（钉死任务单 §1）', () => {
       background: WIDGET_WINDOW_BG,
     })
     expect(o).toMatchObject({
-      backgroundColor: '#f8f7f5',
+      backgroundColor: '#ffffff',
       frame: false,
       transparent: false,
       resizable: true,
@@ -463,12 +463,15 @@ describe('窗口选项（钉死任务单 §1）', () => {
   it('1.4.4：组件窗口底色与主窗口、tokens.css 的 --bg 同值（防启动闪色），只有一套', () => {
     const tokens = readFileSync(join(__dirname, '../../app/src/styles/tokens.css'), 'utf8')
     const bg = tokens.match(/--bg:\s*(#[0-9a-f]{6})\s*;/i)?.[1]
-    expect(bg).toBe('#f8f7f5')
+    expect(bg).toBe('#ffffff')
     expect(WIDGET_WINDOW_BG).toBe(bg)
     const main = readFileSync(join(__dirname, '../src/main.ts'), 'utf8')
     expect(main.match(/const WINDOW_BG = '(#[0-9a-f]{6})'/)?.[1]).toBe(bg)
     expect(main).toMatch(/backgroundColor: WINDOW_BG,/)
-    expect(main).toMatch(/const TITLEBAR_COLOR = \{ color: WINDOW_BG, symbolColor: '#55514a' \}/)
+    /* 系统按钮符号色 = --ink2 */
+    const ink2 = tokens.match(/--ink2:\s*(#[0-9a-f]{6})\s*;/i)?.[1]
+    expect(ink2).toBe('#52525b')
+    expect(main).toContain(`const TITLEBAR_COLOR = { color: WINDOW_BG, symbolColor: '${ink2}' }`)
   })
 })
 
