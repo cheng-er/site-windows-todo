@@ -119,6 +119,6 @@ test('S5 四象限行尾是去底文字（1.4.4 B3：时间词只取截止、只
   /* 拖拽说明句从页头挪进右上「?」的悬浮说明 */
   expect(container.querySelector('.quad-view > .lede')).toBeNull()
   const help = container.querySelector<HTMLElement>('.quad-view .quad-help')!
-  expect(help.getAttribute('aria-label')).toContain('格子之间只能上下拖')
-  expect(help.getAttribute('title')).toContain('格子之间只能上下拖')
+  expect(help.getAttribute('aria-label')).toContain('格子之间上下左右都能拖')
+  expect(help.getAttribute('title')).toContain('格子之间上下左右都能拖')
 })

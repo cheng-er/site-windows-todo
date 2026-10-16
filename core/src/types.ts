@@ -108,6 +108,9 @@ export interface Item {
 
   // ── 电脑本地，不同步 ──
   priority?: Priority
+  /** 手动标的「紧急」（schema v4）。四象限里截止日之外的另一条紧急来源；
+   *  不改截止日、不抬任何同步戳、不进发件箱，手机端也收不到。 */
+  manualUrgent: boolean
   tags: string[]
   // ── 同步 v2：归属、安排日各有独立版本与出箱事件 ──
   /** 安排日：同步 v2 用 my_day 事件下行；加到今天的标记次日自动失效 */

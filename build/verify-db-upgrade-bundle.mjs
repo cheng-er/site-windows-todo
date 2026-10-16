@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import { openDb } from '../core/src/db.ts'
 import { makeV1Db, V2_SCHEMA } from '../core/test/v1-db.ts'
+const V3_SCHEMA = readFileSync(new URL('../core/schema/003-frozen-v3.sql', import.meta.url), 'utf8')
 import { V1_ITEM_COLUMNS } from '../core/migrate/v1-to-v2.ts'
 import { openAppDb } from '../core/src/open-app-db.ts'
 
@@ -61,18 +62,18 @@ try {
   runBundle(id => id === 'electron' ? electron : realRequire(id), exported, exported.exports, bundle, dirname(bundle))
   assert.equal(quitCalls, 1, '必须在主进程启动前停住 Electron 壳')
   assert.equal(typeof exported.exports.createBundledDatabaseUpgrade, 'function')
-  for (const version of [1, 2]) {
+  for (const version of [1, 2, 3]) {
     const path = join(scratch, `v${version} 数据 # %25.db`)
     if (version === 1) makeV1Db(path)
     else {
       const db = openDb(path)
       try {
-        db.exec(V2_SCHEMA)
+        db.exec(version === 3 ? V3_SCHEMA : V2_SCHEMA)
         db.run(`INSERT INTO items(id,canonical_type,canonical_status,text,business_date,created_at_ms,updated_at_ms,status_updated_at_ms,domain)
-          VALUES ('v2','WORK_TASK','OPEN',?,'2026-10-06',1,2,3,'daily')`, '打包验证\u0000完整文本')
+          VALUES ('v${version}','WORK_TASK','OPEN',?,'2026-10-06',1,2,3,'daily')`, '打包验证\u0000完整文本')
       } finally { db.close() }
     }
-    const columns = version === 2 ? [...V1_ITEM_COLUMNS, 'domain'] : V1_ITEM_COLUMNS
+    const columns = version >= 2 ? [...V1_ITEM_COLUMNS, 'domain'] : V1_ITEM_COLUMNS
     const before = snapshot(path, columns)
     const callbacks = []
     const guard = exported.exports.createUpgradeExitGuard(() => {})
@@ -92,20 +93,21 @@ try {
     await run()
     assert.equal(relaunchCalls, beforeRelaunch + 1, '延迟退出及重复请求不得重复登记')
     assert.equal(result.ok, true, result.message)
-    assert.equal(result.schemaVersion, 3)
-    assert.deepEqual(snapshot(path, columns), { version: 3, rows: before.rows })
-    assert.equal(result.backupPaths.length, version === 1 ? 2 : 1)
+    assert.equal(result.schemaVersion, 4)
+    assert.deepEqual(snapshot(path, columns), { version: 4, rows: before.rows })
+    assert.equal(result.backupPaths.length, 4 - version)
     for (const [i, backup] of result.backupPaths.entries()) {
       assert.ok(inside(backup))
       assert.deepEqual(snapshot(backup, columns), { version: version + i, rows: before.rows })
     }
     assert.ok(inside(result.reportPath))
-    assert.match(readFileSync(result.reportPath, 'utf8'), /2 → 3/)
+    if (version <= 2) assert.match(readFileSync(result.reportPath, 'utf8'), /2 → 3/)
+    assert.match(readFileSync(result.reportPath, 'utf8'), /3 → 4/)
     assert.deepEqual(readdirSync(scratch, { recursive: true }).map(String).filter(f => /-(wal|shm|journal)$/.test(f)), [])
     const opened = openAppDb(path, '')
-    assert.equal(opened.schemaVersion, 3)
+    assert.equal(opened.schemaVersion, 4)
     opened.db.close()
-    console.log(`PASS actual main.cjs: v${version} → v3；${result.backupPaths.length} 份备份；逐行一致；openAppDb 可打开；relaunch 仅登记一次，等待期 close 已登记`)
+    console.log(`PASS actual main.cjs: v${version} → v4；${result.backupPaths.length} 份备份；逐行一致；openAppDb 可打开；relaunch 仅登记一次，等待期 close 已登记`)
     const reopen = await exported.exports.createBundledDatabaseUpgrade(path, () => true)()
     assert.equal(reopen.ok, true, reopen.message)
     assert.equal(reopen.message, '数据库已是本版，正在重新打开…')
@@ -130,7 +132,7 @@ try {
   const broken = await exported.exports.createBundledDatabaseUpgrade(blockedPath, () => true)()
   assert.equal(broken.ok, false)
   assert.ok(broken.blocked)
-  console.log('PASS actual main.cjs: 已是 v3 不迁移；持久标记拒绝；字节变化后标记失效；标记损坏时拒绝')
+  console.log('PASS actual main.cjs: 已是 v4 不迁移；持久标记拒绝；字节变化后标记失效；标记损坏时拒绝')
   // r1：产物退出闸可注入单调经过时间，页面查询和退出使用同一判定。
   let elapsed = 0, forceQuits = 0, finish
   const timedGuard = exported.exports.createUpgradeExitGuard(() => {}, () => elapsed)

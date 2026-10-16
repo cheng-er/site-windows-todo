@@ -1,8 +1,9 @@
 /* 四象限页（P1 批次 5）：没做完的待办+问题按「重要 × 紧急」分四格。
  *
  * 定死的两条规矩：
- *   · 格子只能**上下**换——改的是优先级。左右是截止日定的，拖不动，
- *     落了也只弹一句提示，不动数据。
+ *   · 格子之间上下左右都能拖（四象限 v4）：上下改优先级，左右改手动紧急标记，
+ *     一次落下只发一次 patch，截止日不动。截止在后天及以前的是自动紧急，
+ *     移不出紧急列，落了只弹一句提示（lib/quad 的 quadDrop）。
  *   · 分格与格内排序和「我的一天」是**同一个函数**（lib/item 的
  *     quadrant / myDaySort），两边不可能漂成两套口径。
  *
@@ -20,7 +21,7 @@ import type { AppClient } from '@core/client.ts'
 import type { AssistSug } from '@core/domain/assist-prefs.ts'
 import type { Item, Priority } from '../types'
 import { today } from '../lib/date'
-import { doneWord, isInMyDay, md, myDaySort, quadrant, type DomainSel } from '../lib/item'
+import { autoUrgent, doneWord, isInMyDay, md, myDaySort, quadrant, type DomainSel } from '../lib/item'
 import { issueDotLabel, rowTail } from '../lib/row-tail'
 import { humanizeProbeError } from '../lib/ai-fail'
 import {
@@ -28,7 +29,7 @@ import {
 } from '../lib/assist'
 import {
   checkupDismissed, checkupHiddenToday, dismissCheckup, hideCheckupToday,
-  quadCheckup, QUAD_WARN_LIMIT, type CheckupItem,
+  quadCheckup, quadDrop, QUAD_WARN_LIMIT, URGENT_LOCKED_TEXT, urgentToggle, type CheckupItem, type QuadPatch,
 } from '../lib/quad'
 import { CompletionButton } from './CompletionButton'
 import { Icon } from './icons'
@@ -46,8 +47,6 @@ const CELL_META = {
 } as const
 
 type QN = keyof typeof CELL_META
-/** 左列（1/3）是「紧急」，右列（2/4）是「不紧急」——列号相同才能上下拖 */
-const colOf = (q: QN): 'urgent' | 'calm' => (q === 1 || q === 3 ? 'urgent' : 'calm')
 
 /* ── 行尾文字（1.4.4 B3）：与列表行同一个 lib/row-tail + RowMeta——
  * 步骤 → 时间词 → 「问题」→ 分类 → 状态 →（「全部」归属下）归属；放不下从后往前丢，被丢的进 title。 */
@@ -60,7 +59,7 @@ const menuAt = (e: React.MouseEvent | React.KeyboardEvent): MenuAt => {
 
 const QuadRow = memo(function QuadRow({
   item: it, day: t, viewDay, domain, selected, pending, marked, aiMarked, current,
-  onSelect, onNavigate, onToggle, onMenu, onPriority, onPlan, onDrag, onFocusRow,
+  onSelect, onNavigate, onToggle, onMenu, onPriority, onPatch, onPlan, onDrag, onFocusRow,
 }: {
   item: Item; day: string; viewDay: string; domain: DomainSel; selected: boolean; pending: boolean
   /** 返工 r2 · R3：游走焦点——整页只有当前行（及它的操作按钮）在 Tab 顺序里 */
@@ -70,9 +69,12 @@ const QuadRow = memo(function QuadRow({
   marked: boolean; aiMarked: boolean
   onSelect: (id: string) => void; onNavigate: (id: string) => void; onToggle: (id: string) => void
   onMenu: (id: string, at: MenuAt) => void; onPriority: (id: string, priority: Priority) => void
+  onPatch: (id: string, patch: QuadPatch) => void
   onPlan: (id: string, date: string | null) => void; onDrag: (id: string | null) => void
 }) {
   const segs = rowTail(it, { typeTag: true, viewDay, myday: true, domainTag: domain === 'all' })
+  /* 紧急切换：手动标了 →「取消紧急」；没标且截止不临近 →「标紧急」；自动紧急且没手动标 → 不给按钮 */
+  const urgentNext = urgentToggle(it, t)
   return (
     <div
       key={it.id}
@@ -115,8 +117,10 @@ const QuadRow = memo(function QuadRow({
         {aiMarked && <i className="mk2 ai" aria-hidden="true" title="AI 建议提到了这条" />}
         <div className="row-title" title={it.text}>{it.text}</div>
         <RowMeta className="row-meta qmeta" rowContent={JSON.stringify([
-          /* priority：「↑ 重要 / ↓ 不重要」换字会改操作区宽度，行尾让位要重算（返工 r1） */
+          /* priority：「↑ 重要 / ↓ 不重要」换字会改操作区宽度，行尾让位要重算（返工 r1）；
+             manualUrgent：「标紧急 / 取消紧急」出不出、换不换字同理（四象限 v4） */
           it.text, it.type, it.status, it.domain, it.dueAt, it.remindAt, it.myDayDate, marked, it.priority,
+          it.manualUrgent,
           /* 返工 r2：紫点（在流）和「☀ 今天」在不在（按 day 判）也改宽度 */
           aiMarked, t,
         ])} segs={segs} key={it.id} />
@@ -124,6 +128,13 @@ const QuadRow = memo(function QuadRow({
           {it.priority === 'high'
             ? <button type="button" className="b sm" tabIndex={current ? 0 : -1} onClick={e => { e.stopPropagation(); onPriority(it.id, 'normal') }} title="移到下面一格">↓ 不重要</button>
             : <button type="button" className="b sm" tabIndex={current ? 0 : -1} onClick={e => { e.stopPropagation(); onPriority(it.id, 'high') }} title="移到上面一格">↑ 重要</button>}
+          {urgentNext === true && (
+            <button type="button" className="b sm" tabIndex={current ? 0 : -1} onClick={e => { e.stopPropagation(); onPatch(it.id, { manualUrgent: true }) }} title="移到左边一格，不改截止日">标紧急</button>
+          )}
+          {urgentNext === false && (
+            <button type="button" className="b sm" tabIndex={current ? 0 : -1} onClick={e => { e.stopPropagation(); onPatch(it.id, { manualUrgent: false }) }}
+              title={autoUrgent(it, t) ? '去掉手动标记；截止在后天及以前，仍算紧急' : '移到右边一格'}>取消紧急</button>
+          )}
           {!isInMyDay(it, t) && (
             <button type="button" className="b sm" tabIndex={current ? 0 : -1} onClick={e => { e.stopPropagation(); onPlan(it.id, t) }} title="加到今天">☀ 今天</button>
           )}
@@ -142,7 +153,7 @@ const QuadRow = memo(function QuadRow({
 
 export function QuadView({
   items, domain, selectedId, pendingIds, viewDay = today(), client,
-  onSelect, onNavigate, onToggle, onMenu, onPriority, onPlan, onDates, toast,
+  onSelect, onNavigate, onToggle, onMenu, onPriority, onPatch, onPlan, onDates, toast,
 }: {
   /** 当前归属下、没做完的待办与问题（App 已经过滤好） */
   items: Item[]
@@ -157,8 +168,10 @@ export function QuadView({
   onNavigate: (id: string) => void
   onToggle: (id: string) => void
   onMenu: (id: string, at: MenuAt) => void
-  /** 上下换格 = 改优先级；↑重要 / ↓不重要 按钮走同一条路 */
+  /** ↑重要 / ↓不重要 按钮 = 改优先级 */
   onPriority: (id: string, p: Priority) => void
+  /** 换格与紧急切换：一次 patch，priority 与 manualUrgent 可一起带 */
+  onPatch: (id: string, patch: QuadPatch) => void
   /** 哪天做入口直接改计划；截止仍由单独的延期动作处理。 */
   onPlan: (id: string, date: string | null) => void
   onDates?: (item: Item, draft: DateDraft, original: DateEditContext) => Promise<boolean>
@@ -202,7 +215,6 @@ export function QuadView({
     const target = [...e.currentTarget.querySelectorAll<HTMLElement>('.qrow[data-item-id]')].find(r => r.dataset['itemId'] === id)
     target?.focus()
   }
-  const dragFrom = dragIt ? quadrant(dragIt, t) : null
 
   const checkup = useMemo(() => quadCheckup(items, t), [items, t])
   const findings = checkup.filter(c => !checkupDismissed(c.key, t))
@@ -266,17 +278,18 @@ export function QuadView({
     if (!id) return
     const it = items.find(i => i.id === id)
     if (!it) return
-    const from = quadrant(it, t)
-    if (from === q) return
-    if (colOf(from) === colOf(q)) {
-      onPriority(id, q <= 2 ? 'high' : 'normal')
-    } else {
-      toast('左右拖不动：紧急只看截止日，要改请改截止日')
+    const r = quadDrop(it, q, t)
+    if (r.kind === 'move') onPatch(id, r.patch)
+    if (r.kind === 'locked') {
+      // 手动标记也在的，顺带清掉（格子不变）；只是自动紧急的，一个字段都不改
+      if (r.patch) onPatch(id, r.patch)
+      toast(URGENT_LOCKED_TEXT)
     }
   }
 
   const cell = (q: QN, list: Item[]) => {
-    const dropCls = dragFrom === null ? '' : q === dragFrom ? '' : colOf(q) === colOf(dragFrom) ? ' drop-ok' : ' drop-no'
+    const target = dragIt ? quadDrop(dragIt, q, t).kind : 'stay'
+    const dropCls = target === 'move' ? ' drop-ok' : target === 'locked' ? ' drop-no' : ''
     return (
       <section
         className={`qc4 q${q}${dropCls}`}
@@ -294,7 +307,7 @@ export function QuadView({
             selected={selectedId === it.id} pending={pendingIds.has(it.id)}
             marked={marked.has(it.id)} aiMarked={aiMarked.has(it.id)} current={currentId === it.id}
             onFocusRow={setFocusId} onSelect={onSelect} onNavigate={onNavigate} onToggle={onToggle} onMenu={onMenu}
-            onPriority={onPriority} onPlan={onPlan} onDrag={setDragId} />) : <div className="qc-empty" /> }
+            onPriority={onPriority} onPatch={onPatch} onPlan={onPlan} onDrag={setDragId} />) : <div className="qc-empty" /> }
         </div>
       </section>
     )
@@ -456,10 +469,10 @@ export function QuadView({
       ))}
 
       <div className="qd">
-        <button type="button" className="quad-help" aria-label="四象限怎么分：紧急看截止日（今明两天或已逾期），重要看优先级。格子之间只能上下拖——改的是重要不重要，不动日期。"
-          title="紧急看截止日（今明两天或已逾期），重要看优先级。&#10;格子之间只能上下拖——改的是重要不重要，不动日期。">?</button>
-        <div className="qax">紧急<small>今明两天截止或已逾期</small></div>
-        <div className="qax">不紧急<small>没截止日，或在后天以后</small></div>
+        <button type="button" className="quad-help" aria-label="四象限怎么分：截止在后天及以前或已逾期、或手动标了紧急的算紧急，重要看优先级。格子之间上下左右都能拖：上下改重要不重要，左右改手动紧急标记，都不动日期；截止临近的移不出紧急列。"
+          title="紧急：截止在后天及以前或已逾期，或手动标了紧急；重要看优先级。&#10;格子之间上下左右都能拖：上下改重要不重要，左右改手动紧急标记，都不动日期。&#10;截止临近的移不出紧急列，要移出请改截止日。">?</button>
+        <div className="qax">紧急<small>后天及以前截止、已逾期或手动标紧急</small></div>
+        <div className="qax">不紧急<small>没截止日或在大后天以后，且没标紧急</small></div>
         <div className="qay">重要</div>
         {cell(1, cells[0]![1])}{cell(2, cells[1]![1])}
         <div className="qay">不重要</div>

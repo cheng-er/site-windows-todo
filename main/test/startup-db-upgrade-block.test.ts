@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { openDb } from '../../core/src/db.ts'
-import { openAppDb, NotAppDatabaseError, SchemaVersionError } from '../../core/src/open-app-db.ts'
+import { openAppDb, NotAppDatabaseError, SchemaVersionError, EXPECTED_SCHEMA_VERSION } from '../../core/src/open-app-db.ts'
 import { V2_SCHEMA } from '../../core/test/v1-db.ts'
 import { readDatabaseUpgradeBlock, readStartupDatabaseUpgradeBlock, writeDatabaseUpgradeBlock } from '../src/db-upgrade-block.ts'
 
@@ -24,7 +24,7 @@ function fixture(version?: number) {
   const path = join(dir, 'data.db'), marker = join(dir, 'db-upgrade-blocked.json')
   if (version !== undefined) {
     const db = openDb(path)
-    try { db.exec(version === 3 ? initSql : V2_SCHEMA); db.run("UPDATE meta SET v=? WHERE k='schema_version'", String(version)) }
+    try { db.exec(version === EXPECTED_SCHEMA_VERSION ? initSql : V2_SCHEMA); db.run("UPDATE meta SET v=? WHERE k='schema_version'", String(version)) }
     finally { db.close() }
   }
   return { dir, path, marker }
@@ -34,8 +34,8 @@ function matchingMarker(path: string, version: number) {
     message: 'verify-failed', backupPaths: ['v1-backup.db'], reportPath: 'upgrade.log' }, 'v1-backup.db')
 }
 
-test.each(['损坏', '匹配哈希'])('r2 v3 + %s旧标记正常打开，跳过标记读取和整库哈希', kind => {
-  const { dir, path, marker } = fixture(3)
+test.each(['损坏', '匹配哈希'])('r2 v4（本版）+ %s旧标记正常打开，跳过标记读取和整库哈希', kind => {
+  const { dir, path, marker } = fixture(EXPECTED_SCHEMA_VERSION)
   if (kind === '损坏') writeFileSync(marker, '{broken')
   else matchingMarker(path, 2)
   const bytes = readFileSync(path), markerBytes = readFileSync(marker), readBlock = vi.fn(readDatabaseUpgradeBlock)
@@ -44,7 +44,7 @@ test.each(['损坏', '匹配哈希'])('r2 v3 + %s旧标记正常打开，跳过�
   expect(readFileSync(path)).toEqual(bytes)
   expect(readdirSync(dir).filter(f => /-(wal|shm|journal)$/.test(f))).toEqual([])
   const opened = openAppDb(path, initSql)
-  try { expect(opened.schemaVersion).toBe(3); expect(opened.fresh).toBe(false) }
+  try { expect(opened.schemaVersion).toBe(EXPECTED_SCHEMA_VERSION); expect(opened.fresh).toBe(false) }
   finally { opened.db.close() }
   expect(readFileSync(marker)).toEqual(markerBytes)
 })
@@ -68,7 +68,7 @@ test('r2 无 data.db：不读坏标记、不创建探针文件，openAppDb 照�
   expect(readBlock).not.toHaveBeenCalled()
   expect(existsSync(path)).toBe(false)
   const opened = openAppDb(path, initSql)
-  try { expect(opened.fresh).toBe(true); expect(opened.schemaVersion).toBe(3) }
+  try { expect(opened.fresh).toBe(true); expect(opened.schemaVersion).toBe(EXPECTED_SCHEMA_VERSION) }
   finally { opened.db.close() }
 })
 
@@ -89,7 +89,7 @@ test('r2 外部有表库缺 items 时跳过损坏标记；身份闸拒开、文�
 })
 
 test('r2 比本版新的库跳过标记，仍由 openAppDb 报版本错误', () => {
-  const { path, marker } = fixture(4)
+  const { path, marker } = fixture(EXPECTED_SCHEMA_VERSION + 1)
   writeFileSync(marker, '{broken')
   const readBlock = vi.fn(readDatabaseUpgradeBlock)
   expect(readStartupDatabaseUpgradeBlock(path, readBlock)).toBeUndefined()
@@ -120,11 +120,11 @@ test('r2 版本读不出且标记损坏时保持保守阻止', () => {
   expect(readStartupDatabaseUpgradeBlock(path)).toBeDefined()
 })
 
-test('r2 WAL 中为 v3、主库仍是 v2：immutable 看到 v2 后继续标记检查，不改伴随文件', () => {
+test('r2 WAL 中为 v4（本版）、主库仍是 v2：immutable 看到 v2 后继续标记检查，不改伴随文件', () => {
   const { dir, path, marker } = fixture(2)
   const live = openDb(path)
   try {
-    live.run("UPDATE meta SET v='3' WHERE k='schema_version'")
+    live.run("UPDATE meta SET v=? WHERE k='schema_version'", String(EXPECTED_SCHEMA_VERSION))
     expect(existsSync(path + '-wal')).toBe(true)
     writeFileSync(marker, '{broken')
     const before = Object.fromEntries(readdirSync(dir).map(name => [name, readFileSync(join(dir, name))]))

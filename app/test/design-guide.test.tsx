@@ -95,8 +95,8 @@ test('⑨ 说明句不常驻；「?」按钮的 aria-label 带规则；体检行
   /* 原来那句说明不再渲染在内容区 */
   expect(container.querySelector('.quad-view > .lede')).toBeNull()
   const help = container.querySelector<HTMLElement>('.quad-help')!
-  expect(help.getAttribute('aria-label')).toContain('格子之间只能上下拖')
-  expect(help.getAttribute('title')).toContain('格子之间只能上下拖')
+  expect(help.getAttribute('aria-label')).toContain('格子之间上下左右都能拖')
+  expect(help.getAttribute('title')).toContain('格子之间上下左右都能拖')
   /* 体检行没有 <small> 附注，附注落在该行的 title 上 */
   fireEvent.click(screen.getByRole('button', { name: /体检：有 1 处可以调整/ }))
   const row = container.querySelector<HTMLElement>('.chk-row')!

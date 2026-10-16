@@ -54,8 +54,8 @@ const SCHEMA = resolve(dirname(fileURLToPath(import.meta.url)), '../schema/001-i
  * ════════════════════════════════════════════════════════════
  * 判别用 meta.schema_version 的值分代际，提示语各自不同：
  *   · schema_version = '1' → 重写后程序的早期库（v1）。schema-v1 同时带
- *     my_day_date，先按版本值判断——不能拿 my_day_date 把它错报成 v2/v3；
- *   · schema_version = '2'/'3'（或任何其他标记值）、以及没有版本标记但
+ *     my_day_date，先按版本值判断——不能拿 my_day_date 把它错报成 v2/v3/v4；
+ *   · schema_version = '2'/'3'/'4'（或任何其他标记值）、以及没有版本标记但
  *     items 带 my_day_date 新列的库 → 闪记 1.x 新版库，恢复走备份文件；
  *   · 没有 meta.schema_version 标记 → 旧应用 schema 2.4，本导入器支持，
  *     放行。

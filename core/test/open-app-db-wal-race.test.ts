@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { testTempDir } from './temp-dir-node.ts'
 import { openDb, type Db } from '../src/db.ts'
-import { openAppDb, NotAppDatabaseError, SchemaVersionError } from '../src/open-app-db.ts'
+import { openAppDb, NotAppDatabaseError, SchemaVersionError, EXPECTED_SCHEMA_VERSION } from '../src/open-app-db.ts'
 
 const SQL = readFileSync(new URL('../schema/001-init.sql', import.meta.url), 'utf8')
 const sha = (p: string) => createHash('sha256').update(readFileSync(p)).digest('hex')
@@ -21,7 +21,7 @@ function walFixture(kind: 'schema' | 'version' | 'drop'): { path: string; writer
     writer.exec(SQL)
     if (kind === 'version') writer.exec("UPDATE meta SET v='2' WHERE k='schema_version'")
     writer.exec('PRAGMA wal_checkpoint(TRUNCATE)')
-    if (kind === 'version') writer.exec("UPDATE meta SET v='3' WHERE k='schema_version'")
+    if (kind === 'version') writer.exec(`UPDATE meta SET v='${EXPECTED_SCHEMA_VERSION}' WHERE k='schema_version'`)
     else writer.exec('DROP TABLE items')
   }
   assert.ok(existsSync(path + '-wal'))
@@ -44,7 +44,7 @@ for (const kind of ['schema', 'version'] as const) {
         const result = openAppDb(target, SQL)
         try {
           assert.equal(result.fresh, false)
-          assert.equal(result.schemaVersion, 3)
+          assert.equal(result.schemaVersion, EXPECTED_SCHEMA_VERSION)
           result.db.exec("INSERT INTO meta VALUES('r2-write','ok')")
           assert.equal(result.db.get<{ v: string }>("SELECT v FROM meta WHERE k='r2-write'")?.v, 'ok')
         } finally { result.db.close() }
@@ -82,7 +82,7 @@ for (const kind of ['external', 'v2', 'meta-only'] as const) {
     const foreign = openDb(replacement)
     foreign.exec(kind === 'external' ? 'CREATE TABLE external(id TEXT)' : kind === 'v2'
       ? "CREATE TABLE items(id TEXT);CREATE TABLE meta(k TEXT,v TEXT);INSERT INTO meta VALUES('schema_version','2')"
-      : "CREATE TABLE meta(k TEXT,v TEXT);INSERT INTO meta VALUES('schema_version','3')")
+      : `CREATE TABLE meta(k TEXT,v TEXT);INSERT INTO meta VALUES('schema_version','${EXPECTED_SCHEMA_VERSION}')`)
     foreign.exec('PRAGMA journal_mode=DELETE')
     foreign.close()
     const before = sha(replacement)
@@ -107,7 +107,7 @@ test('探针后换成WAL已DROP items的崩溃快照：可写拒开关闭也不�
   assert.equal(sha(path+'-wal'),walBefore)
 })
 
-for (const version of [1,2,4]) {
+for (const version of [1,2,3,EXPECTED_SCHEMA_VERSION+1]) {
   test(`拒开v${version}库主文件SHA256不变且DELETE库不添sidecar`,()=>{
     const dir=scratch(),path=join(dir,'data.db'),db=openDb(path)
     db.exec(SQL);db.run("UPDATE meta SET v=? WHERE k='schema_version'",String(version));db.exec('PRAGMA journal_mode=DELETE');db.close()

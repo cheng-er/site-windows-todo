@@ -13,7 +13,7 @@ export interface DatabaseUpgradeResult {
   schemaVersion: number | null
   /** 最后一次完整迁移（含对拍）通过的版本。 */
   completedVersion: number | null
-  failedStep: '检查' | '1→2' | '2→3' | null
+  failedStep: '检查' | '1→2' | '2→3' | '3→4' | null
   message: string
   backupPaths: string[]
   reportPath: string | null

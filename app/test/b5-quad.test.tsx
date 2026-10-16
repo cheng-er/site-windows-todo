@@ -2,8 +2,8 @@
  *
  * 钉住的行为（任务单 §3.1）：
  *   · 侧栏顺序：我的一天 / 全部事项 / 日历 / 统计 / 搜索；四象限是我的一天的视图
- *   · 分格：重要=高优先级，紧急=截止日≤明天（逾期也算），口径与「我的一天」同一份
- *   · 只能上下拖（改优先级）；左右拖落下去只弹提示、不动数据
+ *   · 分格：重要=高优先级，紧急=截止日≤后天（逾期也算）或手动标紧急，口径与「我的一天」同一份
+ *   · 四格间上下左右都能拖（上下改优先级、左右改手动紧急）；自动紧急往右拖只弹提示、不动数据（四象限 v4）
  *   · 行上保留操作：完成 / ☀ 今天 / ⋯菜单；逾期的「今天」只改哪天做
  *   · 体检：逾期没排进今天 → 「加到今天」；条目可「不用」忽略、整栏可「今天不再显示」
  *   · 「我的一天」标题栏有「清单 / 四象限」分段切换
@@ -29,7 +29,7 @@ import type { UiPrefs } from '../src/lib/ui-prefs'
  *     （「外架安全网」是 severity=high 不是 priority，别混）
  *   Q2 重要不紧急：（没有）
  *   Q3 紧急不重要：B区柱混凝土蜂窝(明天) / 整理本周监理例会纪要(今天) / 提交8月进度款报审表(明天)
- *     / 塔吊维保联系单回传(逾期) / 外架安全网破损(今天)
+ *     / 塔吊维保联系单回传(逾期) / 外架安全网破损(今天) / 每周安全巡检(后天，四象限 v4 起算紧急)
  *   Q4：没截止日或更晚的（含 催甲方确认外墙涂料样板）
  *   记录与已做完不进象限；日常归属的默认看不到。 */
 
@@ -112,15 +112,16 @@ describe('四象限视图', () => {
     expect(quadCheckup([mkItem('ov', { dueAt: '2026-09-28', myDayDate: t })], t)).toHaveLength(0)
     expect(quadCheckup([mkItem('d', { dueAt: t })], t)).toHaveLength(0)
 
-    /* 规则 3：重要不紧急、7 天内截止、没安排日
-       +1 天＝紧急列不归这条；+2/+7 报；+8 不报；排了日子的不报；普通优先级不报 */
+    /* 规则 3：重要不紧急、7 天内截止、没安排日（四象限 v4：只对真正落在第 2 格的）
+       +1/+2 天＝紧急列不归这条；+3/+7 报；+8 不报；排了日子的不报；普通优先级不报 */
     const cases: [string, string | null, 'high' | 'normal', number][] = [
       ['2026-09-30', null, 'high', 0],
-      ['2026-10-01', null, 'high', 1],
+      ['2026-10-01', null, 'high', 0],
+      ['2026-10-02', null, 'high', 1],
       ['2026-10-06', null, 'high', 1],
       ['2026-10-07', null, 'high', 0],
-      ['2026-10-01', '2026-10-02', 'high', 0],
-      ['2026-10-01', null, 'normal', 0],
+      ['2026-10-02', '2026-10-03', 'high', 0],
+      ['2026-10-02', null, 'normal', 0],
     ]
     for (const [due, plan, pri, n] of cases) {
       expect(quadCheckup([mkItem('f', { dueAt: due, myDayDate: plan ?? undefined, priority: pri })], t)
@@ -179,9 +180,10 @@ describe('四象限视图', () => {
     expect(cell(2).querySelector('.qc-empty')).toBeTruthy()
     expect(cellRows(3)).toEqual(expect.arrayContaining([
       'B 区柱混凝土蜂窝，需凿除重浇', '整理本周监理例会纪要', '提交 8 月进度款报审表',
-      '塔吊维保联系单回传', '外架安全网破损未及时更换',
+      '塔吊维保联系单回传', '外架安全网破损未及时更换', '每周安全巡检',
     ]))
-    expect(cellRows(3)).toHaveLength(5)
+    expect(cellRows(3)).toHaveLength(6)
+    expect(cellRows(4)).not.toContain('每周安全巡检')
     expect(cellRows(4)).toContain('催甲方确认外墙涂料样板')
     /* 记录与已闭环不进象限 */
     expect(document.querySelectorAll('.qrow')).not.toHaveLength(0)
@@ -200,20 +202,21 @@ describe('四象限视图', () => {
     expect(cellRows(4)).not.toContain('催甲方确认外墙涂料样板')
   })
 
-  test('上下拖：Q1 → Q3 改优先级；左右拖：只提示不动数据', async () => {
+  test('上下拖改优先级（只发 priority）；自动紧急往不紧急列拖：只提示不动数据', async () => {
     await goQuad()
     const back = await itemByText('催甲方确认外墙涂料样板')
     /* Q4 → Q2：同列（不紧急列），上下换格 = 改优先级 */
     fireEvent.dragStart(rowByText('催甲方确认外墙涂料样板'), { dataTransfer: dataTransfer() })
     fireEvent.drop(cell(2), { dataTransfer: (() => { const d = dataTransfer(); d.setData('text/plain', back.id); return d })() })
     await waitFor(() => expect(patchCalls(back.id).length).toBe(1))
+    expect(patchCalls(back.id)[0]!.params).toEqual({ id: back.id, priority: 'high' })
 
-    /* Q1 → Q2：跨列，落下去只弹提示 */
+    /* Q1 → Q2：今天截止，自动紧急，落下去只弹提示（四象限 v4） */
     const q1item = await itemByText('补测 B 区 3 层混凝土回弹')
     const before = patchCalls(q1item.id).length
     fireEvent.dragStart(rowByText('补测 B 区 3 层混凝土回弹'), { dataTransfer: dataTransfer() })
     fireEvent.drop(cell(2), { dataTransfer: (() => { const d = dataTransfer(); d.setData('text/plain', q1item.id); return d })() })
-    await waitFor(() => expect(screen.getByText(/左右拖不动/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('截止日在后天及以前，自动算紧急；要移出请改截止日')).toBeTruthy())
     expect(patchCalls(q1item.id)).toHaveLength(before)
     expect(cellRows(1)).toContain('补测 B 区 3 层混凝土回弹')
   })

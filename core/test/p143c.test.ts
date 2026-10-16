@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { openDb } from '../src/db.ts'
 import { BackupService } from '../src/backup.ts'
+import { EXPECTED_SCHEMA_VERSION } from '../src/open-app-db.ts'
 import { buildExport } from '../src/service/export-file.ts'
 import type { Item } from '../src/types.ts'
 import { ingestV2 } from '../src/sync/v2-ingest.ts'
@@ -240,7 +241,7 @@ test('完整包 tar 独立解包核对所有表、文件和 manifest；越界联
     const manifest = JSON.parse(readFileSync(join(dest, 'manifest.json'), 'utf8'))
     assert.equal(Object.keys(manifest.tableRows).length, 20)
     assert.ok(Object.values(manifest.tableRows).every(n => Number(n) > 0), '每张物理表都有合成数据，包含 sqlite_sequence')
-    assert.match(manifest.generatedAt, /[+-]\d\d:\d\d$/); assert.equal(manifest.schemaVersion, 3)
+    assert.match(manifest.generatedAt, /[+-]\d\d:\d\d$/); assert.equal(manifest.schemaVersion, EXPECTED_SCHEMA_VERSION)
     assert.ok(manifest.skipped.some((s: { path: string }) => s.path.includes('external')))
     assert.equal(existsSync(join(dest, '照片', 'external', 'secret.bin')), false)
     const snapshot = openDb(join(dest, 'data.db'), { immutable: true })

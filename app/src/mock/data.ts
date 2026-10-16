@@ -32,6 +32,7 @@ function mk(p: Partial<Item> & Pick<Item, 'type' | 'text'>): Item {
     statusUpdatedAtMs: created,
     photos: [],
     tags: [],
+    manualUrgent: false,
     domain: 'work',
     timeline: [{ id: id('t'), atMs: created, action: 'create', content: '创建' }],
     ...p,

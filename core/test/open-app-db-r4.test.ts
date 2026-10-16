@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { testTempDir } from './temp-dir-node.ts'
 import { openDb } from '../src/db.ts'
-import { openAppDb, NotAppDatabaseError, SchemaVersionError, type OpenAppDbOptions } from '../src/open-app-db.ts'
+import { openAppDb, NotAppDatabaseError, SchemaVersionError, EXPECTED_SCHEMA_VERSION, type OpenAppDbOptions } from '../src/open-app-db.ts'
 
 const SQL = readFileSync(new URL('../schema/001-init.sql', import.meta.url), 'utf8')
 const scratch = () => testTempDir(join(tmpdir(), 'p143b-r4-'))
@@ -56,7 +56,7 @@ for (const stage of ['after-pragmas', 'before-commit'] as const) {
     try {
       assert.equal(result.fresh, true)
       assert.equal(result.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM items')?.n, 0)
-      assert.equal(result.schemaVersion, 3)
+      assert.equal(result.schemaVersion, EXPECTED_SCHEMA_VERSION)
     } finally { result.db.close() }
     assert.deepEqual(readdirSync(dir).filter(n => n.startsWith('data.db.creating-')), [])
     const reopened = openAppDb(path, SQL)
@@ -116,11 +116,11 @@ for (const kind of ['external', 'v2', 'meta-only', 'v3'] as const) {
     const opts = { beforePublish: (temp: string) => {
       assert.equal(existsSync(path), false)
       const candidate = openDb(temp, { readonly: true, immutable: true })
-      try { assert.equal(candidate.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")?.v, '3') }
+      try { assert.equal(candidate.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")?.v, String(EXPECTED_SCHEMA_VERSION)) }
       finally { candidate.close() }
       const winner = openDb(path)
       winner.exec(kind === 'v3' ? SQL : kind === 'external' ? 'CREATE TABLE external(id TEXT)' :
-        `CREATE TABLE meta(k TEXT,v TEXT); INSERT INTO meta VALUES('schema_version','${kind === 'v2' ? 2 : 3}');${kind === 'v2' ? 'CREATE TABLE items(id TEXT);' : ''}`)
+        `CREATE TABLE meta(k TEXT,v TEXT); INSERT INTO meta VALUES('schema_version','${kind === 'v2' ? 2 : EXPECTED_SCHEMA_VERSION}');${kind === 'v2' ? 'CREATE TABLE items(id TEXT);' : ''}`)
       winner.exec('PRAGMA journal_mode=DELETE'); winner.close(); before = sha(path)
     } } as OpenAppDbOptions
     if (kind === 'v3') {

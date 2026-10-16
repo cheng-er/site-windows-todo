@@ -40,8 +40,25 @@ const refused = (path: string): SchemaVersionError => {
   assert.fail('版本不匹配必须拒开')
 }
 
-describe('SchemaVersionError：三种版本各自给出正确命令', () => {
-  test('schema 2 → 一条 v3 迁移命令，路径是真实 dbPath', () => {
+describe('SchemaVersionError：各种版本各自给出正确命令', () => {
+  test('schema 3 → 一条 v4 迁移命令，路径是真实 dbPath', () => {
+    const dir = scratch()
+    try {
+      const path = dbWithVersion(dir, '3')
+      const e = refused(path)
+      assert.equal(e.code, 'SCHEMA_VERSION_MISMATCH')
+      assert.equal(e.found, 3)
+      assert.equal(e.expected, EXPECTED_SCHEMA_VERSION)
+      assert.equal(e.dbPath, path)
+      assert.deepEqual(e.commands, [
+        `npm run db:migrate:v4 -- "${path}" "${path}.before-v4.db"`,
+      ])
+      assert.ok(e.message.includes(e.commands[0]!), e.message)
+      assert.match(e.message, /备份并升级/)
+    } finally { cleanup(dir) }
+  })
+
+  test('schema 2 → 先 v3 再 v4，两条迁移命令按序给出，路径是真实 dbPath', () => {
     const dir = scratch()
     try {
       const path = dbWithVersion(dir, '2')
@@ -52,11 +69,12 @@ describe('SchemaVersionError：三种版本各自给出正确命令', () => {
       assert.equal(e.dbPath, path)
       assert.deepEqual(e.commands, [
         `npm run db:migrate:v3 -- "${path}" "${path}.before-v3.db"`,
+        `npm run db:migrate:v4 -- "${path}" "${path}.before-v4.db"`,
       ])
     } finally { cleanup(dir) }
   })
 
-  test('schema 1 → 先 v2（试运行再正式）再 v3，三条命令按序给出', () => {
+  test('schema 1 → 先 v2（试运行再正式）再 v3、v4，四条命令按序给出', () => {
     const dir = scratch()
     try {
       const path = dbWithVersion(dir, '1')
@@ -67,6 +85,7 @@ describe('SchemaVersionError：三种版本各自给出正确命令', () => {
         `npm run db:migrate -- "${path}" --dry-run`,
         `npm run db:migrate -- "${path}"`,
         `npm run db:migrate:v3 -- "${path}" "${path}.before-v3.db"`,
+        `npm run db:migrate:v4 -- "${path}" "${path}.before-v4.db"`,
       ])
     } finally { cleanup(dir) }
   })

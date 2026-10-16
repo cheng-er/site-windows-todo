@@ -320,14 +320,14 @@ export function setDomain(item: Item, domain: ItemDomain, env: Env): ItemChange 
  * 所以电脑端改正文，下行发的也是 `create`。协议里根本没有「编辑」事件，
  * 不读契约的话很容易自己发明一个，或者干脆漏掉正文的下行。
  *
- * 其余字段（优先级 / 标签 / 严重度 / 步骤 / 备注 / 重复规则）
+ * 其余字段（优先级 / 手动紧急 / 标签 / 严重度 / 步骤 / 备注 / 重复规则）
  * 是电脑本地的，见 `00-总体规划` §四，一律不下行。
  */
 const SYNCED_AS_CREATE = new Set(['text', 'category', 'photos', 'businessDate'])
 
 /** 可以被 patch 改的字段。**白名单**——不在表里的一律拒。 */
 export type PatchableField =
-  | 'text' | 'note' | 'category' | 'severity' | 'priority'
+  | 'text' | 'note' | 'category' | 'severity' | 'priority' | 'manualUrgent'
   | 'dueAt' | 'remindAt' | 'repeat' | 'steps' | 'tags' | 'businessDate'
 
 type NonNullablePatch = Omit<Pick<Item, PatchableField>, 'dueAt' | 'remindAt' | 'repeat'>
@@ -375,6 +375,10 @@ export function patchItem(item: Item, patch: ItemPatch, env: Env): ItemChange {
   if (keys.includes('category') && !changed.category) {
     throw new DomainError('BAD_FIELD', '问题的分类必填，不能清空')
   }
+  // 记录不进四象限，不给它标紧急；取消（false）照常放行，万一有旧标记也清得掉。
+  if (changed.manualUrgent === true && item.type === 'WORK_NOTE') {
+    throw new DomainError('BAD_FIELD', '记录不能标紧急')
+  }
 
   // Nullable RPC values were normalized to undefined above before entering the domain patch.
   const next = { ...changed } as Partial<Item>
@@ -410,6 +414,7 @@ function same(a: unknown, b: unknown): boolean {
 
 const FIELD_LABEL: Record<string, string> = {
   text: '标题', note: '备注', category: '分类', severity: '严重度', priority: '优先级',
+  manualUrgent: '紧急',
   dueAt: '截止', remindAt: '提醒', repeat: '重复', steps: '步骤', tags: '标签',
   businessDate: '业务日',
 }
@@ -419,6 +424,7 @@ function describe(item: Item, changed: ItemPatch): string {
   for (const [k, v] of Object.entries(changed)) {
     const label = FIELD_LABEL[k] ?? k
     if (k === 'text') parts.push('改标题')
+    else if (k === 'manualUrgent') parts.push(v ? `标为${label}` : `取消${label}`)
     else if (v == null || v === '') parts.push(`清除${label}`)
     else if (k === 'steps' || k === 'tags') parts.push(`改${label}`)
     else if (k === 'repeat') parts.push(`重复改为${repeatLabel(v as RepeatRule)}`)
@@ -461,6 +467,7 @@ export function newItem(
     steps: closable(input.type) ? [] : undefined,
     tags: [],
     priority: 'normal',
+    manualUrgent: false,
     myDayDate: input.myDayDate,
     /* 本批创建时不开放归属选择，三类一律「工程」；独立版本在 v2 下同步。
      * 问题无论将来开不开放选择都只能是工程——库里的列级 CHECK 兜同一条，

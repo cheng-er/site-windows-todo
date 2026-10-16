@@ -17,6 +17,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { openDb } from '../src/db.ts'
 import { migrateV2Db } from '../migrate/v2-to-v3.ts'
+import { migrateV3Db } from '../migrate/v3-to-v4.ts'
 import { openAppDb } from '../src/open-app-db.ts'
 import { BackupService } from '../src/backup.ts'
 import { ItemService } from '../src/service/items.ts'
@@ -165,7 +166,7 @@ describe('迁移 v1 库（命令行，正式迁移）', () => {
   })
 
   test('迁移后的库能被 openAppDb 打开，rowToItem 读出的 domain 是 work；列级 CHECK 与新建的库行为一致', () => {
-    assert.throws(() => openAppDb(path, V2_SCHEMA), /期望 3/)
+    assert.throws(() => openAppDb(path, V2_SCHEMA), /期望 4/)
     const r = { db: openDb(path), fresh: false, schemaVersion: 2 }
     try {
       assert.equal(r.fresh, false)
@@ -523,6 +524,7 @@ describe('升级到 v2 后的备份（验收标准第 6 条）', () => {
 
       const db = openDb(path)
       migrateV2Db(db)
+      migrateV3Db(db)
       try {
         const svc = new BackupService({ db, userDataDir: dir, nowMs: () => 1_790_000_000_000, today: () => '2026-09-28' })
         const manual = await svc.run('manual')
@@ -532,7 +534,7 @@ describe('升级到 v2 后的备份（验收标准第 6 条）', () => {
         for (const rel of [manual.relativePath!, auto.relativePath!]) {
           const b = openDb(join(dir, ...rel.split('/')), { readonly: true })
           try {
-            assert.equal(b.get<{ v: string }>("SELECT v FROM meta WHERE k = 'schema_version'")?.v, '3')
+            assert.equal(b.get<{ v: string }>("SELECT v FROM meta WHERE k = 'schema_version'")?.v, '4')
             assert.equal(b.get<{ n: number }>('SELECT COUNT(*) AS n FROM items')?.n, 6)
           } finally {
             b.close()

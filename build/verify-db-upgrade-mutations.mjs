@@ -35,9 +35,11 @@ const mutations = [
     to: 'const priorBlock = undefined', tests: ['main/test/db-upgrade.test.ts'], pattern: '第一步提交后对拍|损坏的持久标记' },
   { name: 'marker-hash', file: marker, from: 'marker.dbSha256 === currentHash', to: 'true',
     tests: ['main/test/db-upgrade.test.ts'], pattern: '第一步提交后对拍' },
-  { name: 'v2-message', file: service, from: "upgradedV1 && result.failedStep === '2→3'", to: "true && result.failedStep === '2→3'",
-    tests: ['main/test/db-upgrade.test.ts'], pattern: '原本 v2' },
-  { name: 'exit-intercept', file: exitGuard, from: 'if (running === 0) return false', to: 'if (true) return false',
+  { name: 'v2-message', file: service, from: 'stuckAtStep && startVersion !== null && startVersion < stepFrom', to: 'stuckAtStep && true',
+    tests: ['main/test/db-upgrade.test.ts'], pattern: '原本 v2|原本 v3' },
+  { name: 'skip-v3-to-v4', file: service, from: 'await fileStep(3, options.migrateV3 ?? migrateV3File)', to: '// 变异：跳过 3→4',
+    tests: ['main/test/db-upgrade.test.ts'], pattern: '一键升级' },
+  { name: 'exit-intercept', file: exitGuard, from: 'if (forced || running === 0) return false', to: 'if (true) return false',
     tests: ['main/test/db-upgrade-exit-guard.test.ts'], pattern: 'S1' },
   { name: 'timestamp-sequence', file: service, from: 'while (existsSync(candidate)) candidate = `${stem}-${++n}.db`',
     to: '// 变异：取消同时间戳序号', tests: ['main/test/db-upgrade.test.ts'], pattern: 'R2 固定时间戳' },
@@ -45,7 +47,7 @@ const mutations = [
     to: 'if (!window.api) return', tests: ['app/test/startup-migration.test.tsx'], pattern: 'R11' },
   { name: 'startup-version-gate', file: marker,
     from: 'if (version === EXPECTED_SCHEMA_VERSION || (Number.isInteger(version) && version > EXPECTED_SCHEMA_VERSION)) return undefined',
-    to: '// 变异：取消启动版本前置判断', tests: ['main/test/startup-db-upgrade-block.test.ts'], pattern: 'r2 v3' },
+    to: '// 变异：取消启动版本前置判断', tests: ['main/test/startup-db-upgrade-block.test.ts'], pattern: 'r2 v4' },
 ]
 const originals = new Map([...new Set(mutations.map(m => m.file))].map(file => [file, readFileSync(join(root, file))]))
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
