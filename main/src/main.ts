@@ -62,6 +62,8 @@ export { createBundledDatabaseUpgrade } from './bundled-db-upgrade.ts'
 export { readStartupDatabaseUpgradeBlock } from './db-upgrade-block.ts'
 export { wireDatabaseUpgrade, installUpgradeCloseGuard } from './db-upgrade-wiring.ts'
 export { createUpgradeExitGuard } from './db-upgrade-exit-guard.ts'
+// 启动时「拒开 → 能不能备份并升级」这串判断也导出，构建后核对直接取实际 bundle 里的这几个函数（1.5.1）。
+export { openAppDb, describeOpenFailure, canUpgradeDatabase }
 
 const DEV_URL = process.env['VITE_DEV_SERVER_URL']
 const isDev = !!DEV_URL

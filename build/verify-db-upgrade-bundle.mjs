@@ -75,6 +75,17 @@ try {
     }
     const columns = version >= 2 ? [...V1_ITEM_COLUMNS, 'domain'] : V1_ITEM_COLUMNS
     const before = snapshot(path, columns)
+    /* 1.5.1：先走启动时的判断——实际 bundle 的 openAppDb 拒开 → describeOpenFailure 给出 migration →
+     * canUpgradeDatabase 放行。1.5.0 漏在这里：第 3 版库拿不到 migration，拒开页没有「备份并升级」。 */
+    let refused
+    try { exported.exports.openAppDb(path).db.close() } catch (error) { refused = error }
+    assert.ok(refused, `v${version} 库必须被拒开`)
+    const refusal = exported.exports.describeOpenFailure(refused)
+    assert.deepEqual({ found: refusal.migration?.found, expected: refusal.migration?.expected }, { found: version, expected: 4 })
+    assert.equal(exported.exports.canUpgradeDatabase({ ok: false, migration: refusal.migration,
+      upgradeBlocked: exported.exports.readStartupDatabaseUpgradeBlock(path) }), true, `v${version} 拒开页必须可「备份并升级」`)
+    assert.deepEqual(snapshot(path, columns), before)
+    console.log(`PASS actual main.cjs: v${version} 启动拒开 → 拒开页可「备份并升级」，库未改动`)
     const callbacks = []
     const guard = exported.exports.createUpgradeExitGuard(() => {})
     const run = exported.exports.wireDatabaseUpgrade(
@@ -170,12 +181,12 @@ try {
   } finally { fs.appendFileSync = originalAppend }
   assert.equal(injected, true)
   assert.equal(finalResult.ok, false)
-  assert.equal(finalResult.schemaVersion, 3)
-  assert.equal(finalResult.completedVersion, 3)
-  assert.equal(finalResult.message.split('\n')[0], '数据库已升级到第 3 版，但升级报告没能写完；没有自动重启，请退出后重新打开闪记。')
+  assert.equal(finalResult.schemaVersion, 4)
+  assert.equal(finalResult.completedVersion, 4)
+  assert.equal(finalResult.message.split('\n')[0], '数据库已升级到第 4 版，但升级报告没能写完；没有自动重启，请退出后重新打开闪记。')
   assert.equal(relaunchCalls, beforeFailedRelaunch)
-  assert.deepEqual(snapshot(finalPath, [...V1_ITEM_COLUMNS, 'domain']), { version: 3, rows: oldRows })
-  console.log('PASS actual main.cjs: 真实 v2→v3 后最终日志 ENOSPC；保留已提交版本，不登记重启，文案如实')
+  assert.deepEqual(snapshot(finalPath, [...V1_ITEM_COLUMNS, 'domain']), { version: 4, rows: oldRows })
+  console.log('PASS actual main.cjs: 真实 v2→v4 后最终日志 ENOSPC；保留已提交版本，不登记重启，文案如实')
   // 服务自身保持不可重试规则；启动前检查应允许已修复的本版库。
   const beforeStartup = readFileSync(blockedPath), brokenMarkerBytes = readFileSync(markerPath)
   let markerCalls = 0
@@ -184,9 +195,9 @@ try {
   assert.equal(exported.exports.readStartupDatabaseUpgradeBlock(blockedPath), undefined)
   assert.deepEqual(readFileSync(blockedPath), beforeStartup)
   const normal = openAppDb(blockedPath, '')
-  try { assert.equal(normal.schemaVersion, 3) } finally { normal.db.close() }
+  try { assert.equal(normal.schemaVersion, 4) } finally { normal.db.close() }
   assert.deepEqual(readFileSync(markerPath), brokenMarkerBytes)
-  console.log('PASS actual main.cjs: v3 + 损坏标记可正常打开；启动跳过标记读取与整库哈希')
+  console.log('PASS actual main.cjs: 本版（v4）库 + 损坏标记可正常打开；启动跳过标记读取与整库哈希')
   console.log(`${packaged ? 'actual ASAR main.cjs' : 'bundle'} SHA256: ${hash}`)
 } finally {
   assert.ok(inside(scratch))
