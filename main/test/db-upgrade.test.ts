@@ -13,6 +13,9 @@ import { makeV1Db, V2_SCHEMA } from '../../core/test/v1-db.ts'
 const V3_SCHEMA = readFileSync(new URL('../../core/schema/003-frozen-v3.sql', import.meta.url), 'utf8')
 import { V1_ITEM_COLUMNS } from '../../core/migrate/v1-to-v2.ts'
 import { readDatabaseUpgradeBlock, writeDatabaseUpgradeBlock } from '../src/db-upgrade-block.ts'
+import { readStartupDatabaseUpgradeBlock } from '../src/db-upgrade-block.ts'
+import { describeOpenFailure } from '../src/startup-failure.ts'
+import { EXPECTED_SCHEMA_VERSION } from '../../core/src/open-app-db.ts'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -88,6 +91,28 @@ test('r3 M1 冻结v2正常关闭→启动拒开found=2→目录及SHA不变→�
   expect(inspect(result.backupPaths[1]!, [...V1_ITEM_COLUMNS, 'domain'])).toEqual({ version: 3, rows: before.rows })
   expect(inspect(path, [...V1_ITEM_COLUMNS, 'domain'])).toEqual({ version: 4, rows: before.rows })
 })
+
+/* 1.5.1：上面几条都把 canUpgrade 写死成 true，跳过了启动时「能不能升级」的判断。
+ * 1.5.0 就漏在这一段：describeOpenFailure 只认第 1、2 版，第 3 版库拒开页没有「备份并升级」。
+ * 这里从真实的库文件出发，走主进程同一串判断：openAppDb 拒开 → describeOpenFailure →
+ * readStartupDatabaseUpgradeBlock → canUpgradeDatabase，再用这个判断结果去升级。 */
+test.each([1, 2, 3] as const)('1.5.1：v%s 库启动拒开后拒开页可「备份并升级」，按启动判断升到本版', async version => {
+  const { path } = fixture(version)
+  let failure: unknown
+  try { openAppDb(path, '').db.close() } catch (error) { failure = error }
+  expect(failure).toBeInstanceOf(SchemaVersionError)
+  const view = describeOpenFailure(failure)
+  expect(view.migration).toMatchObject({ found: version, expected: EXPECTED_SCHEMA_VERSION })
+  const upgradeBlocked = readStartupDatabaseUpgradeBlock(path)
+  expect(upgradeBlocked).toBeUndefined()
+  const status = { ok: false, migration: view.migration, upgradeBlocked }
+  expect(canUpgradeDatabase(status)).toBe(true)
+  const result = await createDatabaseUpgrade(path, { canUpgrade: () => canUpgradeDatabase(status), frozenV2Sql: V2_SCHEMA })()
+  expect(result).toMatchObject({ ok: true, schemaVersion: EXPECTED_SCHEMA_VERSION, completedVersion: EXPECTED_SCHEMA_VERSION })
+  const opened = openAppDb(path, '')
+  expect(opened.schemaVersion).toBe(EXPECTED_SCHEMA_VERSION)
+  opened.db.close()
+}, 20000)
 
 test('备份名冲突：换时间戳新名，已有备份字节不变', async () => {
   const { path } = fixture(2)
