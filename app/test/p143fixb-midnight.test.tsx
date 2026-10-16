@@ -122,17 +122,17 @@ describe('零点定时器到点', () => {
     expect(bucketOfId(later!.id)).toBe('今天')  // 明天 → 今天
   })
 
-  test('四象限「紧急」按新日期的明天判断', async () => {
+  test('四象限「紧急」按新日期的后天判断', async () => {
     vi.setSystemTime(T0)
     const [it] = await mountApp({ page: 'myday', mydayView: 'quad' }, [
-      { text: '后天截止的', p: { dueAt: '2026-10-10' } },
+      { text: '大后天截止的', p: { dueAt: '2026-10-11' } },
     ])
-    /* 10-08 看 10-10：截止 > 明天 → 不紧急，在右下 q4 */
+    /* 10-08 看 10-11：截止 > 后天 → 不紧急，在右下 q4（四象限 v4：紧急 = 后天及以前） */
     for (let i = 0; i < 20 && !document.querySelector('.qc4'); i++) await flush()
     expect(document.querySelector(`.qc4.q4 [data-item-id="${it!.id}"]`)).not.toBeNull()
 
     await flush(31_000)
-    /* 10-09 看 10-10：截止 = 明天 → 紧急，挪到左下 q3 */
+    /* 10-09 看 10-11：截止 = 后天 → 紧急，挪到左下 q3 */
     expect(document.querySelector(`.qc4.q3 [data-item-id="${it!.id}"]`)).not.toBeNull()
     expect(document.querySelector(`.qc4.q4 [data-item-id="${it!.id}"]`)).toBeNull()
   })

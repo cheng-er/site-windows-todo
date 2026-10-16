@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { openDb } from '../src/db.ts'
 import { BackupService } from '../src/backup.ts'
+import { EXPECTED_SCHEMA_VERSION } from '../src/open-app-db.ts'
 
 const SCHEMA = readFileSync(new URL('../schema/001-init.sql', import.meta.url), 'utf8')
 
@@ -36,7 +37,7 @@ test('backup uses SQLite backup, verifies the result, separates manual and autom
     assert.equal(readdirSync(join(dir, '备份', '手动')).length, 1)
     const check = openDb(manualFile, { readonly: true })
     assert.equal(check.get<{ integrity_check: string }>('PRAGMA integrity_check')?.integrity_check, 'ok')
-    assert.equal(check.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")?.v, '3')
+    assert.equal(check.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")?.v, String(EXPECTED_SCHEMA_VERSION))
     check.close()
 
     const automatic = await service.runAutomatic()

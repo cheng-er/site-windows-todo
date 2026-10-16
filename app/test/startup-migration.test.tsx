@@ -255,7 +255,7 @@ test.each([3600000, -3600000])('r1-I1 页面以实际后端门槛为准，墙钟
   expect(screen.queryByRole('button', { name: '强制退出' })).toBeNull()
 })
 
-test('r1-I2 页面显示真实 v2→v3 后最终报告 ENOSPC：已提交、没有自动重启', async () => {
+test('r1-I2 页面显示真实 v2→v4 后最终报告 ENOSPC：已提交、没有自动重启', async () => {
   const probe = JSON.parse(execFileSync(process.execPath, ['build/test-final-report-probe.mjs'],
     { encoding: 'utf8', timeout: 30000, windowsHide: true }))
   mountApi(migrationStatus({ found: 2, expected: 3, commands: [v3Cmd] }),
@@ -266,7 +266,7 @@ test('r1-I2 页面显示真实 v2→v3 后最终报告 ENOSPC：已提交、没�
   expect(await screen.findByRole('heading', { name: '升级报告没有写完' })).toBeInTheDocument()
   expect(screen.getByText(/升级已完成，但报告没能保存。没有自动重启/)).toBeInTheDocument()
   expect(screen.getByText(/升级已完成，但报告没能保存。没有自动重启/)).not.toHaveTextContent('正在重新打开')
-  expect(probe.database).toEqual({ version: 3, text: '保留事项' })
+  expect(probe.database).toEqual({ version: 4, text: '保留事项' })
   expect(probe.relaunch).toBe(0)
   expect(probe.quit).toBe(0)
   expect(screen.getByRole('button', { name: '退出' })).toBeEnabled()
@@ -310,4 +310,32 @@ test.each([
   expect(screen.getByText(first)).toBeInTheDocument()
   expect(screen.queryByText(/上次升级/)).toBeNull()
   if (version === 3) expect(screen.queryByText(/未通过核验/)).toBeNull()
+})
+
+/* ── 四象限 v4：第 3 版旧库也走「备份并升级」，3→4 失败按同一口径说明 ── */
+const v4Cmd = `npm run db:migrate:v4 -- "${DB}" "${DB}.before-v4.db"`
+
+test('v4 schema 3 拒开：主按钮可升级；原本 v3 的 3→4 失败说「仍为第 3 版，数据未改动」并给 v4 命令', async () => {
+  const fromV3 = { ...failure, schemaVersion: 3, completedVersion: 3, failedStep: '3→4',
+    message: '升级未完成，数据库仍为第 3 版，数据未改动；可再次点按钮重试。\n注入第三步故障', backupPaths: [DB + '.before-v4.db'] }
+  mountApi(migrationStatus({ found: 3, expected: 4, commands: [v4Cmd] }), async () => fromV3)
+  const { container } = render(<App />)
+  await screen.findByText('需要升级数据')
+  expect(screen.getByText('数据版本 3，需要 4', { exact: false })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '备份并升级' }))
+  expect(await screen.findByText('升级未完成，数据库仍为第 3 版，数据未改动；可再次点按钮重试。')).toBeInTheDocument()
+  expect(screen.getByText(DB + '.before-v4.db')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /手动升级/ }))
+  expect(container.querySelector('.startup-cmd')!.textContent).toBe(v4Cmd)
+})
+
+test('v4 原本 v2 升到第 3 版后 3→4 失败：说「已升到第 3 版」，可继续', async () => {
+  const fromV2 = { ...failure, schemaVersion: 3, completedVersion: 3, failedStep: '3→4',
+    message: '已升到第 3 版，第 3→4 步失败；库仍为第 3 版，可用命令或再次点按钮继续。\n注入',
+    backupPaths: [DB + '.before-v3.db', DB + '.before-v4.db'] }
+  mountApi(migrationStatus({ found: 2, expected: 4, commands: [v3Cmd, v4Cmd] }), async () => fromV2)
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: '备份并升级' }))
+  expect(await screen.findByText('已升到第 3 版，第 3→4 步失败；库仍为第 3 版，可用命令或再次点按钮继续。')).toBeInTheDocument()
+  for (const path of fromV2.backupPaths) expect(screen.getByText(path)).toBeInTheDocument()
 })

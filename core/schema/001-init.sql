@@ -1,8 +1,9 @@
 -- ============================================================
--- 工程记录 · schema v3
+-- 工程记录 · schema v4
 -- 2026-08-22 ｜ 阶段 1 建立 v1
 -- 2026-09-28 ｜ P1 批次 2 升到 v2
 -- 2026-10-02 ｜ P4-2 电脑同步协议 v2 升到本地 schema v3（items 39 列）
+-- 2026-10-15 ｜ 四象限手动「紧急」标记升到 v4（items 40 列）
 --
 -- 从旧库 schema 2.4 收敛而来。旧库 items 有 47 列，v1 收敛到 31 列，v2 为 32 列。
 -- （早先估的"26 列"偏乐观：协议要求的 promote 四件套、同步用的
@@ -17,6 +18,9 @@
 -- v3 新增归属/安排日独立版本、作者与主张，及会话/回执/暂停/拒绝等存储。
 -- schema 2 用 `npm run db:migrate:v3 -- <库路径> <全新备份路径>`，先备份，事务内迁移与对拍。
 -- 新字段仅在协商激活的 2.0 会话发送；本地 schema 号与线协议号独立。
+-- v3 结构冻结在 003-frozen-v3.sql。v4 只加一列 items.manual_urgent（电脑本地，不同步），
+-- schema 3 用 `npm run db:migrate:v4 -- <库路径> <全新备份路径>`，同样先备份、事务内迁移与对拍；
+-- 迁移用 ALTER TABLE ADD COLUMN 追加到表尾，列定义与下面那一行逐字一致（core/migrate/v3-to-v4.ts）。
 --
 -- 上位约束：site-windows-r2\设计\契约\02-数据字典（现行）.md、03-同步协议（现行）.md
 -- 凡标「协议」的列，取值与语义由契约决定，不得自行改动。
@@ -92,7 +96,9 @@ CREATE TABLE items (
   my_day_updated_at_ms INTEGER NOT NULL DEFAULT 0 CHECK (my_day_updated_at_ms BETWEEN 0 AND 9007199254740991),
   my_day_updated_by TEXT NOT NULL DEFAULT 'pc' CHECK (my_day_updated_by IN ('pc','sj')),
   my_day_asserted INTEGER NOT NULL DEFAULT 0 CHECK (my_day_asserted IN (0,1)),
-  my_day_outbound_paused INTEGER NOT NULL DEFAULT 0 CHECK (my_day_outbound_paused IN (0,1))
+  my_day_outbound_paused INTEGER NOT NULL DEFAULT 0 CHECK (my_day_outbound_paused IN (0,1)),
+  -- 手动标紧急（v4 新增）：四象限里截止日之外的另一条紧急来源；不改截止日、不同步、不抬任何戳
+  manual_urgent INTEGER NOT NULL DEFAULT 0 CHECK (manual_urgent IN (0,1))
 );
 
 CREATE INDEX idx_items_type_status ON items (canonical_type, canonical_status);
@@ -179,7 +185,7 @@ CREATE TABLE meta (
 );
 
 INSERT INTO meta (k, v) VALUES
-  ('schema_version',   '3'),
+  ('schema_version',   '4'),
   ('protocol_version', '1.1'),
   ('contract_version', '2');
 

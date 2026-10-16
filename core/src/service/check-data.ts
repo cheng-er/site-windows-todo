@@ -99,7 +99,7 @@ const enums: Record<string, readonly unknown[]> = {
   'mobile_tombstones.last_known_type': types,
   'sync_v2_entries.section': ['items', 'recent_closed', 'tombstones'],
 }
-const booleanColumns = new Set(['archived', 'delivered', 'domain_asserted', 'my_day_asserted', 'my_day_outbound_paused', 'settled', 'handled'])
+const booleanColumns = new Set(['archived', 'delivered', 'domain_asserted', 'my_day_asserted', 'my_day_outbound_paused', 'manual_urgent', 'settled', 'handled'])
 
 /** 严格公历日期；Date.parse 会把 2 月 31 日自动滚到 3 月，不能用来判日期。 */
 export function validCalendarDate(v: unknown): boolean {

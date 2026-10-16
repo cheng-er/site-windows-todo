@@ -289,6 +289,8 @@ const patchFields = object({
   category: optional(oneOf(ISSUE_CATEGORIES)),
   severity: optional(oneOf(['high', 'mid', 'low'] as const)),
   priority: optional(oneOf(['high', 'normal'] as const)),
+  /* 手动紧急：电脑本地，不同步；AI 不可写（见 items.patch 的 aiParams）。 */
+  manualUrgent: optional(bool()),
   dueAt: optional(nullable(dateKey)),
   remindAt: optional(nullable(reminderValue)),
   repeat: optional(nullable(repeatRule)),

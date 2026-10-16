@@ -26,6 +26,7 @@ import { MIN_WINDOW } from '../main/src/ui-state.ts'
 /* 跟生产命令一字不差的路径——长得足够真实才压得出换行问题 */
 const DB = 'C:\\Users\\环宇\\AppData\\Roaming\\工程记录\\data.db'
 const CMD_V3 = `npm run db:migrate:v3 -- "${DB}" "${DB}.before-v3.db"`
+const CMD_V4 = `npm run db:migrate:v4 -- "${DB}" "${DB}.before-v4.db"`
 
 /* sandboxed preload 只能 require 内置模块；场景用 URL query 传给它。 */
 const PRELOAD = `const { contextBridge } = require('electron')
@@ -33,7 +34,7 @@ const q = new URLSearchParams(location.search)
 const shot = q.get('shot') || 'corrupt'
 const theme = q.get('theme') || 'light'
 const DB = ${JSON.stringify(DB)}
-const MIGRATION = { found: 2, expected: 3, commands: ${JSON.stringify([CMD_V3])} }
+const MIGRATION = { found: 2, expected: 4, commands: ${JSON.stringify([CMD_V3, CMD_V4])} }
 contextBridge.exposeInMainWorld('api', {
   request: async method => {
     if (method === 'app.startupStatus') {

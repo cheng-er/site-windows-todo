@@ -12,7 +12,10 @@ import { migrateV2Db, migrateV2File } from '../migrate/v2-to-v3.ts'
 import { V2_SCHEMA, makeV1Db } from './v1-db.ts'
 import { migrateV1ToV2 } from '../migrate/v1-to-v2.ts'
 import { openAppDb } from '../src/open-app-db.ts'
+import { migrateV3File } from '../migrate/v3-to-v4.ts'
 
+// v2→v3 的产物对拍冻结的 v3；现行 001-init.sql 已是 v4（四象限手动紧急），由 migrate-v3-to-v4.test.ts 对拍。
+const frozenV3 = readFileSync(new URL('../schema/003-frozen-v3.sql', import.meta.url),'utf8')
 const current = readFileSync(new URL('../schema/001-init.sql', import.meta.url),'utf8')
 const cli=fileURLToPath(new URL('../migrate/v2-to-v3.ts',import.meta.url))
 const testDirectories = new Set<string>()
@@ -46,14 +49,14 @@ function schema(db:ReturnType<typeof openDb>) {
 test('M3 新建/迁移 schema 的所有表、CHECK 与索引 sqlite_master 等价，单边漂移会被拦截',()=>{
   const db=openDb(':memory:'),fresh=openDb(':memory:')
   try {
-    db.exec(V2_SCHEMA);const oldNames=new Set(schema(db).map(r=>r.name));migrateV2Db(db);fresh.exec(current)
+    db.exec(V2_SCHEMA);const oldNames=new Set(schema(db).map(r=>r.name));migrateV2Db(db);fresh.exec(frozenV3)
     const actual=schema(db),expected=schema(fresh)
     assert.deepEqual(actual,expected)
     assert.equal(actual.filter(r=>r.type==='table'&&!oldNames.has(r.name)).length,10)
     assert.ok(actual.some(r=>r.name==='idx_outbox_event_id'&&r.sql?.includes('unique')))
-    for(const sql of [current.replace('domain_asserted IN (0,1)','domain_asserted IN (0,1,2)'),
-      current.replace('CREATE UNIQUE INDEX idx_outbox_event_id','CREATE INDEX idx_outbox_event_id'),
-      current.replace('snapshot_id TEXT PRIMARY KEY, content TEXT NOT NULL','snapshot_id TEXT PRIMARY KEY, content TEXT')]) {
+    for(const sql of [frozenV3.replace('domain_asserted IN (0,1)','domain_asserted IN (0,1,2)'),
+      frozenV3.replace('CREATE UNIQUE INDEX idx_outbox_event_id','CREATE INDEX idx_outbox_event_id'),
+      frozenV3.replace('snapshot_id TEXT PRIMARY KEY, content TEXT NOT NULL','snapshot_id TEXT PRIMARY KEY, content TEXT')]) {
       const drift=openDb(':memory:')
       try {drift.exec(sql);assert.notDeepEqual(schema(drift),actual,'约束/索引/新表定义任一单边改动必须被发现')}finally{drift.close()}
     }
@@ -115,7 +118,7 @@ test('schema 2→3 保留全部旧列、时间线、发件箱及 meta；迁移�
   assert.deepEqual(db.all('SELECT id,at_ms,event,item_id,payload,delivered FROM sync_outbox'),outbox)
   assert.equal(row.domain_asserted,1); assert.equal(row.my_day_asserted,1)
   assert.equal(row.domain_updated_at_ms,0); assert.equal(row.my_day_updated_at_ms,0)
-  const fresh = openDb(':memory:'); fresh.exec(current)
+  const fresh = openDb(':memory:'); fresh.exec(frozenV3)
   assert.deepEqual(db.all('PRAGMA table_info(items)'),fresh.all('PRAGMA table_info(items)'))
   assert.deepEqual(db.all('PRAGMA foreign_key_check'),[])
   assert.deepEqual(['timeline','edit_log'].map(t=>db.all(`SELECT * FROM ${t}`)),audit)
@@ -130,11 +133,12 @@ test('任一迁移 DDL 失败回滚，原 schema 2 和数据不变', () => {
   assert.equal(db.all('PRAGMA table_info(items)').length,32)
   db.close()
 })
-test('旧 schema 1 经两个独立迁移升级，备份可恢复，重启读取 schema 3', async () => {
+test('旧 schema 1 经三个独立迁移升级，备份可恢复，重启读取 schema 4', async () => {
   const dir=testDirectory('p4-v3-'), path=join(dir,'test.db'), backup=join(dir,'before-v3.db')
   makeV1Db(path)
   assert.equal((await migrateV1ToV2(path,{log:()=>{}})).outcome,'migrated')
   await migrateV2File(path,backup)
+  await migrateV3File(path,join(dir,'before-v4.db'))
   const old=openDb(backup,{readonly:true})
   assert.equal(old.get<{v:string}>("SELECT v FROM meta WHERE k='schema_version'")?.v,'2')
   const {db}=openAppDb(path,current)
@@ -143,7 +147,7 @@ test('旧 schema 1 经两个独立迁移升级，备份可恢复，重启读取 
     const after=db.get<Record<string,unknown>>('SELECT * FROM items WHERE id=?',before.id as string)!
     for(const [key,value] of Object.entries(before)) assert.deepEqual(after[key],value,key)
   }
-  assert.equal(db.get<{v:string}>("SELECT v FROM meta WHERE k='schema_version'")?.v,'3')
+  assert.equal(db.get<{v:string}>("SELECT v FROM meta WHERE k='schema_version'")?.v,'4')
   old.close(); db.close()
 })
 

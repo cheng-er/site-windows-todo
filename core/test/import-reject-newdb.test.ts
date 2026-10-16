@@ -3,7 +3,7 @@ import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
  * 会静默产出一座错表错列的空壳（edit_log 清空、outbox 归零、安排日写 NULL），
  * 退出码还是 0。修复后：非零退出、一句明确提示、目标文件一个字节都不建。
  *
- * 源库用真实 schema 脚本现建（v3 = 现行 001-init.sql，v2 = 冻结的 002），
+ * 源库用真实 schema 脚本现建（v4 = 现行 001-init.sql，v3 = 冻结的 003，v2 = 冻结的 002），
  * 不走合成小样——代际判别要的就是真库的标记和列。
  */
 
@@ -20,7 +20,8 @@ import { makeLegacy24Db } from './legacy-24-db.ts'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const IMPORTER = join(ROOT, 'core', 'import', 'import.mjs')
-const SCHEMA_V3 = join(ROOT, 'core', 'schema', '001-init.sql')
+const SCHEMA_V4 = join(ROOT, 'core', 'schema', '001-init.sql')
+const SCHEMA_V3 = join(ROOT, 'core', 'schema', '003-frozen-v3.sql')
 const SCHEMA_V2 = join(ROOT, 'core', 'schema', '002-frozen-v2.sql')
 
 const REFUSE = '这是闪记 1.x 的新版数据库，不需要也不能用旧库导入；恢复请直接用备份文件'
@@ -43,7 +44,7 @@ function run(src: string, dst: string) {
 }
 
 describe('db:import 拒绝新版库（S02）', () => {
-  for (const [tag, schema] of [['v3', SCHEMA_V3], ['v2', SCHEMA_V2]] as const) {
+  for (const [tag, schema] of [['v4', SCHEMA_V4], ['v3', SCHEMA_V3], ['v2', SCHEMA_V2]] as const) {
     test(`schema ${tag} 源库：非零退出、提示恢复用备份、不建目标文件`, () => {
       const dir = mkdtempSync(join(tmpdir(), 'gj-拒新版库-'))
       try {
@@ -102,7 +103,7 @@ describe('db:import 拒绝新版库（S02）', () => {
       try {
         const n = check.get<{ n: number }>('SELECT COUNT(*) AS n FROM items')!.n
         assert.equal(n, 3, '三条旧事项都要导过来')
-        assert.equal(check.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")?.v, '3')
+        assert.equal(check.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")?.v, '4')
       } finally {
         check.close()
       }

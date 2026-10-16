@@ -30,7 +30,7 @@ import {
 import { useSyncUi } from './lib/sync-ui'
 import { useRemoteUi } from './lib/remote-ui'
 import { checkSession, isRemotePage } from './lib/http-transport'
-import { restoreCheckupPrefs } from './lib/quad'
+import { restoreCheckupPrefs, urgentToggle, type QuadPatch } from './lib/quad'
 import { rpcErrorText } from './lib/errors'
 import {
   adoptMydayOrder, aiWrite, mydayGlossState, mydayGlossVisible, mydayOrderIds,
@@ -281,10 +281,12 @@ function upgradeStateText(result: DatabaseUpgradeResult, status: StartupStatus):
   if (result.blocked?.schemaVersion != null) return `升级未完成，数据库当前为第 ${result.blocked.schemaVersion} 版。`
   if (upgradeOutcome(result) === 'not-started') return '没有开始升级，数据未改动。请确认当前数据版本后再试。'
   if (result.schemaVersion === null) return '当前版本无法复核，请保留数据并查看报告。'
-  if (result.failedStep === '2→3' && result.schemaVersion === 2) {
-    return status.migration?.found === 1 && result.completedVersion === 2
-      ? '已升到第 2 版，第 2→3 步失败；库仍为第 2 版，可用命令或再次点按钮继续。'
-      : '升级未完成，数据库仍为第 2 版，数据未改动；可再次点按钮重试。'
+  /* 2→3、3→4 同一口径：本次先升过前面几步的说「已升到」，一步没成的说「数据未改动」 */
+  const stepFrom = result.failedStep === '2→3' ? 2 : result.failedStep === '3→4' ? 3 : null
+  if (stepFrom !== null && result.schemaVersion === stepFrom) {
+    return (status.migration?.found ?? stepFrom) < stepFrom && result.completedVersion === stepFrom
+      ? `已升到第 ${stepFrom} 版，第 ${stepFrom}→${stepFrom + 1} 步失败；库仍为第 ${stepFrom} 版，可用命令或再次点按钮继续。`
+      : `升级未完成，数据库仍为第 ${stepFrom} 版，数据未改动；可再次点按钮重试。`
   }
   return `升级未完成，数据库当前为第 ${result.schemaVersion} 版。`
 }
@@ -298,7 +300,8 @@ function refusalView(
   fetchFailed: boolean,
 ): { view: RefusalView; outcome: ReturnType<typeof upgradeOutcome> | null } {
   const migration = status.migration
-  const oldSchema = migration?.found === 1 || migration?.found === 2
+  // 能「备份并升级」的旧库：比本版旧的（现为第 1、2、3 版），与主进程 canUpgradeDatabase 一致
+  const oldSchema = !!migration && migration.found >= 1 && migration.found < migration.expected
   /* 「打开升级报告」按钮只信主进程核验过的路径：blocked.reportPath 是标记里
    * 读出的原始值，没经过 userData 白名单，只能进详细信息，不能驱动按钮。 */
   const reportPath = result?.reportPath ?? status.upgradeReportPath ?? null
@@ -495,7 +498,8 @@ function StartupFailureScreen({ status }: { status: StartupStatus }) {
   const forceAsk = busy && !upgradeResult && forceAvailable && !waitDismissed
   const { view } = refusalView(status, blocked, upgradeResult, busy, forceAsk, fetchFailed)
   const migration = status.migration
-  const oldSchema = migration?.found === 1 || migration?.found === 2
+  // 能「备份并升级」的旧库：比本版旧的（现为第 1、2、3 版），与主进程 canUpgradeDatabase 一致
+  const oldSchema = !!migration && migration.found >= 1 && migration.found < migration.expected
   const reportPath = upgradeResult?.reportPath ?? status.upgradeReportPath ?? null
   const backupPaths = blocked?.backupPaths ?? upgradeResult?.backupPaths ?? []
   /* 「手动升级（高级）」沿用现行出现条件：尝试过升级、当前没在升级、有迁移命令、没被阻止。 */
@@ -1027,6 +1031,12 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const handleQuadPriority = useCallback((id: string, priority: 'high' | 'normal') => {
     void actRef.current.patch(id, { priority }, '修改优先级')
   }, [])
+  /* 四象限换格 / 紧急切换：一次 patch，priority 与 manualUrgent 一起（四象限 v4） */
+  const handleQuadPatch = useCallback((id: string, p: QuadPatch) => {
+    const label = p.priority === undefined ? (p.manualUrgent ? '标为紧急' : '取消紧急')
+      : p.manualUrgent === undefined ? '修改优先级' : '换格'
+    void actRef.current.patch(id, p, label)
+  }, [])
   const handleCheck = useCallback((id: string) => setChecked(c => {
     const n = new Set(c)
     if (n.has(id)) n.delete(id); else n.add(id)
@@ -1318,6 +1328,11 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       disabled: pending, disabledHint: pendingHint,
       run: () => void act.patch(it.id,
         { priority: it.priority === 'high' ? 'normal' : 'high' }, '修改优先级') })
+    /* 紧急切换，显示规则同四象限行内按钮：截止在后天及以前且没手动标的，不给入口 */
+    const urgentNext = isNote ? null : urgentToggle(it, todayOverride)
+    if (urgentNext !== null) acts.push({ key: 'urgent', label: urgentNext ? '标为紧急' : '取消紧急',
+      disabled: pending, disabledHint: pendingHint,
+      run: () => void act.patch(it.id, { manualUrgent: urgentNext }, urgentNext ? '标为紧急' : '取消紧急') })
     acts.push(SEP)
     acts.push({ key: 'multi', label: '多选这条',
       run: () => { setSelecting(true); setChecked(new Set([it.id])) } })
@@ -1466,6 +1481,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onSelect={handleSelect} onNavigate={handleNavigate} onToggle={handleToggle}
         onMenu={openItemMenu}
         onPriority={handleQuadPriority}
+        onPatch={handleQuadPatch}
         onPlan={handleQuadPlan}
         toast={toast} />}
       {!pageBlock && page === 'stats' && <StatsView items={domItems} domain={domain} delays={delays} />}

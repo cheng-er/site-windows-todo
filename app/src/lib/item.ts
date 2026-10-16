@@ -140,13 +140,24 @@ export function delayPatch(item: Item, args: DelayInput): Item {
   return { ...item, ...next, timeline: push(item, 'delay', content) }
 }
 
+/** 截止日算出来的紧急：截止日不晚于后天（含已逾期）；没截止日就不是。
+ *  这一种移不出紧急列——要移出只能改截止日。 */
+export function autoUrgent(it: Item, t = today()): boolean {
+  return !!it.dueAt && it.dueAt <= addDays(t, 2)
+}
+
+/** 紧急 = 截止日算出来的紧急，或者手动标了紧急（不改截止日）。 */
+export function isUrgent(it: Item, t = today()): boolean {
+  return it.manualUrgent === true || autoUrgent(it, t)
+}
+
 /** 四象限的格号：1 重要且紧急 / 2 重要不紧急 / 3 紧急不重要 / 4 不重要不紧急。
- *  紧急 = 截止日不晚于明天（含已逾期）；**没截止日就不紧急**。
+ *  紧急 = 截止日不晚于后天（含已逾期），或手动标了紧急（见 isUrgent）。
  *  重要 = 高优先级。「我的一天」的组序和四象限页共用这一个判定，
  *  两边永远是同一条规则，不存在各自实现再漂移的余地（任务单 §3.1）。 */
 export function quadrant(it: Item, t = today()): 1 | 2 | 3 | 4 {
   const important = it.priority === 'high'
-  const urgent = !!it.dueAt && it.dueAt <= addDays(t, 1)
+  const urgent = isUrgent(it, t)
   return important && urgent ? 1 : important ? 2 : urgent ? 3 : 4
 }
 
@@ -180,6 +191,7 @@ export function newItem(type: Item['type'], text: string): Item {
     statusUpdatedAtMs: now,
     photos: [],
     tags: [],
+    manualUrgent: false,
     domain: 'work',
     // 问题分类必填（协议要求），新建时先给个默认值，详情面板里能改
     category: type === 'SITE_ISSUE' ? '安全' : undefined,

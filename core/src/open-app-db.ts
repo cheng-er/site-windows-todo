@@ -16,8 +16,9 @@ import { openDb, type Db } from './db.ts'
  * **两处必须一起改**：新库发布前也核对表和版本，未通过校验不能发布。
  * `backup.ts` 的备份校验也引用它。
  *
- * v2（P1 批次 2）增加归属；v3（P4-2）增加独立字段版本和同步账本。两步迁移各自冻结。 */
-export const EXPECTED_SCHEMA_VERSION = 3
+ * v2（P1 批次 2）增加归属；v3（P4-2）增加独立字段版本和同步账本；
+ * v4（四象限）增加电脑本地的手动紧急标记。每步迁移各自冻结。 */
+export const EXPECTED_SCHEMA_VERSION = 4
 
 /** 拒开旧库的类型化错误。
  *
@@ -56,20 +57,26 @@ export class NotAppDatabaseError extends Error {
 /** 拒开时给人看的提示 + 给界面用的命令。旧库只允许显式、有备份的逐级迁移。 */
 function refuseDetail(path: string, found: number): { message: string; commands: string[] } {
   const head = `数据库 schema 版本是 ${found}，本版程序期望 ${EXPECTED_SCHEMA_VERSION}。不自动迁移——`
+  const v3 = `npm run db:migrate:v3 -- "${path}" "${path}.before-v3.db"`
+  const v4 = `npm run db:migrate:v4 -- "${path}" "${path}.before-v4.db"`
   if (found === 1) {
     const commands = [
       `npm run db:migrate -- "${path}" --dry-run`,
       `npm run db:migrate -- "${path}"`,
-      `npm run db:migrate:v3 -- "${path}" "${path}.before-v3.db"`,
+      v3, v4,
     ]
     return { commands, message: head +
       '请先完全退出工程记录（包括托盘图标），在项目目录用迁移命令升级（命令会先自动备份）。' +
       `先用 --dry-run 试一遍：${commands[0]} ；` +
       `试运行报告无误后再正式迁移：${commands[1]}；` +
-      `然后运行 ${commands[2]} 升到本版。也可在闪记的提示页点「备份并升级」。` }
+      `然后依次运行 ${commands[2]}、${commands[3]} 升到本版。也可在闪记的提示页点「备份并升级」。` }
   }
   if (found === 2) {
-    const commands = [`npm run db:migrate:v3 -- "${path}" "${path}.before-v3.db"`]
+    const commands = [v3, v4]
+    return { commands, message: head + `请完全退出工程记录后依次运行 ${commands[0]}、${commands[1]}；每条的第二个路径都必须不存在，命令先备份再迁移。也可在闪记的提示页点「备份并升级」。` }
+  }
+  if (found === 3) {
+    const commands = [v4]
     return { commands, message: head + `请完全退出工程记录后运行 ${commands[0]}；第二个路径必须不存在，命令先备份再迁移。也可在闪记的提示页点「备份并升级」。` }
   }
   return { commands: [], message: head +

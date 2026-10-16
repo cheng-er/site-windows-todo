@@ -8,6 +8,7 @@ import { BackupService } from '../src/backup.ts'
 import { ingestUplink } from '../src/sync/ingest.ts'
 import { diagnoseSharedStamps, repairSharedStamps, STAMP_REPAIR_KEY } from '../src/service/stamp-repair.ts'
 import { ItemService } from '../src/service/items.ts'
+import { EXPECTED_SCHEMA_VERSION } from '../src/open-app-db.ts'
 
 const history = JSON.parse(readFileSync(new URL('./fixtures/p144-history.json', import.meta.url), 'utf8'))
 assert.ok(history.baseCommit.startsWith('72291fa'))
@@ -25,6 +26,8 @@ function fixture(name: string, t: { after(fn: () => void): void }) {
     }
   })
   h.db.exec('PRAGMA foreign_keys=ON')
+  // 基点历史录于 schema 3，meta 原样搬进来会把版本号改回 3；库结构是现行 schema，版本号跟现行走，修复前的备份校验才对得上。
+  h.db.run("UPDATE meta SET v=? WHERE k='schema_version'", String(EXPECTED_SCHEMA_VERSION))
   const dir = mkdtempSync(join(tmpdir(), 'p144-r2-backup-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const backup = new BackupService({ db: h.db, userDataDir: dir, nowMs: () => saved.nowMs + 1000, today: () => h.clock.today() })

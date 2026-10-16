@@ -45,6 +45,8 @@ export interface ItemRow {
   my_day_updated_by: 'pc' | 'sj'
   my_day_asserted: number
   my_day_outbound_paused: number
+  /** v4 新增。NOT NULL，列级 CHECK 限定 0 / 1；电脑本地，不进同步。 */
+  manual_urgent: number
 }
 
 /** JSON 列解析。**坏数据不抛异常，退化成空**——
@@ -89,6 +91,7 @@ export function rowToItem(r: ItemRow, timeline: TimelineEntry[] = []): Item {
     closedBy: undef(r.closed_by),
     severity: undef(r.severity) as Item['severity'],
     priority: (undef(r.priority) as Item['priority']) ?? 'normal',
+    manualUrgent: r.manual_urgent === 1,
     tags: jsonOr<string[]>(r.tags, []),
     steps: jsonOr<Step[]>(r.next_steps, []),
     note: undef(r.note),
@@ -125,6 +128,7 @@ export const FIELD_TO_COLUMN: Record<string, string> = {
   closedBy: 'closed_by',
   severity: 'severity',
   priority: 'priority',
+  manualUrgent: 'manual_urgent',
   tags: 'tags',
   steps: 'next_steps',
   note: 'note',
@@ -145,6 +149,11 @@ export function toSqlValue(field: string, value: unknown): string | number | nul
     if (value === undefined || value === null || value === 'normal') return null
     if (value === 'high') return 'high'
     throw new Error('priority 只能编码为 high 或 NULL')
+  }
+  if (field === 'manualUrgent') {
+    if (value === true) return 1
+    if (value === false || value === undefined || value === null) return 0
+    throw new Error('manualUrgent 只能编码为 0 或 1')
   }
   if (value === undefined || value === null) return null
   if (JSON_FIELDS.has(field)) return JSON.stringify(value)

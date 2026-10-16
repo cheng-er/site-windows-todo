@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { testTempDir } from './temp-dir-node.ts'
 import { openDb } from '../src/db.ts'
-import { openAppDb, NotAppDatabaseError } from '../src/open-app-db.ts'
+import { openAppDb, NotAppDatabaseError, EXPECTED_SCHEMA_VERSION } from '../src/open-app-db.ts'
 
 const SQL = readFileSync(new URL('../schema/001-init.sql', import.meta.url), 'utf8')
 const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex')
@@ -20,8 +20,8 @@ function seed(path: string, kind: Kind): void {
   try {
     db.exec('PRAGMA application_id=54321')
     if (kind === 'view') db.exec('CREATE VIEW external_view AS SELECT 42 AS answer')
-    else if (kind === 'items-view') db.exec("CREATE VIEW items AS SELECT 1 AS id; CREATE TABLE meta(k TEXT,v TEXT); INSERT INTO meta VALUES('schema_version','3')")
-    else if (kind === 'meta-view') db.exec("CREATE TABLE items(id TEXT); CREATE VIEW meta AS SELECT 'schema_version' AS k,'3' AS v")
+    else if (kind === 'items-view') db.exec(`CREATE VIEW items AS SELECT 1 AS id; CREATE TABLE meta(k TEXT,v TEXT); INSERT INTO meta VALUES('schema_version','${EXPECTED_SCHEMA_VERSION}')`)
+    else if (kind === 'meta-view') db.exec(`CREATE TABLE items(id TEXT); CREATE VIEW meta AS SELECT 'schema_version' AS k,'${EXPECTED_SCHEMA_VERSION}' AS v`)
     else if (kind === 'trigger' || kind === 'index') {
       db.exec('CREATE TABLE seed(id INTEGER)')
       db.exec(kind === 'trigger'
@@ -76,7 +76,7 @@ for (const scenario of ['已有库启动', '发布竞态'] as const) {
     const result = openAppDb(path, SQL, scenario === '发布竞态' ? { beforePublish: create } : {})
     try {
       assert.equal(result.fresh, true)
-      assert.equal(result.schemaVersion, 3)
+      assert.equal(result.schemaVersion, EXPECTED_SCHEMA_VERSION)
       assert.equal(result.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM items')?.n, 0)
     } finally { result.db.close() }
     assert.ok(before)
