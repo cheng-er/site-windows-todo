@@ -106,13 +106,25 @@ export function createHttpTransport(): Transport {
         v.message ?? '调用失败')
     },
 
-    onChange(cb) {
+    onChange(cb, onResubscribe) {
       /* SSE。**`EventSource` 不能设请求头**，所以鉴权只能走 cookie——
        * 服务端那边同样的理由，见 `core/src/remote/server.ts`。
        *
        * 断线由浏览器自己重连（EventSource 的默认行为），
        * 我们不自己写重连逻辑：写了反而会和浏览器的重连打架。 */
+      /* 剩余风险（1.5.2 终验记录）：服务端对 /api/events 回 401（会话失效）或 503（远程已关）时，
+       * 按 EventSource 规范连接永久关闭、浏览器不再重连，也就不会再触发重连对账；
+       * 这时只剩聚焦对账兜底（与 1.5.1 相同），RPC 也会因 401 进入重新登录。 */
       const es = new EventSource('/api/events', { withCredentials: true })
+      // 初始读取可能早于 SSE 建立（例如页面重载），首次 open 也要补上这段空窗。
+      let needsReconcile = true
+      es.onerror = () => { needsReconcile = true }
+      es.onopen = () => {
+        if (!needsReconcile) return
+        needsReconcile = false
+        // 服务端不补发断线期间的通知；重连成功后复用客户端的全量对账语义。
+        onResubscribe?.()
+      }
       es.onmessage = (e) => {
         try {
           const d = JSON.parse(e.data as string) as { revision?: number }

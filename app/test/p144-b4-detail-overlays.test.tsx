@@ -1,3 +1,4 @@
+import { hoverValue, expectHoverMotion } from './hover-motion'
 /* 1.4.4 B4 · 详情、弹层与对话框
  *
  * 任务单「测试」一节要求给新行为补的回归：
@@ -259,7 +260,9 @@ describe('弹层与对话框瘦身', () => {
     expect(container.querySelector('.dp-rem svg')).toBeNull()
     expect(cs(container.querySelector('.dp-rem')!).borderTop).toBe('')
     expect(cs(container.querySelector('.dp-foot')!).borderTop).toBe('')
-    expect(cs(container.querySelector('.dp-quick button:not([aria-pressed="true"])')!).background).toBe('transparent')
+    const quick = container.querySelector('.dp-quick button:not([aria-pressed="true"])')!
+    expect(hoverValue(quick, 'background')).toBe('transparent')
+    expectHoverMotion(quick, '--hover-background')
     const warn = container.querySelector('.dp-warn.amber')!
     expect(warn.querySelector('svg')).toBeNull()
     expect(cs(warn).background).toBe('')

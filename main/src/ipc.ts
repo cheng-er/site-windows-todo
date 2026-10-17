@@ -19,6 +19,7 @@ import {
 } from './widget-service.ts'
 import { canUpgradeDatabase, type DatabaseUpgradeResult } from './db-upgrade.ts'
 import type { DatabaseUpgradeBlock } from '../../core/src/db-upgrade-result.ts'
+import { parseRendererTiming, type RendererTiming } from './startup-timing.ts'
 
 export const RPC_CHANNEL = 'app:rpc'
 export const CHANGE_CHANNEL = 'app:changed'
@@ -159,6 +160,10 @@ function isMainWindowSender(event: IpcMainInvokeEvent, devUrl: string | undefine
 }
 
 export interface IpcOptions {
+  /** Resolve only after opening the database or producing its refusal state. */
+  ready?: Promise<void>
+  waitForServices?: (method: string) => Promise<void> | undefined
+  recordStartupTiming?: (batch: RendererTiming) => void
   rpc: Rpc | null
   startup: StartupIpc
   uiState: UiStateIpc
@@ -202,6 +207,8 @@ function openItemId(raw: unknown): string | null {
 }
 
 export function installIpc(opts: IpcOptions): void {
+  let startupReady = !opts.ready
+  void opts.ready?.then(() => { startupReady = true })
   ipcMain.on('capture:cancel-recognition', (event, requestId: unknown) => {
     if (isMainUiSender(event, opts.devUrl) && typeof requestId === 'string' && requestId.length <= 128) {
       captureAiRequests.cancel(event.sender.id, requestId)
@@ -263,6 +270,16 @@ export function installIpc(opts: IpcOptions): void {
       return { ok: false, code: 'FORBIDDEN', message: '拒绝' }
     }
     try {
+      if (payload.method === 'app.recordStartupTiming') {
+        if (!isMainWindowSender(event, opts.devUrl)) return { ok: false, code: 'FORBIDDEN', message: '拒绝' }
+        const batch = parseRendererTiming(payload.params)
+        if (!batch) return { ok: false, code: 'BAD_PARAMS', message: '计时格式无效' }
+        opts.recordStartupTiming?.(batch)
+        return { ok: true, value: null }
+      }
+      if (payload.method === 'app.getUiState') return { ok: true, value: opts.uiState.load() }
+      if (!startupReady) await opts.ready
+      if (!isMainUiSender(event, opts.devUrl)) return { ok: false, code: 'FORBIDDEN', message: '拒绝' }
       if (payload.method === 'app.startupStatus') {
         return { ok: true, value: opts.startup.status() }
       }
@@ -305,9 +322,6 @@ export function installIpc(opts: IpcOptions): void {
           return { ok: false, code: 'UPGRADE_UNAVAILABLE', message: '仅在旧库导致启动失败时可备份并升级' }
         return { ok: true, value: await opts.startup.upgradeDatabase() }
       }
-      if (payload.method === 'app.getUiState') {
-        return { ok: true, value: opts.uiState.load() }
-      }
       if (payload.method === 'app.setUiState') {
         return { ok: true, value: opts.uiState.save(payload.params) }
       }
@@ -319,6 +333,11 @@ export function installIpc(opts: IpcOptions): void {
       /* **必须 await。** dispatch 允许返回 Promise（异步方法，如同步引擎），
        * 不 await 的话结构化克隆一个 Promise 会直接炸：
        * 「An object could not be cloned」。实测踩过。 */
+      const services = typeof payload.method === 'string' ? opts.waitForServices?.(payload.method) : undefined
+      if (services) {
+        await services
+        if (!isMainUiSender(event, opts.devUrl)) return { ok: false, code: 'FORBIDDEN', message: '拒绝' }
+      }
       const dispatch = () => opts.rpc!.dispatch(payload.method, payload.params, 'local', payload.requestId)
       const cancellable = payload.method === 'capture.recognize' || payload.method === 'ask.run'
       if (cancellable && (typeof payload.requestId !== 'string' || !payload.requestId || payload.requestId.length > 128)) {
@@ -349,7 +368,12 @@ export function installIpc(opts: IpcOptions): void {
  */
 export function broadcastChange(windows: BrowserWindow[], revision: number): void {
   for (const win of windows) {
-    if (win.isDestroyed()) continue
-    win.webContents.send(CHANGE_CHANNEL, revision)
+    try {
+      if (win.isDestroyed()) continue
+      win.webContents.send(CHANGE_CHANNEL, revision)
+    } catch (error) {
+      // A closing window must not interrupt other windows or the caller's SSE broadcast.
+      console.warn('窗口变更广播失败', error)
+    }
   }
 }

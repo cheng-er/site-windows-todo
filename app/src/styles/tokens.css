@@ -194,16 +194,22 @@
   --r-xl:         var(--r-md);
   --r-sheet:      0px;
 
-  /* ---------- 动效（§6）：120 · 180 · 240，一条曲线 ---------- */
-  --motion-fast:        120ms;   /* 悬停、按下、开关、完成勾 */
-  --motion-state:       180ms;   /* 浮层 / 对话框进出 */
-  --motion-layout:      240ms;   /* 详情栏展开收起、侧栏收起 */
+  /* ---------- 动效（§6，1.5.2）：选中立即切换，悬停与状态动画分开 ---------- */
+  --motion-fast:        120ms;   /* 悬停、按下、开关；不用于选中状态渐变 */
+  --motion-completion:   90ms;   /* 打勾 / 撤销确认，随后开始列表移位 */
+  --motion-state:       120ms;   /* 详情、抽屉、提示条、浮层与对话框进入 */
+  --motion-layout:      160ms;   /* 列表 FLIP；布局类统一缩短，不另拆令牌 */
   --motion-standard:    cubic-bezier(.2, 0, 0, 1);
-  /* 过渡简写（旧名，值跟着上面三档） */
+  /* 过渡简写（旧名，值跟着对应令牌） */
   --t-fast:       var(--motion-fast) var(--motion-standard);
   --t-base:       var(--motion-state) var(--motion-standard);
 
   color-scheme: light;
+}
+
+/* 所有入口共用：CSS 动画和过渡彻底关闭；JS 编排另由 matchMedia 旁路。 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
 /* 窄窗（<1280）：侧栏与详情各让 20 / 40。断点只有这一个（规格 §5.1）。 */

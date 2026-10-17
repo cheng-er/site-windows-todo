@@ -41,6 +41,7 @@ type Envelope =
   | { ok: false; code: string; message: string }
 
 contextBridge.exposeInMainWorld('api', {
+  perfTrace: process.env['PERF_TRACE'] === '1',
   ...(process.env['GCJL_SHOT_DEBUG']==='1'?{
     reportCaptureShotFocus:(evidence:{selectionStart:number;selectionEnd:number;valueLength:number;activeElementIsInput:boolean}):void=>{
       ipcRenderer.send('capture-shot:input-focus',evidence)

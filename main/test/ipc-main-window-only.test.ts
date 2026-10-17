@@ -7,7 +7,12 @@
  * 角色在登记时固定，页面导航不能提权。 */
 
 import { EventEmitter } from 'node:events'
+import { readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { beforeEach, expect, test, vi } from 'vitest'
+import { StartupTiming } from '../src/startup-timing.ts'
+import { testTempDir } from './temp-dir.ts'
 
 const handlers = vi.hoisted(() => new Map<string, (...args: never[]) => unknown>())
 vi.mock('electron', () => ({
@@ -113,4 +118,55 @@ test.each(['file:///CAPTURE.html', 'file:///%63apture.html', 'file:///index.html
   expect(h.startup.openUpgradeReport).not.toHaveBeenCalled()
   expect(h.startup.relaunch).not.toHaveBeenCalled()
   capture.win.emit('closed')
+})
+
+test('startup timing only accepts registered main frame, valid bounded metadata', async () => {
+  const recordStartupTiming = vi.fn()
+  installIpc({ rpc: null, startup: {} as never, uiState: {} as never, devUrl: undefined, windows: () => [], recordStartupTiming })
+  const main = fakeWin(901, 'file:///index.html')
+  const capture = fakeWin(902, 'file:///capture.html')
+  const widget = fakeWin(903, 'file:///widget.html')
+  const unknown = fakeWin(904, 'file:///index.html')
+  trustWindow(main.win as never); trustWindow(capture.win as never, 'capture'); trustWidgetWindow(widget.win as never)
+  const payload = { method: 'app.recordStartupTiming', params: { timeOrigin: Date.now(), marks: [{ name: 'renderer.script-start', atMs: 1 }] } }
+  const call = handlers.get(RPC_CHANNEL)!
+  for (const win of [capture, widget, unknown]) expect(await call(evt(win) as never, payload as never)).toEqual(FORBIDDEN)
+  expect(await call({ sender: main.wc, senderFrame: { url: 'file:///index.html' } } as never, payload as never)).toEqual(FORBIDDEN)
+  expect(recordStartupTiming).not.toHaveBeenCalled()
+  expect(await call(evt(main) as never, { ...payload, params: { timeOrigin: 1, marks: [{ name: 'arbitrary', atMs: 1 }] } } as never))
+    .toMatchObject({ ok: false, code: 'BAD_PARAMS' })
+  expect(await call(evt(main) as never, payload as never)).toEqual({ ok: true, value: null })
+  expect(recordStartupTiming).toHaveBeenCalledOnce()
+  main.wc.mainFrame.url = 'https://untrusted.example/'
+  expect(await call(evt(main) as never, payload as never)).toEqual(FORBIDDEN)
+})
+
+test('renderer unobserved-content report crosses IPC and is persisted; invented marks stay rejected', async () => {
+  const file = join(testTempDir(join(tmpdir(), 'perf-cross-boundary-')), 'startup-timing.json')
+  const timing = new StartupTiming('cross-boundary', performance.timeOrigin)
+  timing.setFile(file)
+  installIpc({ rpc: null, startup: {} as never, uiState: {} as never, devUrl: undefined, windows: () => [],
+    recordStartupTiming: batch => timing.mergeRenderer(batch) })
+  const main = fakeWin(905, 'file:///index.html')
+  trustWindow(main.win as never)
+  const call = handlers.get(RPC_CHANNEL)!
+  const request = vi.fn(async (method: string, params: unknown) => call(evt(main) as never, { method, params } as never))
+  vi.stubGlobal('window', { api: { request } })
+  try {
+    const renderer = await import('../../app/src/lib/perf')
+    renderer.startupMark('renderer.first-content-unobserved', { ok: false })
+    renderer.reportStartup()
+    expect(request).toHaveBeenCalledOnce()
+    expect(await request.mock.results[0]!.value).toEqual({ ok: true, value: null })
+    expect(await timing.flush()).toBe(true)
+    const history = JSON.parse(await readFile(file, 'utf8'))
+    expect(history.runs[0].marks).toContainEqual(expect.objectContaining({
+      name: 'renderer.first-content-unobserved', source: 'renderer', details: { ok: false },
+    }))
+    const before = await readFile(file, 'utf8')
+    expect(await request('app.recordStartupTiming', { timeOrigin: performance.timeOrigin,
+      marks: [{ name: 'renderer.first-content-invented', atMs: 1 }] })).toMatchObject({ ok: false, code: 'BAD_PARAMS' })
+    expect(timing.snapshot().marks.some(m => m.name === 'renderer.first-content-invented')).toBe(false)
+    expect(await readFile(file, 'utf8')).toBe(before)
+  } finally { await timing.flush(); main.win.emit('closed'); vi.unstubAllGlobals() }
 })

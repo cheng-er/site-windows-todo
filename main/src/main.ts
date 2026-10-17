@@ -5,6 +5,10 @@
  * （`build/check-boundaries.mjs` 会拦住 main 直接碰 node:sqlite。）
  */
 
+import { scheduleStartupWork } from './startup-work.ts'
+import { diagnosticStartup, needsVersionCheck, recordCheckedVersion } from './startup-check-policy.ts'
+import { startupTiming } from './startup-timing.ts'
+import { packagedSelfCheckBenchmark } from './perf-bench-mode.ts'
 import { app, Menu, BrowserWindow, clipboard, dialog, globalShortcut, powerMonitor, screen, shell } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -87,11 +91,21 @@ registerPhotoScheme()
 if (!checkShotDebugIsolation(app) || !app.requestSingleInstanceLock()) {
   app.quit()
 } else {
+  startupTiming.setFile(join(app.getPath('userData'), 'startup-timing.json'))
   app.on('second-instance', () => { showMainWindow() })
   main()
 }
 
 function main(): void {
+  let stopStartupWork: (() => void) | undefined
+  let startupCheck: Promise<void> | undefined
+  let opening: Promise<BootResult> | undefined
+  let draining = false, drained = false
+  const checkStartup = (win: BrowserWindow, result: BootResult): Promise<void> => {
+    if (quitting) return Promise.resolve()
+    startupCheck = runStartupCheck(win, result)
+    return startupCheck
+  }
   bindMainRaise({
     isSelecting: () => shots?.isSelecting() ?? false,
     refocusSelectors: () => { shots?.refocusSelectors() },
@@ -117,6 +131,8 @@ function main(): void {
   watchParent()
 
   void app.whenReady().then(async () => {
+    if (quitting) return
+    startupTiming.mark('main.app-ready')
     /* ── 诊断模式：跑一轮试跑，把明细打出来就退 ──────────────
      * `SYNCCHECK=1 npm run dev`
      *
@@ -139,11 +155,16 @@ function main(): void {
     /* 界面偏好要在建窗口之前读出来——窗口尺寸就是它管的。
      * 它跟数据库成败无关：库坏了照样要记住窗口在哪儿。 */
     uiState = new UiStateStore(app.getPath('userData'))
+    startupTiming.mark('main.ui-prefs-read')
 
-    const bootResult = await openDatabase()
-    boot = bootResult.ok ? bootResult.boot : null
-    const dbPath = bootResult.ok ? bootResult.boot.dbPath : bootResult.failure.dbPath
-    let sessionBlock = bootResult.ok ? undefined : bootResult.failure.upgradeBlocked
+    let bootResult: BootResult
+    let resolveStartup!: () => void
+    const ready = new Promise<void>(resolve => { resolveStartup = resolve })
+    let backgroundStarted = false
+    let resolveServices!: () => void
+    const servicesReady = new Promise<void>(resolve => { resolveServices = resolve })
+    const dbPath = join(app.getPath('userData'), 'data.db')
+    let sessionBlock: DatabaseUpgradeBlock | undefined
     const upgradeBlock = () => sessionBlock ?? readStartupDatabaseUpgradeBlock(dbPath)
     const upgradeReportPath = (): string | undefined =>
       selectUpgradeReport(app.getPath('userData'), upgradeBlock()?.reportPath ?? undefined)
@@ -166,7 +187,14 @@ function main(): void {
     })
 
     installIpc({
-        rpc: boot?.rpc ?? null,
+        ready,
+        waitForServices: method => !backgroundStarted && /^(capture\.|widget\.|reminders\.(?!unanswered)|remote\.|sync\.configure)/.test(method)
+          ? servicesReady : undefined,
+        get rpc() { return boot?.rpc ?? null },
+        recordStartupTiming: batch => {
+          startupTiming.mergeRenderer(batch)
+          if (batch.marks.some(m => /renderer\.(first-content|empty-content|startup-failure)-painted$/.test(m.name))) work.painted()
+        },
         startup: {
           status: (): StartupStatusView => bootResult.ok
             ? {
@@ -236,7 +264,10 @@ function main(): void {
         showMainWindow: () => { showMainWindow() },
       })
 
-    if (boot) {
+    const startBackground = (): void => {
+      if (!boot || quitting || win.isDestroyed()) return
+      startupTiming.mark('main.background-start')
+      void remote?.sync().then(() => startupTiming.mark('main.remote-started'))
       /* 换日时钟（1.4.5）：本机零点、系统时区变化（WM_TIMECHANGE，钩在主窗口上）、resume 时发事件，
        * 托盘与提醒调度各自订阅；这里再广播一次 app:changed，让各窗口重拉、重算「今天」。 */
       dayClock.start()
@@ -256,11 +287,13 @@ function main(): void {
         broadcast: () => notifyChange(boot!.bump()),
         subscribeDay: fn => dayClock.onChange(() => { fn() }),
       })
+      startupTiming.mark('main.reminders-started')
 
       /* 同步调度（阶段 3d）。配置没齐就只是待命——
        * 不报错也不重试，省得每 2 分钟弹一次「连不上」。 */
       boot.sync.start()
       startAutomaticBackupScheduler(boot.backup)
+      startupTiming.mark('main.sync-started')
 
       /* 托盘（阶段 4）。同步状态一变就刷图标与菜单。 */
       tray = new AppTray({
@@ -297,12 +330,9 @@ function main(): void {
         subscribeDay: fn => dayClock.onChange(() => { fn() }),
       })
       tray.create()
+      startupTiming.mark('main.tray-started')
       boot.sync.onStatus = (st) => tray?.updateSync(st)
       tray.updateRemote(remote?.status ?? null)
-
-      /* 照片自定义协议。根目录在 userData 下——
-       * 手机同步下来的照片落在那儿，路径形态由契约规定。 */
-      installPhotoProtocol(join(app.getPath('userData'), '照片'), boot.photoCache)
 
       /* 全局快捷键：快速添加。
        * 选 Ctrl+Alt+N 而不是 Ctrl+Shift+N —— 后者是浏览器的无痕窗口，冲突面大。
@@ -316,12 +346,14 @@ function main(): void {
       /* 随手记（批次 7）：挑/注册唤起快捷键，小窗第一次按下才建。
        * 放在快速添加之后——录制时要能认出「这个键本软件自己占着」。
        * 小窗**不碰主窗口**：服务的依赖里就没有它。 */
+      startupTiming.mark('main.shortcuts-started')
       captureSvc = startCapture({
         db: boot.db,
         devUrl: DEV_URL,
         ownedElsewhere: accel => globalShortcut.isRegistered(accel),
         bindShots: (next) => { shots = next },
       })
+      startupTiming.mark('main.capture-started')
 
       /* 桌面组件（P4）：挑/注册快捷键，上次开着就自己回来（showInactive 不抢焦点）。
        * 小窗**不碰主窗口**：打开条目走 ipc.ts 的 widget:open-item → openItemGuarded。 */
@@ -338,13 +370,38 @@ function main(): void {
       })
       tray?.refresh() // startWidget 同步通知发生在赋值前；这里刷新实际恢复态。
       const s = loadSettings(boot.db)
+      startupTiming.mark('main.widget-started', { restored: widgetSvc.isOpen() })
+      backgroundStarted = true
+      resolveServices()
+      startupTiming.mark('main.background-end')
       console.log(`  同步：${isConfigured(s) ? `已配置（每 ${s.intervalMinutes} 分钟）` : '未配置，待命'}`)
     }
 
-    /* 自检里要在页面上下文里问一句「Node 能力有没有泄漏」，
-     * 页面没加载完就问会落到空文档上，答案没意义。等它加载完。 */
-    await once(win)
-    await runStartupCheck(win, bootResult)
+    const diagnostic = diagnosticStartup(process.env)
+    const work = scheduleStartupWork({
+      background: startBackground,
+      idle: () => !upgradeExitGuard.isRunning() && !boot?.sync.status.running && powerMonitor.getSystemIdleTime() >= 1,
+      check: () => {
+        if (!quitting && !diagnostic && !win.isDestroyed() && needsVersionCheck(app.getPath('userData'), app.getVersion())) {
+          void checkStartup(win, bootResult).catch(error => console.error('延后自检失败', error))
+        }
+      },
+    })
+    stopStartupWork = () => { work.dispose(); resolveServices() }
+    // IPC handlers are registered before opening/repairing the database yields.
+    bootResult = await (opening = openDatabase())
+    boot = bootResult.ok ? bootResult.boot : null
+    sessionBlock = bootResult.ok ? undefined : bootResult.failure.upgradeBlocked
+    if (quitting) { resolveStartup(); return }
+    if (boot) installPhotoProtocol(join(app.getPath('userData'), '照片'), boot.photoCache)
+    writeStartupSummary(bootResult)
+    resolveStartup()
+    if (!boot) resolveServices()
+    work.ready(bootResult.ok)
+    if (diagnostic) {
+      await once(win)
+      await checkStartup(win, bootResult)
+    }
   })
 
   /* 点关闭默认收进托盘；closeAction=quit 与托盘菜单共用正常 app.quit()。
@@ -353,6 +410,31 @@ function main(): void {
   app.on('before-quit', event => {
     if (upgradeExitGuard.intercept(event)) { quitting = false; return }
     quitting = true
+    if (drained) return
+    event.preventDefault()
+    if (draining) return
+    draining = true
+    // Stop producers before awaiting I/O, while windows are still alive for an in-flight self-check.
+    stopStartupWork?.()
+    reminderSvc?.stop()
+    boot?.sync.stop()
+    dayClock.stop()
+    stopAutomaticBackupScheduler?.()
+    widgetSvc?.dispose()
+    widgetSvc = null
+    captureSvc = null
+    globalShortcut.unregisterAll()
+    tray?.destroy()
+    tray = null
+    void (async () => {
+      // Opening may still be awaiting the one-time repair backup when quit is requested.
+      await opening
+      try { await startupCheck } catch (error) { console.error('退出时自检收尾失败', error) }
+      try { await remote?.stop() } catch (error) { console.error('退出时远程服务收尾失败', error) }
+      if (!await startupTiming.close()) console.warn('退出时启动计时写入失败')
+      drained = true
+      app.quit()
+    })()
   })
 
   app.on('window-all-closed', () => {
@@ -361,21 +443,13 @@ function main(): void {
   })
 
   app.on('will-quit', () => {
-    globalShortcut.unregisterAll()
-    /* 桌面组件：退出前把防抖挂着的位置写完（窗口随应用销毁，不单独关）。 */
-    widgetSvc?.dispose()
     /* 退出路径上 close 不一定都走到（比如 SYNCCHECK 直接 quit）。
      * 这里兜底强写一次——防抖挂着的最后一版不能丢。 */
     uiState?.flush()
-    tray?.destroy()
-    dayClock.stop()
-    stopAutomaticBackupScheduler?.()
-    /* **退出必须关掉监听端口。** 不关的话进程虽然退了，
-     * socket 还可能在 TIME_WAIT 里挂着，下次启动撞 EADDRINUSE。 */
-    void remote?.stop()
   })
 
   app.on('activate', () => {
+    if (quitting) return
     handleActivate(!!mainWindow(), () => { trustWindow(createWindow()) })
   })
 }
@@ -466,6 +540,7 @@ function mainWindow(): BrowserWindow | undefined {
 /** 把主窗口叫到前面。窗口可能已经被关掉（收进托盘了），那就重建一个。
  *  截图守卫在 showMainWindow；提醒仍走这里，弹出和点开事项的行为不改。 */
 function presentMainWindow(): void {
+  if (quitting) return
   const w = mainWindow()
   if (w) {
     if (w.isMinimized()) w.restore()
@@ -488,11 +563,17 @@ function notifyChange(revision: number): void {
 }
 
 async function openDatabase(): Promise<BootResult> {
+  startupTiming.mark('main.openDatabase-start')
   const dbPath = join(app.getPath('userData'), 'data.db')
   // immutable 探针先排除本版/新库；旧库才核对原文件字节，不能先开 WAL 改变哈希。
+  startupTiming.mark('main.upgrade-block-start')
   const upgradeBlocked = readStartupDatabaseUpgradeBlock(dbPath)
+  startupTiming.mark('main.upgrade-block-end')
   try {
+    startupTiming.mark('main.openAppDb-start')
     const { db, fresh } = openWithUpgradeBlock(upgradeBlocked, () => openAppDb(dbPath))
+    startupTiming.mark('main.openAppDb-end')
+    startupTiming.mark('main.services-start')
 
     /* 时钟与 id 生成器在这里注入。domain 和 service 自己一个都不产生——
      * 版本戳的铸造权归 main，这是协议级约束（`01-架构` §3.1）。 */
@@ -540,6 +621,7 @@ async function openDatabase(): Promise<BootResult> {
       today: clock.today,
     })
     // 窗口、远程入口和同步调度尚未启动；在线备份成功后才回退历史污染戳。
+    startupTiming.mark('main.repairSharedStamps-start')
     try {
       const stampRepair = await repairSharedStamps({ db, nowMs: clock.nowMs, backup: () => backup.run('manual') })
       if (stampRepair.outcome === 'backup_failed') console.error('历史共享戳修复未执行：', stampRepair.error)
@@ -547,6 +629,7 @@ async function openDatabase(): Promise<BootResult> {
       // 修复事务自己回滚且不落标记；启动继续，下次启动可以重试。
       console.error('历史共享戳修复失败，下次启动重试：', error)
     }
+    startupTiming.mark('main.repairSharedStamps-end')
     const photoDir = join(app.getPath('userData'), '照片')
     const photoCache = new PhotoCacheService({
       cacheDir: photoDir,
@@ -752,16 +835,17 @@ async function openDatabase(): Promise<BootResult> {
       },
       autostart,
     }, revision => {
-      notifyChange(revision)
       /* 远程浏览器走 SSE 拿同一条广播。**同一份 revision**——
        * 本机窗口和远程页面看到的失效信号必须是一个，
        * 否则两边刷新时机不同，用户会看到「另一台机器上还是旧的」。 */
-      remote?.broadcast(revision)
+      try { notifyChange(revision) }
+      finally { remote?.broadcast(revision) }
     })
 
-    void remote.sync()      // 按配置决定起不起；默认关闭，什么都不会发生
+    startupTiming.mark('main.services-end')
 
-      return { ok: true, boot: { rpc, db, dbPath, fresh, items: svc, bump: () => ++svcRevisionBump, sync, backup, photoCache } }
+    startupTiming.mark('main.openDatabase-end', { ok: true })
+    return { ok: true, boot: { rpc, db, dbPath, fresh, items: svc, bump: () => ++svcRevisionBump, sync, backup, photoCache } }
   } catch (e) {
     const rawError = e instanceof Error ? `${e.name}: ${e.message}` : String(e)
     const failure: StartupFailure = {
@@ -773,6 +857,7 @@ async function openDatabase(): Promise<BootResult> {
       upgradeBlocked,
     }
     console.error('数据库打开失败：', rawError)
+    startupTiming.mark('main.openDatabase-end', { ok: false })
     return { ok: false, failure }
   }
 }
@@ -960,6 +1045,7 @@ function titleBarOverlay(): Electron.TitleBarOverlayOptions {
 }
 
 function createWindow(): BrowserWindow {
+  startupTiming.mark('main.createWindow-call')
   /* ── 窗口几何恢复（任务单 M6）─────────────────────────────
    * 存下来的位置不一定还能用：外接屏拔了、分辨率降了都可能把它放成离屏。
    * planWindow（ui-state.ts）负责夹回当前工作区，够不着的位置直接丢给系统居中。 */
@@ -994,12 +1080,16 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
+      v8CacheOptions: 'bypassHeatCheck',
     },
   })
 
   /* 开机自启拉起来的那次不弹窗口，直接待在托盘里。
    * 最大化要在首次可见之前补——细节与「为什么 ready-to-show 不够」
    * 写在 window-restore.ts（R9），那里把顺序做成了可测的调用链。 */
+  win.once('ready-to-show', () => startupTiming.mark('main.ready-to-show'))
+  win.once('show', () => startupTiming.mark('main.show'))
+  win.webContents.once('did-finish-load', () => startupTiming.mark('main.did-finish-load'))
   const reveal = installWindowReveal(win, { maximized: bounds.maximized, startedHidden })
 
   /* 系统设置变了（其中包括切换任务栏深浅）叫托盘重读任务栏深浅。
@@ -1031,7 +1121,8 @@ function createWindow(): BrowserWindow {
     uiState?.flush()
     handleMainClose(e, {
       quitting, closeAction: uiState?.state.prefs.closeAction ?? 'tray',
-      canHideToTray: Boolean(tray && boot), hide: () => win.hide(), quit: requestQuit,
+      // 库已就绪时可以先隐藏，托盘由首屏后调度或1.5秒兜底建立。
+      canHideToTray: Boolean(boot), hide: () => win.hide(), quit: requestQuit,
     })
   })
 
@@ -1047,6 +1138,7 @@ function createWindow(): BrowserWindow {
     if (!allowed) e.preventDefault()
   })
 
+  startupTiming.mark('main.loadFile-issued')
   if (isDev) void win.loadURL(DEV_URL!)
   else void win.loadFile(join(__dirname, '..', 'renderer', 'index.html'))
 
@@ -1060,9 +1152,28 @@ function createWindow(): BrowserWindow {
 /* ── 启动自检（`01-架构` §4.2）────────────────────────────────
  * 结果写 `<userData>/startup-check.json`。
  * 打包后是 Windows GUI 程序，stdout 看不见，那个文件是唯一的出口。 */
+function writeStartupSummary(result: BootResult): void {
+  startupTiming.mark('main.startup-summary-start')
+  const report = {
+    at: new Date().toISOString(), mode: 'lightweight', ok: result.ok,
+    env: { version: app.getVersion(), electron: process.versions['electron'], node: process.versions.node,
+      chrome: process.versions['chrome'], v8: process.versions.v8, platform: `${process.platform} ${process.arch}`,
+      packaged: String(app.isPackaged), userData: app.getPath('userData'), exec: process.execPath },
+    checks: [{ name: '应用库已打开', ok: result.ok, detail: result.ok ? result.boot.dbPath : result.failure.summary }],
+    ...(result.ok ? {} : { startupFailure: result.failure }),
+  }
+  try {
+    mkdirSync(app.getPath('userData'), { recursive: true })
+    writeFileSync(join(app.getPath('userData'), 'startup-check.json'), JSON.stringify(report, null, 2), 'utf8')
+  } catch (error) { console.error('启动摘要写入失败', error) }
+  startupTiming.mark('main.startup-summary-end')
+}
+
 async function runStartupCheck(win: BrowserWindow, bootResult: BootResult): Promise<void> {
+  startupTiming.mark('main.selfcheck-start')
   const bootInfo = bootResult.ok ? bootResult.boot : null
   const userData = app.getPath('userData')
+  let selfcheckStep = 0
 
   const report: SelfCheckReport = runSelfCheck(userData, {
     electron: process.versions['electron'] ?? '?',
@@ -1071,11 +1182,16 @@ async function runStartupCheck(win: BrowserWindow, bootResult: BootResult): Prom
     v8: process.versions.v8,
     platform: `${process.platform} ${process.arch}`,
     packaged: String(app.isPackaged),
+    ...(packagedSelfCheckBenchmark(userData, process.env) ? { selfcheckScope: 'packaged-equivalent' } : {}),
     userData,
     exec: process.execPath,
-  })
+  }, process.env['PERF_TRACE'] === '1' ? timing => {
+    startupTiming.mark(`main.selfcheck-probe-step-${++selfcheckStep}`, { durationMs: timing.durationMs })
+  } : undefined)
 
+  startupTiming.mark('main.selfcheck-probe-end')
   report.checks.push(await runBackupCheck(userData))
+  startupTiming.mark('main.selfcheck-backup-end')
 
   // 真库开没开起来
   report.checks.push(bootInfo
@@ -1087,6 +1203,7 @@ async function runStartupCheck(win: BrowserWindow, bootResult: BootResult): Prom
       })
 
   report.checks.push(...await checkRenderer(win, !!bootInfo))
+  startupTiming.mark('main.selfcheck-renderer-end')
 
   report.ok = report.checks.every(c => c.ok)
 
@@ -1121,7 +1238,9 @@ async function runStartupCheck(win: BrowserWindow, bootResult: BootResult): Prom
           },
         }
     writeFileSync(join(userData, 'startup-check.json'), JSON.stringify(output, null, 2), 'utf8')
-  } catch { /* 写不出来也不能拦着应用启动 */ }
+    writeFileSync(join(userData, 'startup-full-check.json'), JSON.stringify(output, null, 2), 'utf8')
+    recordCheckedVersion(userData, app.getVersion())
+  } catch (error) { console.error('启动自检报告写入失败', error) }
 
   const line = (c: { ok: boolean; name: string; detail: string }): string =>
     `  ${c.ok ? '✓' : '✗'} ${c.name.padEnd(22)} ${c.detail}`
@@ -1129,13 +1248,14 @@ async function runStartupCheck(win: BrowserWindow, bootResult: BootResult): Prom
   console.log(`  electron ${report.env['electron']} · node ${report.env['node']} · sqlite ${report.sqlite} · packaged=${report.env['packaged']}`)
   report.checks.forEach(c => console.log(line(c)))
   console.log(`  报告：${join(userData, 'startup-check.json')}\n`)
+  startupTiming.mark('main.selfcheck-end')
 }
 
 /**
  * 在页面上下文里实地验 renderer 侧的三条。
  *
  * 这几条**只能在真跑起来的 Electron 里验**——单元测试碰不到 contextIsolation、
- * 也碰不到 sandbox。所以把它们做成启动自检的一部分，每次启动都跑。
+ * 也碰不到 sandbox。因此只在显式诊断或版本变化后的延后完整自检里运行。
  */
 async function checkRenderer(win: BrowserWindow, dbReady: boolean): Promise<SelfCheckReport['checks']> {
   const out: SelfCheckReport['checks'] = []
@@ -1204,7 +1324,7 @@ async function checkRenderer(win: BrowserWindow, dbReady: boolean): Promise<Self
    * `SELFTEST=1` 是显式的例外，给 1e 出口验收用——那次跑的是
    * **专门复制出来的验收库**（靠 Electron 原生的 `--user-data-dir` 切走），
    * 不是生产库。必须显式设才生效，正常启动永远不会走到这里。 */
-  if (!app.isPackaged || process.env['SELFTEST'] === '1') {
+  if (diagnosticStartup(process.env) && ((!app.isPackaged && !packagedSelfCheckBenchmark(app.getPath('userData'), process.env)) || process.env['SELFTEST'] === '1')) {
     /* 先记三张表的水位——**探针之后凡是高过水位的行都是它造的**。
      * 按 id 比水位比按时间戳可靠：时间戳会撞，自增 id 不会。 */
     const mark = boot ? waterMark(boot.db) : null

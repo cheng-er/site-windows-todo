@@ -5,6 +5,7 @@ import { BUCKET_ORDER, bucketOf, dateHeading, today, type Bucket } from '../lib/
 import { businessDateTimeParts } from '@core/domain/date.ts'
 import { chipEntries, withoutChip, isEmptyFilter, type ChipKey, type Filter } from '../lib/filter'
 import { motionDuration, motionEasing, prefersReducedMotion } from '../lib/motion'
+import { perfMeasure } from '../lib/perf'
 import { isComposing } from '../lib/ime'
 import { dayTitle } from '../lib/nav'
 import { composeType } from '../lib/list-view'
@@ -107,11 +108,13 @@ function useRowLayoutMotion(
       return
     }
 
+    const finishTiming = perfMeasure('listPane.layout')
     const elements = [...container.querySelectorAll<HTMLElement>('[data-item-id]')]
     const next = new Map<string, RowPosition>()
     for (const el of elements) {
       const id = el.dataset['itemId']
       if (!id) continue
+      perfMeasure('listPane.rect')?.()
       const rect = el.getBoundingClientRect()
       next.set(id, { left: rect.left, top: rect.top })
     }
@@ -119,7 +122,7 @@ function useRowLayoutMotion(
     const sameContext = previousKey.current === motionKey
       && Math.abs(previousScrollTop.current - container.scrollTop) < 1
     if (sameContext && !prefersReducedMotion()) {
-      const duration = motionDuration('--motion-layout', 240)
+      const duration = motionDuration('--motion-layout', 160)
       const easing = motionEasing('--motion-standard', 'cubic-bezier(.2,0,0,1)')
       for (const el of elements) {
         const id = el.dataset['itemId']
@@ -147,6 +150,7 @@ function useRowLayoutMotion(
     previous.current = next
     previousKey.current = motionKey
     previousScrollTop.current = container.scrollTop
+    finishTiming?.()
   }, [expanded, layoutItems, motionKey, ref])
 }
 

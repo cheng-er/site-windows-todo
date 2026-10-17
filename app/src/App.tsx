@@ -25,7 +25,7 @@ import { hasBridge, onFocusItem, onOpenMyDay, onQuickAdd, onUiWarning } from './
 import {
   useActions, useChangeSubscription, useDelays, useItems, useSavedFilters, useTemplates,
   useReminderSettings, useUnansweredReminders,
-  REMINDER_SETTINGS_KEY, type ReminderSettingsView,
+  REMINDER_SETTINGS_KEY, ITEMS_KEY, DELAYS_KEY, FILTERS_KEY, TEMPLATES_KEY, REMINDER_UNANSWERED_KEY, type ReminderSettingsView,
 } from './lib/queries'
 import { useSyncUi } from './lib/sync-ui'
 import { useRemoteUi } from './lib/remote-ui'
@@ -38,6 +38,7 @@ import {
 } from './lib/assist'
 import type { AssistPick } from '@core/domain/assist-prefs.ts'
 import { loadUiPrefs, saveUiPrefs, type UiPrefsSnapshot } from './lib/ui-prefs'
+import { startupMark, observeFirstContent, reportStartup, perfRequest } from './lib/perf'
 import { RemoteLogin } from './components/RemoteLogin'
 
 import { Sidebar } from './components/Sidebar'
@@ -89,6 +90,36 @@ const DevPanel = lazy(() => import('./components/DevPanel').then(m => ({ default
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
 })
+
+/** Called by the entry script, before React mounts. Never prefetch remote/login data. */
+let initialStartup: ReturnType<typeof requestStartup> | undefined
+function requestStartup() {
+  return Promise.all([window.api!.request('app.startupStatus', {}), loadUiPrefs()])
+}
+function prepareStartup(): void {
+  if (initialStartup || !hasBridge() || isRemotePage()) return
+  initialStartup = requestStartup()
+  const reads = [
+    [ITEMS_KEY, 'items.list'], [DELAYS_KEY, 'items.delays'], [FILTERS_KEY, 'filters.list'],
+    [TEMPLATES_KEY, 'templates.list'], [REMINDER_UNANSWERED_KEY, 'reminders.unanswered'],
+  ] as const
+  for (const [queryKey, method] of reads) {
+    void queryClient.fetchQuery({ queryKey, staleTime: Infinity, queryFn: async () => {
+      const finish = perfRequest(method)
+      const result = await window.api!.request(method, {})
+      finish(result.ok ? result.value : undefined, result.ok)
+      const [status] = await initialStartup!
+      if (!status.ok || !(status.value as StartupStatus).ok || !result.ok) throw new Error('Startup prefetch discarded')
+      return result.value
+    } }).catch(() => {
+      // A refused database must not leave speculative errors/data in the business cache.
+      // On a successful startup normal hooks still report a genuine request failure.
+      queryClient.removeQueries({ queryKey, type: 'inactive' })
+    })
+  }
+}
+
+prepareStartup()
 
 export default function App() {
   return <RemoteGate><StartupGate /></RemoteGate>
@@ -178,10 +209,9 @@ function StartupGate() {
       return
     }
     let alive = true
-    void Promise.all([
-      window.api.request('app.startupStatus', {}),
-      loadUiPrefs(),
-    ]).then(([env, uiSnap]) => {
+    void (initialStartup ?? requestStartup()).then(([env, uiSnap]) => {
+      startupMark('renderer.startup-prefs-return')
+      reportStartup()
       if (!alive) return
       if (!env.ok) {
         setStatus({
@@ -200,6 +230,14 @@ function StartupGate() {
     })
     return () => { alive = false }
   }, [bypass])
+
+  useEffect(() => {
+    if (!status || status.ok) return
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => { startupMark('renderer.startup-failure-painted'); reportStartup() })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [status])
 
   /* 启动中（1.4.4 B3 · I2）：先画窗口骨架——侧栏、标题栏带、主区骨架条，不再整页白底一行字。
    * 骨架只是形状，没有可点的东西；标题栏带和侧栏顶照常是拖动区（§5.5）。 */
@@ -624,6 +662,10 @@ function RemoteGate({ children }: { children: React.ReactNode }) {
 }
 
 function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
+  useEffect(() => {
+    startupMark('renderer.app-inner-mount')
+    return observeFirstContent()
+  }, [])
   /* M6：主题/页面/内置列表从 ui-state.json 恢复。
    * 值在 StartupGate 已经校验过一遍，这里只管取默认。 */
   const initialNav = resolveNav(initialUi.prefs)

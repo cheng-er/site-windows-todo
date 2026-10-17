@@ -154,15 +154,16 @@ ul { list-style: none; }
   padding: 9px var(--sp-3);
   border-radius: var(--r-sm);
   text-align: left;
-  transition: background var(--t-fast), transform var(--motion-fast) var(--motion-standard);
+  background: var(--hover-background);
+  transition: --hover-background var(--t-fast), transform var(--motion-fast) var(--motion-standard);
 }
-.row:hover { background: var(--fill-hover); }
+.row:hover { --hover-background: var(--fill-hover); }
 .row[aria-selected="true"] { background: var(--fill-selected); }
 .row:active { background: var(--fill-pressed); transform: scale(.995); }
 .row.pending { opacity: .55; }
 
 /* 勾选框的静态样式在 v3.css 的 .row-box（修复单 3-1）；旧 .row-circle 的规则已删（修复单 3-3）。
- * 先确认、再移位：140ms 内完成绿色确认与勾线生长，随后由列表 FLIP 接住重排。 */
+ * 先确认、再移位：90ms 内完成勾线生长，随后由 160ms 列表 FLIP 接住重排。 */
 .row-box.motion-success {
   background: var(--ok);
   border-color: var(--ok);
@@ -170,18 +171,18 @@ ul { list-style: none; }
 .row-box.motion-success svg { stroke: var(--text-on-fill); opacity: 1; transform: scale(1); }
 .row-box.motion-success.follow::after { opacity: 0; }
 .row-box.motion-committing {
-  animation: completion-pop var(--motion-fast) var(--motion-standard) both;
+  animation: completion-pop var(--motion-completion) var(--motion-standard) both;
 }
 .row-box.motion-committing svg path {
   stroke-dasharray: 20;
   stroke-dashoffset: 20;
-  animation: completion-draw var(--motion-fast) var(--motion-standard) forwards;
+  animation: completion-draw var(--motion-completion) var(--motion-standard) forwards;
 }
 .row-box.motion-reopening {
-  animation: completion-reopen var(--motion-fast) var(--motion-standard) both;
+  animation: completion-reopen var(--motion-completion) var(--motion-standard) both;
 }
 .row-box.motion-reopening svg {
-  animation: completion-check-out var(--motion-fast) var(--motion-standard) both;
+  animation: completion-check-out var(--motion-completion) var(--motion-standard) both;
 }
 @keyframes completion-pop {
   0% { transform: scale(.78); }

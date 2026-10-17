@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const direct = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
+if (direct) process.env['NODE_ENV'] = 'production'
 const DEV = process.env['NODE_ENV'] !== 'production'
 
 /** @type {import('esbuild').BuildOptions} */
@@ -43,7 +45,12 @@ const common = {
 }
 
 export const targets = [
-  { ...common, entryPoints: [resolve(ROOT, 'main/src/main.ts')], outdir: resolve(ROOT, 'dist/main') },
+  { ...common, entryPoints: { main: resolve(ROOT, 'main/src/bootstrap.cts') }, external: [...common.external, './main-runtime.cjs'], outdir: resolve(ROOT, 'dist/main') },
+  // Pass the bootstrap's require through so the existing isolated bundle verifier can
+  // still supply its Electron boundary. The runtime is compiled/cached before invocation.
+  { ...common, entryPoints: { 'main-runtime': resolve(ROOT, 'main/src/main.ts') }, outdir: resolve(ROOT, 'dist/main'),
+    banner: { js: 'module.exports = function(require) { const module = { exports: {} }; const exports = module.exports;' },
+    footer: { js: 'return module.exports; };' } },
   { ...common, entryPoints: [resolve(ROOT, 'main/src/preload.ts')], outdir: resolve(ROOT, 'dist/main') },
   { ...common, entryPoints: [resolve(ROOT, 'main/src/capture-shot-preload.ts')], outdir: resolve(ROOT, 'dist/main') },
   /* 桌面组件的窄 preload（P4）——同一份 CJS 规矩 */

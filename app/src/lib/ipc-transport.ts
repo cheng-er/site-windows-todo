@@ -13,12 +13,14 @@
 import { ClientError, type Transport } from '@core/client.ts'
 import type { RpcErrorCode } from '@core/errors.ts'
 import type { CaptureShotResult } from '@core/capture/shot.ts'
+import { perfRequest } from './perf'
 
 type Envelope =
   | { ok: true; value: unknown }
   | { ok: false; code: string; message: string }
 
 interface Bridge {
+  readonly perfTrace?: boolean
   startCaptureShot?(requestId:string):Promise<CaptureShotResult>
   cancelCaptureShot?(requestId:string):void
   onCaptureShotReading?(cb:()=>void):()=>void
@@ -139,7 +141,11 @@ export function createIpcTransport(signal?: AbortSignal): Transport {
         stop = () => signal.removeEventListener('abort', cancel)
       })
       let env: Envelope
-      try { env = await Promise.race([api.request(method, params, id), aborted]) } finally { stop() }
+      const finishTiming = perfRequest(method)
+      try { env = await Promise.race([api.request(method, params, id), aborted]) }
+      catch (error) { finishTiming(undefined, false); throw error }
+      finally { stop() }
+      finishTiming(env.ok ? env.value : undefined, env.ok)
       if (env.ok) return env.value
       throw new ClientError(env.code as RpcErrorCode, env.message)
     },

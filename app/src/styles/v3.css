@@ -45,9 +45,9 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .tb-tools { margin-left: auto; display: flex; align-items: center; gap: 2px; flex: none; }
 .tbb {  /* 工具栏按钮：透明底，图标 + 字 */
   height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: var(--r-sm);
-  font-size: var(--fs-sm); color: var(--ink2); white-space: nowrap; transition: background-color var(--t-fast), color var(--t-fast);
+  font-size: var(--fs-sm); --hover-ink: var(--ink2); color: var(--hover-ink); background: var(--hover-background); white-space: nowrap; transition: --hover-background var(--t-fast), --hover-ink var(--t-fast);
 }
-.tbb:hover { background: var(--hover); color: var(--ink); }
+.tbb:hover { --hover-background: var(--hover); --hover-ink: var(--ink); }
 .tbb:active { background: var(--selbg); }
 .tbb[aria-pressed="true"] { background: var(--selbg); color: var(--ink); }
 .tbb .dot-badge { width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }
@@ -81,8 +81,8 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .side-nav { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 0 12px; }
 .sn, .side-ctx .ni {
   width: 100%; height: var(--nav-h); display: flex; align-items: center; gap: 10px; padding: 0 10px;
-  border-radius: var(--r-sm); font-size: var(--fs-base); color: var(--ink2); text-align: left; white-space: nowrap;
-  transition: background-color var(--t-fast), color var(--t-fast);
+  border-radius: var(--r-sm); font-size: var(--fs-base); --hover-ink: var(--ink2); color: var(--hover-ink); background: var(--hover-background); text-align: left; white-space: nowrap;
+  transition: --hover-background var(--t-fast), --hover-ink var(--t-fast);
 }
 .sn svg.i, .side-ctx .ni svg.i { width: 16px; height: 16px; stroke-width: 1.8; }
 .sn .label, .side-ctx .ni .label { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; }
@@ -90,7 +90,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .sn .n.red { color: var(--red); }
 /* 1.4.4 B3：「我的一天」后的计数与 .n 同款：12 号常规提示灰，不随选中项加粗（main.html .nav a em） */
 .sn .ct { margin-left: auto; font-size: var(--fs-xs); font-weight: 400; color: var(--ink3); font-variant-numeric: tabular-nums; }
-.sn:hover, .side-ctx .ni:hover { background: var(--side-hover); color: var(--ink); }
+.sn:hover, .side-ctx .ni:hover { --hover-background: var(--side-hover); --hover-ink: var(--ink); }
 .sn:active, .side-ctx .ni:active { background: var(--side-on); }
 .sn.on, .sn[aria-current="page"], .side-ctx .ni.on { background: var(--side-on); color: var(--ink); font-weight: 600; }
 /* 「把当前筛选存成清单」没筛选时禁用（打磨 G7） */
@@ -212,7 +212,7 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 /* 1.4.4 B3：行高 40，左右内边距 12（问题圆点落在左内边距里，行首外侧），行内间距 12 */
 .sheet .row { position: relative; display: block; width: auto; min-height: var(--row-h); padding: 0 12px; margin: 0 -12px; border-radius: var(--r-sm); cursor: default; }
 .sheet .row-line { min-height: var(--row-h); display: flex; align-items: center; gap: 12px; min-width: 0; }
-.sheet .row:hover { background: var(--hover); }
+.sheet .row:hover { --hover-background: var(--hover); }
 .sheet .row[aria-selected="true"], .sheet .row.checked { background: var(--selbg); }
 /* 标题吃掉剩余宽度：截断与否行尾都贴在同一条右缘上（L4） */
 .sheet .row-title { min-width: 0; flex: 1 1 auto; font-size: 14px; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -244,19 +244,21 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
  * 按钮出现时行尾整段让位（见下方 .ms-ao / --acts-w），不再靠渐隐底色压住文字——压住就会露出半个字。 */
 .sheet .row-menu {
   position: absolute; right: 4px; top: calc((var(--row-h) - 28px) / 2); width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--r-sm);
-  opacity: 0; pointer-events: none; color: var(--ink2); background: transparent; transition: opacity var(--t-fast), background-color var(--t-fast), color var(--t-fast);
+  opacity: var(--hover-opacity); pointer-events: none; color: var(--ink2); background: transparent; transition: --hover-opacity var(--t-fast), background-color var(--t-fast), color var(--t-fast);
 }
-.sheet .row:hover .row-menu, .sheet .row:focus-within .row-menu, .sheet .row[aria-selected="true"] .row-menu, .sheet .row.checked .row-menu { opacity: 1; pointer-events: auto; }
+.sheet .row:hover .row-menu { --hover-opacity: 1; pointer-events: auto; }
+.sheet .row:focus-within .row-menu, .sheet .row[aria-selected="true"] .row-menu, .sheet .row.checked .row-menu { opacity: 1; pointer-events: auto; }
 .sheet .row-acts {
   position: absolute; right: 4px; top: calc((var(--row-h) - 28px) / 2); height: 28px; display: flex; align-items: center; gap: 2px;
-  opacity: 0; pointer-events: none; border-radius: var(--r-sm); transition: opacity var(--t-fast);
+  opacity: var(--hover-opacity); pointer-events: none; border-radius: var(--r-sm); transition: --hover-opacity var(--t-fast);
 }
-.sheet .row:hover .row-acts, .sheet .row:focus-within .row-acts, .sheet .row[aria-selected="true"] .row-acts, .sheet .row.checked .row-acts { opacity: 1; pointer-events: auto; }
+.sheet .row:hover .row-acts { --hover-opacity: 1; pointer-events: auto; }
+.sheet .row:focus-within .row-acts, .sheet .row[aria-selected="true"] .row-acts, .sheet .row.checked .row-acts { opacity: 1; pointer-events: auto; }
 /* 行尾让位（返工 r1）：按钮出现的四种状态下，RowMeta 标了 .ms-ao 的尾段整段藏掉，
  * 行尾补上按钮宽度（--acts-w，按真实布局量出）的右内边距，露出的段整体挪到按钮左边，不出半个字 */
 .sheet .row:hover .row-meta, .sheet .row:focus-within .row-meta, .sheet .row[aria-selected="true"] .row-meta, .sheet .row.checked .row-meta { padding-right: var(--acts-w, 0px); }
 .sheet .row:hover .row-meta .ms-ao, .sheet .row:focus-within .row-meta .ms-ao, .sheet .row[aria-selected="true"] .row-meta .ms-ao, .sheet .row.checked .row-meta .ms-ao { display: none; }
-.sheet .row-acts .tbb:hover { background: color-mix(in srgb, var(--selbg) 70%, var(--fieldline)); }
+.sheet .row-acts .tbb:hover { --hover-background: color-mix(in srgb, var(--selbg) 70%, var(--fieldline)); }
 .sheet .row-menu:hover { color: var(--ink); background: color-mix(in srgb, var(--selbg) 70%, var(--fieldline)); }
 /* 缩略图与标题起点对齐：勾选框 17 + 行内间距 12 */
 .sheet .row-thumbs { display: flex; gap: 4px; margin: 0 0 8px 29px; }
@@ -293,7 +295,8 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .row-box:hover svg { opacity: 1; }
 .row-box:active { transform: scale(.9); }
 /* 搜索结果的 ⋯：同一套显隐（返工 r1 · I2），选中而没悬停时也显出、能点 */
-.sheet .hit:hover .row-menu, .sheet .hit:focus-within .row-menu, .sheet .hit[aria-selected="true"] .row-menu { opacity: 1; pointer-events: auto; }
+.sheet .hit:hover .row-menu { --hover-opacity: 1; pointer-events: auto; }
+.sheet .hit:focus-within .row-menu, .sheet .hit[aria-selected="true"] .row-menu { opacity: 1; pointer-events: auto; }
 .row-menu:active, .sheet .row-menu:active { background: color-mix(in srgb, var(--selbg) 55%, var(--fieldline)); }
 .sheet .newl input { min-width: 0; flex: 1; border: 0; background: transparent; }
 .find-search { scroll-margin: 8px; display: flex; align-items: center; gap: 8px; height: 38px; margin-top: 8px; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--fieldline); background: var(--field); color: var(--ink3); }
@@ -517,10 +520,11 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .sheet .qrow .qops {
   position: absolute; right: 32px; top: 50%; transform: translateY(-50%);
   display: flex; gap: 4px; padding: 0 4px; border-radius: var(--r-sm) 0 0 var(--r-sm);
-  opacity: 0; pointer-events: none; transition: opacity var(--t-fast);
+  opacity: var(--hover-opacity); pointer-events: none; transition: --hover-opacity var(--t-fast);
 }
 /* 四象限操作区：同一套显隐（返工 r1 · I4）——透明时不接指针，选中而没悬停时显出、能点 */
-.sheet .qrow:hover .qops, .sheet .qrow:focus-within .qops, .sheet .qrow[aria-selected="true"] .qops { opacity: 1; pointer-events: auto; }
+.sheet .qrow:hover .qops { --hover-opacity: 1; pointer-events: auto; }
+.sheet .qrow:focus-within .qops, .sheet .qrow[aria-selected="true"] .qops { opacity: 1; pointer-events: auto; }
 .sheet .qrow .qops .b { height: 24px; padding: 0 8px; font-size: 12px; }
 .sheet .qrow .row-menu, .sheet .qrow[aria-selected="true"] .row-menu { box-shadow: none; }
 .sheet .qrow[draggable="true"] { cursor: grab; }
@@ -544,16 +548,17 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 .sheet .find-filters .ff-lab { font-size: 12px; color: var(--ink3); margin: 0 2px 0 8px; }
 .sheet .find-filters .ff-lab:first-child { margin-left: 0; }
 .sheet .find-filters .r2 { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-sm); background: var(--chip); }
-.sheet .find-filters .ch { height: 24px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: var(--r-xs); font-size: 13px; color: var(--ink2); background: transparent; transition: background-color var(--t-fast), color var(--t-fast); }
-.sheet .find-filters .ch:hover { color: var(--ink); background: color-mix(in srgb, var(--onbg) 55%, transparent); }
+.sheet .find-filters .ch { height: 24px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: var(--r-xs); font-size: 13px; --hover-ink: var(--ink2); color: var(--hover-ink); background: var(--hover-background); transition: --hover-background var(--t-fast), --hover-ink var(--t-fast); }
+.sheet .find-filters .ch:hover { --hover-ink: var(--ink); --hover-background: color-mix(in srgb, var(--onbg) 55%, transparent); }
 .sheet .find-filters .ch.on, .sheet .find-filters .ch[aria-pressed="true"] { background: var(--onbg); color: var(--ink); box-shadow: none; font-weight: 600; }
 .sheet .find-filters .tl { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink2); }
 .sheet .rsum { display: flex; align-items: center; gap: 6px; margin-top: 14px; font-size: 13px; color: var(--ink2); }
 .sheet .rsum b { color: var(--ink); }
 .sheet .rsum .oside { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; color: var(--ink2); font-size: 12px; text-decoration: underline; text-decoration-color: var(--fieldline); text-underline-offset: 3px; }
 .sheet .hg { margin-top: 12px; height: 24px; display: flex; align-items: center; font-size: 12px; font-weight: 600; color: var(--ink2); }
-.sheet .hit { position: relative; display: flex; gap: 10px; margin: 0 -8px; padding: 8px; border-radius: var(--r-sm); transition: background-color var(--t-fast); }
-.sheet .hit:hover, .sheet .hit:focus-within { background: var(--hover); }
+.sheet .hit { position: relative; display: flex; gap: 10px; margin: 0 -8px; padding: 8px; border-radius: var(--r-sm); background: var(--hover-background); transition: --hover-background var(--t-fast); }
+.sheet .hit:hover { --hover-background: var(--hover); }
+.sheet .hit:focus-within { background: var(--hover); }
 .sheet .hit[aria-selected="true"] { background: var(--selbg); }
 .sheet .hit > .row-box, .sheet .hit > .ty { margin-top: 3px; align-self: flex-start; }
 /* 右侧给 ⋯ 留出 32px（按钮 28 + 间隔），⋯ 出现时不压标题和命中句（返工 r1） */
