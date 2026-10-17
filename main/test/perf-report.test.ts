@@ -3,6 +3,8 @@ import { expect, test } from 'vitest'
 import { fileURLToPath } from 'node:url'
 // @ts-expect-error Node benchmark script has no declaration file.
 import { stats, buildReport, renderReport, auditReport, verifyReport, sceneTiming } from '../../build/perf-report.mjs'
+// @ts-expect-error Node benchmark script has no declaration file.
+import { summarizeRuntimeExits } from '../../build/perf-exit-policy.mjs'
 
 const repo = fileURLToPath(new URL('../..', import.meta.url))
 const names = ['tray-focus', 'page.all', 'page.quad', 'page.calendar', 'page.myday',
@@ -102,4 +104,16 @@ test('audit rejects edited report text and independently detects stored-statisti
   expect(() => verifyReport(data, text, repo)).not.toThrow()
   data.report.sections[0].rows[0][4] = 999999
   expect(() => verifyReport(data, renderReport(data), repo)).toThrow(/raw runs/)
+})
+
+test('报告独立列出已知运行时退出异常次数、比例和上游及基线证据', () => {
+  const data = Object.assign(fixture(), { runtimeExits: summarizeRuntimeExits([
+    { status: 'knownRuntimeExitAnomaly' }, ...Array.from({ length: 49 }, () => ({ status: 'pass' })),
+  ]) })
+  data.report = buildReport(data, repo)
+  const section = data.report.sections.find((s: { title: string }) => s.title === '已知运行时退出异常')
+  expect(section.rows).toEqual([[50, 1, 2, 2, 0, true]])
+  expect(section.prose).toContain('electron/electron/pull/53013')
+  expect(section.prose).toContain('popover-baseline-proof.json')
+  expect(auditReport(data, renderReport(data)).status).toBe('pass')
 })

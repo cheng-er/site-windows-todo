@@ -36,7 +36,9 @@ const finish = (code, result) => {
     desktop.assertQuiet()
     fs.writeFileSync(resultFile, JSON.stringify({ ...result, desktop: desktop.stats, isolation: { root, appData: app.getPath('appData'), userData: app.getPath('userData') }, windows, calls }))
   } catch (error) { code = 1; fs.writeFileSync(resultFile, JSON.stringify({ error: String(error), windows, calls })) }
-  app.exit(code)
+  require('node:module').flushCompileCache?.()
+  if (code === 0) app.quit()
+  else app.exit(code)
 }
 process.removeListener('uncaughtException', bootstrapError)
 process.removeListener('unhandledRejection', bootstrapError)
@@ -50,7 +52,8 @@ const guarded = new Proxy(Original, { construct(Target, args) {
     webPreferences: { ...opts.webPreferences, offscreen: true, backgroundThrottling: false, paintWhenInitiallyHidden: true } })
   const record = { id: win.id, showEvents: 0, focusEvents: 0, everVisible: false, requested: {}, offscreen: true,
     bounds: win.getBounds(),
-    v8CacheOptions: win.webContents.getLastWebPreferences().v8CacheOptions }
+    v8CacheOptions: opts.webPreferences?.v8CacheOptions,
+    reportedV8CacheOptions: win.webContents.getLastWebPreferences().v8CacheOptions }
   windows.push(record)
   for (const method of ['show', 'showInactive', 'focus', 'restore', 'maximize', 'moveTop']) {
     win[method] = () => { record.requested[method] = (record.requested[method] || 0) + 1 }
@@ -112,11 +115,17 @@ app.whenReady().then(async () => {
     try {
       const history = JSON.parse(fs.readFileSync(path.join(userData, 'startup-timing.json'), 'utf8'))
       const run = history.runs.at(-1)
-      return run.marks.some(m => m.name === 'renderer.first-content-painted') && run.marks.some(m => m.name === 'main.selfcheck-end') ? run : null
+      return Math.abs(run.timeOrigin - performance.timeOrigin) < 1 && run.marks.some(m => m.name === 'renderer.first-content-painted') && run.marks.some(m => m.name === 'main.background-end') && (process.env.STARTUP_DIAGNOSTIC !== '1' || run.marks.some(m => m.name === 'main.selfcheck-end')) ? run : null
     } catch { return null }
   }, 'startup marks')
   const startupCheck = JSON.parse(fs.readFileSync(path.join(userData, 'startup-check.json'), 'utf8'))
   if (!startupCheck.ok) throw new Error('Startup self-check failed')
+  if (process.env.STARTUP_DIAGNOSTIC !== '1') {
+    if (startupCheck.mode !== 'lightweight' || timing.marks.some(m => m.name === 'main.selfcheck-start')) throw new Error('Normal startup ran a full self-check')
+    const at = name => timing.marks.find(m => m.name === name)?.atMs
+    if (at('main.background-start') - at('renderer.first-content-painted') < 1000) throw new Error('Background work entered the first painted second')
+    if (at('main.loadFile-issued') >= at('main.openDatabase-start')) throw new Error('Window loading waited for database')
+  }
   const expectedScope = process.env.PERF_BENCH_SELF_CHECK === 'packaged' ? 'packaged-equivalent' : 'normal'
   if ((startupCheck.env.selfcheckScope || 'normal') !== expectedScope) throw new Error('Self-check scope switch was not applied')
   if (expectedScope === 'packaged-equivalent' && startupCheck.checks.some(c => c.name === '写→广播闭环')) throw new Error('Unpackaged write probe ran in packaged-equivalent scope')
