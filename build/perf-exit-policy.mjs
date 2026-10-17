@@ -1,4 +1,4 @@
-/** Host-approved exception for Electron 43.4.1's existing Windows shutdown race. */
+/** Host-approved exception for Electron 43.4.1's Windows shutdown race (fixed upstream in 43.5.0, #53013; 1.5.2 ships 43.8.0 — kept so old-runtime baselines stay comparable). */
 export const runtimeExitEvidence = {
   upstream: 'https://github.com/electron/electron/pull/53013',
   release: 'https://releases.electronjs.org/release/v43.5.0',

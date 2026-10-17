@@ -26,7 +26,15 @@ const source = packaged
   ? createRequire(bundle)('@electron/asar').extractFile(join(root, 'release/win-unpacked/resources/app.asar'), join('dist', 'main', 'main.cjs')).toString('utf8')
   : readFileSync(bundle, 'utf8')
 if (packaged) assert.equal(source, readFileSync(bundle, 'utf8'), 'ASAR 中的实际 main.cjs 必须与本次构建逐字相同')
-const hash = createHash('sha256').update(source).digest('hex')
+/* 1.5.2 起 main.cjs 只是引导（启用编译缓存后 require main-runtime.cjs），业务代码在 main-runtime.cjs。
+ * --asar 时两份都要和本次构建逐字相同，否则只核到了引导文件。 */
+const runtimeBundle = join(root, 'dist/main/main-runtime.cjs')
+const runtimeSource = existsSync(runtimeBundle) ? readFileSync(runtimeBundle, 'utf8') : ''
+if (packaged && runtimeSource) {
+  const asarRuntime = createRequire(bundle)('@electron/asar').extractFile(join(root, 'release/win-unpacked/resources/app.asar'), join('dist', 'main', 'main-runtime.cjs')).toString('utf8')
+  assert.equal(asarRuntime, runtimeSource, 'ASAR 中的实际 main-runtime.cjs 必须与本次构建逐字相同')
+}
+const hash = createHash('sha256').update(source).update(runtimeSource).digest('hex')
 const scratch = mkdtempSync(join(tmpdir(), 'p141-bundle-'))
 function forbiddenWindow() { throw new Error('禁止创建窗口') }
 function inside(path) {
