@@ -22,12 +22,12 @@ export function stats(values) {
   return { n: values.length, median: (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.ceil((sorted.length - 1) / 2)]) / 2,
     max: Math.max(...values), mean, variance: values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length }
 }
-const summary = values => { const s = stats(values); return s ? [s.n, s.median, s.max, s.variance] : [0, null, null, null] }
+const summary = values => { const s = stats(values.filter(v => v !== null && v !== undefined)); return s ? [s.n, s.median, s.max, s.variance] : [0, null, null, null] }
 const numericRound = r => Number.isInteger(r.round)
 const roundLabel = runs => [...new Set(runs.map(r => r.round))].join('、')
 const combine = runs => new Set(runs.map(r => r.round)).size > 1 ? '是' : '否'
 const scope = (runs, trace) => [trace, combine(runs), roundLabel(runs)]
-const med = values => stats(values)?.median ?? null
+const med = values => stats(values.filter(v => v !== null && v !== undefined))?.median ?? null
 const deltaPct = (a, b) => a === 0 || a === null || b === null ? null : (b - a) / a * 100
 const countMethods = requests => requests.reduce((out, r) => { out[r.method] = (out[r.method] || 0) + 1; return out }, {})
 const methodText = counts => Object.entries(counts).toSorted(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join('；') || '无'
@@ -41,6 +41,13 @@ export function buildReport(data, repo) {
     const line = readFileSync(join(repo, file), 'utf8').split(/\r?\n/).findIndex(s => s.includes(text)) + 1
     if (!line) throw new Error(`Missing source evidence: ${file}: ${text}`)
     return `${file}:${line}`
+  }
+  const optimized = data.runs.some(r => r.stages.startupSummary !== undefined)
+  if (data.runtimeExits) {
+    const e = data.runtimeExits
+    table('已知运行时退出异常', ['总进程', 'knownRuntimeExitAnomaly', '比例 %', '上限 %', '其他失败退出', '通过'],
+      [[e.total, e.knownRuntimeExitAnomaly, e.ratePercent, e.limitPercent, e.failed, e.passed]],
+      `仅场景 pass、退出码 2147483651（0x80000003）、日志含 PostQueuedCompletionStatus 同时满足时接纳，数据照常使用；全部进程（含预热和显式诊断）进入分母，比例超过 2% 或任何其他异常仍失败。依据：[Electron 43.x 修复](${e.evidence.upstream})、[43.5.0 发布说明](${e.evidence.release})；基线等价证明：${e.evidence.baselineProof}；原始崩溃：${e.evidence.baselineCrash}；基线 300 次循环：${e.evidence.baselineLoop}。本线未改依赖，不宣称退出防护修复了该运行时缺陷。`)
   }
   const formal = data.runs.filter(numericRound)
   const stableMethod = `稳定估计 = 最后活动 + 1000/30 ms（33.333 ms，${source('build/perf-renderer.mjs', 'stableAt: last + 1000 / 30')}）。`
@@ -72,6 +79,13 @@ export function buildReport(data, repo) {
     const runs = g.runs.filter(r => !r.trace && !r.narrow)
     return stageNames.map(stage => [...identity(g), stage, ...summary(runs.map(r => r.stages[stage])), ...scope(runs, '关')])
   }), '区间存在包含和重叠，不能相加。openDatabaseWithoutRepair 是逐样本扣除修复区间后的算术残差，并非已修复库的独立实测。background 使用真实后台接线，但托盘和全局快捷键调用为桩，其阶段耗时比真实桌面偏快。')
+  if (optimized) {
+    const warm = data.runs.filter(r => r.round === 'warm' && !r.warmup)
+    table('热启动（同 profile 第 2 次以后）', ['条数', '组件', '指标', ...durationCols], groups.flatMap(g =>
+      ['readyToShow', 'firstContent', 'openDatabase', 'scriptToContent'].map(stage => [
+        ...identity(g), stage, ...summary(warm.filter(r => r.size === g.size && r.widget === g.widget).map(r => r.stages[stage])),
+      ])), '每轮每组合连续启动同一 profile，首轮预热不入统计。包含修复标记、Node/Chromium 缓存及系统磁盘缓存的共同影响，不能归因于单一缓存。')
+  }
   table('开库与一次性修复成本', ['条数', '组件', '阶段', ...durationCols, ...scopeCols], groups.flatMap(g => {
     const runs = g.runs.filter(r => !r.trace && !r.narrow)
     return ['openDatabase', 'stampRepair', 'openDatabaseWithoutRepair'].map(stage => [
@@ -162,7 +176,7 @@ export function buildReport(data, repo) {
       ...['main.selfcheck-start', 'main.selfcheck-probe-end', 'renderer.script-start', 'renderer.query.items.list.send', 'renderer.first-content-painted'].map(markName => med(runs.map(r => mark(r, markName)))),
       runs.filter(r => mark(r, 'renderer.script-start') >= mark(r, 'main.selfcheck-start') && mark(r, 'renderer.script-start') <= mark(r, 'main.selfcheck-probe-end')).length,
       runs.filter(r => mark(r, 'renderer.first-content-painted') < mark(r, 'main.selfcheck-end')).length]
-  }), '同步探测占用主进程，与渲染脚本的启动区间重叠；表中列出重叠样本数。它可能延迟请求处理，但没有关闭自检的实验，不能把完整自检直接当作首屏可节省量。渲染发出时刻也不等于主进程收到时刻。')
+  }), '完整自检的同步探测占用主进程；普通启动已移除时该列为空；表中列出重叠样本数。它可能延迟请求处理，不单独归因于某一项改动，不能把完整自检直接当作首屏可节省量。渲染发出时刻也不等于主进程收到时刻。')
   table('夹具与首批查询', ['条数', '组件', 'n', ...scopeCols, '夹具修复标记', '已完成条数', '首批返回条数中位', '首批响应 bytes 中位', 'timeline 条数', 'edit_log 条数'], groups.map(g => {
     const fixture = data.fixtures.find(f => f.count === g.size && f.widget === g.widget)
     const runs = g.runs.filter(r => r.trace && !r.narrow)
@@ -181,7 +195,7 @@ export function buildReport(data, repo) {
     ['Node 编译缓存开启进程', data.runs.filter(r => r.nodeCompileCache).length, data.runs.length, '开 / 关', '是', '所有进程'],
     ['显式 v8CacheOptions 窗口', data.runs.flatMap(r => r.windows).filter(w => w.v8CacheOptions !== undefined).length, data.runs.flatMap(r => r.windows).length, '开 / 关', '是', '所有窗口'],
     ...data.rendererAssets.map(asset => [asset.name, asset.bytes, 1, '不适用', '否', '构建产物快照']),
-  ], '没有显式配置 v8CacheOptions 不能推断 Chromium 完全没有默认缓存。没有冷缓存或拆包对照，缓存与同包加载的因果收益测不到。')
+  ], '没有显式配置 v8CacheOptions 不能推断 Chromium 完全没有默认缓存。热启动复用实际 profile；没有缓存关闭对照，缓存独立因果收益测不到。')
   const ranked = stageNames.map(stage => ({ name: `startup.${stage}`, values: cold.map(r => r.stages[stage]), runs: cold, trace: '关' }))
   for (const name of [...new Set(sampleGroups.map(g => g.name))].filter(sceneName => !/^detail\..*\.open$/.test(sceneName))) {
     const runs = formal.filter(r => r.scenarios.some(s => s.name === name))
@@ -194,7 +208,7 @@ export function buildReport(data, repo) {
     ...summary(r.values), ...scope(r.runs, r.trace), '所有条数和组件组合；原始样本等权']),
   '冷启动总量、各阶段和交互共同排序。相同详情进入动画合并后只占一个候选项。阶段有包含关系，这是一张耗时排名，不是独立成本相加表；默认与详细 trace 的口径在列中区分。')
   const refs = {
-    database: source('main/src/main.ts', 'const bootResult = await openDatabase'),
+    database: source('main/src/main.ts', 'opening = openDatabase()'),
     repair: source('core/src/service/stamp-repair.ts', "outcome: 'already_applied'"),
     repairWrite: source('core/src/service/stamp-repair.ts', "INSERT INTO meta(k,v)"),
     seed: source('build/perf-bench.mjs', 'cpSync(fixture.dir'),
@@ -216,19 +230,19 @@ export function buildReport(data, repo) {
   const pool = name => sampleGroups.filter(g => g.name === name).flatMap(g => g.samples)
   const allIpc = (names, method) => names.flatMap(name => pool(name).map(s => s.ipcCounts[method] || 0))
   const appendix = [
-    { id: 1, verdict: '证实', label: '开库与服务构建串行阻塞建窗', values: cold.map(r => r.stages.openDatabase), runs: cold, trace: '关',
+    { id: 1, verdict: optimized ? '已移出建窗前' : '证实', label: '开库与服务构建串行阻塞建窗', values: cold.map(r => r.stages.openDatabase), runs: cold, trace: '关',
       evidence: `${refs.database}；${refs.seed}；${refs.repair}；${refs.repairWrite}。夹具缺少修复标记且每次重新复制，修复完整执行；真实库成功一次后跳过。参考分段表逐样本扣修复后的残差，不能将全额开库时间当作用户每次成本。` },
-    { id: 2, verdict: '证实', label: '首屏无静态骨架', values: cold.map(r => r.stages.loadToScript), runs: cold, trace: '关',
-      evidence: `${refs.html}：root 为空。排序代理使用 loadToScript，它不是空白屏的直接可视测量；没有截图或显示器呈现证据。` },
+    { id: 2, verdict: optimized ? '已补静态骨架' : '证实', label: '首屏无静态骨架', values: cold.map(r => r.stages.loadToScript), runs: cold, trace: '关',
+      evidence: `${refs.html}：root 结构以当前源码为准。排序代理使用 loadToScript，它不是空白屏的直接可视测量；没有截图或显示器呈现证据。` },
     { id: 3, verdict: '证实', label: '后台服务与组件恢复', values: cold.map(r => r.stages.background), runs: cold, trace: '关',
       evidence: `${refs.background}；${refs.widget}。后台阶段和组件开关差值见关联表，托盘及快捷键为桩，耗时偏快；未把差值当作独立因果收益。` },
-    { id: 4, verdict: '证实', label: '启动执行完整自检', values: cold.map(r => r.stages.selfcheck), runs: cold, trace: '关',
+    { id: 4, verdict: optimized ? '正常启动未运行' : '证实', label: '启动执行完整自检', values: cold.map(r => r.stages.selfcheck), runs: cold, trace: '关',
       evidence: `${refs.selfcheck}。安装包等价分支实测及逐步表可查；同步探测与渲染脚本重叠，完整自检包含异步页面往返，不能全额计为首屏阻塞。` },
     { id: 5, verdict: '测不到', label: '代码缓存缺失导致的启动损失', values: [], runs: data.runs, trace: '开 / 关',
-      evidence: `${refs.build}。资源缓存快照记录未显式配置和 Node 缓存状态；Chromium 默认行为不能据 undefined 否定，没有缓存开关对照。` },
+      evidence: `${refs.build}。资源缓存快照记录未显式配置和 Node 缓存状态；Chromium 默认行为不能据 undefined 否定，有同 profile 热启动数据，但没有缓存开关对照，不能把热启动改善全部归因于缓存。` },
     { id: 6, verdict: '证实', label: '非首页页面同包加载', values: [], runs: [], trace: '不适用',
       evidence: `${refs.imports}；${refs.statsImport}；${refs.searchImport}；${refs.photosImport}；资源快照。页面静态导入，同包加载结构成立；未拆包，性能净损失测不到，不能用整个 scriptToContent 冒充这些页面的独立成本。` },
-    { id: 7, verdict: '证实', label: '当前构建未开启 production 与压缩', values: [], measured: data.compile.current.duration, runs: [], trace: '不适用',
+    { id: 7, verdict: optimized ? '已开启' : '证实', label: '当前构建 production 与压缩', values: [], measured: data.compile.current.duration, runs: [], trace: '不适用',
       evidence: `${refs.build}。环境、资源大小与编译对照均实测。结论限定为本次构建；没有运行发包流程，不外推其他发版环境。` },
     { id: 8, verdict: '证实', label: '焦点事件触发刷新', scenes: pool('tray-focus'), runs: formal.filter(r => r.scenarios.some(s => s.name === 'tray-focus')), trace: '开',
       evidence: `${refs.focus}。每方法请求见 IPC 表。排序用合成 DOM 焦点场景扣除动画与判定余量后的工作残差；非独立刷新成本，仍含调度等待，操作系统取焦与托盘显示流程测不到。` },
@@ -239,7 +253,7 @@ export function buildReport(data, repo) {
     { id: 11, verdict: allIpc(['write.complete', 'write.undo'], 'items.list').every(n => n === 2) ? '证实' : '证伪', label: '写操作与撤销触发重复全量读取',
       scenes: ['write.complete', 'write.undo'].flatMap(name => pool(name)), runs: formal.filter(r => r.scenarios.some(s => s.name === 'write.complete')), trace: '开',
       evidence: `${refs.write}；${refs.doneToken}。勾选与撤销逐方法次数见 IPC 表；首批返回条数与已完成条数见夹具表。排序用场景扣除 completion-pop / completion-draw / row-layout / toast-in 动画并集及判定余量后的工作残差，不是两次 items.list 的独立净成本。doneToken 对已完成项逐条计算，有源码依据但未独立计时。判定仅覆盖本轮勾选和撤销，不能证明所有写操作都恰好相同。` },
-  ].map(a => ({ ...a, measured: a.measured || stats(a.scenes ? a.scenes.map(s => sceneTiming(s).workMs) : a.values) }))
+  ].map(a => ({ ...a, measured: a.measured || stats((a.scenes ? a.scenes.map(s => sceneTiming(s).workMs) : a.values).filter(v => v !== null && v !== undefined)) }))
   appendix.sort((a, b) => (b.measured?.median ?? -Infinity) - (a.measured?.median ?? -Infinity))
   table('附录疑点逐条判定（按工作残差或直接区间中位降序）', ['原编号', '疑点', '判定', 'n', '工作残差或直接区间中位（排序）', '最大', '总体方差',
     '动画时长中位', '判定余量中位（非动画部分）', ...scopeCols, '依据与边界'], appendix.map(a => [

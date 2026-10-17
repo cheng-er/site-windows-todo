@@ -7,7 +7,34 @@
     <title>闪记</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="static-startup" class="app startup-skel" role="status" aria-label="正在打开数据">
+      <nav class="side" aria-hidden="true"><div class="side-tb"><b>闪记</b></div><div class="skel-side"><i></i><i></i><i></i><i></i><i></i><i></i></div></nav>
+      <div class="work"><div class="maincol"><header class="tb" aria-hidden="true"></header><div class="mainwrap"><div class="sheet"><div class="skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div></div></div>
+      <style>
+        html:has(#static-startup), body:has(#static-startup), #root:has(#static-startup) { height:100%; margin:0; min-width:0; }
+        #static-startup, #static-startup * { box-sizing:border-box; margin:0; padding:0; }
+        #static-startup { display:flex; width:100%; height:100%; min-width:0; overflow:hidden; background:#fff; color:#1a1a1e; }
+        #static-startup .side { width:var(--side-w,240px); flex:none; min-height:0; display:flex; flex-direction:column; background:var(--side,#f4f4f5); border-right:1px solid var(--rule,#e4e4e7); }
+        #static-startup .side-tb { height:48px; flex:none; display:flex; align-items:center; gap:8px; padding:0 10px 0 16px; -webkit-app-region:drag; user-select:none; }
+        #static-startup .side-tb b { font:600 13px/1 var(--sans,'Segoe UI Variable Text','Segoe UI','Microsoft YaHei UI',sans-serif); color:var(--ink3,#63636b); letter-spacing:.02em; }
+        #static-startup .work { flex:1; min-width:0; display:flex; position:relative; }
+        #static-startup .maincol { flex:1; min-width:0; display:flex; flex-direction:column; position:relative; }
+        #static-startup .mainwrap { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; background:#fff; }
+        #static-startup .tb { height:48px; flex:none; background:#fff; border-bottom:1px solid var(--rule,#e4e4e7); -webkit-app-region:drag; }
+        #static-startup .sheet { width:100%; max-width:760px; margin:0 auto; padding:24px 32px 56px; overflow-wrap:anywhere; }
+        #static-startup .skel-side { display:flex; flex-direction:column; gap:14px; padding:12px 22px; }
+        #static-startup i { display:block; height:12px; border-radius:6px; background:var(--chip,#ebebee); animation:pulse 1.2s ease-in-out infinite; }
+        #static-startup .skel-side i:first-child { height:24px; margin-bottom:6px; }
+        #static-startup .skel-side i:nth-child(2n) { width:70%; }
+        #static-startup .skeleton { padding:4px 0; }
+        #static-startup .skeleton i { margin:12px 0 24px; }
+        #static-startup .skeleton i:nth-child(2n) { width:72%; }
+        #static-startup .skeleton i:nth-child(3n) { width:88%; }
+        @keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:.45 } }
+        @media(max-width:1279px) { #static-startup .side { width:var(--side-w,220px); } #static-startup .sheet { padding:16px 24px 56px; } }
+        @media(prefers-reduced-motion:reduce) { #static-startup .skel-side i, #static-startup .skeleton i { animation:none; } }
+      </style>
+    </div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

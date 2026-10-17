@@ -121,6 +121,7 @@ export function widgetWindowOptions(o: {
     roundedCorners: true,
     backgroundColor: o.background,
     webPreferences: {
+      v8CacheOptions: 'bypassHeatCheck' as const,
       preload: o.preload,
       contextIsolation: true,
       nodeIntegration: false,
