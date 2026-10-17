@@ -141,8 +141,9 @@ test('§9.0 屏外渲染保留，估高改为 40/80（1.4.4 B3 行高 40），�
   const css = cssSource('v3.css')
   expect(css).toMatch(/\.sheet \.row\[data-item-id\]:focus-within\s*\{\s*content-visibility: visible;/)
   expect(css).toMatch(/\.sheet \.row\[aria-selected="true"\]:focus-within[^}]*background: var\(--selbg\)/)
-  /* 返工 r1：悬停 / 行内焦点 / 选中 / 勾选同一条规则，一起恢复 opacity 和 pointer-events */
-  expect(css).toMatch(/\.sheet \.row:hover \.row-menu, \.sheet \.row:focus-within \.row-menu, \.sheet \.row\[aria-selected="true"\] \.row-menu, \.sheet \.row\.checked \.row-menu\s*\{ opacity: 1; pointer-events: auto; \}/)
+  /* 1.5.2：悬停单独插值；行内焦点 / 选中 / 勾选立即恢复 opacity 和 pointer-events。 */
+  expect(css).toMatch(/\.sheet \.row:hover \.row-menu\s*\{ --hover-opacity: 1; pointer-events: auto; \}/)
+  expect(css).toMatch(/\.sheet \.row:focus-within \.row-menu, \.sheet \.row\[aria-selected="true"\] \.row-menu, \.sheet \.row\.checked \.row-menu\s*\{ opacity: 1; pointer-events: auto; \}/)
   // 1.4.4 设计令牌 §7：输入框聚焦只把边框换成 --ink，不再叠外环
   expect(css).toMatch(/\.sheet \.newl:focus-within\s*\{[^}]*border-color: var\(--ink\);/)
   expect(css).toMatch(/\.find-search:focus-within\s*\{\s*border-color: var\(--ink\);\s*\}/)
@@ -166,11 +167,14 @@ test('§9.0 四象限 qops 保留绝对定位、键盘显示、32px 行高；窄
   expect(cs(ops).right).toBe('32px')
   /* 返工 r1：不再画渐隐底压住行尾（行尾整段让位）；平时透明且不接指针 */
   expect(cs(ops).boxShadow || 'none').toBe('none')
-  expect(cs(ops).opacity).toBe('0')
+  // jsdom 不求值注册属性；初始值与真实 Chromium 行为另有覆盖。
+  expect(cs(ops).opacity).toBe('var(--hover-opacity)')
+  expect(cssSource('controls.css')).toMatch(/@property --hover-opacity\s*\{[^}]*initial-value: 0;/)
   expect(cs(ops).pointerEvents).toBe('none')
   expect(cs(container.querySelector('.qops .b')!).fontSize).toBe('12px')
   const css = cssSource('v3.css')
-  expect(css).toMatch(/\.sheet \.qrow:hover \.qops, \.sheet \.qrow:focus-within \.qops, \.sheet \.qrow\[aria-selected="true"\] \.qops\s*\{ opacity: 1; pointer-events: auto; \}/)
+  expect(css).toMatch(/\.sheet \.qrow:hover \.qops\s*\{ --hover-opacity: 1; pointer-events: auto; \}/)
+  expect(css).toMatch(/\.sheet \.qrow:focus-within \.qops, \.sheet \.qrow\[aria-selected="true"\] \.qops\s*\{ opacity: 1; pointer-events: auto; \}/)
   /* 返工 r2 · R2：不再只看整窗宽度；RowMeta 判定整套按钮层放不下时挂 .nopri，主按钮整块藏掉、只留 ⋯ */
   expect(css).not.toMatch(/@media \(max-width: 900px\)\s*\{ \.sheet \.qrow \.qops \.b/)
   expect(css).toMatch(/\.sheet \.row-meta\.nopri ~ \.qops \{ display: none; \}/)

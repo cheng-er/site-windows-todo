@@ -210,11 +210,14 @@ export function buildReport(data, repo) {
     focus: source('app/src/lib/queries.ts', "const onFocus"),
     rowmeta: source('app/src/components/RowMeta.tsx', "perfMeasure('rowMeta.measure')"),
     listpane: source('app/src/components/ListPane.tsx', "perfMeasure('listPane.layout')"),
-    write: source('app/src/lib/queries.ts', 'onSettled: () =>'),
+    write: source('app/src/lib/queries.ts', 'onSettled:'),
     doneToken: source('core/src/service/items.ts', 'item.doneToken = this.#doneTokenFromRow'),
   }
   const pool = name => sampleGroups.filter(g => g.name === name).flatMap(g => g.samples)
   const allIpc = (names, method) => names.flatMap(name => pool(name).map(s => s.ipcCounts[method] || 0))
+  const focusReads = allIpc(['tray-focus'], 'items.list')
+  const focusVerdict = !focusReads.length ? '测不到' : focusReads.every(n => n === 0) ? '证伪'
+    : focusReads.every(n => n > 0) ? '证实' : '部分证实'
   const appendix = [
     { id: 1, verdict: '证实', label: '开库与服务构建串行阻塞建窗', values: cold.map(r => r.stages.openDatabase), runs: cold, trace: '关',
       evidence: `${refs.database}；${refs.seed}；${refs.repair}；${refs.repairWrite}。夹具缺少修复标记且每次重新复制，修复完整执行；真实库成功一次后跳过。参考分段表逐样本扣修复后的残差，不能将全额开库时间当作用户每次成本。` },
@@ -230,8 +233,8 @@ export function buildReport(data, repo) {
       evidence: `${refs.imports}；${refs.statsImport}；${refs.searchImport}；${refs.photosImport}；资源快照。页面静态导入，同包加载结构成立；未拆包，性能净损失测不到，不能用整个 scriptToContent 冒充这些页面的独立成本。` },
     { id: 7, verdict: '证实', label: '当前构建未开启 production 与压缩', values: [], measured: data.compile.current.duration, runs: [], trace: '不适用',
       evidence: `${refs.build}。环境、资源大小与编译对照均实测。结论限定为本次构建；没有运行发包流程，不外推其他发版环境。` },
-    { id: 8, verdict: '证实', label: '焦点事件触发刷新', scenes: pool('tray-focus'), runs: formal.filter(r => r.scenarios.some(s => s.name === 'tray-focus')), trace: '开',
-      evidence: `${refs.focus}。每方法请求见 IPC 表。排序用合成 DOM 焦点场景扣除动画与判定余量后的工作残差；非独立刷新成本，仍含调度等待，操作系统取焦与托盘显示流程测不到。` },
+    { id: 8, verdict: focusVerdict, label: '普通焦点事件必然触发 items.list 刷新', scenes: pool('tray-focus'), runs: formal.filter(r => r.scenarios.some(s => s.name === 'tray-focus')), trace: '开',
+      evidence: `${refs.focus}。判定取本批普通聚焦样本的主窗 items.list 次数，所有零为证伪、全部非零为证实、混合为部分证实。新策略仅失败/断线或超过对账间隔才在焦点补账，跳号和重连立即对账；本场景不模拟这些兜底条件，不能据零读取否定恢复机制。每方法请求见 IPC 表。排序用合成 DOM 焦点场景扣除动画与判定余量后的工作残差；非独立刷新成本，仍含调度等待，操作系统取焦与托盘显示流程测不到。` },
     { id: 9, verdict: '证实', label: '实际行宽变化触发 RowMeta 重测', values: pool('detail.narrow.open').map(s => s.durations['rowMeta.measure'] || 0), runs: formal.filter(r => r.narrow), trace: '开',
       evidence: `${refs.rowmeta}。默认窗口详情的外层变窄、行宽不变，不能据此声称所有行重测；获准窄窗口实际行宽变化和重测次数见几何表。判定针对真实行宽变化机制；默认尺寸必然触发的说法证伪。` },
     { id: 10, verdict: '证实', label: '列表布局逐行读取几何', values: formal.flatMap(r => r.scenarios.map(s => s.durations['listPane.layout'] || 0)), runs: formal.filter(r => r.scenarios.length), trace: '开',
@@ -271,6 +274,48 @@ export function prepareReport(data, repo) {
 const cell = value => value === null || value === undefined ? '—' : typeof value === 'number'
   ? (Number.isInteger(value) ? String(value) : value.toFixed(3))
   : String(value).replaceAll('|', '\\|').replaceAll('\n', ' ')
+
+/** Pool raw interaction samples only; keep fixture, viewport and trace scopes separate. */
+export function buildComparison(before, after) {
+  const groups = data => {
+    const out = new Map()
+    for (const run of data.runs.filter(numericRound)) for (const scene of run.scenarios) {
+      const dimensions = run.viewport ? [run.viewport.width, run.viewport.height]
+        : (run.narrow ? data.config?.narrowDetailWindowDip : data.config?.mainWindowDip) ?? [null, null]
+      const groupIdentity = [run.size, run.widget ? '开' : '关', ...dimensions, run.trace ? '开' : '关', scene.name]
+      const key = JSON.stringify(groupIdentity)
+      if (!out.has(key)) out.set(key, { identity: groupIdentity, samples: [] })
+      out.get(key).samples.push(scene)
+    }
+    return out
+  }
+  const a = groups(before), b = groups(after)
+  if (!a.size || a.size !== b.size || [...a.keys()].some(key => !b.has(key))) {
+    throw new Error('Comparison scenario/fixture/viewport/trace matrix differs or is empty')
+  }
+  const metrics = [
+    ['首次变化 ms', s => s.firstChangeMs], ['稳定 ms', s => s.durationMs],
+    ['动画占用 ms', s => s.animationMs], ['工作残差 ms', s => sceneTiming(s).workMs],
+    ['主窗 IPC 次数', s => s.ipcCount], ['主窗 items.list 次数', s => s.ipcItemsList],
+    ['无 DOM 变化比例', s => s.firstChangeMs === null ? 1 : 0],
+  ]
+  const rows = [...a].flatMap(([key, group]) => metrics.map(([metric, value]) => {
+    const left = stats(group.samples.map(value).filter(v => v !== null))
+    const right = stats(b.get(key).samples.map(value).filter(v => v !== null))
+    return [...group.identity, metric, left?.n ?? 0, right?.n ?? 0,
+      left?.median ?? null, right?.median ?? null, left && right ? right.median - left.median : null,
+      left?.max ?? null, right?.max ?? null]
+  }))
+  return {
+    title: '手感线：改后与基线交互对比',
+    introduction: `基线 ${before.createdAt ?? '未记录时间'}；改后 ${after.createdAt ?? '未记录时间'}。从两份 JSON 原始交互样本机械生成，按条数、组件、窗口尺寸、trace 和场景分组，合并正式数字轮次，不平均分组中位数。`,
+    environment: { baseline: JSON.stringify(before.environment), after: JSON.stringify(after.environment) },
+    sections: [{ title: '交互逐项对比',
+      prose: '时长单位 ms；差值 = 改后中位 − 基线中位。首次变化无 DOM 变化时保留空值，不补零；该指标的 n 只计有变化样本。无 DOM 变化比例行的中位/最大仅为二元样本统计，完整数量由同组总 n 减首次变化 n 得到。',
+      columns: ['条数', '组件', '宽 DIP', '高 DIP', 'PERF_TRACE', '场景', '指标', '基线 n', '改后 n', '基线中位', '改后中位', '差值', '基线最大', '改后最大'], rows }],
+    limitations: '稳定估计沿用最后活动 + 1000/30 ms，含判定余量；工作残差逐样本扣除动画并集和末尾非动画判定余量，不能视作 CPU 时间。首次变化与稳定差不能全归因于动画。主窗 IPC 不包含组件诊断。屏外夹具与桌面桩没有真实托盘点击、系统取焦和上屏呈现；机器负载和帧调度仍影响绝对耗时。',
+  }
+}
 export function renderReport(data) {
   const report = data.report
   const lines = [`# ${report.title}`, '', report.introduction, '',
@@ -329,7 +374,15 @@ export function writeReports(file) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const file = resolve(process.argv[2])
   const data = JSON.parse(readFileSync(file, 'utf8'))
-  if (process.argv.includes('--check')) {
+  if (process.argv.includes('--compare')) {
+    const index = process.argv.indexOf('--compare')
+    if (!process.argv[index + 1]) throw new Error('--compare requires a baseline JSON path')
+    const before = JSON.parse(readFileSync(resolve(process.argv[index + 1]), 'utf8'))
+    const report = buildComparison(before, data)
+    const target = file.replace(/\.json$/, '') + '-对比.md'
+    writeFileSync(target, renderReport({ report }))
+    console.log(JSON.stringify({ comparison: target, rows: report.sections[0].rows.length }))
+  } else if (process.argv.includes('--check')) {
     const repo = fileURLToPath(new URL('..', import.meta.url))
     let audit
     for (const suffix of ['.md', '-报告.md']) audit = verifyReport(data, readFileSync(file.replace(/\.json$/, '') + suffix, 'utf8'), repo)

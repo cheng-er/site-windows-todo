@@ -15,8 +15,8 @@ import type { RpcErrorCode } from './errors.ts'   // 不从 rpc.ts 取：那条�
 /** 传输层。IPC / HTTP 各实现一个，client 不关心是哪个。 */
 export interface Transport {
   send(method: string, params: unknown, requestId?: string): Promise<unknown>
-  /** 订阅变更通知。返回退订函数。 */
-  onChange(cb: (revision: number) => void): () => void
+  /** 订阅变更通知；可选的重订阅信号表示传输曾中断、需要全量对账。返回退订函数。 */
+  onChange(cb: (revision: number) => void, onResubscribe?: () => void): () => void
 }
 
 /** 从 main 传回来的错误。**只有码是稳定的**，message 仅供人看。 */
@@ -37,7 +37,7 @@ export interface AppClient {
    * 订阅「缓存已失效」。回调收到 `stale` 就该重拉。
    * 返回退订函数——**组件卸载时必须调**，否则订阅会越积越多。
    */
-  subscribe(cb: (reason: StaleReason) => void): () => void
+  subscribe(cb: (reason: StaleReason, revision?: number) => void): () => void
   /** 窗口重新聚焦、网络恢复之类的时机手动触发一次全量重拉 */
   invalidate(reason?: StaleReason): void
 }
@@ -57,7 +57,7 @@ const newRequestId = (): string =>
   `r${Date.now().toString(36)}-${(seq++).toString(36)}`
 
 export function createClient(transport: Transport): AppClient {
-  const subs = new Set<(r: StaleReason) => void>()
+  const subs = new Set<(r: StaleReason, revision?: number) => void>()
 
   /* 上一次见到的 revision。
    * 广播**只是提示，不是事实源**（§3.3）——它可能丢、可能乱序、
@@ -67,19 +67,20 @@ export function createClient(transport: Transport): AppClient {
   let started = false
 
   /** 单个订阅者的异常隔离。**所有**调用订阅者的地方都要过这里。 */
-  const guard = (cb: (r: StaleReason) => void, reason: StaleReason): void => {
-    try { cb(reason) } catch { /* 一个订阅者炸了不该拖累其他人 */ }
+  const guard = (cb: (r: StaleReason, revision?: number) => void, reason: StaleReason, revision?: number): void => {
+    try { cb(reason, revision) } catch { /* 一个订阅者炸了不该拖累其他人 */ }
   }
 
-  const fanout = (reason: StaleReason): void => {
-    for (const cb of subs) guard(cb, reason)
+  const fanout = (reason: StaleReason, revision?: number): void => {
+    for (const cb of subs) guard(cb, reason, revision)
   }
 
   const onRevision = (rev: number): void => {
     const expected = lastRevision + 1
     const reason: StaleReason = lastRevision === 0 || rev === expected ? 'change' : 'gap'
     lastRevision = rev
-    fanout(reason)
+    // 兼容原来的单参数订阅者；gap 仍由 reason 表达。手动失效不伪造版本。
+    fanout(reason, rev)
   }
 
   let stop: (() => void) | null = null
@@ -87,7 +88,10 @@ export function createClient(transport: Transport): AppClient {
   const ensureStarted = (): void => {
     if (started) return
     started = true
-    stop = transport.onChange(onRevision)
+    stop = transport.onChange(onRevision, () => {
+      lastRevision = 0
+      fanout('resubscribe')
+    })
   }
 
   return {

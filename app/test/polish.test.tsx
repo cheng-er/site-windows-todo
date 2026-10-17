@@ -1,3 +1,4 @@
+import { hoverValue, expectHoverMotion } from './hover-motion'
 /* P1 · 前端质感打磨的回归锁（任务单：docs/history/p1/visual-polish/P1-前端质感打磨-任务单.md）。
  * 编号对应交付说明里的打磨清单（G = 全局 / 公共，S = 单个界面）。
  * 层叠做法见 css-cascade.ts；布局、实际颜色和焦点圈是否被裁，另有实机截图与实机焦点检查。
@@ -252,7 +253,8 @@ describe('G1 / G2 行尾「⋯」与选中态', () => {
     expect(cs(container.querySelector('.row-meta')!).paddingRight).toBe('var(--acts-w, 0px)')
     const plain = renderRow({ ...base, id: 'pl-2' }).container
     expect(cs(plain.querySelector('.row-menu')!).boxShadow || 'none').toBe('none')
-    expect(cs(plain.querySelector('.row-menu')!).opacity).toBe('0')
+    expect(hoverValue(plain.querySelector('.row-menu')!, 'opacity')).toBe('0')
+    expectHoverMotion(menu, '--hover-opacity')
     expect(cs(plain.querySelector('.row-meta')!).paddingRight || '0px').toBe('0px')
   })
 
@@ -388,7 +390,8 @@ describe('S5 我的一天视图切换', () => {
     const el = screen.getByRole('button', { name: '四象限' })
     expect(el.closest('.segment')).toBeTruthy()
     expect(el).toHaveAttribute('aria-pressed', 'false')
-    expect(cs(el).color).toBe('var(--ink2)')
+    expect(hoverValue(el, 'color')).toBe('var(--ink2)')
+    expectHoverMotion(el, '--hover-ink')
   })
 })
 
