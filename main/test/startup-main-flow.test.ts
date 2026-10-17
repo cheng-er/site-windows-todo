@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
 import ts from 'typescript'
 import { scheduleStartupWork } from '../src/startup-work.ts'
+import { closeMainDatabase } from '../src/close-main-db.ts'
 import type { IpcOptions } from '../src/ipc.ts'
 
 // Execute the actual whenReady wiring with platform boundaries stubbed; no Electron window or database.
@@ -19,11 +20,14 @@ async function harness() {
   const events: string[] = []
   let resolveDb!: (result: unknown) => void, ipc!: IpcOptions
   const database = new Promise(resolve => { resolveDb = resolve })
-  const win = { isDestroyed: () => false, webContents: { isLoading: () => false, send: vi.fn() } }
+  const win = { isDestroyed: () => false, hide: vi.fn(), destroy: vi.fn(), webContents: { isLoading: () => false, send: vi.fn() } }
+  const auxiliary = { isDestroyed: () => false, hide: vi.fn(), destroy: vi.fn() }
   const app = Object.assign(new EventEmitter(), { isPackaged: true, setAppUserModelId: vi.fn(),
     getPath: () => '/isolated', getVersion: () => '1.5.1', quit: vi.fn(), relaunch: vi.fn(),
     whenReady: () => Promise.resolve() })
-  const sync = { status: { running: false }, start: () => events.push('sync'), stop: vi.fn(), onStatus: undefined }
+  const sync = { status: { running: false }, start: () => events.push('sync'), stop: vi.fn(), shutdown: vi.fn(async () => {}), onStatus: undefined }
+  const db = { get: vi.fn(() => ({ busy: 0, log: 0, checkpointed: 0 })), close: vi.fn() }
+  const backup = { settle: vi.fn(async () => {}) }, drainIpc = vi.fn(async () => {})
   const context = {
     app, process: { env: {} }, join, console: { log: vi.fn(), error: vi.fn(), warn: vi.fn() },
     uiState: null, boot: null, tray: null, shots: null, reminderSvc: null, captureSvc: null, widgetSvc: null, quitting: false,
@@ -36,7 +40,8 @@ async function harness() {
     openDatabase: () => { events.push('database-start'); return database },
     readStartupDatabaseUpgradeBlock: vi.fn(), selectUpgradeReport: vi.fn(), createBundledDatabaseUpgrade: vi.fn(),
     wireDatabaseUpgrade: vi.fn(), upgradeExitGuard: { intercept: vi.fn(() => false), isRunning: () => false },
-    installIpc: (options: IpcOptions) => { ipc = options; events.push('ipc') },
+    installIpc: (options: IpcOptions) => { ipc = options; events.push('ipc'); return drainIpc },
+    closeMainDatabase, BrowserWindow: { getAllWindows: () => [win, auxiliary] },
     scheduleStartupWork, diagnosticStartup: () => false, needsVersionCheck: () => true,
     writeStartupSummary: vi.fn(), runStartupCheck: vi.fn(async () => {}),
     installPhotoProtocol: vi.fn(), dayClock: { start: vi.fn(), stop: vi.fn(), onChange: vi.fn() },
@@ -45,7 +50,7 @@ async function harness() {
     startAutomaticBackupScheduler: () => events.push('backup'),
     AppTray: class { create() { events.push('tray') }; refresh = vi.fn(); updateRemote = vi.fn(); destroy = vi.fn() },
     globalShortcut: { register: () => { events.push('shortcut'); return true }, isRegistered: () => false, unregisterAll: vi.fn() },
-    startCapture: () => { events.push('capture'); return {} },
+    startCapture: () => { events.push('capture'); return { dispose: vi.fn() } },
     startWidget: () => { events.push('widget-restore'); return { isOpen: () => true, dispose: vi.fn() } },
     loadSettings: () => ({}), isConfigured: () => false, requestQuit: vi.fn(), interceptMainRaise: vi.fn(),
     canUpgradeDatabase: vi.fn(), openPath: vi.fn(), existsSync: vi.fn(), handleActivate: vi.fn(),
@@ -53,8 +58,8 @@ async function harness() {
   }
   runInNewContext(code, context)()
   await Promise.resolve()
-  const success = { ok: true, boot: { rpc: {}, db: {}, dbPath: '/isolated/data.db', sync, backup: {}, photoCache: {} } }
-  return { events, app, context, get ipc() { return ipc },
+  const success = { ok: true, boot: { rpc: {}, db, dbPath: '/isolated/data.db', sync, backup, photoCache: { shutdown: vi.fn(async () => {}) } } }
+  return { events, app, context, db, sync, backup, drainIpc, win, auxiliary, get ipc() { return ipc },
     finish: async (result: unknown = success) => { resolveDb(result); await ipc.ready },
     paint: () => ipc.recordStartupTiming!({ timeOrigin: 1, marks: [{ name: 'renderer.first-content-painted', atMs: 1 }] }),
   }
@@ -74,6 +79,37 @@ test('真实启动接线：窗口加载与 IPC 早于慢开库，首屏一秒后
   expect(h.context.runStartupCheck).not.toHaveBeenCalled()
   await vi.advanceTimersByTimeAsync(29_000)
   expect(h.context.runStartupCheck).toHaveBeenCalledOnce()
+})
+
+test('退出/升级重启共用收尾：封 IPC、等待在途写入与同步备份，再检查点并关闭一次', async () => {
+  const h = await harness(); await h.finish()
+  let finishIpc!: () => void, finishSync!: () => void, finishBackup!: () => void
+  h.drainIpc.mockImplementation(() => new Promise<void>(resolve => { finishIpc = resolve }))
+  h.sync.shutdown.mockImplementation(() => new Promise<void>(resolve => { finishSync = resolve }))
+  h.backup.settle.mockImplementation(() => new Promise<void>(resolve => { finishBackup = resolve }))
+  h.app.emit('before-quit', { preventDefault: vi.fn() })
+  expect(h.drainIpc).toHaveBeenCalledOnce()
+  expect(h.win.hide).toHaveBeenCalledOnce()
+  expect(h.sync.shutdown).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(h.db.close).not.toHaveBeenCalled()
+  finishIpc(); await vi.advanceTimersByTimeAsync(0)
+  expect(h.sync.shutdown).toHaveBeenCalledOnce()
+  expect(h.db.close).not.toHaveBeenCalled()
+  finishSync(); await vi.advanceTimersByTimeAsync(0)
+  expect(h.backup.settle).toHaveBeenCalledOnce()
+  expect(h.db.close).not.toHaveBeenCalled()
+  finishBackup(); await vi.advanceTimersByTimeAsync(0)
+  expect(h.db.get).toHaveBeenCalledWith('PRAGMA wal_checkpoint(TRUNCATE)')
+  expect(h.db.close).toHaveBeenCalledOnce()
+  expect(h.auxiliary.destroy).toHaveBeenCalledOnce()
+  expect(h.auxiliary.destroy.mock.invocationCallOrder[0]).toBeLessThan(h.db.close.mock.invocationCallOrder[0]!)
+  expect(h.win.destroy).not.toHaveBeenCalled()
+  expect(h.context.boot).toBeNull()
+  expect(h.app.quit).toHaveBeenCalledOnce()
+  h.app.emit('before-quit', { preventDefault: vi.fn() })
+  h.app.emit('will-quit')
+  expect(h.db.close).toHaveBeenCalledOnce()
 })
 
 test.each([false, true])('before-quit 立即清理延后任务，迟到首屏和开库不会重启服务（开库完成=%s）', async ready => {

@@ -28,7 +28,7 @@ vi.mock('electron',async()=>{
   }
   return{BrowserWindow:Window,ipcMain:{handle:(ch:string,fn:any)=>native.ipc.set(ch,fn),on:(ch:string,fn:any)=>native.ipc.set(ch,fn)},app:{once:vi.fn()},desktopCapturer:{getSources:native.sources},screen:{getAllDisplays:()=>native.displays,getCursorScreenPoint:()=>({x:0,y:0}),getDisplayNearestPoint:()=>native.displays[0]}}
 })
-import { BrowserWindow } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import { createCaptureShotWindows } from '../src/capture-shot-window'
 const image=(width:number,height:number)=>({isEmpty:()=>false,getSize:()=>({width,height}),toDataURL:()=> 'data:image/png;base64,PNG',crop:(r:any)=>{native.crop(r);return{getSize:()=>({width:r.width,height:r.height}),resize:()=>({toPNG:()=>Buffer.from('PNG')})}}})
 beforeEach(()=>{vi.useFakeTimers();native.windows=[];native.ipc.clear();native.sources.mockReset();native.crop.mockReset();native.load.mockReset();native.report=true;native.layout='ok';native.selfResize=false;native.destroyedReads=0;native.displays=[{id:1,bounds:{x:0,y:0,width:1920,height:1080},scaleFactor:1}];native.sources.mockResolvedValue([{display_id:'1',thumbnail:image(1920,1080)}]);vi.stubEnv('GCJL_SHOT_DEBUG','')})
@@ -42,6 +42,19 @@ async function start(){
   await vi.advanceTimersByTimeAsync(150)
   return{job,complete,owner,overlay:native.windows[1]}
 }
+
+test('退出封住截图专用 IPC：取消当前会话，关库后的迟到请求不查配置、不截屏、不重开窗口', async () => {
+  const h = await start(), contents = h.owner.webContents
+  const beforeQuit = vi.mocked(app.once).mock.calls.at(-1)![1] as () => void
+  beforeQuit()
+  expect(await h.job).toMatchObject({ reason: 'cancelled' })
+  const calls = native.sources.mock.calls.length, windows = native.windows.length
+  expect(await native.ipc.get('capture-shot:start')!({ sender: contents, senderFrame: contents.mainFrame }, 'late'))
+    .toMatchObject({ ok: false, reason: 'cancelled' })
+  expect(native.sources).toHaveBeenCalledTimes(calls)
+  expect(native.windows).toHaveLength(windows)
+  expect(h.complete).not.toHaveBeenCalled()
+})
 const select=(win:any,rect:any)=>native.ipc.get('capture-shot:selected')!({sender:win.webContents,senderFrame:win.webContents.mainFrame},rect)
 for(const ending of ['cancel','complete','failure'] as const)test(`E-r5-R4RB1 ${ending} 收尾原生focus后向存活页面发送输入框焦点通知`,async()=>{
   const h=await start(),contents=h.owner.webContents,send=vi.spyOn(contents,'send'),focus=vi.spyOn(h.owner,'focus')

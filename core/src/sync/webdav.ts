@@ -7,6 +7,9 @@
  * 所以它留在 core，能被 `node --test` 直接测。
  */
 
+import { setTimeout as delay } from 'node:timers/promises'
+import { abortable } from '../abort.ts'
+
 export interface WebdavConfig {
   /** 形如 `https://webdav.123pan.cn/webdav` */
   baseUrl: string
@@ -14,8 +17,11 @@ export interface WebdavConfig {
   password: string
   /** 云盘上的目录，如 `/工地记录/同步` */
   dir: string
+  /** 等待响应头的超时；响应体传输由调用方信号取消，不限制总时长。 */
   timeoutMs?: number
   retries?: number
+  /** 整个同步轮次的取消信号，包含请求、响应体与重试等待。 */
+  signal?: AbortSignal
 }
 
 export interface WebdavClient {
@@ -87,7 +93,8 @@ export function createWebdavClient(
   /** 带超时与重试的单次请求。 */
   async function request(
     method: string, name: string, body?: string, signal?: AbortSignal, directPath = false,
-  ): Promise<Response> {
+  ): Promise<{ res: Response; signal: AbortSignal }> {
+    signal = cfg.signal && signal ? AbortSignal.any([cfg.signal, signal]) : cfg.signal ?? signal
     let lastErr: unknown
     for (let attempt = 0; attempt <= retries; attempt++) {
       /* 调用方已经取消了就不要再开新一轮——**取消不是可重试的失败**。
@@ -96,6 +103,7 @@ export function createWebdavClient(
 
       const ctrl = new AbortController()
       const timer = setTimeout(() => ctrl.abort(), timeout)
+      timer.unref?.()
 
       /* **调用方的 signal 必须跟着 fetch 活到 body 读完。**
        *
@@ -110,7 +118,7 @@ export function createWebdavClient(
       const fetchSignal = signal ? AbortSignal.any([ctrl.signal, signal]) : ctrl.signal
 
       try {
-        const res = await fetchImpl(directPath ? urlOfPath(name) : urlOf(name), {
+        const res = await abortable(fetchImpl(directPath ? urlOfPath(name) : urlOf(name), {
           method,
           headers: {
             Authorization: auth,
@@ -118,13 +126,15 @@ export function createWebdavClient(
           },
           body,
           signal: fetchSignal,
-        })
+        }), fetchSignal)
         if (res.status >= 400 && isRetryable(res.status) && attempt < retries) {
           lastErr = new WebdavError(res.status, `${method} ${name} → ${res.status}`, true)
-          await backoff(attempt)
+          void res.body?.cancel().catch(() => {})
+          clearTimeout(timer)
+          await backoff(attempt, signal)
           continue
         }
-        return res
+        return { res, signal: fetchSignal }
       } catch (e) {
         /* 网络层错误（超时、连不上）。**这类一律可重试**——
          * 云盘偶发抖动很常见，一次失败就放弃会让同步频繁「失败」，
@@ -132,11 +142,10 @@ export function createWebdavClient(
         /* 调用方主动取消导致的 AbortError 不算网络抖动，不重试。 */
         if (signal?.aborted) throw new WebdavError(0, `${method} ${name} 已取消`, false)
         lastErr = e
-        if (attempt < retries) { await backoff(attempt); continue }
+        if (attempt < retries) { clearTimeout(timer); await backoff(attempt, signal); continue }
         throw new WebdavError(0, `${method} ${name} 网络失败：${msg(e)}`, true)
       } finally {
-        /* 只清超时定时器。**不解除调用方 signal 的链路**——
-         * 流式响应的 body 在本函数返回之后才读，链路要活得比这里长。 */
+        // 只限制响应头等待；取消信号仍随 fetch 活到响应体读完。
         clearTimeout(timer)
       }
     }
@@ -148,29 +157,34 @@ export function createWebdavClient(
     where: urlOf(''),
 
     async get(name) {
-      const res = await request('GET', name)
-      if (res.status === 404) return null      // 手机还没传过，正常
-      if (!res.ok) {
-        throw new WebdavError(res.status, `读取 ${name} 失败：${res.status}`, isRetryable(res.status))
+      const { res, signal } = await request('GET', name)
+      try {
+        if (res.status === 404) return null      // 手机还没传过，正常
+        if (!res.ok) throw new WebdavError(res.status, `读取 ${name} 失败：${res.status}`, isRetryable(res.status))
+        return await abortable(res.text(), signal)
+      } finally {
+        void res.body?.cancel().catch(() => {})
       }
-      return await res.text()
     },
 
     async getBinary(path, signal) {
-      const res = await request('GET', path, undefined, signal, true)
-      if (res.status === 404) return null
-      if (!res.ok) {
+      const response = await request('GET', path, undefined, signal, true)
+      const { res } = response
+      if (!res.ok || res.status === 404) {
+        void res.body?.cancel().catch(() => {})
+        if (res.status === 404) return null
         throw new WebdavError(res.status, `读取照片失败：${res.status}`, isRetryable(res.status))
       }
       return {
         contentType: res.headers.get('content-type'),
         contentLength: parseContentLength(res.headers.get('content-length')),
-        body: streamResponse(res),
+        body: streamResponse(res, response.signal),
       }
     },
 
     async put(name, body) {
-      const res = await request('PUT', name, body)
+      const { res } = await request('PUT', name, body)
+      void res.body?.cancel().catch(() => {})
       /* 部分云盘 PUT 成功返回 200/201/204，都算成功。
        *
        * **没有做「临时文件 + MOVE」的原子写**：123 云盘的 WebDAV 对 MOVE 的支持
@@ -231,8 +245,8 @@ export function davFor(
   return opts.dryRunOnly || opts.requestedDryRun ? readOnlyClient(inner) : inner
 }
 
-const backoff = (attempt: number): Promise<void> =>
-  new Promise(r => setTimeout(r, 500 * Math.pow(2, attempt)))
+const backoff = (attempt: number, signal?: AbortSignal): Promise<void> =>
+  delay(500 * Math.pow(2, attempt), undefined, { signal })
 
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
@@ -242,16 +256,17 @@ function parseContentLength(raw: string | null): number | null {
   return Number.isSafeInteger(n) && n >= 0 ? n : null
 }
 
-async function* streamResponse(res: Response): AsyncIterable<Uint8Array> {
+async function* streamResponse(res: Response, signal: AbortSignal): AsyncIterable<Uint8Array> {
   if (!res.body) return
   const reader = res.body.getReader()
   try {
     while (true) {
-      const next = await reader.read()
+      const next = await abortable(reader.read(), signal)
       if (next.done) return
       if (next.value) yield next.value
     }
   } finally {
+    void reader.cancel().catch(() => {})
     reader.releaseLock()
   }
 }

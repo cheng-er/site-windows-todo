@@ -8,6 +8,7 @@ import { migrateV3File } from '../../core/migrate/v3-to-v4.ts'
 import type { DatabaseUpgradeBlock, DatabaseUpgradeResult } from '../../core/src/db-upgrade-result.ts'
 import { EXPECTED_SCHEMA_VERSION } from '../../core/src/open-app-db.ts'
 import { readDatabaseUpgradeBlock, writeDatabaseUpgradeBlock } from './db-upgrade-block.ts'
+import { mergeDatabaseSidecars, SidecarMergeError, SIDECAR_MESSAGE, type SidecarHooks } from './db-sidecar-merge.ts'
 export type { DatabaseUpgradeResult } from '../../core/src/db-upgrade-result.ts'
 
 /** 按钮能接的旧库：第 1、2、3 版，逐级升到本版。 */
@@ -24,10 +25,10 @@ interface UpgradeOptions {
   migrateV2?: typeof migrateV2File
   migrateV3?: typeof migrateV3File
   now?: () => Date
+  sidecarHooks?: SidecarHooks
 }
 const errorText = (e: unknown): string => e instanceof Error ? e.message : String(e)
 const timestamp = (now: Date): string => now.toISOString().replace(/[:.]/g, '-')
-const SIDECAR_MESSAGE = '请完全退出闪记（包括托盘图标）后重新打开再试。程序不会删除伴随文件。'
 
 function schemaVersion(path: string): number {
   const db = openDb(path, { immutable: true })
@@ -70,6 +71,8 @@ export function createDatabaseUpgrade(dbPath: string, options: UpgradeOptions): 
     let reportPath: string | null = null, startVersion: number | null = null
     const stepTargets: string[] = []
     let v1BackupPath: string | null = null, v1VerifyFailed = false, migrationStarted = false
+    let checkpointStarted = false, mergeCompleted = false
+    let rawFailure: string | undefined
     const addBackup = (path: string) => {
       if (!result.backupPaths.includes(path)) result.backupPaths.push(path)
     }
@@ -110,7 +113,13 @@ export function createDatabaseUpgrade(dbPath: string, options: UpgradeOptions): 
       result.reportPath = reportPath = candidate
       log('闪记 · 用户主动备份并升级')
       log(`数据文件：${dbPath}`)
-      if (sidecars().length) throw new Error(SIDECAR_MESSAGE)
+      if (sidecars().length) {
+        log('日志合并：检测到临时文件')
+        await mergeDatabaseSidecars(dbPath, {
+          now: now(), log, backup: addBackup, checkpointStarting: () => { checkpointStarted = true }, hooks: options.sidecarHooks,
+        })
+      } else log('日志合并：无需合并')
+      mergeCompleted = checkpointStarted
       result.schemaVersion = startVersion = schemaVersion(dbPath)
       result.completedVersion = result.schemaVersion
       if (result.schemaVersion === EXPECTED_SCHEMA_VERSION) {
@@ -146,15 +155,20 @@ export function createDatabaseUpgrade(dbPath: string, options: UpgradeOptions): 
         result.message = '升级完成，正在重新打开…'
       }
     } catch (e) {
+      if (e instanceof SidecarMergeError && e.failureReason) result.failureReason = e.failureReason
       for (const target of stepTargets) if (existsSync(target)) addBackup(target)
       // 只读探针不整理 WAL；有伴随文件时版本不明，绝不能说数据已回滚。
       try { result.schemaVersion = sidecars().length ? null : schemaVersion(dbPath) }
       catch { result.schemaVersion = null }
-      const reason = sidecars().length ? SIDECAR_MESSAGE : errorText(e)
+      const rawReason = errorText(e)
+      const busy = /database (?:table )?is locked|SQLITE_BUSY|SQLITE_LOCKED/i.test(rawReason)
+      if (busy) rawFailure = rawReason
+      const reason = busy ? `数据文件正被其他程序占用。${SIDECAR_MESSAGE}` : rawReason
       // 停在某一步的起点版本：本次先升过几步的，说「已升到」；一步没成的，说「数据未改动」。
       const stepFrom = result.failedStep === '2→3' ? 2 : result.failedStep === '3→4' ? 3 : null
       const stuckAtStep = stepFrom !== null && result.schemaVersion === stepFrom
-      const state = !migrationStarted && result.failedStep === '检查' ? '没有开始升级，数据未改动。'
+      const state = !migrationStarted && checkpointStarted ? '已尝试合并日志，尚未开始结构升级。请保留合并日志前备份和报告。'
+        : !migrationStarted && result.failedStep === '检查' ? '没有开始升级，数据未改动。'
         : result.schemaVersion === null ? '当前版本无法复核，请保留数据并查看报告。'
         : stuckAtStep && startVersion !== null && startVersion < stepFrom
           ? `已升到第 ${stepFrom} 版，第 ${stepFrom}→${stepFrom + 1} 步失败；库仍为第 ${stepFrom} 版，可用命令或再次点按钮继续。`
@@ -162,9 +176,12 @@ export function createDatabaseUpgrade(dbPath: string, options: UpgradeOptions): 
             ? `升级未完成，数据库仍为第 ${stepFrom} 版，数据未改动；可再次点按钮重试。`
           : `升级未完成，数据库当前为第 ${result.schemaVersion} 版。`
       result.message = `${state}\n${reason}`
-      if (v1VerifyFailed || (result.completedVersion !== null && result.schemaVersion !== null && result.completedVersion < result.schemaVersion)) {
+      if (mergeCompleted) result.message += '\n日志已安全合并，合并前的三件套备份已保留。'
+      if ((e instanceof SidecarMergeError && e.verificationFailed) || v1VerifyFailed || (result.completedVersion !== null && result.schemaVersion !== null && result.completedVersion < result.schemaVersion)) {
         result.message += '\n请从备份恢复，或打开诊断报告查看详情。'
-        result.blocked = { message: v1VerifyFailed
+        result.blocked = { message: checkpointStarted && !mergeCompleted
+          ? '日志已开始合并但核验未完成，已停止继续升级。请保留合并日志前备份，或打开诊断报告查看详情。'
+          : v1VerifyFailed
           ? '本次升级已提交但未通过核验，已停止继续升级。请从备份恢复，或打开诊断报告查看详情。'
           : '本次升级已提交，但后续处理出现异常，已停止继续升级。请保留数据和报告，重新打开闪记确认当前版本，必要时从备份恢复。', schemaVersion: result.schemaVersion,
           backupPaths: [...result.backupPaths], reportPath: result.reportPath }
@@ -175,7 +192,7 @@ export function createDatabaseUpgrade(dbPath: string, options: UpgradeOptions): 
         }
       }
     }
-    try { log(result.message) }
+    try { if (rawFailure) log(`升级原始诊断：${rawFailure}`); log(result.message) }
     catch (e) {
       if (result.ok) {
         const state = migrationStarted ? '已升级到' : '已是'

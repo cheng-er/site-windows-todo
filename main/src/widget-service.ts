@@ -177,6 +177,7 @@ export class WidgetService {
   #boundsTimer: ReturnType<typeof setTimeout> | null = null
   #hoverTimer: ReturnType<typeof setTimeout> | null = null
   #hovered = false
+  #disposed = false
 
   constructor(deps: WidgetDeps) {
     this.#d = deps
@@ -188,6 +189,7 @@ export class WidgetService {
 
   /** 注册快捷键；上次开着就自己回来（showInactive，不抢焦点）。 */
   start(): void {
+    if (this.#disposed) return
     this.#registerShortcut()
     if (this.#prefs.open) this.#restore()
     /* 服务就位也放一炮开合通知——托盘菜单比服务先建（勾选读 isOpen，
@@ -195,11 +197,14 @@ export class WidgetService {
     this.#d.onVisibility?.()
   }
 
-  /** 退出前：撤快捷键、把没写完的位置写完。窗口随应用销毁，不单独关。 */
+  /** 关库前写完位置并收窗；保留 open 偏好供下次恢复。 */
   dispose(): void {
+    if (this.#disposed) return
     this.#resetHover()
     if (this.#active) { this.#d.unregister(this.#active); this.#active = null }
     this.#flushBounds()
+    this.#disposed = true
+    if (this.#win && !this.#win.isDestroyed()) this.#win.hide()
   }
 
   /* ── 快捷键 ───────────────────────────────────────────────── */
@@ -300,6 +305,7 @@ export class WidgetService {
   isOpen(): boolean { return this.#prefs.open }
 
   toggle(): void {
+    if (this.#disposed) return
     const w = this.#win
     /* #show/#hide 各自已经会通知 onVisibility，这里不重复 */
     if (w && !w.isDestroyed() && w.isVisible()) this.#hide()
@@ -308,6 +314,7 @@ export class WidgetService {
 
   /** 打开（快捷键/托盘/设置）。用户主动叫的，拿焦点没毛病。 */
   #show(focus: boolean): void {
+    if (this.#disposed) return
     const w = this.#ensureWin()
     /* 藏着的时候显示器可能被拔/变——每次亮出来前重新收进可见区 */
     this.#fitOnto(w)
@@ -328,6 +335,7 @@ export class WidgetService {
 
   /** 隐藏（组件上的 ✕、托盘勾掉、设置关）。窗留着，位置不变。 */
   #hide(): void {
+    if (this.#disposed) return
     this.#resetHover()
     this.#flushBounds()
     const w = this.#win
@@ -349,7 +357,7 @@ export class WidgetService {
   #handlers(): WidgetWinHandlers {
     return {
       onClosed: () => { this.#resetHover(); this.#win = null },
-      onCloseRequested: () => { this.#hide() },
+      onCloseRequested: () => { if (!this.#disposed) this.#hide() },
       onMovedOrResized: () => this.#scheduleBoundsSave(),
     }
   }
@@ -389,6 +397,7 @@ export class WidgetService {
 
   /** 显示器变了 → 把窗口收进还看得见的地方（任务单：越界自动挪回）。 */
   #refitBounds(): void {
+    if (this.#disposed) return
     const w = this.#win
     if (!w || w.isDestroyed()) return
     const fit = this.#fitAndPlace(w.getBounds())
@@ -409,6 +418,7 @@ export class WidgetService {
   /** 移动/缩放**即时缓存**最新位置到内存偏好，防抖只推迟「写盘」——
    *  退出路径上窗口销毁常比 350ms 先到，不缓存就把最后一次移动丢了（r2-N4）。 */
   #scheduleBoundsSave(): void {
+    if (this.#disposed) return
     const w = this.#win
     if (w && !w.isDestroyed()) {
       const b = w.getBounds()
@@ -487,6 +497,7 @@ export class WidgetService {
   }
 
   #savePrefs(): void {
+    if (this.#disposed) return
     metaSet(this.#d.db, META_PREFS, JSON.stringify(this.#prefs))
   }
 }

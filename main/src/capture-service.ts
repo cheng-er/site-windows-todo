@@ -135,13 +135,23 @@ export class CaptureService {
   #top = 0
   #height = 0
   #area: Rect | null = null
+  #disposed = false
 
   constructor(deps: CaptureDeps) { this.#d = deps }
+
+  /** 退出前撤快捷键、隐藏小窗；窗口回调仅操作内存和窗口。 */
+  dispose(): void {
+    if (this.#disposed) return
+    this.#disposed = true
+    if (this.#active) { this.#d.unregister(this.#active); this.#active = null }
+    this.hide()
+  }
 
   /* ── 快捷键 ───────────────────────────────────────────────── */
 
   /** 启动：存过就只注册存的那个；没存过依次试默认的四个，第一个成功的存下来。 */
   start(): void {
+    if (this.#disposed) return
     const stored = metaGet(this.#d.db, META_SHORTCUT)
     if (stored) {
       if (this.#d.register(stored, this.#onPress)) {
@@ -244,6 +254,7 @@ export class CaptureService {
 
   /** 按快捷键：没显示就弹出，显示着就收起。截图框选进行中什么都不做，只把焦点还给框选窗。 */
   toggle(): void {
+    if (this.#disposed) return
     if (this.#d.shotSession?.isSelecting()) {
       this.#d.shotSession.refocusSelectors()
       return
@@ -254,6 +265,7 @@ export class CaptureService {
   }
 
   show(): void {
+    if (this.#disposed) return
     const win = this.#ensureWin()
     /* 每次弹出都重新取鼠标所在的屏幕 */
     const area = this.#d.cursorWorkArea()

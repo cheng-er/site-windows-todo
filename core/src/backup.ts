@@ -273,6 +273,11 @@ export class BackupService {
     return promise
   }
 
+  /** 退出入口已停止调度和 RPC 后，排空在线备份及核实，避免关闭仍在使用的 SQLite 句柄。 */
+  async settle(): Promise<void> {
+    await Promise.allSettled([this.#running, this.#rechecking])
+  }
+
   /** 重新核实现存的全部自动备份：逐份按独立单文件快照做只读检查并计算摘要。
    *  旁边有未合并 -wal/-shm 的文件判为无法核实（检查对象与摘要无法对应同一份字节），文件保留、不认作通过。
    *  只采信原始 JSON 中确有的安全整数序号，且文件名与 SHA256 必须相符；没有可靠序号的文件必须

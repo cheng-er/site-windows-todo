@@ -27,6 +27,16 @@ function makeDb(): Db {
   return db
 }
 
+it('dispose 后关库再到达 close/closed/移动回调，不写库、不改开窗偏好', () => {
+  const r = makeRig()
+  r.svc.toggle()
+  const win = r.wins[0]!
+  r.svc.dispose()
+  expect(win.visible).toBe(false)
+  r.db.close()
+  expect(() => { win.closeRequested(); win.moved(); win.kill(); r.svc.toggle() }).not.toThrow()
+})
+
 class StubWin implements WidgetWindowLike {
   calls: string[] = []
   visible = false
@@ -117,6 +127,18 @@ const prefsOf = (db: Db): Record<string, unknown> =>
   JSON.parse(metaOf(db, 'widget_prefs') ?? '{}') as Record<string, unknown>
 
 afterEach(() => { vi.useRealTimers() })
+
+it('退出 dispose 排空位置保存后，关库后的晚到移动、显示器、关闭回调不再写库', () => {
+  vi.useFakeTimers()
+  let displays!: () => void
+  const r = makeRig(undefined, undefined, { watchDisplays: callback => { displays = callback } })
+  r.svc.toggle()
+  const win = r.wins[0]!
+  win.moved()
+  r.svc.dispose()
+  r.db.close()
+  expect(() => { win.moved(); displays(); win.closeRequested(); win.kill(); r.svc.dispose(); vi.runAllTimers() }).not.toThrow()
+})
 
 describe('B5a 不透明度', () => {
   it.each([[-2, 0.4], [0.75, 0.75], [2, 1]])('夹取 %s → %s，持久化并在显示前恢复', (value, expected) => {

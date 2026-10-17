@@ -206,33 +206,43 @@ function openItemId(raw: unknown): string | null {
   return raw
 }
 
-export function installIpc(opts: IpcOptions): void {
+export function installIpc(opts: IpcOptions): () => Promise<void> {
+  let closing = false
+  const pending = new Set<Promise<Envelope>>()
+  const handle = (channel: string, action: (event: IpcMainInvokeEvent, raw: unknown) => Promise<Envelope>) => {
+    ipcMain.handle(channel, (event, raw: unknown): Promise<Envelope> => {
+      if (closing) return Promise.resolve({ ok: false, code: 'SHUTTING_DOWN', message: '闪记正在退出。' })
+      const task = action(event, raw)
+      pending.add(task)
+      return task.finally(() => { pending.delete(task) })
+    })
+  }
   let startupReady = !opts.ready
   void opts.ready?.then(() => { startupReady = true })
   ipcMain.on('capture:cancel-recognition', (event, requestId: unknown) => {
-    if (isMainUiSender(event, opts.devUrl) && typeof requestId === 'string' && requestId.length <= 128) {
+    if (!closing && isMainUiSender(event, opts.devUrl) && typeof requestId === 'string' && requestId.length <= 128) {
       captureAiRequests.cancel(event.sender.id, requestId)
     }
   })
   ipcMain.on('capture:open-item', (event, raw: unknown) => {
     const id = openItemId(raw)
-    if (!isMainUiSender(event, opts.devUrl) || !opts.focusCapturedItem || !id) return
+    if (closing || !isMainUiSender(event, opts.devUrl) || !opts.focusCapturedItem || !id) return
     openItemGuarded(id, opts.focusCapturedItem)
   })
   /* ── 桌面组件（P4）──────────────────────────────────────────
    * 打开条目与「叫出主窗」是 send 通道；读数据/勾完成/偏好走 widget:call。 */
   ipcMain.on(WIDGET_OPEN_ITEM_CHANNEL, (event, raw: unknown) => {
     const id = openItemId(raw)
-    if (!isWidgetSender(event, opts.devUrl) || !opts.focusCapturedItem || !id) return
+    if (closing || !isWidgetSender(event, opts.devUrl) || !opts.focusCapturedItem || !id) return
     openItemGuarded(id, opts.focusCapturedItem)
   })
   ipcMain.on(WIDGET_OPEN_MAIN_CHANNEL, (event) => {
-    if (!isWidgetSender(event, opts.devUrl)) return
+    if (closing || !isWidgetSender(event, opts.devUrl)) return
     opts.showMainWindow?.()
   })
   /* 组件窗的窄 RPC 口：sender 必须是登记过的组件窗，
    * 方法必须在 WIDGET_METHODS 里——其余一律拒，不解释差哪一条。 */
-  ipcMain.handle(WIDGET_CALL_CHANNEL, async (event, raw: unknown): Promise<Envelope> => {
+  handle(WIDGET_CALL_CHANNEL, async (event, raw: unknown): Promise<Envelope> => {
     if (!isWidgetSender(event, opts.devUrl)) {
       return { ok: false, code: 'FORBIDDEN', message: '拒绝' }
     }
@@ -254,7 +264,7 @@ export function installIpc(opts: IpcOptions): void {
       return { ok: false, code: err.code, message: err.message }
     }
   })
-  ipcMain.handle(RPC_CHANNEL, async (event, raw: unknown): Promise<Envelope> => {
+  handle(RPC_CHANNEL, async (event, raw: unknown): Promise<Envelope> => {
     /* 组件窗不许走这条：它的业务面只有 widget:call 白名单那四个方法。
      * ui-state / startup 这几个壳层直答同样不答组件窗。 */
     if (!isMainUiSender(event, opts.devUrl)) {
@@ -279,6 +289,7 @@ export function installIpc(opts: IpcOptions): void {
       }
       if (payload.method === 'app.getUiState') return { ok: true, value: opts.uiState.load() }
       if (!startupReady) await opts.ready
+      if (closing) return { ok: false, code: 'SHUTTING_DOWN', message: '闪记正在退出。' }
       if (!isMainUiSender(event, opts.devUrl)) return { ok: false, code: 'FORBIDDEN', message: '拒绝' }
       if (payload.method === 'app.startupStatus') {
         return { ok: true, value: opts.startup.status() }
@@ -336,6 +347,7 @@ export function installIpc(opts: IpcOptions): void {
       const services = typeof payload.method === 'string' ? opts.waitForServices?.(payload.method) : undefined
       if (services) {
         await services
+        if (closing) return { ok: false, code: 'SHUTTING_DOWN', message: '闪记正在退出。' }
         if (!isMainUiSender(event, opts.devUrl)) return { ok: false, code: 'FORBIDDEN', message: '拒绝' }
       }
       const dispatch = () => opts.rpc!.dispatch(payload.method, payload.params, 'local', payload.requestId)
@@ -354,6 +366,10 @@ export function installIpc(opts: IpcOptions): void {
       return { ok: false, code: err.code, message: err.message }
     }
   })
+  return async () => {
+    closing = true
+    await Promise.allSettled(pending)
+  }
 }
 
 /**

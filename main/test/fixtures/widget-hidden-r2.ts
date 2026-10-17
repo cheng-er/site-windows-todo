@@ -1,4 +1,5 @@
 /* r2 隐藏窗回归：真 preload/renderer/WidgetService，原生 hide；恢复仅模拟 DOM，绝不显示。 */
+import './no-native-errors.cjs'
 import { app, BrowserWindow, ipcMain, screen } from 'electron'
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'

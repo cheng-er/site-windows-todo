@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { createDatabaseUpgrade, canUpgradeDatabase, upgradeAndRelaunch } from '../src/db-upgrade.ts'
 import { openDb } from '../../core/src/db.ts'
 import { openAppDb, SchemaVersionError } from '../../core/src/open-app-db.ts'
@@ -124,13 +124,21 @@ test('备份名冲突：换时间戳新名，已有备份字节不变', async ()
   expect(result.backupPaths[0]).toMatch(/\.before-v3-.+\.db$/)
 })
 
-test.each(['-wal', '-shm', '-journal'])('伴随文件 %s 存在时拒绝，所有原文件不删不改', async suffix => {
+test.each(['-wal', '-shm', '-journal'])('伴随文件 %s：损坏日志拒绝且字节不变，孤立索引先备份再升级', async suffix => {
   const { dir, path } = fixture(2)
   writeFileSync(path + suffix, Buffer.from('必须保留现场'))
   const before = files(dir)
   const result = await createDatabaseUpgrade(path, { canUpgrade: () => true })()
+  if (suffix === '-shm') {
+    expect(result).toMatchObject({ ok: true, schemaVersion: 4 })
+    const group = result.backupPaths[0]!
+    expect(readFileSync(join(group, basename(path) + '-shm'))).toEqual(before[path + suffix])
+    expect(readFileSync(join(group, basename(path)))).toEqual(before[path])
+    return
+  }
   expect(result).toMatchObject({ ok: false, failedStep: '检查', backupPaths: [] })
-  expect(result.message).toContain('请完全退出闪记（包括托盘图标）后重新打开再试')
+  expect(result.message).toContain('维护者')
+  expect(result.message).not.toContain('重新打开再试')
   expect(result.message).toContain('没有开始升级，数据未改动')
   for (const [file, bytes] of Object.entries(before)) expect(readFileSync(file)).toEqual(bytes)
   expect(Object.keys(files(dir)).filter(f => f !== result.reportPath)).toEqual(Object.keys(before))
@@ -155,6 +163,16 @@ test('第二步事务失败：停在 v2、如实报告，可再次点击继续',
   const db = openDb(path)
   try { db.exec('DROP TABLE sync_v2_rejections') } finally { db.close() }
   expect((await run()).ok).toBe(true)
+})
+
+test('无 WAL 的结构迁移遇到占用也只显示中文，原始锁错误写入报告', async () => {
+  const { path } = fixture(3)
+  const result = await createDatabaseUpgrade(path, { canUpgrade: () => true,
+    migrateV3: async () => { throw new Error('database is locked') } })()
+  expect(result.ok).toBe(false)
+  expect(result.message).toContain('被其他程序占用')
+  expect(result.message).not.toContain('database is locked')
+  expect(readFileSync(result.reportPath!, 'utf8')).toContain('database is locked')
 })
 
 test('连点只执行一次，共享结果；成功后再次调用也不重跑', async () => {

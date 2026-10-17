@@ -43,7 +43,9 @@ function sendWhenReady(win: BrowserWindow, channel: string, payload?: unknown): 
 }
 
 export function startReminders(d: ReminderWiring): ReminderService {
-
+  let prune: ReturnType<typeof setInterval> | undefined
+  let unsubscribeDay: (() => void) | undefined
+  let stopped = false
   const svc = new ReminderService({
     db: d.db,
     items: d.items,
@@ -73,12 +75,13 @@ export function startReminders(d: ReminderWiring): ReminderService {
     broadcast: d.broadcast,
     workArea: () => screen.getPrimaryDisplay().workArea,
     pollMs: 30_000,
+    onStop: () => { stopped = true; clearInterval(prune); unsubscribeDay?.() },
   })
   svc.start(3000)
-  d.subscribeDay?.(() => { svc.dayChanged() })
+  unsubscribeDay = d.subscribeDay?.(() => { svc.dayChanged() })
 
   /* 触发账本的卫生扫尾跟着调度走（原来在 tick 里做的事） */
-  const prune = setInterval(() => { pruneFired(d.db, Date.now() - KEEP_FIRED_MS) }, 3600_000)
+  prune = setInterval(() => { if (!stopped) pruneFired(d.db, Date.now() - KEEP_FIRED_MS) }, 3600_000)
   prune.unref?.()
 
   return svc

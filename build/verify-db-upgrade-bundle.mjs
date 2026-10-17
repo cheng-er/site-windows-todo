@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -17,6 +17,7 @@ import { makeV1Db, V2_SCHEMA } from '../core/test/v1-db.ts'
 const V3_SCHEMA = readFileSync(new URL('../core/schema/003-frozen-v3.sql', import.meta.url), 'utf8')
 import { V1_ITEM_COLUMNS } from '../core/migrate/v1-to-v2.ts'
 import { openAppDb } from '../core/src/open-app-db.ts'
+import { makeCrashedWalFixture, WAL_IDS } from '../core/test/wal-fixture.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const bundle = join(root, 'dist/main/main.cjs')
@@ -131,6 +132,48 @@ try {
     assert.equal(reopen.ok, true, reopen.message)
     assert.equal(reopen.message, '数据库已是本版，正在重新打开…')
     assert.deepEqual(reopen.backupPaths, [])
+  }
+  for (const version of [1, 2, 3]) {
+    const directory = join(scratch, `wal-v${version}`)
+    mkdirSync(directory)
+    const path = join(directory, 'data.db')
+    await makeCrashedWalFixture(path, version)
+    const columns = version >= 2 ? [...V1_ITEM_COLUMNS, 'domain'] : V1_ITEM_COLUMNS
+    assert.ok(existsSync(path + '-wal'))
+    assert.equal(snapshot(path, columns).rows.some(row => WAL_IDS.includes(row.id)), false, '独有记录必须只在 WAL 中')
+    let failure
+    try { exported.exports.openAppDb(path).db.close() } catch (error) { failure = error }
+    const refusal = exported.exports.describeOpenFailure(failure)
+    const status = { ok: false, migration: refusal.migration, upgradeBlocked: exported.exports.readStartupDatabaseUpgradeBlock(path) }
+    assert.equal(exported.exports.canUpgradeDatabase(status), true)
+    const originals = Object.fromEntries(['', '-wal', '-shm'].map(suffix => [suffix,
+      createHash('sha256').update(readFileSync(path + suffix)).digest('hex')]))
+    const result = await exported.exports.createBundledDatabaseUpgrade(path, () => exported.exports.canUpgradeDatabase(status))()
+    assert.equal(result.ok, true, result.message)
+    assert.equal(result.schemaVersion, 4)
+    const after = snapshot(path, columns)
+    assert.deepEqual(after.rows.filter(row => WAL_IDS.includes(row.id)).map(row => row.id), WAL_IDS)
+    for (const suffix of ['-wal', '-shm', '-journal']) assert.equal(existsSync(path + suffix), false)
+    const group = result.backupPaths.find(backupPath => backupPath.endsWith('合并日志前'))
+    assert.ok(group && inside(group))
+    const restore = join(directory, 'restore'); mkdirSync(restore)
+    const restoredPath = join(restore, 'data.db')
+    for (const suffix of ['', '-wal', '-shm']) {
+      const backupFile = join(group, 'data.db' + suffix)
+      assert.equal(createHash('sha256').update(readFileSync(backupFile)).digest('hex'), originals[suffix])
+      copyFileSync(backupFile, restoredPath + suffix)
+    }
+    const restored = openDb(restoredPath)
+    try {
+      assert.deepEqual(restored.all(`SELECT ${columns.join(',')} FROM items ORDER BY id`), after.rows)
+      assert.equal(restored.get("SELECT v FROM meta WHERE k='wal_only_meta'").v, '最近几天的修改')
+    } finally { restored.close() }
+    const report = readFileSync(result.reportPath, 'utf8')
+    assert.match(report, /日志合并：完成/)
+    assert.match(report, /检查点.*"busy":0/)
+    assert.match(report, /合并前行数：/)
+    assert.match(report, /合并后行数：/)
+    console.log(`PASS actual main.cjs: v${version} WAL 异常退出 → 启动判断 → v4；WAL 独有记录完整；三件套哈希一致且可恢复；伴随文件消失；合并报告完整`)
   }
   const blockedPath = join(scratch, 'blocked data.db'), markerPath = join(scratch, 'db-upgrade-blocked.json')
   const db = openDb(blockedPath)

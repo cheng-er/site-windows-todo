@@ -26,6 +26,17 @@ function makeDb(): Db {
   return db
 }
 
+it('dispose 后关库再销毁随手记窗，迟到失焦/快捷键不碰库、不重开窗口', () => {
+  const r = makeRig()
+  r.svc.start(); r.svc.show()
+  const win = r.wins[0]!
+  r.svc.dispose()
+  expect(win.visible).toBe(false)
+  r.db.close()
+  expect(() => { win.loseFocus(); win.kill(); r.svc.toggle(); r.svc.start() }).not.toThrow()
+  expect(r.wins).toHaveLength(1)
+})
+
 class StubWin implements CaptureWindowLike {
   calls: string[] = []
   sent: string[] = []

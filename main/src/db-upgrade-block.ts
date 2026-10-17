@@ -6,9 +6,10 @@ import { openDb } from '../../core/src/db.ts'
 import { EXPECTED_SCHEMA_VERSION } from '../../core/src/open-app-db.ts'
 
 const RECOVERY = '请从备份恢复，或打开诊断报告查看详情。'
-export const UPGRADE_BLOCK_MESSAGE = `上次升级已提交，但核验或后续处理未完成，已停止继续升级。${RECOVERY}`
+export const UPGRADE_BLOCK_MESSAGE = `上次日志合并或升级后的核验未完成，已停止继续升级。${RECOVERY}`
 const markerName = /^db-upgrade-blocked(?:-[\w-]+)?\.json$/i
 interface BlockMarker {
+  phase?: 'merge' | 'migration'
   dbSha256: string
   schemaVersion: number | null
   completedVersion: number | null
@@ -60,7 +61,7 @@ export function readDatabaseUpgradeBlock(dbPath: string): DatabaseUpgradeBlock |
     if (matching.length === 0) return undefined // 已从备份恢复等情况；保留历史标记。
     const latest = matching.at(-1)!
     return {
-      message: UPGRADE_BLOCK_MESSAGE,
+      message: latest.phase === 'merge' ? `上次日志合并后的主文件核验未通过，尚未开始结构升级，已停止继续升级。${RECOVERY}` : UPGRADE_BLOCK_MESSAGE,
       schemaVersion: latest.schemaVersion,
       backupPaths: [...new Set(matching.flatMap(marker => [...marker.backupPaths, ...(marker.v1BackupPath ? [marker.v1BackupPath] : [])]))],
       reportPath: latest.reportPath,
@@ -74,6 +75,7 @@ export function readDatabaseUpgradeBlock(dbPath: string): DatabaseUpgradeBlock |
 /** wx 原子新建；已有标记另取新名，永远不覆盖或删除历史标记。 */
 export function writeDatabaseUpgradeBlock(dbPath: string, result: DatabaseUpgradeResult, v1BackupPath: string | null): void {
   const marker: BlockMarker = { dbSha256: hashDatabase(dbPath), schemaVersion: result.schemaVersion,
+    phase: result.completedVersion === null ? 'merge' : 'migration',
     completedVersion: result.completedVersion, reportPath: result.reportPath, v1BackupPath,
     backupPaths: [...result.backupPaths] }
   let path = join(dirname(dbPath), 'db-upgrade-blocked.json')

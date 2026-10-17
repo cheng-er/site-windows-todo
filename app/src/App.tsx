@@ -301,10 +301,12 @@ interface RefusalView {
 }
 
 /** 升级结果 → 卡片换成的状态（R5-d/e/f/g/h 与 R7 本次态）。
- *  文案的事实全部以 result.message 为准——那里写的是迁移服务核出来的实况。 */
-function upgradeOutcome(result: DatabaseUpgradeResult): 'blocked' | 'sidecar' | 'report-failed' | 'not-started' | 'unverifiable' | 'incomplete' | 'done' {
+ *  合并操作指引优先使用结构化原因；兼容其余已有失败结果。 */
+function upgradeOutcome(result: DatabaseUpgradeResult): 'blocked' | 'sidecar-needs-review' | 'sidecar-retryable' | 'sidecar' | 'report-failed' | 'not-started' | 'unverifiable' | 'incomplete' | 'done' {
   if (result.ok) return 'done'
   if (result.blocked) return 'blocked'
+  if (result.failureReason === 'SIDECAR_NEEDS_REVIEW') return 'sidecar-needs-review'
+  if (result.failureReason === 'SIDECAR_RETRYABLE') return 'sidecar-retryable'
   const msg = result.message
   if (msg.includes('伴随文件') || msg.includes('临时文件')) return 'sidecar'
   if (msg.includes('报告没能写完') || msg.includes('报告写入失败')) return 'report-failed'
@@ -313,10 +315,11 @@ function upgradeOutcome(result: DatabaseUpgradeResult): 'blocked' | 'sidecar' | 
   return 'incomplete'
 }
 
-/** 数据状态只由版本、步骤和固定服务状态生成；原始 message 留在诊断详情。 */
+/** 合并重试说明由服务直接给出；其余数据状态由版本、步骤生成。 */
 function upgradeStateText(result: DatabaseUpgradeResult, status: StartupStatus): string {
   if (result.ok) return '升级完成，正在重新打开…'
   if (result.blocked?.schemaVersion != null) return `升级未完成，数据库当前为第 ${result.blocked.schemaVersion} 版。`
+  if (result.failureReason === 'SIDECAR_RETRYABLE') return result.message
   if (upgradeOutcome(result) === 'not-started') return '没有开始升级，数据未改动。请确认当前数据版本后再试。'
   if (result.schemaVersion === null) return '当前版本无法复核，请保留数据并查看报告。'
   /* 2→3、3→4 同一口径：本次先升过前面几步的说「已升到」，一步没成的说「数据未改动」 */
@@ -392,6 +395,13 @@ function refusalView(
   if (result) {
     const outcome = upgradeOutcome(result)
     switch (outcome) {
+      case 'sidecar-needs-review': return { outcome, view: {
+        title: '请保留数据并联系维护者',
+        lede: '日志异常，不能自动合并。请保留数据目录，不要删除任何文件，把升级报告交给维护者。',
+        actions: [...(reportPath ? ['upgradeReport' as const] : []), 'dataDir', 'quit'], hasDetail: true } }
+      case 'sidecar-retryable': return { outcome, view: {
+        title: '日志合并未完成，可以重试', lede: upgradeStateText(result, status),
+        actions: ['upgrade', ...(reportPath ? ['upgradeReport' as const] : []), 'dataDir', 'quit'], hasDetail: true } }
       case 'sidecar': return { outcome, view: {
         title: '请先完全退出闪记',
         lede: '数据文件旁边有未合并的临时文件，通常说明闪记或旧版程序还在运行。请从托盘退出所有闪记，重新打开后再升级。闪记不会删除这些文件。',
@@ -534,14 +544,15 @@ function StartupFailureScreen({ status }: { status: StartupStatus }) {
 
   const blocked = upgradeResult?.blocked ?? status.upgradeBlocked
   const forceAsk = busy && !upgradeResult && forceAvailable && !waitDismissed
-  const { view } = refusalView(status, blocked, upgradeResult, busy, forceAsk, fetchFailed)
+  const { view, outcome } = refusalView(status, blocked, upgradeResult, busy, forceAsk, fetchFailed)
   const migration = status.migration
   // 能「备份并升级」的旧库：比本版旧的（现为第 1、2、3 版），与主进程 canUpgradeDatabase 一致
   const oldSchema = !!migration && migration.found >= 1 && migration.found < migration.expected
   const reportPath = upgradeResult?.reportPath ?? status.upgradeReportPath ?? null
   const backupPaths = blocked?.backupPaths ?? upgradeResult?.backupPaths ?? []
-  /* 「手动升级（高级）」沿用现行出现条件：尝试过升级、当前没在升级、有迁移命令、没被阻止。 */
+  /* 手动升级仍需尝试过、有命令且未被阻止；日志合并指引不走 CLI。 */
   const manualEntry = !!oldSchema && !blocked && attempted && !busy && (migration?.commands.length ?? 0) > 0
+    && outcome !== 'sidecar-needs-review' && outcome !== 'sidecar-retryable'
 
   const ACTION_LABEL: Record<RefusalAction, string> = {
     upgrade: upgradeResult?.ok ? '升级完成，正在重新打开…'

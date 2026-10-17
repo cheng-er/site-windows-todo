@@ -69,6 +69,8 @@ export interface ReminderDeps {
   nowMs?: () => number
   /** 轮询周期。测试传 0 手动驱动 tick。 */
   pollMs?: number
+  /** 装配层附加的计时器/订阅也在关库前撤销。 */
+  onStop?: () => void
 }
 
 /** 卡片右缘/下缘离工作区的距离（任务单 §3.1） */
@@ -117,6 +119,7 @@ export class ReminderService {
 
   /** 启动：开机那次走 bootTick（先恢复 pending 账上的在响卡），然后周期轮询。 */
   start(bootDelayMs = 3000): void {
+    if (this.#stopped) return
     this.#bootTimer = setTimeout(() => { this.bootTick() }, bootDelayMs)
     this.#bootTimer.unref?.()
     const pollMs = this.#d.pollMs ?? 30_000
@@ -127,9 +130,15 @@ export class ReminderService {
   }
 
   stop(): void {
+    if (this.#stopped) return
     this.#stopped = true
+    this.#d.onStop?.()
     if (this.#bootTimer) clearTimeout(this.#bootTimer)
     if (this.#pollTimer) clearInterval(this.#pollTimer)
+    // 退出不是「知道了」：保留 pending 账本，下一次启动继续恢复。
+    this.#queue = []
+    this.#current = null
+    if (this.#win && !this.#win.isDestroyed()) this.#win.hide()
   }
 
   /** 启动那一次：先把上次没答完/还在队列的卡恢复出来，再跑常规收集。 */
@@ -465,6 +474,7 @@ export class ReminderService {
         this.#win = null
         const cur = this.#current
         this.#current = null
+        if (this.#stopped) return
         if (cur?.req.kind === 'due') dropPending(this.#d.db, cur.req.itemId)
         setTimeout(() => this.#pump(), 0)
       },
@@ -488,6 +498,7 @@ export class ReminderService {
   /** 系统通知被点：把卡片叫到最前面并聚焦（不是开主窗）。
    *  这是用户主动点的通知——唯一允许抢键盘焦点的弹卡路径（返工 r1）。 */
   bringToFront(): void {
+    if (this.#stopped) return
     const win = this.#win
     if (!win || win.isDestroyed() || !this.#current) return
     if (!win.isVisible()) win.show()
@@ -612,10 +623,11 @@ export class ReminderService {
     return { ...after, snoozeLabels: after.snooze.map(o => snoozeLabel(o, this.#now())) }
   }
 
-  unanswered(): string[] { return unansweredIds(this.#d.db) }
+  unanswered(): string[] { return this.#stopped ? [] : unansweredIds(this.#d.db) }
 
   /** 清标记：「打开这条」（带 ids）与托盘「看没回应的提醒」（不带 ids 全清）。 */
   clearUnanswered(input: { ids?: string[] }): { ok: boolean } {
+    if (this.#stopped) return { ok: false }
     clearUnanswered(this.#d.db, input.ids)
     this.#syncTrayDot()
     this.#d.broadcast()
