@@ -33,6 +33,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { fitCount } from '../lib/quad'
 import { observeRowVisibility } from '../lib/row-visibility'
 import type { TailSeg } from '../lib/row-tail'
+import { perfMeasure } from '../lib/perf'
 
 export type { TailSeg }
 
@@ -78,6 +79,8 @@ export function RowMeta({ segs, rowContent, className = 'row-meta' }: {
       if (!visible.current) return
       const row = el.parentElement
       if (!row) return
+      const finishTiming = perfMeasure('rowMeta.measure')
+      try {
       if (cache.current.sig !== sig) cache.current = { sig, w: [], priExtra: null }
       const c = cache.current
       /* R1：只收此刻在版面上的段；.ms-ao 藏着（宽 0）的段沿用已知宽度 */
@@ -131,6 +134,7 @@ export function RowMeta({ segs, rowContent, className = 'row-meta' }: {
       const nActs = Math.min(n, fitCount(widths, avail - reserve, 0, 0))
       setFit(prev => prev?.sig === sig && prev.n === n && prev.nActs === nActs && prev.reserve === reserve && prev.nopri === nopri ? prev
         : { sig, n, nActs, reserve, nopri })
+      } finally { finishTiming?.() }
     }
     const row = el.parentElement
     if (!row) return

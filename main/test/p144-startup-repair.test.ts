@@ -23,6 +23,7 @@ test.each(['throw', 'backup_failed'])('真实 openDatabase 装配：修复 %s �
   }
   class Remote { sync() { return Promise.resolve() } }
   const openDatabase = runInNewContext(`let remote = null; ${code}; openDatabase`, {
+    startupTiming: { mark: vi.fn() },
     join, __dirname: 'synthetic-main', app: { getPath: () => 'synthetic-temp-user-data' },
     readStartupDatabaseUpgradeBlock: () => null,
     openWithUpgradeBlock: (_block: unknown, open: () => unknown) => open(),

@@ -19,6 +19,7 @@ import {
 } from './widget-service.ts'
 import { canUpgradeDatabase, type DatabaseUpgradeResult } from './db-upgrade.ts'
 import type { DatabaseUpgradeBlock } from '../../core/src/db-upgrade-result.ts'
+import { parseRendererTiming, type RendererTiming } from './startup-timing.ts'
 
 export const RPC_CHANNEL = 'app:rpc'
 export const CHANGE_CHANNEL = 'app:changed'
@@ -159,6 +160,7 @@ function isMainWindowSender(event: IpcMainInvokeEvent, devUrl: string | undefine
 }
 
 export interface IpcOptions {
+  recordStartupTiming?: (batch: RendererTiming) => void
   rpc: Rpc | null
   startup: StartupIpc
   uiState: UiStateIpc
@@ -263,6 +265,13 @@ export function installIpc(opts: IpcOptions): void {
       return { ok: false, code: 'FORBIDDEN', message: '拒绝' }
     }
     try {
+      if (payload.method === 'app.recordStartupTiming') {
+        if (!isMainWindowSender(event, opts.devUrl)) return { ok: false, code: 'FORBIDDEN', message: '拒绝' }
+        const batch = parseRendererTiming(payload.params)
+        if (!batch) return { ok: false, code: 'BAD_PARAMS', message: '计时格式无效' }
+        opts.recordStartupTiming?.(batch)
+        return { ok: true, value: null }
+      }
       if (payload.method === 'app.startupStatus') {
         return { ok: true, value: opts.startup.status() }
       }

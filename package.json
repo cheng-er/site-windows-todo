@@ -11,6 +11,7 @@
     "dev": "node build/dev.mjs",
     "typecheck": "node build/check-boundaries.mjs && tsc --noEmit -p core && tsc --noEmit -p main && tsc --noEmit -p app && tsc --noEmit -p .",
     "build": "npm run typecheck && npm test && node build/esbuild.mjs && vite build",
+    "perf:bench": "node build/esbuild.mjs && vite build && node build/perf-bench.mjs",
     "pack": "npm run build && node build/pack.mjs",
     "dist": "npm run build && node build/pack.mjs --dist",
     "test": "node --import ./core/test/tz-default.ts --test core/test/*.test.ts &&npm run test:renderer",

@@ -38,6 +38,7 @@ import {
 } from './lib/assist'
 import type { AssistPick } from '@core/domain/assist-prefs.ts'
 import { loadUiPrefs, saveUiPrefs, type UiPrefsSnapshot } from './lib/ui-prefs'
+import { startupMark, observeFirstContent, reportStartup } from './lib/perf'
 import { RemoteLogin } from './components/RemoteLogin'
 
 import { Sidebar } from './components/Sidebar'
@@ -182,6 +183,8 @@ function StartupGate() {
       window.api.request('app.startupStatus', {}),
       loadUiPrefs(),
     ]).then(([env, uiSnap]) => {
+      startupMark('renderer.startup-prefs-return')
+      reportStartup()
       if (!alive) return
       if (!env.ok) {
         setStatus({
@@ -624,6 +627,10 @@ function RemoteGate({ children }: { children: React.ReactNode }) {
 }
 
 function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
+  useEffect(() => {
+    startupMark('renderer.app-inner-mount')
+    return observeFirstContent()
+  }, [])
   /* M6：主题/页面/内置列表从 ui-state.json 恢复。
    * 值在 StartupGate 已经校验过一遍，这里只管取默认。 */
   const initialNav = resolveNav(initialUi.prefs)
