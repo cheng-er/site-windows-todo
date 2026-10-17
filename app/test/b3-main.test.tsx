@@ -1,3 +1,4 @@
+import { hoverValue, expectHoverMotion } from './hover-motion'
 /* 1.4.4 B3 · 主窗口：侧栏、列表行、空 / 载入 / 出错状态
  *
  * 任务单「测试」一节要求新增的回归，逐条落实：
@@ -509,11 +510,14 @@ describe('行与状态的样式（注入真实 CSS）', () => {
     try { fn() } finally { row.classList.remove(cls); style.remove() }
   }
   const shown = (el: Element, why: string) => {
-    expect(cs(el).opacity, why).toBe('1')
+    expect(hoverValue(el, 'opacity'), why).toBe('1')
+    expectHoverMotion(el, '--hover-opacity')
+    if (why !== ':hover') expect(cs(el).opacity).toBe('1')
     expect(cs(el).pointerEvents, why).toBe('auto')
   }
   const hidden = (el: Element, why: string) => {
-    expect(cs(el).opacity, why).toBe('0')
+    expect(hoverValue(el, 'opacity'), why).toBe('0')
+    expectHoverMotion(el, '--hover-opacity')
     expect(cs(el).pointerEvents, why).toBe('none')
   }
   /** 行内能 Tab 到的按钮（DOM 顺序 = Tab 顺序） */

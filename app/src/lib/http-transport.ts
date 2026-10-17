@@ -106,13 +106,22 @@ export function createHttpTransport(): Transport {
         v.message ?? '调用失败')
     },
 
-    onChange(cb) {
+    onChange(cb, onResubscribe) {
       /* SSE。**`EventSource` 不能设请求头**，所以鉴权只能走 cookie——
        * 服务端那边同样的理由，见 `core/src/remote/server.ts`。
        *
        * 断线由浏览器自己重连（EventSource 的默认行为），
        * 我们不自己写重连逻辑：写了反而会和浏览器的重连打架。 */
       const es = new EventSource('/api/events', { withCredentials: true })
+      // 初始读取可能早于 SSE 建立（例如页面重载），首次 open 也要补上这段空窗。
+      let needsReconcile = true
+      es.onerror = () => { needsReconcile = true }
+      es.onopen = () => {
+        if (!needsReconcile) return
+        needsReconcile = false
+        // 服务端不补发断线期间的通知；重连成功后复用客户端的全量对账语义。
+        onResubscribe?.()
+      }
       es.onmessage = (e) => {
         try {
           const d = JSON.parse(e.data as string) as { revision?: number }

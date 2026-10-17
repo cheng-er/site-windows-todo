@@ -11,7 +11,7 @@ export interface CompletionHandle {
 
 /**
  * 完成勾选框（v3 .bx：方形 17px、圆角 5，做完了填墨色、打勾）先把动作说清楚，再让列表移位。
- * 数据仍走原来的 onToggle；这里仅持有 140ms 的视觉意图，不复制领域状态。
+ * 数据仍走原来的 onToggle；这里仅持有 90ms 的视觉确认，不复制领域状态。
  */
 export const CompletionButton = forwardRef<CompletionHandle, {
   done: boolean
@@ -43,7 +43,7 @@ export const CompletionButton = forwardRef<CompletionHandle, {
   useImperativeHandle(ref, () => ({ cancelPending }), [cancelPending])
 
   useEffect(() => () => {
-    /* 只清视觉复位。确认动作故意不清：用户在 140ms 内切走页面，
+    /* 只清视觉复位。确认动作故意不清：用户在 90ms 内切走页面，
        也不能把已经点下的完成操作悄悄取消。 */
     if (settleTimer.current !== null) window.clearTimeout(settleTimer.current)
   }, [])
@@ -56,8 +56,8 @@ export const CompletionButton = forwardRef<CompletionHandle, {
     }
 
     const next: Intent = done ? 'reopen' : 'complete'
-    const acknowledgementMs = motionDuration('--motion-fast', 120)
-    const settleMs = acknowledgementMs + motionDuration('--motion-state', 180) + 40
+    const acknowledgementMs = motionDuration('--motion-completion', 90)
+    const settleMs = acknowledgementMs + motionDuration('--motion-state', 120) + 40
     setIntent(next)
     const captured = onToggle
     actionTimer.current = window.setTimeout(() => {

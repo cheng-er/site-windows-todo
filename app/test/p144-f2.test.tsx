@@ -1,3 +1,4 @@
+import { hoverValue, expectHoverMotion } from './hover-motion'
 /* 1.4.4 F2 · 上屏验证次要项的样式回归（次要-5、6、7）
  *
  *   · 次要-5：停靠时详情 ✕ 离窗口控制区（WCO）至少 16px；抽屉不受影响
@@ -80,7 +81,9 @@ describe('次要-6：日期面板的选中、今天', () => {
     expect(declared(today, 'background')).not.toBe('var(--sel)')
     /* 其他日子既无底也无圈 */
     const plain = span(container, addDays(DAY, 1))
-    expect(declared(plain, 'background')).toBe('')
+    expect(hoverValue(plain, 'background')).toBe('transparent')
+    expectHoverMotion(plain, '--hover-background')
+    expectHoverMotion(sel, '--hover-background')
     expect(declared(plain, 'box-shadow')).toBe('')
   })
 

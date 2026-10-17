@@ -11,7 +11,7 @@
  *   悬停 --hover 底 / 主按钮混 12% 画布；按下 --selbg 底 / 主按钮混 24% 画布；
  *   选中 --onbg（= --raise）换底、不加投影（导航类）或墨色实心（筛选胶囊）；
  *   禁用 opacity .45、不响应指针；焦点 = app.css 的全局 2px --ring 圈，只在 :focus-visible 出现。
- * 过渡一律 var(--t-fast)。
+ * 悬停过渡 var(--t-fast)；选中状态直接切换，不参与颜色过渡。
  *
  * 文本框的聚焦（返工 r1 定的约定，全站只有这两种，都只有一层指示）：
  *   · 就地编辑框——平时看起来就是一段字，点进去才能改：详情标题、添加步骤、备注、随手记识别结果的标题格、索引栏的清单命名。
@@ -25,6 +25,12 @@
 
 /* 选中文字：琥珀淡底配墨色字（原来是系统蓝，压在浅底上很跳） */
 ::selection { background: var(--mark); color: var(--ink); }
+
+/* 只插值悬停色，background/color 本身不插值。选中和取消选中（包括鼠标
+ * 仍停在旧选中项上）都立即切换；继承来的文字色也不会在切页时继续渐变。 */
+@property --hover-background { syntax: '<color>'; inherits: false; initial-value: transparent; }
+@property --hover-ink { syntax: '<color>'; inherits: false; initial-value: transparent; }
+@property --hover-opacity { syntax: '<number>'; inherits: false; initial-value: 0; }
 
 /* 滚动条全应用一套（修复单 12-3；1.4.4 B1）：6px 细条，平时很淡，悬停才加深。
  * 主区、索引栏、详情、弹层、随手记、提醒卡、桌面组件都是它。
@@ -105,9 +111,9 @@ kbd {
 .segment, .sg { display: inline-flex; flex-wrap: nowrap; gap: 2px; padding: 2px; border-radius: var(--r-sm); background: var(--chip); }
 .segment button, .sg button {
   height: 24px; display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; border-radius: var(--r-xs);
-  border: 0; background: transparent; color: var(--ink2); font-size: 13px; white-space: nowrap; transition: background-color var(--t-fast), color var(--t-fast);
+  border: 0; background: var(--hover-background); --hover-ink: var(--ink2); color: var(--hover-ink); font-size: 13px; white-space: nowrap; transition: --hover-background var(--t-fast), --hover-ink var(--t-fast);
 }
-.segment button:hover, .sg button:hover { color: var(--ink); background: color-mix(in srgb, var(--onbg) 55%, transparent); }
+.segment button:hover, .sg button:hover { --hover-ink: var(--ink); --hover-background: color-mix(in srgb, var(--onbg) 55%, transparent); }
 .segment button[aria-pressed="true"], .sg button[aria-pressed="true"], .sg button.on { background: var(--onbg); color: var(--ink); box-shadow: none; font-weight: 600; }
 .segment button:disabled, .sg button:disabled { opacity: .45; cursor: default; pointer-events: none; }
 .segment button:active, .sg button:active { background: var(--onbg); }

@@ -2,7 +2,7 @@
 import { expect, test } from 'vitest'
 import { fileURLToPath } from 'node:url'
 // @ts-expect-error Node benchmark script has no declaration file.
-import { stats, buildReport, renderReport, auditReport, verifyReport, sceneTiming } from '../../build/perf-report.mjs'
+import { stats, buildReport, buildComparison, renderReport, auditReport, verifyReport, sceneTiming } from '../../build/perf-report.mjs'
 // @ts-expect-error Node benchmark script has no declaration file.
 import { summarizeRuntimeExits } from '../../build/perf-exit-policy.mjs'
 
@@ -116,4 +116,40 @@ test('报告独立列出已知运行时退出异常次数、比例和上游及�
   expect(section.prose).toContain('electron/electron/pull/53013')
   expect(section.prose).toContain('popover-baseline-proof.json')
   expect(auditReport(data, renderReport(data)).status).toBe('pass')
+})
+
+test('focus verdict follows measured ordinary-focus reads, with recovery conditions explicitly outside that scene', () => {
+  const data = fixture()
+  const focus = () => buildReport(data, repo).sections.find((s: { title: string }) => s.title.startsWith('附录疑点')).rows.find((r: unknown[]) => r[0] === 8)
+  expect(focus()[2]).toBe('证实')
+  const samples = data.runs.flatMap(r => r.scenarios.filter(s => s.name === 'tray-focus'))
+  samples[0]!.ipcCounts['items.list'] = 0
+  expect(focus()[2]).toBe('部分证实')
+  for (const sample of samples) sample.ipcCounts['items.list'] = 0
+  expect(focus()[2]).toBe('证伪')
+  expect(focus().at(-1)).toContain('跳号和重连立即对账')
+  for (const run of data.runs) run.scenarios = run.scenarios.filter(s => s.name !== 'tray-focus')
+  expect(focus()[2]).toBe('测不到')
+})
+
+test('comparison pools raw rounds, includes timings and IPC, preserves null first-change and viewport scopes', () => {
+  const before = fixture(), after = fixture()
+  for (const data of [before, after]) for (const run of data.runs) Object.assign(run, { viewport: { width: 1440, height: 900 } })
+  for (const run of after.runs) for (const scene of run.scenarios) {
+    scene.durationMs /= 2
+    scene.ipcItemsList = scene.name === 'tray-focus' ? 0 : 1
+    if (scene.name === 'tray-focus') Object.assign(scene, { firstChangeMs: null })
+  }
+  const report = buildComparison(before, after)
+  const rows = report.sections[0].rows as unknown[][]
+  expect(rows).toHaveLength(4 * names.length * 7)
+  const row = (metric: string) => rows.find(r => r[0] === 150 && r[1] === '关' && r[5] === 'tray-focus' && r[6] === metric)!
+  expect(row('稳定 ms')).toEqual([150, '关', 1440, 900, '开', 'tray-focus', '稳定 ms', 2, 2, 5, 2.5, -2.5, 8, 4])
+  expect(row('首次变化 ms').slice(7)).toEqual([2, 0, 1, null, null, 1, null])
+  expect(row('主窗 items.list 次数').slice(9)).toEqual([2, 0, -2, 2, 0])
+  expect(row('工作残差 ms')).toBeDefined()
+  expect(row('动画占用 ms')).toBeDefined()
+  expect(renderReport({ report })).toContain('屏外夹具')
+  Object.assign(after.runs.find(r => r.scenarios.length)!, { viewport: { width: 1280, height: 800 } })
+  expect(() => buildComparison(before, after)).toThrow(/matrix differs/)
 })

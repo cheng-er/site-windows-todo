@@ -122,7 +122,7 @@ function useRowLayoutMotion(
     const sameContext = previousKey.current === motionKey
       && Math.abs(previousScrollTop.current - container.scrollTop) < 1
     if (sameContext && !prefersReducedMotion()) {
-      const duration = motionDuration('--motion-layout', 240)
+      const duration = motionDuration('--motion-layout', 160)
       const easing = motionEasing('--motion-standard', 'cubic-bezier(.2,0,0,1)')
       for (const el of elements) {
         const id = el.dataset['itemId']

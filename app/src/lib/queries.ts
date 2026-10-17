@@ -39,6 +39,74 @@ export interface DelayRow { itemId: string; atMs: number; content: string }
 /** main 写方法的返回。**权威版本在这里**，renderer 的乐观值只用于显示。 */
 interface WriteResult { item: Item; revision: number; undoToken?: DoneToken }
 
+/** 本机聚焦以五分钟兜底漏通知；隐藏期间继续收 IPC，普通托盘开合无需全量读取。 */
+const FOCUS_RECONCILE_MS = 5 * 60_000
+interface ItemsRead {
+  sequence: number
+  generation: number
+  revision?: number
+  signal: AbortSignal
+  done: Promise<boolean>
+}
+interface ItemsSync {
+  generation: number
+  sequence: number
+  revision?: number
+  broadcastRevision?: number
+  read?: ItemsRead
+  confirmed?: ItemsRead
+  lastReconciledAt: number
+  needsReconcile: boolean
+}
+// 不共用不同后端/QueryClient 的版本；切换 DevPanel 后旧请求不能确认新后端。
+const itemsSync = new WeakMap<QueryClient, WeakMap<AppClient, ItemsSync>>()
+function syncFor(client: AppClient, qc: QueryClient): ItemsSync {
+  let clients = itemsSync.get(qc)
+  if (!clients) { clients = new WeakMap(); itemsSync.set(qc, clients) }
+  let state = clients.get(client)
+  if (!state) {
+    state = { generation: 0, sequence: 0, lastReconciledAt: 0, needsReconcile: true }
+    clients.set(client, state)
+  }
+  return state
+}
+const validRevision = (revision: number | undefined): revision is number =>
+  revision !== undefined && Number.isSafeInteger(revision) && revision >= 0
+const covers = (state: ItemsSync, read: ItemsRead | undefined, revision: number): boolean =>
+  !!read && !read.signal.aborted && read.generation === state.generation
+  && read.revision !== undefined && read.revision >= revision
+
+async function refreshItems(client: AppClient, qc: QueryClient, revision?: number, force = false): Promise<void> {
+  const state = syncFor(client, qc)
+  if (validRevision(revision)) {
+    state.revision = Math.max(state.revision ?? revision, revision)
+    if (!force) {
+      if (!state.needsReconcile && covers(state, state.confirmed, revision)) return
+      const read = state.read
+      // 只共享覆盖此版本的请求；被乐观更新取消的读取不算覆盖。
+      if (covers(state, read, revision)) {
+        await read!.done
+        if (!state.needsReconcile && covers(state, state.confirmed, revision)) return
+        if (state.read !== read) return refreshItems(client, qc, revision)
+      }
+    }
+  }
+  const previousRead = state.read
+  await qc.invalidateQueries({ queryKey: ITEMS_KEY })
+  // Query 会共享尚无缓存的首次读取，即使 invalidate 请求取消旧读。
+  // 若那份快照开始得太早，完成后再读，避免启动期间的广播落空。
+  if (previousRead && state.read === previousRead && qc.getQueryState(ITEMS_KEY)?.status === 'success'
+    && (previousRead.generation !== state.generation || (validRevision(revision) && !covers(state, previousRead, revision)))) {
+    await qc.invalidateQueries({ queryKey: ITEMS_KEY })
+  }
+}
+
+function settleItemWrites(client: AppClient, qc: QueryClient, results?: { revision?: number }[]): Promise<void> {
+  // 失败、NO_CHANGE、部分成功或旧接口没有版本号：仍全量对账。
+  if (!results?.length || results.some(r => !validRevision(r.revision))) return refreshItems(client, qc, undefined, true)
+  return refreshItems(client, qc, Math.max(...results.map(r => r.revision!)))
+}
+
 /* ── 读 ──────────────────────────────────────────────────────── */
 
 /**
@@ -51,9 +119,34 @@ interface WriteResult { item: Item; revision: number; undoToken?: DoneToken }
  *   数据量：现在 96 条，十年后几千条，一次全量是微秒级的事。
  */
 export function useItems(client: AppClient) {
+  const qc = useQueryClient()
   return useQuery({
     queryKey: ITEMS_KEY,
-    queryFn: () => client.request<Item[]>('items.list', {}),
+    queryFn: ({ signal }) => {
+      const state = syncFor(client, qc)
+      const request = client.request<Item[]>('items.list', {})
+      let finishRead!: (ok: boolean) => void
+      const read: ItemsRead = {
+        sequence: ++state.sequence, generation: state.generation, revision: state.revision, signal,
+        done: new Promise<boolean>(resolve => { finishRead = resolve }),
+      }
+      const onAbort = (): void => finishRead(false)
+      signal.addEventListener('abort', onAbort, { once: true })
+      // 取消时立即放行等待中的写结算，不等待不可中断的 IPC/HTTP 返回。
+      void request.then(() => {
+        if (!signal.aborted && read.generation === state.generation) {
+          state.confirmed = read
+          state.lastReconciledAt = Date.now()
+          state.needsReconcile = false
+          finishRead(true)
+        } else finishRead(false)
+      }, () => {
+        if (!signal.aborted && read.generation === state.generation) state.needsReconcile = true
+        finishRead(false) // 原 request 仍交给 Query 报错，此 promise 仅供结算等待。
+      }).finally(() => signal.removeEventListener('abort', onAbort))
+      state.read = read
+      return request
+    },
     // 广播来了才重拉，不靠轮询也不靠 stale 时间
     staleTime: Infinity,
     refetchOnWindowFocus: false,
@@ -63,14 +156,22 @@ export function useItems(client: AppClient) {
 /**
  * 订阅 main 的变更广播，收到就重拉。
  *
- * `gap`（revision 跳号）和普通 `change` 这里处理方式一样——
- * 都是全量重拉。区分它们的意义在于**将来若改成增量更新，gap 必须降级为全量**；
- * 现在先把信息留在通道里，别让它在最上层就丢掉。
+ * 普通 change 可复用写结算已经发起的全量读取；gap/重连始终全量对账。
  */
 export function useChangeSubscription(client: AppClient, qc: QueryClient): void {
   useEffect(() => {
-    return client.subscribe(() => {
-      void qc.invalidateQueries({ queryKey: ITEMS_KEY })
+    return client.subscribe((reason, revision) => {
+      const state = syncFor(client, qc)
+      if (reason === 'resubscribe' || (validRevision(revision)
+        && state.broadcastRevision !== undefined && revision < state.broadcastRevision)) {
+        state.generation++
+        state.revision = undefined
+        state.broadcastRevision = undefined
+        state.confirmed = undefined
+        state.needsReconcile = true
+      }
+      if (validRevision(revision)) state.broadcastRevision = revision
+      void refreshItems(client, qc, revision, reason !== 'change')
       /* 写操作可能顺手写了延期记录——一起失效，这条查询便宜 */
       void qc.invalidateQueries({ queryKey: DELAYS_KEY })
       /* 提醒账本变更（卡片动作/再响转没回应）也走同一条广播——两个本地键一起刷 */
@@ -79,13 +180,25 @@ export function useChangeSubscription(client: AppClient, qc: QueryClient): void 
     })
   }, [client, qc])
 
-  // 窗口重新聚焦时也重拉一次：广播只在应用活着时收得到，
-  // 睡眠 / 切走期间 main 若被别的窗口改过，回来必须对一次账。
+  // 远程 SSE 不保证补发，保留聚焦即对账；本机隐藏仍收 IPC，仅异常或超时补账。
   useEffect(() => {
-    const onFocus = (): void => client.invalidate('manual')
+    const state = syncFor(client, qc)
+    const onFocus = (): void => {
+      if (isRemotePage()) { client.invalidate('manual'); return }
+      if (qc.getQueryState(ITEMS_KEY)?.fetchStatus === 'fetching') return
+      if (state.needsReconcile || Date.now() - state.lastReconciledAt >= FOCUS_RECONCILE_MS) client.invalidate('manual')
+    }
+    const onOffline = (): void => { state.needsReconcile = true }
+    const onOnline = (): void => client.invalidate('resubscribe')
     window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
-  }, [client])
+    window.addEventListener('offline', onOffline)
+    window.addEventListener('online', onOnline)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      window.removeEventListener('offline', onOffline)
+      window.removeEventListener('online', onOnline)
+    }
+  }, [client, qc])
 }
 
 /** 保存的筛选。落库了，所以重开还在。 */
@@ -176,7 +289,7 @@ export interface MutationInput {
   onItemSuccess?: (result: WriteResult) => void
 }
 
-interface Ctx { prev: Map<string, Item> }
+interface Ctx { prev: Map<string, Item>; readSequence: number }
 
 const patchCache = (qc: QueryClient, next: (list: Item[]) => Item[]): void => {
   qc.setQueryData<Item[]>(ITEMS_KEY, old => (old ? next(old) : old))
@@ -205,7 +318,7 @@ const patchCache = (qc: QueryClient, next: (list: Item[]) => Item[]): void => {
  * - `onMutate`：只记**受影响的那几条**的旧值；
  * - `onError`：只把那几条改回去，**不碰缓存里的其他条目**；
  * - `onSuccess`：拿 main 返回的**权威 Item** 覆盖，而不是相信乐观预测；
- * - `onSettled`：失效重拉，让服务端状态最终说了算。
+ * - `onSettled`：只补尚未被广播读取覆盖的版本；失败仍全量对账。
  */
 export function useItemMutation(client: AppClient, onError: (msg: string) => void) {
   const qc = useQueryClient()
@@ -241,12 +354,16 @@ export function useItemMutation(client: AppClient, onError: (msg: string) => voi
       for (const it of list) if (ids.has(it.id)) prev.set(it.id, it)
 
       patchCache(qc, l => applyOptimistic(l, input.ids, input.optimistic))
-      return { prev }
+      return { prev, readSequence: syncFor(client, qc).sequence }
     },
 
-    onSuccess: (results) => {
+    onSuccess: (results, _input, ctx) => {
       // 用 main 返回的权威 Item 对账 —— 乐观预测可能算得不一样（比如版本戳）
-      patchCache(qc, l => reconcile(l, results.map(r => r.item)))
+      const state = syncFor(client, qc)
+      // 写响应可能晚于更高版本的全量读，不能用旧响应覆盖已经对账的状态。
+      const fresh = results.filter(r => !(state.confirmed && state.confirmed.sequence > ctx.readSequence
+        && covers(state, state.confirmed, r.revision)))
+      patchCache(qc, l => reconcile(l, fresh.map(r => r.item)))
     },
 
     onError: (err, _input, ctx) => {
@@ -258,9 +375,9 @@ export function useItemMutation(client: AppClient, onError: (msg: string) => voi
       onError(rpcErrorText(err))
     },
 
-    onSettled: () => {
-      // 无论成败都对一次账：服务端状态最终说了算
-      void qc.invalidateQueries({ queryKey: ITEMS_KEY })
+    // 对账独立于写入反馈；慢读不能延长 mutation pending 或挡住失败重试。
+    onSettled: (results, error, input) => {
+      void settleItemWrites(client, qc, !error && results?.length === input.ids.length ? results : undefined)
     },
   })
 }
@@ -335,13 +452,15 @@ export function useActions(
   const mutateRaw = useCallback(async (
     method: string, params: Record<string, unknown>, label: string, more: string[] = [],
   ) => {
+    let results: { revision?: number }[] | undefined
     try {
-      await client.mutate(method, params)
-      for (const id of more) await client.mutate(method, { ...params, id })
+      results = [await client.mutate<{ revision?: number }>(method, params)]
+      for (const id of more) results.push(await client.mutate(method, { ...params, id }))
     } catch (e) {
+      results = undefined
       toast(rpcErrorText(e, `${label}失败`), { tone: 'error' })
     } finally {
-      void qc.invalidateQueries({ queryKey: ITEMS_KEY })
+      void settleItemWrites(client, qc, results)
     }
   }, [client, qc, toast])
 
@@ -360,16 +479,19 @@ export function useActions(
         if (item.status === 'DONE' && undoToken) {
           toast(`已${doneWord(item.type)}`, {
             undo: async () => {
+              let result: UndoDoneResult | undefined
               try {
-                const result = await client.mutate<UndoDoneResult>('items.undoDone', {
+                result = await client.mutate<UndoDoneResult>('items.undoDone', {
                   id: item.id, token: undoToken, restorePrevious: true,
                 })
                 if (result.outcome === 'conflict') toast('状态已变化，未撤销', { tone: 'error' })
-                if (result.item) patchCache(qc, list => reconcile(list, [result.item!]))
+                const state = syncFor(client, qc)
+                const restored = result.item
+                if (restored && !covers(state, state.confirmed, result.revision)) patchCache(qc, list => reconcile(list, [restored]))
               } catch {
                 toast('没能撤销', { tone: 'error' })
               } finally {
-                void qc.invalidateQueries({ queryKey: ITEMS_KEY })
+                void settleItemWrites(client, qc, result?.outcome === 'restored' ? [result] : undefined)
               }
             },
           })
@@ -420,13 +542,16 @@ export function useActions(
   const create = useCallback((input: { type: Item['type']; text: string; dueAt?: string; myDayDate?: string },
                               domain: 'work' | 'daily' = 'work') => {
     void (async () => {
+      let results: { revision?: number }[] | undefined
       try {
-        const r = await client.mutate<{ item: Item }>('items.create', input)
-        if (domain !== 'work') await client.mutate('items.setDomain', { id: r.item.id, domain })
+        const r = await client.mutate<WriteResult>('items.create', input)
+        results = [r]
+        if (domain !== 'work') results.push(await client.mutate('items.setDomain', { id: r.item.id, domain }))
       } catch (e) {
+        results = undefined
         toast(rpcErrorText(e, '新建失败'), { tone: 'error' })
       } finally {
-        void qc.invalidateQueries({ queryKey: ITEMS_KEY })
+        void settleItemWrites(client, qc, results)
       }
     })()
   }, [client, qc, toast])
@@ -462,19 +587,21 @@ export function useActions(
    */
   const batch = useCallback(async (ids: string[], op: BatchOp,
                              arg?: { status?: CanonicalStatus; priority?: Priority }) => {
+    let results: { revision?: number }[] | undefined
     try {
-      const r = await client.mutate<{ done: string[]; failed: { id: string; code: string }[] }>(
+      const r = await client.mutate<{ done: string[]; failed: { id: string; code: string }[]; revision: number }>(
         'items.batch', { ids, op, ...arg })
       // **失败要说清楚是几条**，只说「批量失败」等于让人自己去猜
       // 码一律翻成中文（T13）：用户界面不出现 NOT_CLOSABLE 这类内部码
       const real = r.failed.filter(f => f.code !== 'NO_CHANGE')
+      if (!r.failed.length) results = [r]
       if (real.length) toast(`${r.done.length} 条已处理，${real.length} 条未处理：${batchFailureText(real[0]!.code)}`, { tone: 'error' })
       return r.done.length
     } catch (e) {
       toast(rpcErrorText(e, '批量操作失败'), { tone: 'error' })
       return null
     } finally {
-      void qc.invalidateQueries({ queryKey: ITEMS_KEY })
+      void settleItemWrites(client, qc, results)
     }
   }, [client, qc, toast])
 
@@ -569,16 +696,18 @@ export function useActions(
 
   const applyTemplate = useCallback((id: string, domain: 'work' | 'daily' | 'all' = 'work') => {
     void (async () => {
+      let results: { revision?: number }[] | undefined
       try {
-        const r = await client.mutate<{ created: string[]; failed: string[] }>(
+        const r = await client.mutate<{ created: string[]; failed: string[]; revision?: number }>(
           'templates.apply', { id, domain })
+        if (!r.failed.length) results = [r]
         /* **失败的要说出来。** 服务端是「建成几条算几条」，
          * 只报成功数的话用户不会知道有一条没建上。 */
         if (r.failed.length === 0) toast(`已建 ${r.created.length} 条`)
         else toast(`已建 ${r.created.length} 条，${r.failed.length} 条失败：操作没有完成，请重试。`, { tone: 'error' })
       } catch (e) {
         toast(rpcErrorText(e, '应用模板失败'), { tone: 'error' })
-      } finally { void qc.invalidateQueries({ queryKey: ITEMS_KEY }) }
+      } finally { void settleItemWrites(client, qc, results) }
     })()
   }, [client, qc, toast])
 
