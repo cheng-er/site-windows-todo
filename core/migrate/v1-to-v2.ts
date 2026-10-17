@@ -703,10 +703,7 @@ function sidecarRefusal(ctx: Ctx, dbPath: string, snap: SourceSnapshot): void {
     .map(s => `${basename(dbPath)}${s}（${sizeText(snap[s]!) || '不是普通文件'}）`)
   ctx.log(`数据库旁边有伴随文件：${present.join('、')}。`)
   ctx.log('为了不改动原库，这种状态下不打开它（哪怕只是打开再关闭，SQLite 也可能把这些文件并回原库）。')
-  ctx.log('  · 可能是工程记录还开着：请完全退出（包括托盘图标）后再运行本命令。')
-  ctx.log('  · 如果确认已经退出、仍然看到这个提示，说明上次没有正常退出：' +
-    '请用仍能打开这份旧库的版本启动一次，再从托盘正常退出，让它自己把数据合并好，然后重新运行本命令。' +
-    '本版闪记会拒开旧库。迁到 v2 之后继续运行 npm run db:migrate:v3。')
+  ctx.log('可能是工程记录还开着：请完全退出（包括托盘图标）。请用软件里的「备份并升级」，它会先安全合并临时文件。')
   ctx.log('拒绝迁移。')
 }
 

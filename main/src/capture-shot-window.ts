@@ -24,6 +24,7 @@ export function captureShotWindowOptions(bounds:{x:number;y:number;width:number;
 }
 /** 专用 IPC，图像只下发到本地框选窗，从不发给随手记页。 */
 export function createCaptureShotWindows(gateway:AiGateway,devUrl:string|undefined) {
+  let closing = false
   const owners=new Map<number,BrowserWindow>()
   const selectors=new Map<number,{win:BrowserWindow;windowId:number;displayId:number}[]>()
   const initialFocus=new Map<number,BrowserWindow>()
@@ -135,7 +136,8 @@ export function createCaptureShotWindows(gateway:AiGateway,devUrl:string|undefin
     if(finish){choices.delete(id);finish(choice);if(choice===null)service.cancel(id)}
   }
   const channels=new CaptureShotIpc(service,choose,debug)
-  ipcMain.handle('capture-shot:start',(event,id:unknown)=>channels.start(event,id))
+  ipcMain.handle('capture-shot:start',(event,id:unknown)=>closing
+    ? Promise.resolve({ok:false,reason:'cancelled',message:'闪记正在退出。'}) : channels.start(event,id))
   ipcMain.on('capture-shot:cancel',(event,id:unknown)=>channels.cancel(event,id))
   if(process.env['GCJL_SHOT_DEBUG']==='1')ipcMain.on('capture-shot:input-focus',(event,raw:unknown)=>channels.inputFocus(event,raw))
   ipcMain.on('capture-shot:selected',(event,rect:unknown)=>channels.selected(event,rect))
@@ -143,7 +145,7 @@ export function createCaptureShotWindows(gateway:AiGateway,devUrl:string|undefin
   ipcMain.on('capture-shot:viewport',(event,raw:unknown)=>{
     guardShotCallback(debug,0,()=>{const value=channels.viewport(event,raw);if(value)measurements.report(value.windowId,value.requestId,value)})
   })
-  app.once('before-quit',()=>{for(const id of owners.keys())guardShotCallback(debug,id,()=>service.cancel(id,undefined,false))})
+  app.once('before-quit',()=>{closing=true;for(const id of owners.keys())guardShotCallback(debug,id,()=>service.cancel(id,undefined,false))})
   return {
     registerOwner:(win:BrowserWindow):void=>{
       const id=win.webContents.id;owners.set(id,win);channels.registerOwner(win,url('capture.html'))

@@ -8,6 +8,7 @@
 import { scheduleStartupWork } from './startup-work.ts'
 import { diagnosticStartup, needsVersionCheck, recordCheckedVersion } from './startup-check-policy.ts'
 import { startupTiming } from './startup-timing.ts'
+import { closeMainDatabase } from './close-main-db.ts'
 import { packagedSelfCheckBenchmark } from './perf-bench-mode.ts'
 import { app, Menu, BrowserWindow, clipboard, dialog, globalShortcut, powerMonitor, screen, shell } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -98,6 +99,7 @@ if (!checkShotDebugIsolation(app) || !app.requestSingleInstanceLock()) {
 
 function main(): void {
   let stopStartupWork: (() => void) | undefined
+  let drainIpc: (() => Promise<void>) | undefined
   let startupCheck: Promise<void> | undefined
   let opening: Promise<BootResult> | undefined
   let draining = false, drained = false
@@ -143,7 +145,7 @@ function main(): void {
      * **它绝不写云盘**：闸关着时直接拒跑，见 `syncCheck()`。 */
     if (process.env['SYNCCHECK'] === '1') {
       const result = await openDatabase()
-      if (result.ok) await syncCheck(result.boot)
+      if (result.ok) { boot = result.boot; await syncCheck(result.boot) }
       /* **`app.quit()` 而不是 `app.exit()`**：后者立刻杀进程，
        * Chromium 可能正在写 `Local State`（safeStorage 的密钥就在里面）。
        * 把它写坏的后果是**所有已存的密码全部解不开**，
@@ -186,7 +188,7 @@ function main(): void {
       return true
     })
 
-    installIpc({
+    drainIpc = installIpc({
         ready,
         waitForServices: method => !backgroundStarted && /^(capture\.|widget\.|reminders\.(?!unanswered)|remote\.|sync\.configure)/.test(method)
           ? servicesReady : undefined,
@@ -414,6 +416,7 @@ function main(): void {
     event.preventDefault()
     if (draining) return
     draining = true
+    const ipcDrained = drainIpc?.() // 同步封住新请求，再等待已有请求完成。
     // Stop producers before awaiting I/O, while windows are still alive for an in-flight self-check.
     stopStartupWork?.()
     reminderSvc?.stop()
@@ -422,15 +425,38 @@ function main(): void {
     stopAutomaticBackupScheduler?.()
     widgetSvc?.dispose()
     widgetSvc = null
+    captureSvc?.dispose()
     captureSvc = null
     globalShortcut.unregisterAll()
     tray?.destroy()
     tray = null
+    // 立即收窗，I/O 收尾在后台进行；不让退出看起来卡在屏幕上。
+    for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.hide()
+    // 先取消网络，再等待 IPC/HTTP；它们本身可能正在等待照片或同步。
+    const syncDrained = boot?.sync.shutdown()
+    const photosDrained = boot?.photoCache.shutdown()
     void (async () => {
       // Opening may still be awaiting the one-time repair backup when quit is requested.
       await opening
+      // 开库在 before-quit 之后才完成时，也要停止刚创建的服务。
+      const lateSyncDrained = syncDrained ?? boot?.sync.shutdown()
+      const latePhotosDrained = photosDrained ?? boot?.photoCache.shutdown()
       try { await startupCheck } catch (error) { console.error('退出时自检收尾失败', error) }
+      await ipcDrained
+      // 等配置类 IPC 结束后再最终停远程，避免在途 configure 重新启动监听。
       try { await remote?.stop() } catch (error) { console.error('退出时远程服务收尾失败', error) }
+      await lateSyncDrained
+      await boot?.backup.settle()
+      await latePhotosDrained
+      // 服务已失效、在途写入已落盘，再触发辅助窗 closed；最后才关闭主库。
+      // 主窗保留正常 close 路径，最后的位置写入独立 JSON，不依赖数据库。
+      const primaryWindow = mainWindow()
+      for (const window of BrowserWindow.getAllWindows()) if (window !== primaryWindow && !window.isDestroyed()) window.destroy()
+      if (boot) {
+        const db = boot.db
+        boot = null // 迟到的窗口/托盘回调不能再取得已关闭句柄。
+        closeMainDatabase(db)
+      }
       if (!await startupTiming.close()) console.warn('退出时启动计时写入失败')
       drained = true
       app.quit()
@@ -1090,7 +1116,7 @@ function createWindow(): BrowserWindow {
   win.once('ready-to-show', () => startupTiming.mark('main.ready-to-show'))
   win.once('show', () => startupTiming.mark('main.show'))
   win.webContents.once('did-finish-load', () => startupTiming.mark('main.did-finish-load'))
-  const reveal = installWindowReveal(win, { maximized: bounds.maximized, startedHidden })
+  const reveal = installWindowReveal(win, { maximized: bounds.maximized, startedHidden: () => quitting || startedHidden() })
 
   /* 系统设置变了（其中包括切换任务栏深浅）叫托盘重读任务栏深浅。
    * 托盘比窗口晚建，所以回调里现取 `tray`。窗口关掉是隐藏不是销毁，钩子一直有效。 */

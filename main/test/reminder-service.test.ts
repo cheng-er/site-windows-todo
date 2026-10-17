@@ -29,6 +29,20 @@ function makeDb(): Db {
   return db
 }
 
+it('stop 后关库再销毁到点卡片窗，不写已关闭句柄且保留待恢复提醒', () => {
+  const r = makeRig()
+  insertItem(r.db, { id: 'quit-due', remindAt: new Date(NOW).toISOString() })
+  r.svc.tick()
+  expect(r.lastView().kind).toBe('due')
+  const win = r.wins[0]!
+  r.svc.stop()
+  expect(loadPendingReminders(r.db).some(p => p.itemId === 'quit-due')).toBe(true)
+  r.db.close()
+  expect(() => { win.kill(); r.svc.tick(); r.svc.bringToFront() }).not.toThrow()
+  expect(win.visible).toBe(false)
+  expect(r.svc.state()).toEqual({ kind: 'none' })
+})
+
 /* 插一条提醒卡用的最小事项（服务自己查 items 表） */
 function insertItem(db: Db, p: {
   id: string; text?: string; remindAt?: string | null; status?: string

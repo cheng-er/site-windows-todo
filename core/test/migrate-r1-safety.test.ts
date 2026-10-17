@@ -97,7 +97,7 @@ function makeV2Db(path: string): void {
 }
 
 const SIDE_CAR_REFUSAL = /伴随文件/
-const ADVICE = /本版闪记会拒开旧库。迁到 v2 之后继续运行 npm run db:migrate:v3/
+const ADVICE = /请用软件里的「备份并升级」，它会先安全合并临时文件/
 const VERIFIED = /已核对：原库文件没有改动/
 
 describe('D1 · 残留的已提交 WAL：打开前就拒绝，文件一个字节都不动', () => {

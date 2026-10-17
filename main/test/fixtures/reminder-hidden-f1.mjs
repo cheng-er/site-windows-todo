@@ -1,3 +1,4 @@
+import './no-native-errors.cjs'
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

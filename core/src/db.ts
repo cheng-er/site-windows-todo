@@ -12,6 +12,7 @@
 
 import { DatabaseSync, backup } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
+import { spawn } from 'node:child_process'
 
 export type SqlValue = string | number | bigint | null | Uint8Array
 export type SqlParam = SqlValue | Record<string, SqlValue>
@@ -132,4 +133,80 @@ export function openDb(path: string, opts: OpenOptions = {}): Db {
 /** 供自检与诊断用。不要在业务代码里依赖具体版本号。 */
 export function sqliteVersion(db: Db): string {
   return db.get<{ v: string }>('SELECT sqlite_version() AS v')?.v ?? '未知'
+}
+
+export interface CheckpointResult { busy: number; log: number; checkpointed: number }
+
+/** SQLite 非 WAL 库返回 -1/-1，不能把两个相等的哨兵值当作成功。 */
+export function checkpointCompleted(result: CheckpointResult | undefined): boolean {
+  return !!result && result.busy === 0 && Number.isInteger(result.log) && result.log >= 0
+    && Number.isInteger(result.checkpointed) && result.checkpointed >= 0 && result.log === result.checkpointed
+}
+
+/** 独立的无窗口 SQLite 工作进程。函数内依赖必须自包含：构建后也直接执行这段代码。
+ * 不在预检失败时 close：SQLite 最后一个可写连接 close 本身就可能 checkpoint。
+ * 父进程在备份/核验失败时终止工作进程，让 OS 释放锁，原库不发生 close 副作用。
+ */
+function exclusiveCheckpointWorker(completed: typeof checkpointCompleted): void {
+  const { DatabaseSync: Driver } = require('node:sqlite') as typeof import('node:sqlite')
+  const { existsSync, statSync } = require('node:fs') as typeof import('node:fs')
+  let connection: InstanceType<typeof Driver> | undefined
+  process.on('disconnect', () => process.exit(1))
+  process.on('message', (message: { path?: string; checkpoint?: boolean }) => {
+    try {
+      if (message.path) {
+        connection = new Driver(message.path)
+        // 必须早于第一次访问 WAL。EXCLUSIVE locking_mode 排除读连接；BEGIN EXCLUSIVE 单独不够。
+        connection.exec('PRAGMA busy_timeout=0; PRAGMA main.locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; ROLLBACK')
+        process.send!({ locked: true })
+      } else if (message.checkpoint && connection) {
+        // 仅在父进程已完成备份之后允许切换日志模式（也支持只有 SHM 的旧库）。
+        connection.exec('PRAGMA journal_mode=WAL')
+        const result = connection.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as unknown as CheckpointResult
+        if (!completed(result)) throw new Error(`检查点未完成：${JSON.stringify(result)}`)
+        const path = connection.location()!
+        if (existsSync(path + '-journal') && statSync(path + '-journal').size === 0) {
+          // SQLite 自己清理无数据的旧 journal；仍持排他锁，不手动删除伴随文件。
+          connection.exec('PRAGMA journal_mode=DELETE; PRAGMA journal_mode=WAL')
+        }
+        connection.close()
+        // EXCLUSIVE 模式使用堆内 WAL 索引，旧 -shm 可能仍在。让 SQLite 普通连接自行清理。
+        connection = new Driver(path)
+        connection.exec('PRAGMA busy_timeout=0')
+        connection.prepare('SELECT count(*) FROM sqlite_master').get()
+        connection.close()
+        process.send!({ result }, () => process.exit(0))
+      }
+    } catch (error) {
+      process.send!({ error: error instanceof Error ? error.message : String(error) }, () => process.exit(1))
+    }
+  })
+}
+
+/** beforeCheckpoint 在排他锁持有期间执行；成功返回才允许写原库。失败时不 close 原连接。 */
+export function checkpointWithExclusiveBackup(path: string, beforeCheckpoint: () => void): Promise<CheckpointResult> {
+  return new Promise((resolve, reject) => {
+    const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+    delete env.NODE_OPTIONS
+    const child = spawn(process.execPath, ['-e', `(${exclusiveCheckpointWorker.toString()})(${checkpointCompleted.toString()})`], {
+      windowsHide: true, env,
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+    })
+    let error: Error | undefined, result: CheckpointResult | undefined, stderr = ''
+    child.stderr?.on('data', chunk => { stderr = (stderr + String(chunk)).slice(-2000) })
+    child.on('error', reason => { error = reason })
+    child.on('message', (message: { locked?: boolean; result?: CheckpointResult; error?: string }) => {
+      if (message.error) error = new Error(message.error)
+      if (message.result) result = message.result
+      if (message.locked) {
+        try { beforeCheckpoint(); child.send({ checkpoint: true }) }
+        catch (reason) { error = reason instanceof Error ? reason : new Error(String(reason)); child.kill() }
+      }
+    })
+    child.on('close', code => {
+      if (!error && code === 0 && result) resolve(result)
+      else reject(error ?? new Error(`日志合并进程退出（${code}）：${stderr}`))
+    })
+    child.send({ path }, reason => { if (reason) { error = reason; child.kill() } })
+  })
 }

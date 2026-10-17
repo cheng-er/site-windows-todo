@@ -46,6 +46,51 @@ afterEach(() => { delete window.api; notice = undefined; vi.useRealTimers() })
 
 const v3Cmd = `npm run db:migrate:v3 -- "${DB}" "${DB}.before-v3.db"`
 
+test.each(['非空回滚日志', '非法 WAL 头'])('%s 被拒绝：按原因码显示维护者出路与两个打开按钮，不引导重试', async kind => {
+  mountApi(migrationStatus({ found: 3, expected: 4, commands: [v3Cmd] }), async () => ({
+    ...failure, schemaVersion: null, completedVersion: null, failedStep: '检查',
+    failureReason: 'SIDECAR_NEEDS_REVIEW',
+    // 不依赖中文关键词；实测中这两种拒绝原来都会被误分为 not-started。
+    message: `没有开始升级，数据未改动。${kind}`,
+    backupPaths: [],
+  }))
+  const { container } = render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: '备份并升级' }))
+  expect(await screen.findByRole('heading', { name: '请保留数据并联系维护者' })).toBeInTheDocument()
+  expect(container.querySelector('.rf-lede')).toHaveTextContent('请保留数据目录，不要删除任何文件，把升级报告交给维护者。')
+  expect(screen.getByRole('button', { name: /详细信息/ })).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /手动升级/ })).toBeNull()
+  expect(screen.getByRole('button', { name: '打开升级报告' })).toHaveClass('pri')
+  fireEvent.click(screen.getByRole('button', { name: '打开升级报告' }))
+  fireEvent.click(screen.getByRole('button', { name: '打开数据目录' }))
+  await waitFor(() => {
+    expect(calls).toContain('app.openUpgradeReport')
+    expect(calls).toContain('app.openDataDirectory')
+  })
+  expect(calls).not.toContain('app.openStartupReport')
+})
+
+test.each([null, 3])('可重试合并失败，复核版本 %s：按原因码显示主进程说明并实际重试', async schemaVersion => {
+  const message = '已尝试合并日志，尚未开始结构升级。\n伴随文件清理未完成，本次已停止，可重试。请关闭其他使用数据目录的程序后再次点「备份并升级」。'
+  const upgrade = vi.fn().mockResolvedValueOnce({
+    ...failure, schemaVersion, completedVersion: null, failedStep: '检查',
+    failureReason: 'SIDECAR_RETRYABLE', message,
+  }).mockResolvedValueOnce({ ...failure, ok: true, schemaVersion: 4, completedVersion: 4, failedStep: null })
+  mountApi(migrationStatus({ found: 3, expected: 4, commands: [v3Cmd] }), upgrade)
+  const { container } = render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: '备份并升级' }))
+  expect(await screen.findByRole('heading', { name: '日志合并未完成，可以重试' })).toBeInTheDocument()
+  expect(container.querySelector('.rf-lede')?.textContent).toBe(message)
+  expect(screen.queryByText(/请不要再次升级/)).toBeNull()
+  expect(screen.queryByRole('button', { name: /手动升级/ })).toBeNull()
+  expect(screen.getByRole('button', { name: '打开升级报告' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '重试' })).toHaveClass('pri')
+  fireEvent.click(screen.getByRole('button', { name: '重试' }))
+  expect(await screen.findByRole('heading', { name: '升级完成' })).toBeInTheDocument()
+  expect(upgrade).toHaveBeenCalledTimes(2)
+})
+
 test('schema 2 拒开：主按钮、备份说明；失败才显示原因、备份、报告和手动命令', async () => {
   mountApi(migrationStatus({ found: 2, expected: 3, commands: [v3Cmd] }))
   const { container } = render(<App />)

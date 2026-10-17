@@ -66,7 +66,7 @@ function compareBackup(db:Db):MigrationSummary['tables'] {
 export async function migrateV2File(path: string, backupPath: string): Promise<MigrationSummary> {
   const source = resolve(path), target = resolve(backupPath)
   if (source === target || !existsSync(source) || existsSync(target)) throw new Error('需要现存源库和全新备份路径')
-  for (const suffix of ['-wal','-shm','-journal']) if (existsSync(source + suffix)) throw new Error('库仍被占用或有未合并日志，请先完整退出应用')
+  for (const suffix of ['-wal','-shm','-journal']) if (existsSync(source + suffix)) throw new Error('库仍被占用或有未合并日志，请先完整退出应用。请用软件里的「备份并升级」，它会先安全合并临时文件。')
   /* immutable 探针：不读 WAL、不建 -shm/-wal、不上锁。
    * 普通只读连接会建伴随文件并持 SHARED 锁——锁会挡住别的进程 close 时的
    * checkpoint，人家已提交的帧留在 -wal 里；事后再删伴随文件就是把那些帧删掉，

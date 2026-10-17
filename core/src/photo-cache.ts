@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, open, rename, unlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { checkPhoto } from './sync/photos.ts'
+import { abortable } from './abort.ts'
 import type { BinaryWebdavResponse } from './sync/webdav.ts'
 
 export const MAX_PHOTO_BYTES = 50 * 1024 * 1024
@@ -62,7 +63,9 @@ export class PhotoCacheService {
   readonly #maxConcurrent: number
   readonly #inflight = new Map<string, Promise<PhotoCacheResult>>()
   readonly #waiters: (() => void)[] = []
+  readonly #downloads = new Set<AbortController>()
   #active = 0
+  #closing = false
 
   constructor(deps: PhotoCacheDeps) {
     this.#root = resolve(deps.cacheDir)
@@ -93,6 +96,7 @@ export class PhotoCacheService {
 
   /** 确保照片可读；同引用合并，跨引用最多三条下载。 */
   ensure(ref: string): Promise<PhotoCacheResult> {
+    if (this.#closing) return Promise.resolve({ ref, status: 'retry', message: '闪记正在退出。' })
     if (isHistoricalReference(ref)) {
       return this.#ensureHistorical(ref)
     }
@@ -109,6 +113,12 @@ export class PhotoCacheService {
     this.#inflight.set(normalized, task)
     void task.finally(() => this.#inflight.delete(normalized)).catch(() => {})
     return task
+  }
+
+  async shutdown(): Promise<void> {
+    this.#closing = true
+    for (const download of this.#downloads) download.abort()
+    await Promise.allSettled(this.#inflight.values())
   }
 
   #safePath(ref: string): string | null {
@@ -188,6 +198,7 @@ export class PhotoCacheService {
 
     await this.#acquire()
     try {
+      if (this.#closing) return { ref, status: 'retry', message: '闪记正在退出。' }
       /* 等待槽位期间同引用可能已被别的调用完成。 */
       const waiting = this.#fileState(path)
       if (waiting === 'invalid') return this.#invalidPath(ref)
@@ -204,10 +215,11 @@ export class PhotoCacheService {
     // 每次下载独立命名；旧固定名残留和未知链接全部忽略，不读取也不删除。
     const partial = `${path}.partial-${randomUUID()}`
     const controller = new AbortController()
+    this.#downloads.add(controller)
     let handle: Awaited<ReturnType<typeof open>> | null = null
     let partialCreated = false
     try {
-      const response = await this.#source!.getBinary(`工地记录/${ref}`, controller.signal)
+      const response = await abortable(this.#source!.getBinary(`工地记录/${ref}`, controller.signal), controller.signal)
       if (!response) {
         return { ref, status: 'missing', message: '云端没有找到照片原文件' }
       }
@@ -223,7 +235,8 @@ export class PhotoCacheService {
       let size = 0
       const head = new Uint8Array(12)
       let headSize = 0
-      for await (const chunk of response.body) {
+      for await (const chunk of abortableBody(response.body, controller.signal)) {
+        controller.signal.throwIfAborted()
         if (!(chunk instanceof Uint8Array)) throw new PhotoCacheFailure('PHOTO_DOWNLOAD_FAILED', '照片响应不是二进制流')
         size += chunk.byteLength
         if (size > this.#maxBytes) {
@@ -256,6 +269,8 @@ export class PhotoCacheService {
         message: '照片下载失败，可重试',
       }
     } finally {
+      controller.abort()
+      this.#downloads.delete(controller)
       if (partialCreated && this.#directoryInside(dirname(path))) await remove(partial)
     }
   }
@@ -273,6 +288,20 @@ export class PhotoCacheService {
 
   #unsupported(ref: string, code: PhotoErrorCode, message: string): PhotoCacheResult {
     return { ref, status: 'unsupported', code, message }
+  }
+}
+
+/** 包括不响应 signal 的下载源；退出时不等待永远没有下一块的网络流。 */
+async function* abortableBody(body: AsyncIterable<Uint8Array>, signal: AbortSignal): AsyncIterable<Uint8Array> {
+  const iterator = body[Symbol.asyncIterator]()
+  try {
+    while (true) {
+      const next = await abortable(iterator.next(), signal)
+      if (next.done) return
+      yield next.value
+    }
+  } finally {
+    void iterator.return?.().catch(() => {})
   }
 }
 

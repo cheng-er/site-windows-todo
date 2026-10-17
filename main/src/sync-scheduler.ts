@@ -79,6 +79,9 @@ export class SyncScheduler {
   onStatus: ((s: SyncStatus) => void) | null = null
   readonly #deps: SchedulerDeps
   #timer: NodeJS.Timeout | null = null
+  #closing = false
+  #pending: Promise<SyncReport | null> | null = null
+  #abort: AbortController | null = null
   #status: SyncStatus = {
     running: false, lastSummary: '', lastOutcome: 'NEVER',
     lastAtMs: 0, consecutiveFailures: 0, nextAtMs: 0, dryRunOnly: true,
@@ -88,6 +91,7 @@ export class SyncScheduler {
   constructor(deps: SchedulerDeps) { this.#deps = deps }
 
   get status(): SyncStatus {
+    if (this.#closing) return { ...this.#status }
     return {
       ...this.#status,
       protocol: visibleV2(this.#deps.db),
@@ -105,12 +109,21 @@ export class SyncScheduler {
     this.#status.nextAtMs = 0
   }
 
+  /** 永久停止生产并等待当前同步（含已提交后的记录/广播）结束，供退出时关闭数据库。 */
+  async shutdown(): Promise<void> {
+    this.#closing = true
+    this.stop()
+    this.#abort?.abort()
+    await this.#pending
+  }
+
   /** 手动触发。**忽略退避**——用户按了按钮就是要现在试。 */
   async runNow(opts: { dryRun?: boolean } = {}): Promise<SyncReport | null> {
     return await this.#run({ dryRun: opts.dryRun ?? false, manual: true })
   }
 
   #schedule(ms: number): void {
+    if (this.#closing) return
     if (this.#timer) clearTimeout(this.#timer)
     this.#status.nextAtMs = Date.now() + ms
     this.#timer = setTimeout(() => { void this.#tick() }, ms)
@@ -119,6 +132,7 @@ export class SyncScheduler {
 
   async #tick(): Promise<void> {
     await this.#run({ dryRun: false, manual: false })
+    if (this.#closing) return
 
     const s = loadSettings(this.#deps.db)
     if (!isConfigured(s) || s.intervalMinutes <= 0) {
@@ -141,6 +155,7 @@ export class SyncScheduler {
 
   /** 配置变了之后调，立刻按新配置重排。 */
   reschedule(): void {
+    if (this.#closing) return
     const s = loadSettings(this.#deps.db)
     if (!isConfigured(s) || s.intervalMinutes <= 0) this.stop()
     else this.#schedule(1_000)
@@ -148,7 +163,16 @@ export class SyncScheduler {
     this.#emit()
   }
 
-  async #run(opts: { dryRun: boolean; manual: boolean }): Promise<SyncReport | null> {
+  #run(opts: { dryRun: boolean; manual: boolean }): Promise<SyncReport | null> {
+    if (this.#closing || this.#pending) return Promise.resolve(null)
+    const abort = new AbortController()
+    this.#abort = abort
+    const task = this.#performRun(opts, abort.signal).finally(() => { this.#pending = null; this.#abort = null })
+    this.#pending = task
+    return task
+  }
+
+  async #performRun(opts: { dryRun: boolean; manual: boolean }, signal: AbortSignal): Promise<SyncReport | null> {
     if (this.#status.running) return null      // 上一轮还没完，别叠
     const s = loadSettings(this.#deps.db)
 
@@ -166,6 +190,7 @@ export class SyncScheduler {
     try {
       const base: WebdavClient = createWebdavClient({
         baseUrl: s.baseUrl, user: s.user, password: s.password, dir: s.dir,
+        signal,
       })
       /* **唯一的写闸。** 不在这里写 `opts.dryRun ? … : base`——
        * 那样定时 tick（它传 dryRun:false）就绕过了配置里的长期闸，
@@ -191,7 +216,7 @@ export class SyncScheduler {
        *
        * 云上那份要单独取一次：引擎只读 `上行.json`，不读 `下行.json`。
        * 取它是纯读操作，闸不闸都安全。 */
-      if (report.dryRun && report.downlink) {
+      if (!signal.aborted && report.dryRun && report.downlink) {
         await archiveDryRun({
           dir: this.#deps.archiveDir,
           nowMs: Date.now(),
@@ -292,6 +317,7 @@ export class SyncScheduler {
   }
 
   #emit(): void {
+    if (this.#closing) return
     const st = this.status
     for (const w of this.#deps.windows()) {
       if (!w.isDestroyed()) w.webContents.send(SYNC_STATUS_CHANNEL, st)

@@ -30,6 +30,81 @@ function endlessBody(): ReadableStream<Uint8Array> {
 }
 
 describe('WebDAV · 调用方取消必须传到底层 fetch', () => {
+  test('同步轮次取消也中断 HTTP 失败后的重试等待，不再发请求', async () => {
+    const ctrl = new AbortController()
+    let calls = 0
+    const dav = createWebdavClient({ ...cfg, signal: ctrl.signal }, (async () => {
+      calls++
+      return new Response('', { status: 500 })
+    }) as typeof fetch)
+    const pending = dav.get('上行.json')
+    const rejected = assert.rejects(pending, (error: unknown) => error instanceof WebdavError && !error.retryable)
+    await new Promise(resolve => setTimeout(resolve, 10))
+    ctrl.abort()
+    await rejected
+    assert.equal(calls, 1)
+  })
+
+  for (const binary of [false, true]) {
+    test(`${binary ? '二进制' : '文本'}响应体持续传输超过响应头超时，仍完整成功`, async () => {
+      let seen: AbortSignal | null = null
+      let cancelled = false
+      let calls = 0, index = 0
+      const dav = createWebdavClient({ ...cfg, timeoutMs: 20, retries: 0 }, (async (_url, init) => {
+        calls++
+        seen = init!.signal as AbortSignal
+        return new Response(new ReadableStream({
+          async pull(controller) {
+            await new Promise(resolve => setTimeout(resolve, 10))
+            if (cancelled) return
+            controller.enqueue(Uint8Array.of('abcdefgh'.charCodeAt(index++)))
+            if (index === 8) controller.close()
+          },
+          cancel() { cancelled = true },
+        }))
+      }) as typeof fetch)
+      const started = Date.now()
+      let body: string | null
+      if (binary) {
+        const response = await dav.getBinary!('photo')
+        const chunks: Uint8Array[] = []
+        for await (const chunk of response!.body) chunks.push(chunk)
+        body = Buffer.concat(chunks).toString()
+      } else body = await dav.get('上行.json')
+      assert.equal(body, 'abcdefgh')
+      assert.ok(Date.now() - started > 20, '传输总时长必须超过响应头超时')
+      assert.equal(seen!.aborted, false)
+      assert.equal(calls, 1, '成功传输无需重试')
+    })
+
+    test(`${binary ? '二进制' : '文本'}响应头后停滞超过超时，退出信号仍及时取消且不重试`, { timeout: 2_000 }, async () => {
+      const ctrl = new AbortController()
+      let seen: AbortSignal | null = null
+      let calls = 0, cancelled = false
+      const dav = createWebdavClient({ ...cfg, timeoutMs: 20, ...(binary ? {} : { signal: ctrl.signal }) }, (async (_url, init) => {
+        calls++
+        seen = init!.signal as AbortSignal
+        return new Response(new ReadableStream({ cancel() { cancelled = true } }))
+      }) as typeof fetch)
+      const task = binary ? dav.getBinary!('photo', ctrl.signal).then(async response => {
+        for await (const chunk of response!.body) { void chunk }
+      }) : dav.get('上行.json')
+      const outcome = task.then(() => 'completed', () => 'cancelled')
+      try {
+        await new Promise(resolve => setTimeout(resolve, 60))
+        assert.equal(seen!.aborted, false, '响应头超时不应取消响应体')
+        ctrl.abort()
+        assert.equal(await outcome, 'cancelled')
+        assert.equal(seen!.aborted, true, '退出必须传递到底层 fetch')
+        assert.equal(calls, 1)
+      } finally {
+        ctrl.abort()
+        await outcome
+      }
+      if (binary) assert.equal(cancelled, true, '取消二进制读取时释放响应体')
+    })
+  }
+
   test('body 读到一半取消时，交给 fetch 的 signal 必须已 aborted', async () => {
     let seen: AbortSignal | null = null
     const dav = createWebdavClient(cfg, (async (_url: string, init: RequestInit) => {

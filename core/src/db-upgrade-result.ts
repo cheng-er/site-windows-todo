@@ -14,6 +14,8 @@ export interface DatabaseUpgradeResult {
   /** 最后一次完整迁移（含对拍）通过的版本。 */
   completedVersion: number | null
   failedStep: '检查' | '1→2' | '2→3' | '3→4' | null
+  /** 合并失败的操作指引；不从 message 或未知版本推断是否能重试。 */
+  failureReason?: 'SIDECAR_NEEDS_REVIEW' | 'SIDECAR_RETRYABLE'
   message: string
   backupPaths: string[]
   reportPath: string | null
