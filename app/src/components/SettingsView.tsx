@@ -9,6 +9,7 @@ import { SyncSection } from './settings/SyncSection'
 import { BackupSection } from './settings/BackupSection'
 import { RemindSection } from './settings/RemindSection'
 import { RemoteSection } from './settings/RemoteSection'
+import { AgentAccessSection } from './settings/AgentAccessSection'
 import { StatusSection } from './settings/StatusSection'
 import { AdvancedSection } from './settings/AdvancedSection'
 import { WidgetSection } from './settings/WidgetSection'
@@ -131,6 +132,7 @@ export function SettingsView({
 
         {/* ── 远程访问 ────────────────────────────────────── */}
         <RemoteSection remote={remote} onRemoteConfigure={onRemoteConfigure} />
+        <AgentAccessSection client={systemClient ?? null} />
 
         {/* ── 运行状态与诊断：v4 最上方放版本，诊断默认展开 ───── */}
         <StatusSection syncStatus={syncStatus} backup={backup} dataClient={dataClient} />

@@ -25,7 +25,7 @@ test.each(['throw', 'backup_failed'])('真实 openDatabase 装配：修复 %s �
     constructor(deps: unknown) { this.deps = deps }
   }
   class Remote { sync() { return Promise.resolve() } }
-  const openDatabase = runInNewContext(`let remote = null; ${code}; openDatabase`, {
+  const openDatabase = runInNewContext(`let remote = null; let agentAccess = null; ${code}; openDatabase`, {
     startupTiming: { mark: vi.fn() },
     join, __dirname: 'synthetic-main', app: { getPath: () => 'synthetic-temp-user-data' },
     readStartupDatabaseUpgradeBlock: () => null,
@@ -33,7 +33,7 @@ test.each(['throw', 'backup_failed'])('真实 openDatabase 装配：修复 %s �
     openAppDb: () => ({ db: h.db, fresh: false }),
     ItemService: Service, FilterService: Service, TemplateService: Service,
     SyncScheduler: Service, BackupService: Service, PhotoCacheService: Service,
-    RemoteServer: Remote, Rpc: Service, clearRetiredAiSettings, autostart: {},
+    RemoteServer: Remote, AgentAccess: Service, Rpc: Service, clearRetiredAiSettings, autostart: {},
     repairSharedStamps: repair, console: { error }, todayKey: () => '2026-02-02',
     describeOpenFailure: () => ({}),
   }) as () => Promise<{ ok: boolean; boot?: { db: unknown; rpc: unknown } }>

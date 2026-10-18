@@ -37,6 +37,7 @@ export type Caller = 'local' | 'remote'
 export type Permission = 'local-only' | 'remote-allowed'
 
 export interface Services {
+  agentAccess?: { status(): unknown; configure(patch: { enabled: boolean }): Promise<unknown> } | null
   autostart?: {
     get(): Promise<AutostartView>
     set(input: { on: boolean }): Promise<AutostartView>
@@ -569,6 +570,21 @@ export const METHODS: Record<string, MethodDef> = {
    * 它们能改口令、能开关这台机器的网络监听面。
    * 让远程能调 `remote.configure`，等于让拿到一个会话的人
    * 把端口永久打开、或者把口令换成他自己的。 */
+  'agentAccess.status': {
+    permission: 'local-only', kind: 'read', parse: object({}),
+    run: svc => {
+      if (!svc.agentAccess) throw new RpcError('INTERNAL', 'AI 工具接入未就绪')
+      return svc.agentAccess.status()
+    },
+  },
+  'agentAccess.configure': {
+    // 只改本机偏好，不广播业务 revision；状态由 main 独立推送。
+    permission: 'local-only', kind: 'read', parse: object({ enabled: bool() }),
+    run: (svc, p: { enabled: boolean }) => {
+      if (!svc.agentAccess) throw new RpcError('INTERNAL', 'AI 工具接入未就绪')
+      return svc.agentAccess.configure(p)
+    },
+  },
   'remote.status': {
     permission: 'local-only',
     kind: 'read',

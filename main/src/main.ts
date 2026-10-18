@@ -44,6 +44,7 @@ import { AppTray, autostart, hookSettingChange, hookTimeChange, startedHidden } 
 import { DayClock, detectSystemZone, resolveBusinessZone, type DayChange } from './day-clock.ts'
 import { handleMainClose } from './main-close.ts'
 import { RemoteServer } from '@core/remote/server.ts'
+import { AgentAccess } from './agent-access.ts'
 import { canEnable, loadRemote, saveRemote, setRemotePassword } from '@core/remote/settings.ts'
 import { installPhotoProtocol, registerPhotoScheme } from './photo-protocol.ts'
 import { writeGateLock } from '@core/sync/write-gate.ts'
@@ -277,6 +278,7 @@ function main(): void {
       if (!boot || quitting || win.isDestroyed()) return
       startupTiming.mark('main.background-start')
       void remote?.sync().then(() => startupTiming.mark('main.remote-started'))
+      void agentAccess?.sync()
       /* 换日时钟（1.4.5）：本机零点、系统时区变化（WM_TIMECHANGE，钩在主窗口上）、resume 时发事件，
        * 托盘与提醒调度各自订阅；这里再广播一次 app:changed，让各窗口重拉、重算「今天」。 */
       powerMonitor.on('resume', () => { void dayClock.resume() })
@@ -438,6 +440,7 @@ function main(): void {
       await ipcDrained
       // 等配置类 IPC 结束后再最终停远程，避免在途 configure 重新启动监听。
       try { await remote?.stop() } catch (error) { console.error('退出时远程服务收尾失败', error) }
+      try { await agentAccess?.stop() } catch { console.error('退出时 AI 工具接入收尾失败') }
       await lateSyncDrained
       await boot?.backup.settle()
       await latePhotosDrained
@@ -511,6 +514,7 @@ type BootResult =
 let boot: Boot | null = null
 let tray: AppTray | null = null
 let remote: RemoteServer | null = null
+let agentAccess: AgentAccess | null = null
 /** 提醒卡片服务（批次 6）。库开不出来时是 null，门面那时只回兜底值。 */
 let reminderSvc: ReminderService | null = null
 /** 桌面组件服务（P4）。库开不出来时是 null——组件不出现、托盘项不可用。 */
@@ -566,6 +570,7 @@ function presentMainWindow(): void {
  * 不在每个 RPC 方法里各补一遍。
  * （远程浏览器的 SSE 广播只在 RPC 写这一路有，保持现状，见 rpc 的 onChange。） */
 function notifyChange(revision: number): void {
+  agentAccess?.changed()
   broadcastChange(BrowserWindow.getAllWindows(), revision)
   tray?.scheduleCountsRefresh()
 }
@@ -678,7 +683,13 @@ async function openDatabase(): Promise<BootResult> {
       onStatus: (st) => tray?.updateRemote(st),
     })
 
+    agentAccess = new AgentAccess({ db, items: svc, clock, stateDir: app.getPath('userData'),
+      // 接口状态不修改业务数据；独立推送本机窗口，不能触发自身 SSE 或访问日志循环。
+      onStatus: () => broadcastChange(BrowserWindow.getAllWindows(), svc.revision),
+    })
+
     const rpc = new Rpc({
+      agentAccess,
       items: svc,
       filters,
       templates,

@@ -14,6 +14,11 @@
 
 /** 稳定错误码。**只增不改**——renderer 会按码分支。 */
 export type RpcErrorCode =
+  | 'DISABLED'
+  | 'UNAUTHORIZED'
+  | 'FORBIDDEN_ORIGIN'
+  | 'BAD_HOST'
+  | 'RATE_LIMITED'
   | 'UNKNOWN_METHOD'   // 方法不在白名单里
   | 'BAD_PARAMS'       // 参数校验没过
   | 'FORBIDDEN'        // 权限不允许（远程调 local-only）
