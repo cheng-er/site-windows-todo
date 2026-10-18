@@ -40,7 +40,11 @@ type Envelope =
   | { ok: true; value: unknown }
   | { ok: false; code: string; message: string }
 
+let businessZone = process.argv.find(v => v.startsWith('--business-zone='))?.slice('--business-zone='.length) ?? 'Asia/Shanghai'
+ipcRenderer.on('app:business-zone', (_e: unknown, zone: string) => { businessZone = zone })
+
 contextBridge.exposeInMainWorld('api', {
+  businessZone: (): string => businessZone,
   perfTrace: process.env['PERF_TRACE'] === '1',
   ...(process.env['GCJL_SHOT_DEBUG']==='1'?{
     reportCaptureShotFocus:(evidence:{selectionStart:number;selectionEnd:number;valueLength:number;activeElementIsInput:boolean}):void=>{

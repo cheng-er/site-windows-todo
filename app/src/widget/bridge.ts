@@ -12,6 +12,7 @@ export type Envelope =
   | { ok: false; code: string; message: string }
 
 export interface WidgetBridge {
+  businessZone?(): string
   call(method: string, params?: Record<string, unknown>, requestId?: string): Promise<Envelope>
   /** 点某条 → 主窗口定位（main 走 openItemGuarded，截屏选区中不抬主窗） */
   openItem(id: string): void

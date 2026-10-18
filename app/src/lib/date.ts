@@ -2,7 +2,7 @@
  * 全部按「业务日」算，不掺时分秒——现场用的是"今天/明天"，不是时刻。
  * 原型期今天可以在 DevPanel 里改，用来验日切、逾期这些边界。 */
 
-import { todayKey } from '@core/domain/date.ts'
+import { todayKey } from './business-date'
 
 /* 「今天」有两个来源，必须分开记：
  *  · 人工覆写——DevPanel 选的、测试 setToday 注入的：钉住「今天」，
@@ -32,7 +32,7 @@ export function todayIsOverridden(): boolean { return TODAY_MANUAL !== null }
 export function today(): string {
   if (TODAY_MANUAL) return TODAY_MANUAL
   if (TODAY_SYNCED) return TODAY_SYNCED
-  /* 本机业务日统一经 core todayKey 计算；远程页跟随浏览器所在设备的时区。
+  /* 业务日统一经 core todayKey 计算，显式采用本机设置给定的时区。
    * business_date 是写入时冻结的日期键，读取后不再按时区换算。 */
   return todayKey(Date.now())
 }

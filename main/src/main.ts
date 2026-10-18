@@ -29,7 +29,7 @@ import { Rpc } from '@core/rpc.ts'
 import { runBackupCheck, runSelfCheck, type SelfCheckReport } from '@core/selfcheck.ts'
 import { broadcastChange, installIpc, trustWindow, type StartupStatusView } from './ipc.ts'
 import { selectUpgradeReport, openUpgradeReport } from './upgrade-report.ts'
-import { UiStateStore, defaultUiState, planWindow } from './ui-state.ts'
+import { UiStateStore, defaultUiState, planWindow, parsePrefsPatch } from './ui-state.ts'
 import { installWindowReveal, persistWindowBounds } from './window-restore.ts'
 import { focusItem, startReminders } from './reminder-scheduler.ts'
 import type { ReminderService } from './reminder-service.ts'
@@ -43,7 +43,7 @@ import { SyncScheduler } from './sync-scheduler.ts'
 import { createWebdavClient, davFor } from '@core/sync/webdav.ts'
 import { cleanProbeTraces } from '@core/sync/probe-cleanup.ts'
 import { AppTray, autostart, hookSettingChange, hookTimeChange, startedHidden } from './tray.ts'
-import { DayClock, detectSystemZone, type DayChange } from './day-clock.ts'
+import { DayClock, detectSystemZone, resolveBusinessZone, type DayChange } from './day-clock.ts'
 import { handleMainClose } from './main-close.ts'
 import { RemoteServer } from '@core/remote/server.ts'
 import { canEnable, loadRemote, saveRemote, setRemotePassword } from '@core/remote/settings.ts'
@@ -157,6 +157,12 @@ function main(): void {
     /* 界面偏好要在建窗口之前读出来——窗口尺寸就是它管的。
      * 它跟数据库成败无关：库坏了照样要记住窗口在哪儿。 */
     uiState = new UiStateStore(app.getPath('userData'))
+    // 先固定业务时区，再开库和窗口，升级旧偏好也默认北京。
+    process.env['TZ'] = uiState.state.prefs.dateTimezone === 'local'
+      ? await resolveBusinessZone('local')
+      : 'Asia/Shanghai'
+    dayClock.start()
+    dayClock.onChange(e => { onDayChange(e) })
     startupTiming.mark('main.ui-prefs-read')
 
     let bootResult: BootResult
@@ -252,9 +258,15 @@ function main(): void {
           /* uiState 先于窗口建好，这里不可能还是 null；
            * 真拿不到时给空偏好，renderer 按默认走，不让偏好问题升级成启动失败。 */
           load: () => uiState?.view() ?? { prefs: {}, warning: null },
-          save: (patch) => {
+          save: async (patch) => {
             if (!uiState) return { prefs: {}, warning: null }
-            return uiState.savePrefs(patch)
+            const before = uiState.state.prefs.dateTimezone ?? 'beijing'
+            const clean = parsePrefsPatch(patch)
+            const changed = clean.dateTimezone !== undefined && clean.dateTimezone !== before
+            const zone = changed ? await resolveBusinessZone(clean.dateTimezone) : undefined
+            const prefs = uiState.savePrefs(clean)
+            if (changed) await dayClock.refreshZone('setting', zone)
+            return prefs
           },
         },
         devUrl: DEV_URL,
@@ -272,8 +284,6 @@ function main(): void {
       void remote?.sync().then(() => startupTiming.mark('main.remote-started'))
       /* 换日时钟（1.4.5）：本机零点、系统时区变化（WM_TIMECHANGE，钩在主窗口上）、resume 时发事件，
        * 托盘与提醒调度各自订阅；这里再广播一次 app:changed，让各窗口重拉、重算「今天」。 */
-      dayClock.start()
-      dayClock.onChange(e => { onDayChange(e) })
       powerMonitor.on('resume', () => { void dayClock.resume() })
 
       /* 提醒（批次 6）：自己的置顶卡片窗取代裸系统通知。
@@ -530,27 +540,20 @@ let shots: { isSelecting(): boolean; refocusSelectors(): void } | null = null
 let uiState: UiStateStore | null = null
 /** 真的要退出了吗。不设这个的话托盘的「退出」会被 close 事件拦回去。 */
 let quitting = false
-/** 换日时钟（1.4.5）。库开好以后才 start；主窗口的 WM_TIMECHANGE 钩子随时可以调它（没 start 时忽略）。 */
-const dayClock = new DayClock({ detectZone: () => detectSystemZone() })
+/** 换日时钟：先选定业务时区再建窗口，WM_TIMECHANGE 按所选模式重新探测。 */
+async function selectedBusinessZone(): Promise<string | null> {
+  return uiState?.state.prefs.dateTimezone === 'local' ? detectSystemZone() : 'Asia/Shanghai'
+}
+const dayClock = new DayClock({ detectZone: selectedBusinessZone })
 
-/** 换日事件的主进程收口：广播给各窗口；时区变了再核对一次渲染进程是否也跟上了（只写日志）。 */
+/** 换日事件收口：先广播选定时区，再让各窗口刷新业务日期。 */
 function onDayChange(e: DayChange): void {
   console.log(`  换日：${e.reason} ${e.previousDay} → ${e.today}（${e.previousZone} → ${e.zone}）`)
+  // 先更新各 preload 的时区，再通知界面重算；不依赖 Chromium 自动跟随系统。
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.send('app:business-zone', e.zone)
+  }
   if (boot) notifyChange(boot.bump())
-  if (e.reason !== 'timezone') return
-  /* 渲染进程的时区由 Chromium 自己跟系统（按机制推断，待上屏验证）。
-   * 跟不上的话两边「今天」会不一致——先只记日志，上屏作业据此决定要不要降级成「提示重启」。 */
-  const t = setTimeout(() => {
-    const w = mainWindow()
-    if (!w) return
-    w.webContents.executeJavaScript('Intl.DateTimeFormat().resolvedOptions().timeZone', false)
-      .then((zone: unknown) => {
-        const ok = zone === e.zone
-        console.log(`  换日：渲染进程时区 ${String(zone)}${ok ? '，与主进程一致' : `，与主进程 ${e.zone} 不一致`}`)
-      })
-      .catch(() => { /* 页面还没加载完就算了，下次换日再看 */ })
-  }, 2000)
-  t.unref?.()
 }
 /** 主窗口 ✕ 与托盘退出共用；app.quit 仍经过 before-quit 的退出拦截。 */
 function requestQuit(): void { quitting = true; app.quit() }
@@ -1101,6 +1104,7 @@ function createWindow(): BrowserWindow {
     ...(app.isPackaged ? {} : { icon: join(__dirname, '..', '..', 'build', 'resources', 'icon.ico') }),
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
+      additionalArguments: [`--business-zone=${Intl.DateTimeFormat().resolvedOptions().timeZone}`],
       /* 三条安全设置写死，不许在任何窗口上放宽（`01-架构` §3.2） */
       contextIsolation: true,
       nodeIntegration: false,

@@ -224,10 +224,10 @@ describe('b3 设置对话框', () => {
       expect(cards).toHaveLength(1)
       for (const row of group.querySelectorAll('.set-row, .set-fold')) expect(cards[0]).toContainElement(row)
     }
-    /* 1.4.4 B5b：「常规」照稿两组（启动 / 关闭），小标题在卡内，各一行 */
+    /* 1.6：常规新增日期设置，小标题和设置行都在卡内。 */
     expect(dialog().querySelector('#set-general > .set-sub')).toBeNull()
-    expect([...dialog().querySelectorAll('#set-general > .set-card > .set-sub')].map(e => e.textContent)).toEqual(['启动', '关闭'])
-    expect(dialog().querySelectorAll('#set-general > .set-card .set-row')).toHaveLength(2)
+    expect([...dialog().querySelectorAll('#set-general > .set-card > .set-sub')].map(e => e.textContent)).toEqual(['启动', '关闭', '日期'])
+    expect(dialog().querySelectorAll('#set-general > .set-card .set-row')).toHaveLength(3)
     expect(dialog().querySelector('#set-remind > .set-callout')).not.toBeNull()
     expect(dialog().querySelector('#set-danger')).toBeNull()
   })

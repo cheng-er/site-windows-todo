@@ -20,7 +20,7 @@ import type {
 import { searchItemList } from '@core/service/search.ts'
 import type { Item } from '../types'
 import { closable, TYPE_LABEL } from '../types'
-import { businessDateTimeParts } from '@core/domain/date.ts'
+import { businessDateTimeParts } from '../lib/business-date'
 import { dueText, today } from '../lib/date'
 import { DOMAIN_LABEL, doneWord, md, type DomainSel } from '../lib/item'
 import { isRemotePage } from '../lib/http-transport'

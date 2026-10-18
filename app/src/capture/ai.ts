@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { createClient } from '@core/client.ts'
 import { resolveTarget } from '@core/ai/call.ts'
-import { todayKey, businessDateTimeParts } from '@core/domain/date.ts'
+import { todayKey, businessDateTimeParts } from '../lib/business-date'
 import { parseCapture } from '@core/capture/parse.ts'
 import { typeForSide } from '@core/domain/item-types.ts'
 import type { AiSettingsView } from '@core/service/ai-gateway.ts'

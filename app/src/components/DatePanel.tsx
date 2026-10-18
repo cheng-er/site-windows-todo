@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { addDays, dayLabel, md, parse, today, toKey, dateName } from '../lib/date'
 import { changeClock, changePlan, dateDraft, dateEditContext, DATE_FIELDS, sameDateField, observeSavedDates, normalizeTime, reminderClock, reminderException, reminderParts, type DateDraft, type DateValues, type DateField, type DateEditContext } from '../lib/date-model'
 import { isComposing } from '../lib/ime'
-import { localInstant, reminderExpired } from '@core/domain/date.ts'
+import { localInstant, reminderExpired } from '../lib/business-date'
 import { Icon } from './icons'
 
 const WEEK = ['一', '二', '三', '四', '五', '六', '日']

@@ -181,6 +181,14 @@ export class ReminderService {
    */
   dayChanged(): void {
     if (this.#stopped || !this.#booted) return
+    // 当前卡也要刷新：稍后选项和早上汇总都含按业务时区计算的文案。
+    const cur = this.#current
+    if (cur) {
+      const snooze = loadReminderSettings(this.#d.db).snooze.map(o => snoozeLabel(o, this.#now()))
+      if (cur.view.kind === 'morning') cur.view = { ...cur.view, summary: morningSummary(this.#d.db, this.#now()) }
+      else if (cur.view.kind === 'due' || cur.view.kind === 'missed') cur.view = { ...cur.view, snooze }
+      this.#push(cur.view)
+    }
     this.tick()
   }
 

@@ -10,6 +10,7 @@ export function systemSettings(client: AppClient) {
     getWidget: () => client.request<WidgetSettingsView>('widget.settings'),
     configureWidget: (patch: WidgetPrefsPatch) => client.mutate<WidgetSettingsView>('widget.configure', patch),
     getUiState: () => client.request<{ prefs: UiPrefs; warning: string | null }>('app.getUiState'),
+    setDateTimezone: (dateTimezone: NonNullable<UiPrefs['dateTimezone']>) => client.request<UiPrefs>('app.setUiState', { dateTimezone }),
     setCloseAction: async (closeAction: NonNullable<UiPrefs['closeAction']>) => {
       // UI 偏好是同步磁盘写；用 request 保持现有 IPC 特判契约。
       const value = await client.request<UiPrefs>('app.setUiState', { closeAction })

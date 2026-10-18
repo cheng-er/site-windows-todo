@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@core/client.ts'
 import type { MissedReminder, MorningSummary, ReminderCardView } from '@core/reminder-card.ts'
-import { addDays, businessDateTimeParts, diffDays } from '@core/domain/date.ts'
+import { addDays, businessDateTimeParts, diffDays } from '../lib/business-date'
 import { md, today } from '../lib/date'
 import {
   createIpcTransport, hasBridge, onReminderCard, reportReminderHeight,
@@ -40,12 +40,9 @@ const hm = (ms: number): string => {
 
 /** 错过提醒按本机时区显示日期，跨午夜/夏令时按日历日比较。 */
 const missedTime = (ms: number): string => {
-  const date = new Date(ms), now = new Date(), yesterday = new Date(now)
-  yesterday.setDate(now.getDate() - 1)
-  const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear()
-    && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
-  const prefix = sameDay(date, now) ? '' : sameDay(date, yesterday) ? '昨天 ' : `${date.getMonth() + 1}月${date.getDate()}日 `
-  return `${prefix}${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  const p = businessDateTimeParts(ms), t = today()
+  const prefix = p.date === t ? '' : p.date === addDays(t, -1) ? '昨天 ' : `${Number(p.date.slice(5, 7))}月${Number(p.date.slice(8))}日 `
+  return `${prefix}${hm(ms)}`
 }
 
 export default function ReminderApp() {

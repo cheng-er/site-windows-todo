@@ -109,6 +109,7 @@ export function captureWindowOptions(o: { preload: string }) {
     backgroundColor: '#00000000',
     webPreferences: {
       preload: o.preload,
+      additionalArguments: [`--business-zone=${Intl.DateTimeFormat().resolvedOptions().timeZone}`],
       /* 三条安全设置和主窗一样写死（`01-架构` §3.2） */
       contextIsolation: true,
       nodeIntegration: false,

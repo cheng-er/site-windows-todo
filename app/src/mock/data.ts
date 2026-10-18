@@ -4,7 +4,7 @@
 
 import type { Item, IssueCategory, Severity } from '../types'
 import { addDays, today } from '../lib/date'
-import { businessReminderInstant, todayKey } from '@core/domain/date.ts'
+import { businessReminderInstant, todayKey } from '../lib/business-date'
 
 export type Scenario = 'normal' | 'empty' | 'bulk' | 'longtext' | 'manyphotos'
 

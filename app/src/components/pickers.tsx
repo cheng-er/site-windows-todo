@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { RepeatRule } from '../types'
 import { addDays, dayLabel, diffDays, md, parse, stampLabel, today } from '../lib/date'
-import { businessDateTimeParts, parseReminderInstant } from '@core/domain/date.ts'
+import { businessDateTimeParts, parseReminderInstant } from '../lib/business-date'
 import { MonthGrid } from './DatePanel'
 export { DatePanel, MonthGrid } from './DatePanel'
 

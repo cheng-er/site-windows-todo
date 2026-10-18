@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CanonicalStatus, Item, IssueCategory, ItemDomain, Severity } from '../types'
 import type { ItemPatch } from '@core/domain/item.ts'
-import { businessDateTimeParts, reminderExpired } from '@core/domain/date.ts'
+import { businessDateTimeParts, reminderExpired } from '../lib/business-date'
 import { ISSUE_CATEGORIES, SEVERITY_LABEL, STATUS_LABEL, TYPE_LABEL, closable } from '../types'
 import { DOMAIN_LABEL, delayOf, doneWord, md, repeatLabel, type DelayRecord } from '../lib/item'
 import { addDays, dayLabel, stampLabel, today } from '../lib/date'

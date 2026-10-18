@@ -22,6 +22,7 @@ import { today } from './date'
 import { parseTablePrefs, type TableViewPrefs } from './table-prefs'
 
 export interface UiPrefs {
+  dateTimezone?: 'beijing' | 'local'
   closeAction?: 'tray' | 'quit'
   checkup?: CheckupPrefs
   /** 页边 AI 助手的当日缓存（P2 线 D1）：结果、采纳顺序、忽略。 */
@@ -63,9 +64,10 @@ export async function loadUiPrefs(): Promise<UiPrefsSnapshot> {
   }
 }
 
-type StringKey = 'page' | 'view' | 'domain' | 'mydayView' | 'closeAction'
+type StringKey = 'dateTimezone' | 'page' | 'view' | 'domain' | 'mydayView' | 'closeAction'
 
 const VALID: Record<StringKey, ReadonlySet<string>> = {
+  dateTimezone: new Set(['beijing', 'local']),
   closeAction: new Set(['tray', 'quit']),
   page: new Set(['myday', 'quad', 'calendar', 'all', 'stats', 'find', 'settings', 'list']),
   view: new Set(['myday', 'today', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE']),

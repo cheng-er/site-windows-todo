@@ -376,7 +376,7 @@ describe('常规 › 启动：开机自动启动', () => {
     render(<GeneralSection client={null} />)
     expect(screen.queryByRole('switch')).toBeNull()
     expect(screen.queryByRole('group')).toBeNull()
-    expect(screen.getAllByText('只在这台电脑上可调')).toHaveLength(2)
+    expect(screen.getAllByText('只在这台电脑上可调')).toHaveLength(3)
   })
 })
 
@@ -568,7 +568,7 @@ describe('返工 r1', () => {
     uiStateReadFails = false
     fireEvent.click(within(row).getByRole('button', { name: '重试' }))
     await flush()
-    expect(callsOf('app.getUiState')).toHaveLength(2)
+    expect(callsOf('app.getUiState')).toHaveLength(3)
     expect(closeOpt('退出闪记')).toHaveAttribute('aria-pressed', 'true')
     expect(closeOpt('收进托盘')).toHaveAttribute('aria-pressed', 'false')
     expect(within(row).queryByRole('alert')).toBeNull()

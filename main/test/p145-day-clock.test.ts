@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { buildSync } from 'esbuild'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { openDb, type Db } from '@core/db.ts'
-import { DayClock, detectSystemZone, isUsableZone, type DayChange } from '../src/day-clock.ts'
+import { DayClock, detectSystemZone, isUsableZone, resolveBusinessZone, type DayChange } from '../src/day-clock.ts'
 import { AppTray, WM_TIMECHANGE, hookTimeChange } from '../src/tray.ts'
 import { ReminderService } from '../src/reminder-service.ts'
 
@@ -364,4 +364,31 @@ describe('提醒调度订阅换日', () => {
     expect(tick).toHaveBeenCalledTimes(1)
     db.close()
   })
+})
+
+test('1.6 设置默认北京，洛杉矶环境切换设置立即广播，同行时区也广播', async () => {
+  vi.setSystemTime('2026-10-17T15:59:59Z')
+  let zone = 'Asia/Shanghai'
+  const { c, events } = makeClock({ detectZone: async () => zone })
+  c.start()
+  await c.refreshZone('setting')
+  expect(c.zone).toBe('Asia/Shanghai')
+  vi.advanceTimersByTime(1000)
+  expect(c.today).toBe('2026-10-18')
+  expect(events.at(-1)?.reason).toBe('midnight')
+  zone = PACIFIC
+  await c.refreshZone('setting')
+  expect(c.today).toBe('2026-10-17')
+  const count = events.length
+  await c.refreshZone('setting')
+  expect(events.length).toBe(count + 1)
+})
+
+test('日期时区默认及升级缺省均为北京；本机探测失败拒绝切换', async () => {
+  const detect = vi.fn(async () => PACIFIC)
+  expect(await resolveBusinessZone(undefined, detect)).toBe('Asia/Shanghai')
+  expect(await resolveBusinessZone('beijing', detect)).toBe('Asia/Shanghai')
+  expect(detect).not.toHaveBeenCalled()
+  expect(await resolveBusinessZone('local', detect)).toBe(PACIFIC)
+  await expect(resolveBusinessZone('local', async () => null)).rejects.toThrow('没能读取本机时区')
 })

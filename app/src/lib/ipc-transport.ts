@@ -20,6 +20,7 @@ type Envelope =
   | { ok: false; code: string; message: string }
 
 interface Bridge {
+  businessZone?(): string
   readonly perfTrace?: boolean
   startCaptureShot?(requestId:string):Promise<CaptureShotResult>
   cancelCaptureShot?(requestId:string):void

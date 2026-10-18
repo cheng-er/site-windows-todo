@@ -6,7 +6,7 @@ import type { Item, RepeatRule, TimelineEntry } from '../types'
 import { closable } from '../types'
 import {
   businessDateTimeParts, parseReminderInstant, reminderForPlan,
-} from '@core/domain/date.ts'
+} from './business-date'
 import { addDays, dayLabel, md, today } from './date'
 
 let seq = 0

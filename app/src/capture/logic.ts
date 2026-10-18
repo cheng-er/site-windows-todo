@@ -12,7 +12,7 @@ import type { CaptureDuplicate, AiCaptureDraft } from '@core/capture/ai.ts'
 import { typeForSide, typesForSide } from '@core/domain/item-types.ts'
 import {
   businessDateTimeParts, businessReminderInstant, parseReminderInstant, todayKey,
-} from '@core/domain/date.ts'
+} from '../lib/business-date'
 import type {
   CanonicalType, CaptureDraftInput, IssueCategory, ItemDomain,
 } from '@core/types.ts'

@@ -114,6 +114,7 @@ export type UiDomain = 'work' | 'daily' | 'all'
 
 /** renderer 允许提交的字段就这几个。窗口几何永远由 main 自己写。 */
 export interface UiPrefs {
+  dateTimezone?: 'beijing' | 'local'
   /** 主窗口关闭：默认收进托盘；quit 走正常退出守卫。 */
   closeAction?: 'tray' | 'quit'
   /** 读出来时可能是旧值 `list`；写入只收新页面 */
@@ -166,6 +167,10 @@ export function parsePrefsPatch(raw: unknown): UiPrefs {
   }
   const src = raw as Record<string, unknown>
   const out: UiPrefs = {}
+  if ('dateTimezone' in src) {
+    if (src['dateTimezone'] !== 'beijing' && src['dateTimezone'] !== 'local') throw new RpcError('BAD_PARAMS', '日期时区只认 beijing / local')
+    out.dateTimezone = src['dateTimezone']
+  }
   if ('closeAction' in src) {
     if (src['closeAction'] !== 'tray' && src['closeAction'] !== 'quit') {
       throw new RpcError('BAD_PARAMS', 'closeAction 只认 tray / quit')
@@ -246,6 +251,7 @@ export function sanitizeState(raw: unknown): UiState {
   const p = o['prefs']
   if (p !== null && typeof p === 'object' && !Array.isArray(p)) {
     const prefs = p as Record<string, unknown>
+    if (prefs['dateTimezone'] === 'beijing' || prefs['dateTimezone'] === 'local') st.prefs.dateTimezone = prefs['dateTimezone']
     if (prefs['closeAction'] === 'tray' || prefs['closeAction'] === 'quit') st.prefs.closeAction = prefs['closeAction']
     if (typeof prefs['page'] === 'string' && (PAGES.has(prefs['page']) || LEGACY_PAGES.has(prefs['page']))) {
       st.prefs.page = prefs['page'] as UiPage | 'list' | 'quad'
@@ -437,9 +443,10 @@ export class UiStateStore {
    *  页面/视图切换是低频离散操作，当场写、成败当场报。 */
   savePrefs(patch: unknown): UiPrefs {
     const clean = parsePrefsPatch(patch)
+    const before = this.#state
     this.#state = { ...this.#state, prefs: { ...this.#state.prefs, ...clean } }
     const err = this.#write()
-    if (err) throw new RpcError('INTERNAL', err)
+    if (err) { this.#state = before; throw new RpcError('INTERNAL', err) }
     return { ...this.#state.prefs }
   }
 

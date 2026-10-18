@@ -35,7 +35,7 @@ async function harness() {
     bindMainRaise: vi.fn(), presentMainWindow: vi.fn(), showMainWindow: vi.fn(), mainWindow: () => win,
     APP_USER_MODEL_ID: 'test', DEV_URL: undefined, Menu: { setApplicationMenu: vi.fn() }, watchParent: vi.fn(),
     startupTiming: { mark: vi.fn(), mergeRenderer: vi.fn(), close: vi.fn(async () => true) },
-    UiStateStore: class { onWriteError = vi.fn(); flush = vi.fn() },
+    UiStateStore: class { state = { prefs: {} }; onWriteError = vi.fn(); flush = vi.fn() },
     createWindow: () => { events.push('window-load'); return win }, trustWindow: vi.fn(),
     openDatabase: () => { events.push('database-start'); return database },
     readStartupDatabaseUpgradeBlock: vi.fn(), selectUpgradeReport: vi.fn(), createBundledDatabaseUpgrade: vi.fn(),

@@ -1,4 +1,4 @@
-import { businessDateTimeParts, businessReminderInstant, parseReminderInstant, reminderForPlan } from '@core/domain/date.ts'
+import { businessDateTimeParts, businessReminderInstant, parseReminderInstant, reminderForPlan } from './business-date'
 
 /** 三扇窗口共用的日期草稿；只表达界面模型，不改变存储协议。 */
 export interface DateDraft {

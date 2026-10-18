@@ -49,6 +49,7 @@ export function createReminderWindow(
     backgroundColor: '#00000000',
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
+      additionalArguments: [`--business-zone=${Intl.DateTimeFormat().resolvedOptions().timeZone}`],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,

@@ -3,7 +3,7 @@ import {afterEach,expect,test,vi} from 'vitest'
 import {createShotDiagnostics} from '../src/capture-shot-debug'
 import {CaptureShotIpc} from '../src/capture-shot-ipc'
 const bridge=vi.hoisted(()=>({exposeInMainWorld:vi.fn(),send:vi.fn()}))
-vi.mock('electron',()=>({contextBridge:{exposeInMainWorld:bridge.exposeInMainWorld},ipcRenderer:{send:bridge.send}}))
+vi.mock('electron',()=>({contextBridge:{exposeInMainWorld:bridge.exposeInMainWorld},ipcRenderer:{on:vi.fn(),send:bridge.send}}))
 afterEach(()=>{vi.unstubAllEnvs();vi.clearAllMocks()})
 test('E-r11-R10RI1 preload仅GCJL_SHOT_DEBUG=1暴露数字证据桥，其余模式不发IPC',async()=>{
  for(const flag of ['0','true','1']){

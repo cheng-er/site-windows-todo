@@ -111,7 +111,7 @@ describe('写入：原子、防抖、可回读', () => {
     const dir = tmp()
     const file = join(dir, 'ui-state.json')
     const s = new UiStateStore(dir)
-    s.savePrefs({ page: 'stats' })
+    s.savePrefs({ page: 'stats', dateTimezone: 'local' })
     /* 不防抖——「改了偏好立刻退出」不许丢（R8） */
     expect(JSON.parse(readFileSync(file, 'utf8')).prefs.page).toBe('stats')
     rmSync(dir, { recursive: true, force: true })
@@ -140,6 +140,7 @@ describe('写入：原子、防抖、可回读', () => {
     } catch (e) {
       expect((e as { code?: string }).code).toBe('INTERNAL')
       expect((e as Error).message).toContain('没能保存')
+      expect(s.state.prefs).toEqual({})
     }
     rmSync(dir, { recursive: true, force: true })
   })
@@ -338,4 +339,17 @@ describe('归属与旧 today 偏好', () => {
     expect(sanitizeState({ version: UI_STATE_VERSION, prefs: { view: 'today' } }).prefs.view).toBe('today')
     expect(badCode({ view: 'today' })).toBe('BAD_PARAMS')
   })
+})
+
+test('1.6 日期时区是本机偏好：旧版本缺省北京，选择可落盘且不影响表格', () => {
+  const dir = tmp()
+  try {
+    const store = new UiStateStore(dir)
+    expect(store.state.prefs.dateTimezone ?? 'beijing').toBe('beijing')
+    store.savePrefs({ dateTimezone: 'local', table: { WORK_TASK: { group: 'due' } } })
+    expect(new UiStateStore(dir).state.prefs.dateTimezone).toBe('local')
+    store.savePrefs({ dateTimezone: 'beijing' })
+    expect(new UiStateStore(dir).state.prefs.table).toEqual({ WORK_TASK: { group: 'due' } })
+    expect(() => store.savePrefs({ dateTimezone: 'UTC' })).toThrow()
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })

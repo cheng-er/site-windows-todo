@@ -334,7 +334,7 @@ export function installIpc(opts: IpcOptions): () => Promise<void> {
         return { ok: true, value: await opts.startup.upgradeDatabase() }
       }
       if (payload.method === 'app.setUiState') {
-        return { ok: true, value: opts.uiState.save(payload.params) }
+        return { ok: true, value: await opts.uiState.save(payload.params) }
       }
       if (!opts.rpc) {
         return { ok: false, code: 'STARTUP_FAILURE', message: '数据未能打开，请在主窗口查看。' }

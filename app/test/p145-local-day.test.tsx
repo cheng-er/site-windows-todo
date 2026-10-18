@@ -17,6 +17,7 @@ afterAll(() => { process.env.TZ = priorTZ })
 beforeEach(() => {
   vi.useFakeTimers()
   setToday(null)
+  window.widget = { businessZone: () => process.env.TZ!, call: vi.fn(), openItem: vi.fn(), openMain: vi.fn(), onChanged: () => () => {} }
   Element.prototype.scrollIntoView = function () {}
 })
 afterEach(() => {
@@ -41,6 +42,7 @@ function item(id: string, patch: Partial<Item> = {}): Item {
 async function mountApp(items: Item[] = [], changes?: Set<(revision: number) => void>): Promise<void> {
   const transport = createMockTransport({ scenario: 'empty', net: 'instant', today })
   window.api = {
+    businessZone: () => process.env.TZ!,
     request: async (method, params) => {
       switch (method) {
         case 'items.list': return { ok: true, value: items }
@@ -72,6 +74,7 @@ async function mountApp(items: Item[] = [], changes?: Set<(revision: number) => 
 
 async function mountWidget(changes?: Set<(revision: number) => void>): Promise<void> {
   installFakeBridge({
+    businessZone: () => process.env.TZ!,
     call: async method => {
       switch (method) {
         case 'items.list': return { ok: true, value: [] }

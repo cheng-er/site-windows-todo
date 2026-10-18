@@ -15,7 +15,11 @@ const OPEN_MAIN_CHANNEL = 'widget:open-main'
 const OPEN_ITEM_CHANNEL = 'widget:open-item'
 const CHANGE_CHANNEL = 'app:changed'
 
+let businessZone = process.argv.find(v => v.startsWith('--business-zone='))?.slice('--business-zone='.length) ?? 'Asia/Shanghai'
+ipcRenderer.on('app:business-zone', (_e: unknown, zone: string) => { businessZone = zone })
+
 contextBridge.exposeInMainWorld('widget', {
+  businessZone: (): string => businessZone,
   /** 白名单内的 RPC；返回值是信封 {ok,value|code,message}，不 throw。 */
   call: (method: unknown, params?: unknown, requestId?: unknown): Promise<unknown> => {
     if (typeof method !== 'string' || method.length === 0 || method.length > 128) {

@@ -123,6 +123,7 @@ export function widgetWindowOptions(o: {
     webPreferences: {
       v8CacheOptions: 'bypassHeatCheck' as const,
       preload: o.preload,
+      additionalArguments: [`--business-zone=${Intl.DateTimeFormat().resolvedOptions().timeZone}`],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,

@@ -45,6 +45,8 @@ export function GeneralSection({ client }: { client: AppClient | null }) {
         <AutostartRow client={client} />
         <h3 className="set-sub">关闭</h3>
         <CloseActionRow client={client} />
+        <h3 className="set-sub">日期</h3>
+        <DateTimezoneRow client={client} />
       </div>
     </section>
   )
@@ -345,4 +347,35 @@ export function WidgetAppearance({ ready, view, write }: {
       )}
     </>
   )
+}
+
+function DateTimezoneRow({ client }: { client: AppClient | null }) {
+  const api = useMemo(() => client ? systemSettings(client) : null, [client])
+  const [value, setValue] = useState<UiPrefs['dateTimezone']>(undefined)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const alive = useRef(true)
+  const read = useCallback(() => {
+    if (!api) return
+    void api.getUiState().then(s => { if (alive.current) setValue(s.prefs.dateTimezone ?? 'beijing') })
+      .catch(() => { if (alive.current) setError('没能读取日期时区，请重试。') })
+  }, [api])
+  useEffect(() => { alive.current = true; read(); return () => { alive.current = false } }, [read])
+  const choose = async (next: NonNullable<UiPrefs['dateTimezone']>) => {
+    if (!api || !value || busy || next === value) return
+    setBusy(true)
+    setError('')
+    try {
+      const prefs = await api.setDateTimezone(next)
+      if (alive.current) setValue(prefs.dateTimezone ?? 'beijing')
+    } catch { if (alive.current) setError('日期时区没能保存，请重试。') }
+    finally { if (alive.current) setBusy(false) }
+  }
+  return <Row label="日期按哪个时区算" hint="影响今天、逾期和提醒时间；只在本机保存，不同步。"
+    note={error ? <><span role="alert">{error}</span>{!value && <button type="button" onClick={() => { setError(''); read() }}>重试</button>}</> : undefined}>
+    {!api ? LOCAL_ONLY : <span className="segment" role="group" aria-label="日期按哪个时区算">
+      {([{ v: 'beijing', label: '北京时间（UTC+8）' }, { v: 'local', label: '跟随本机' }] as const).map(o =>
+        <button type="button" key={o.v} aria-pressed={value === o.v} disabled={!value || busy} onClick={() => { void choose(o.v) }}>{o.label}</button>)}
+    </span>}
+  </Row>
 }

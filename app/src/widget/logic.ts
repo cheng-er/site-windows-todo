@@ -11,7 +11,7 @@ import { closable } from '../types'
 import { DOMAIN_LABEL, myDaySort, quadrant } from '../lib/item'
 import { addDays, addMonths, diffDays, md, parse, weekOf } from '../lib/date'
 import { widgetDays } from '../lib/days'
-import { msToNextDay, todayKey } from '@core/domain/date.ts'
+import { msToNextDay, todayKey } from '../lib/business-date'
 
 export { DOMAIN_LABEL }
 export type { DomainSel } from '../lib/item'

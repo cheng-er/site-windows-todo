@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { CanonicalStatus, Item, ViewKey } from '../types'
 import { closable, TYPE_LABEL } from '../types'
 import { BUCKET_ORDER, bucketOf, dateHeading, today, type Bucket } from '../lib/date'
-import { businessDateTimeParts } from '@core/domain/date.ts'
+import { businessDateTimeParts } from '../lib/business-date'
 import { chipEntries, withoutChip, isEmptyFilter, type ChipKey, type Filter } from '../lib/filter'
 import { motionDuration, motionEasing, prefersReducedMotion } from '../lib/motion'
 import { perfMeasure } from '../lib/perf'

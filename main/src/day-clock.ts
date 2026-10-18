@@ -179,13 +179,13 @@ export class DayClock {
    * 重读系统时区。变了 → 赋给本进程、重挂定时器、发 'timezone'；
    * 没变但业务日变了（改的是系统时钟）→ 发 'clock'；都没变只重挂定时器。
    */
-  refreshZone(source = 'manual'): Promise<void> {
+  refreshZone(source = 'manual', selectedZone?: string): Promise<void> {
     return this.#serial(async () => {
       if (!this.#running) return
-      const changed = await this.#syncZone(source)
+      const changed = await this.#syncZone(source, selectedZone)
       this.#armMidnight()
       const today = todayKey(this.#now())
-      if (changed) this.#emit('timezone', today, this.#currentZone())
+      if (changed || source === 'setting') this.#emit('timezone', today, this.#currentZone())
       else if (today !== this.#day) this.#emit('clock', today, this.#currentZone())
     })
   }
@@ -197,11 +197,11 @@ export class DayClock {
   }
 
   /** 读系统时区，和本进程不同就切过去。返回本进程时区是否变了。 */
-  async #syncZone(source: string): Promise<boolean> {
+  async #syncZone(source: string, selectedZone?: string): Promise<boolean> {
     const before = this.#currentZone()
     let detected: string | null = null
     try {
-      detected = this.#d.detectZone ? await this.#d.detectZone() : null
+      detected = selectedZone ?? (this.#d.detectZone ? await this.#d.detectZone() : null)
     } catch (e) {
       this.#log(`换日时钟：读系统时区失败（${source}）：${e instanceof Error ? e.message : String(e)}`)
       return false
@@ -255,4 +255,14 @@ export class DayClock {
     if (this.#d.log) this.#d.log(msg)
     else console.log(msg)
   }
+}
+
+/** 保存设置前先确认能读到本机时区，避免显示已切换、实际仍按北京计算。 */
+export async function resolveBusinessZone(
+  mode: 'beijing' | 'local' | undefined, detect: () => Promise<string | null> = detectSystemZone,
+): Promise<string> {
+  if (mode !== 'local') return 'Asia/Shanghai'
+  const zone = await detect()
+  if (!isUsableZone(zone)) throw new Error('没能读取本机时区，请重试。')
+  return zone
 }
