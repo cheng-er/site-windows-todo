@@ -8,6 +8,7 @@
  *   · 延期记录进详情的「延期记录 N 次」和统计页的「延期原因」
  *   · 初验修：日志只列今天和以前
  */
+
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import App from '../src/App'
@@ -19,13 +20,12 @@ import type { Item } from '../src/types'
 import type { UiPrefs } from '../src/lib/ui-prefs'
 
 const FIRST = '补测 B 区 3 层混凝土回弹'   /* 高优、今天截止、安排日今天 */
-const JIYAO = '整理本周监理例会纪要'        /* 今天截止、安排日今天 */
-const OVERDUE = '塔吊维保联系单回传'        /* 安排日昨天-2、截止昨天-1 → 已逾期 */
+const JIYAO = '整理本周监理例会纪要'        /* 安排日昨天-2、截止昨天-1 → 已逾期 */
 
 let calls: { method: string; params: unknown }[] = []
 let transport: Transport
 
-function mountApi(prefs: UiPrefs = {}) {
+function mountApi(prefs: UiPrefs = { page: 'all', view: 'all' }) {
   transport = createMockTransport({ scenario: 'normal', net: 'instant', today })
   calls = []
   window.api = {
@@ -48,14 +48,13 @@ const itemOf = async (text: string) => (await list()).find(i => i.text === text)
 const delayCalls = () => calls.filter(c => c.method === 'items.delay')
 const dlg = () => screen.getByRole('alertdialog')
 const rows = () => [...document.querySelectorAll<HTMLElement>('.listpane-rows .row[data-item-id]')]
-const rowTexts = () => rows().map(r => r.querySelector('.row-title')!.textContent)
 
-async function ready(prefs: UiPrefs = {}) {
+async function ready(prefs: UiPrefs = { page: 'all', view: 'all' }) {
   mountApi(prefs)
   render(<App />)
   await waitFor(() => expect(calls.some(c => c.method === 'items.list')).toBe(true))
 }
-async function mydayReady(prefs: UiPrefs = {}) {
+async function mydayReady(prefs: UiPrefs = { page: 'all', view: 'all' }) {
   await ready(prefs)
   await screen.findByText(FIRST)
 }
@@ -338,36 +337,6 @@ describe('延期弹窗', () => {
   })
 })
 
-/* ───────────────────── 都挪到今天：只移动未到截止的旧安排 ───────────────────── */
-
-describe('之前没做完的「都挪到今天」', () => {
-  /* 再造一件逾期的，验证仍留在要做且截止不动 */
-  const seedSecondOverdue = async () => {
-    const r = await transport.send('items.create', {
-      type: 'WORK_TASK', text: '第二件逾期没做完的事',
-    }) as { item: Item }
-    await transport.send('items.patch', { id: r.item.id, dueAt: addDays(today(), -1) })
-    await transport.send('items.setPlanDate', { id: r.item.id, date: addDays(today(), -1) })
-  }
-
-  test('旧安排直接挪到今天，已逾期仍在要做；均不弹延期且保留截止', async () => {
-    await mydayReady()
-    await seedSecondOverdue()
-    const grp = document.querySelector('.carry-grp') as HTMLElement
-    /* 默认收起，点开组头看条目：逾期的两条例旧在要做，不在这组里 */
-    fireEvent.click(grp.querySelector('.carry-tog')!)
-    expect(grp.textContent).not.toContain(OVERDUE)
-    expect(grp.textContent).not.toContain('第二件逾期没做完的事')
-    fireEvent.click(within(grp).getByRole('button', { name: '都挪到今天' }))
-    await waitFor(() => expect(rowTexts()).toContain('整理隐蔽验收影像归档'))
-    expect(rowTexts()).toContain(OVERDUE)
-    expect(rowTexts()).toContain('第二件逾期没做完的事')
-    expect(delayCalls()).toHaveLength(0)
-    expect(screen.queryByRole('alertdialog')).toBeNull()
-    expect((await itemOf(OVERDUE)).dueAt).toBe(addDays(today(), -1))
-  })
-})
-
 /* ─────────────────────────────── 延期记录与统计 ─────────────────────────────── */
 
 describe('延期记录与统计', () => {
@@ -398,43 +367,6 @@ describe('延期记录与统计', () => {
     /* 没有延期记录的事不出这一节 */
     const other = await openDetail('给监理回电话')
     expect(other.textContent).not.toContain('延期记录')
-  })
-
-  test('统计页「延期原因（近 30 天 N 次）」按快捷选项分组，说明-only 算「其他」', async () => {
-    await mydayReady()
-    await makeDelay(JIYAO, '等材料')
-    await makeDelay(FIRST, '等材料')
-    await makeDelay('外架安全网破损未及时更换', null, '只写了说明')
-    fireEvent.click(screen.getByRole('button', { name: '统计' }))
-    await waitFor(() => expect(document.body.textContent).toContain('延期原因（近 30 天 3 次）'))
-    const cards = [...document.querySelectorAll<HTMLElement>('.chart-card')]
-    const card = cards.find(c => c.textContent!.includes('延期原因'))!
-    expect(card.textContent).toContain('等材料')
-    expect(card.textContent).toContain('其他')
-    /* 等材料 2 次排在前（按次数倒序） */
-    const rows = [...card.querySelectorAll<HTMLElement>('.hbar-row')]
-    expect(rows[0]!.textContent).toContain('等材料')
-    expect(rows[0]!.textContent).toContain('2')
-  })
-})
-
-/* ─────────────────────────────── 初验修 #1：日志只列今天和以前 ─────────────────────────────── */
-
-describe('日志只看回顾', () => {
-  test('1.4.4 B3：侧栏不再列日志和月历；将来的安排从日历页点日期进我的一天看', async () => {
-    /* 原断言「索引栏日志不列将来的日子、月历给明天打点」随侧栏日志与月历一起撤掉（B3 侧栏只留
-     * 域切换、五个页面、设置和同步状态）。留下的回归：侧栏里没有日志行/月历格，
-     * 明天的安排不出现在今天的纸页上，要看得从日历页点「明天」的日期数字进去。
-     * 靠文件级 FIXED_TODAY 钉在月中——明天不跨月。 */
-    await mydayReady()
-    expect(document.querySelector('.side-ctx')).toBeNull()
-    expect(document.querySelectorAll('.je, .mg .d')).toHaveLength(0)
-    expect(screen.queryByText('报下周劳务实名制人数')).toBeNull()
-    const tomorrow = addDays(today(), 1)
-    fireEvent.click(screen.getByRole('button', { name: '日历' }))
-    fireEvent.click(await screen.findByRole('button',
-      { name: `在我的一天查看 ${Number(tomorrow.slice(5, 7))} 月 ${Number(tomorrow.slice(8, 10))} 日` }))
-    await waitFor(() => expect(screen.getByText('报下周劳务实名制人数')).toBeTruthy())
   })
 })
 

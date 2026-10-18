@@ -7,16 +7,16 @@
  *  ⑪ 完成提示条带「撤销」，撤销走 items.undoDone 恢复服务端记录的原状态；重复待办不弹
  *  ⑫ 提示条按实际边界避开添加框，覆盖滚到底场景
  * ⑧（旧安排组默认收起 / 展开 / 收起态可点「都挪到今天」）见 v4-b2-wiring「S9」。 */
+
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from '../src/App'
 import { DetailPane } from '../src/components/DetailPane'
 import { FilterPopover } from '../src/components/FilterPopover'
-import { QuadView } from '../src/components/QuadView'
 import { addDays, setToday, today } from '../src/lib/date'
 import { resetCheckupMemory } from '../src/lib/quad'
 import { createMockTransport } from '../src/lib/mock-transport'
-import { QUAD_NAME } from '../src/widget/logic'
+
 import { injectAppCss } from './css-cascade'
 import { intersects, mockToastGeometry } from './toast-geometry'
 import type { UiPrefs } from '../src/lib/ui-prefs'
@@ -29,29 +29,9 @@ const item = (patch: Partial<Item> = {}): Item => ({
   businessDate: DAY, createdBy: 'pc', createdAtMs: 1, updatedAtMs: 1, statusUpdatedAtMs: 1,
   tags: [], steps: [], photos: [], timeline: [], ...patch,
 })
-const quadProps = (items: Item[]) => ({
-  items, domain: 'work' as const, selectedId: null, pendingIds: new Set<string>(), client: null,
-  onSelect: noop, onNavigate: noop, onToggle: noop, onMenu: noop, onPriority: noop, onPlan: noop,
-  toast: noop,
-})
 
 beforeEach(() => { setToday(DAY); resetCheckupMemory(); Element.prototype.scrollIntoView = noop })
 afterEach(() => { cleanup(); delete window.api; setToday(null); vi.restoreAllMocks() })
-
-test('② 四象限行：严重度高才有行首红点、行尾写「严重度高」；中、低都没有', () => {
-  const { container } = render(<div className="sheet"><QuadView {...quadProps([
-    item({ id: 'q-hi', type: 'SITE_ISSUE', severity: 'high' }),
-    item({ id: 'q-mid', type: 'SITE_ISSUE', severity: 'mid' }),
-    item({ id: 'q-low', type: 'SITE_ISSUE', severity: 'low' }),
-  ])} /></div>)
-  const row = (id: string) => container.querySelector(`.qrow[data-item-id="${id}"]`)!
-  expect(row('q-hi').querySelector('.idot.hi')).toBeTruthy()
-  expect(row('q-hi').querySelector('.qmeta')).toHaveTextContent('严重度高')
-  for (const id of ['q-mid', 'q-low']) {
-    expect(row(id).querySelector('.idot')).toBeNull()
-    expect(row(id).querySelector('.qmeta')).not.toHaveTextContent('严重度高')
-  }
-})
 
 test('③ 详情头第一个按钮是「收起详情」，面板图标，点击收起', () => {
   const close = vi.fn()
@@ -70,39 +50,6 @@ test('③ 详情头第一个按钮是「收起详情」，面板图标，点击�
   expect(btn.nextElementSibling).toHaveClass('crumb')
   fireEvent.click(btn)
   expect(close).toHaveBeenCalledTimes(1)
-})
-
-test('⑦ 四象限格名去掉逗号；格内计数纯数字；桌面组件同一组名', () => {
-  const { container } = render(<div className="sheet"><QuadView {...quadProps([
-    item({ id: 'q1', priority: 'high', dueAt: DAY }),
-    item({ id: 'q3a', dueAt: DAY }), item({ id: 'q3b', dueAt: DAY }),
-  ])} /></div>)
-  const label = (q: number) => container.querySelector(`.qc4.q${q}`)!.getAttribute('aria-label')
-  expect(label(1)).toBe('重要且紧急')
-  expect(label(2)).toBe('重要不紧急')
-  expect(label(3)).toBe('紧急不重要')
-  expect(label(4)).toBe('不重要不紧急')
-  /* 格内计数：「3 条」→「3」 */
-  expect(container.querySelector('.qc4.q3 h3 .num')!.textContent).toBe('2')
-  expect(container.querySelector('.qc4.q1 h3 .num')!.textContent).toBe('1')
-  expect(QUAD_NAME).toEqual({ 1: '重要且紧急', 2: '重要不紧急', 3: '紧急不重要', 4: '不重要不紧急' })
-})
-
-test('⑨ 说明句不常驻；「?」按钮的 aria-label 带规则；体检行只留结论、附注进 title', () => {
-  const { container } = render(<div className="sheet"><QuadView {...quadProps([
-    item({ id: 'q-ov', text: '逾期待办', dueAt: addDays(DAY, -3) }),
-  ])} /></div>)
-  /* 原来那句说明不再渲染在内容区 */
-  expect(container.querySelector('.quad-view > .lede')).toBeNull()
-  const help = container.querySelector<HTMLElement>('.quad-help')!
-  expect(help.getAttribute('aria-label')).toContain('格子之间上下左右都能拖')
-  expect(help.getAttribute('title')).toContain('格子之间上下左右都能拖')
-  /* 体检行没有 <small> 附注，附注落在该行的 title 上 */
-  fireEvent.click(screen.getByRole('button', { name: /体检：有 1 处可以调整/ }))
-  const row = container.querySelector<HTMLElement>('.chk-row')!
-  expect(row.querySelector('.t small')).toBeNull()
-  expect(row.querySelector('.t')).toHaveTextContent('「逾期待办」逾期 3 天，还没排进今天')
-  expect(row).toHaveAttribute('title', '只改哪天做，截止日保留；要挪截止请在详情里修改。')
 })
 
 test('⑩ 「高优先级」单独成「优先级」组，不再和截止日挤一组', () => {
@@ -136,7 +83,7 @@ async function mount(entries: { type: string; text: string; repeat?: unknown }[]
       catch (error) { return { ok: false, code: 'ERR', message: String(error) } }
     },
     subscribe: cb => transport.onChange(cb),
-    onFocusItem: () => () => {}, onQuickAdd: () => () => {}, onOpenMyDay: () => () => {},
+    onFocusItem: () => () => {}, onQuickAdd: () => () => {}, onOpenAll: () => () => {},
   }
   render(<App />)
   await waitFor(() => expect(document.querySelector('.app-shell')).toBeTruthy())

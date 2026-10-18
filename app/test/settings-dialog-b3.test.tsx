@@ -63,12 +63,12 @@ describe('b3 设置对话框', () => {
     expect(dialog()).toHaveAttribute('aria-modal', 'true')
     expect(dialog()).toHaveAccessibleName('常规')
     expect(dialog()).toHaveAttribute('data-section', 'general')
-    /* 1.4.4 B5b：9 个分类，顺序照方向稿；导航不带图标；留白分隔在「运行状态」前 */
-    const names = ['常规', '桌面组件', '提醒', '同步', '备份与数据', '模板', '远程访问', '运行状态', '高级']
+    /* 1.4.4 B5b：8 个分类，顺序照方向稿；导航不带图标；留白分隔在「运行状态」前 */
+    const names = ['常规', '桌面组件', '提醒', '同步', '备份与数据', '远程访问', '运行状态', '高级']
     const buttons = within(nav()).getAllByRole('button')
     expect(buttons.map(b => b.textContent)).toEqual(names)
     expect(buttons.every(b => b.querySelector('svg') === null)).toBe(true)
-    expect(nav().querySelector('.sep')?.nextElementSibling).toBe(buttons[7])
+    expect(nav().querySelector('.sep')?.nextElementSibling).toBe(buttons[6])
     expect(dialog().querySelector('#set-danger')).toBeNull()
     expect(buttons[0]).toHaveFocus()
     expect(visibleGroups().map(g => g.id)).toEqual(['set-general'])

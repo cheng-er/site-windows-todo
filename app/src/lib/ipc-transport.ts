@@ -30,8 +30,8 @@ interface Bridge {
   onReminderCard?(cb: (view: unknown) => void): () => void
   /** 提醒卡片：回报内容高度 */
   reportReminderHeight?(px: number): void
-  /** 早上汇总卡的「打开我的一天」：main 让主窗切页 */
-  onOpenMyDay?(cb: () => void): () => void
+  /** 早上汇总卡的「打开全部事项」：main 让主窗切页 */
+  onOpenAll?(cb: () => void): () => void
 }
 
 declare global {
@@ -84,11 +84,11 @@ export function reportReminderHeight(px: number): void {
   window.api?.reportReminderHeight?.(px)
 }
 
-/** 「打开我的一天」：早上汇总卡点了之后，main 让主窗切到我的一天页。 */
-export function onOpenMyDay(cb: () => void): () => void {
+/** 「打开全部事项」：早上汇总卡点了之后，main 让主窗切到全部事项页。 */
+export function onOpenAll(cb: () => void): () => void {
   const api = window.api
-  if (!api?.onOpenMyDay) return () => {}
-  return api.onOpenMyDay(cb)
+  if (!api?.onOpenAll) return () => {}
+  return api.onOpenAll(cb)
 }
 
 export function createIpcTransport(): Transport {

@@ -40,7 +40,6 @@ afterEach(async () => {
 })
 
 const flush = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(0) }) }
-const rail = (name: string) => within(screen.getByRole('navigation', { name: '页面' })).getByRole('button', { name })
 
 
 test('DNI-9 主窗口日常索引、筛选、新建与快速新建均不能建问题', async () => {
@@ -76,15 +75,7 @@ test('DNI-10 日常详情、批量菜单、四象限与统计图表和表格均�
   fireEvent.click(screen.getByRole('button', { name: '改状态' }))
   expect(screen.getByRole('menu')).not.toHaveTextContent('问题')
   fireEvent.keyDown(document.body, { key: 'Escape' })
-  fireEvent.click(rail('我的一天')); await flush()
-  fireEvent.click(within(screen.getByRole('group', { name: '我的一天视图' })).getByRole('button', { name: '四象限' })); await flush()
-  /* v4：页头 h1 进了标题栏带（.tb），这里钉四象限内容区本身没问题字样 */
-  expect(document.querySelector('.qd')).not.toHaveTextContent('问题')
-  fireEvent.click(rail('统计')); await flush()
-  expect(screen.queryByText('问题按分类')).toBeNull()
-  expect(screen.queryByText('问题按严重度')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '看表' }))
-  expect(screen.queryByText('问题分类')).toBeNull()
+
 })
 
 

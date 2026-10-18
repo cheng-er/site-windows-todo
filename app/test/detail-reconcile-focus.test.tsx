@@ -34,7 +34,7 @@ beforeEach(() => {
   window.api = {
     request: async (method: string, params: unknown) => {
       if (method === 'app.startupStatus') return { ok: true as const, value: { ok: true, code: 'READY', summary: '', dbPath: '', reportPath: '' } }
-      if (method === 'app.getUiState') return { ok: true as const, value: { prefs: {}, warning: null } }
+      if (method === 'app.getUiState') return { ok: true as const, value: { prefs: { page: 'all', view: 'all' }, warning: null } }
       if (method === 'app.setUiState') return { ok: true as const, value: {} }
       if (method === 'items.patch') {
         patchCalls++
@@ -190,28 +190,6 @@ describe('非通知原因让选中项离开结果集：对账关详情后的焦�
     expect((await transport.send('items.list', {}) as Item[]).find(i => i.id === id)!.text).toBe(original)
   })
 
-  test('日历页：打开的事项被删掉，焦点落回日历，不掉到 body', async () => {
-    await ready()
-    act(() => navItem('日历').click())
-    const text = '补测 B 区 3 层混凝土回弹'
-    const chip = await waitFor(() => {
-      const c = [...document.querySelectorAll<HTMLElement>('.cal-chip')].find(b => b.title.includes(text))
-      if (!c) throw new Error('日历上找不到目标事项')
-      return c
-    })
-    fireEvent.click(chip)
-    await waitFor(() => expect(titleBox().value).toBe(text))
-    const id = (await transport.send('items.list', {}) as Item[]).find(i => i.text === text)!.id
-    act(() => titleBox().focus())
-
-    await act(async () => { await transport.send('items.delete', { id }) })
-    await waitFor(() => expect(document.querySelector('.detailpane')).toBeNull())
-    await twoFrames()
-
-    expect(document.activeElement).toBe(document.querySelector('.calview'))
-    expect(screen.queryByText(NOTICE_MISSING)).toBeNull()
-  })
-
   /* 范围之外：切到统计/设置页导致的关闭，焦点归新页面管。
    * 搜索改成独立页面后，这里确认 App 没把焦点搬到图标栏的找回按钮。 */
   test('切到统计页关掉详情：不在这条路径上抢焦点', async () => {
@@ -219,7 +197,7 @@ describe('非通知原因让选中项离开结果集：对账关详情后的焦�
     await openFirstRow()
     act(() => titleBox().focus())
 
-    act(() => navItem('统计').click())
+    act(() => navItem('搜索').click())
     await waitFor(() => expect(document.querySelector('.detailpane')).toBeNull())
     await twoFrames()
 

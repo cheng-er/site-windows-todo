@@ -16,7 +16,7 @@ beforeEach(() => {
   window.api = {
     request: async (method: string, params: unknown) => {
       if (method === 'app.startupStatus') return { ok: true as const, value: { ok: true, code: 'READY', summary: '', dbPath: '', reportPath: '' } }
-      if (method === 'app.getUiState') return { ok: true as const, value: { prefs: {}, warning: null } }
+      if (method === 'app.getUiState') return { ok: true as const, value: { prefs: { page: 'all', view: 'SITE_ISSUE' }, warning: null } }
       if (method === 'app.setUiState') return { ok: true as const, value: {} }
       try { return { ok: true as const, value: await transport.send(method, params) } }
       catch (e) { return { ok: false as const, code: 'ERR', message: String((e as Error).message ?? e) } }
@@ -30,7 +30,7 @@ afterEach(() => { delete window.api })
 
 const rows = () => [...document.querySelectorAll<HTMLElement>('.listpane-rows .row[data-item-id]')]
 const checkedIds = () => rows().filter(r => r.classList.contains('checked')).map(r => r.dataset.itemId)
-const ready = async () => { render(<App />); await screen.findByText('补测 B 区 3 层混凝土回弹'); await waitFor(() => expect(rows().length).toBeGreaterThanOrEqual(3)) }
+const ready = async () => { render(<App />); await screen.findByText('外架安全网破损未及时更换'); await waitFor(() => expect(rows().length).toBeGreaterThanOrEqual(3)) }
 
 describe('普通模式的组合键', () => {
   test('点第一行建锚点，Ctrl+Shift 点第三行：一到三行全选中', async () => {

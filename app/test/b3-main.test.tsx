@@ -11,11 +11,11 @@ import { hoverValue, expectHoverMotion } from './hover-motion'
  *   · 记录仍可从全部事项筛出
  *   · 悬停按钮：在 DOM 里、可聚焦、:focus-within 时可见（平时透明且不接指针）
  * 另钉几处本批定下的值：标题栏带 48、启动骨架、AI 链接墨色、四象限发丝线分格。 */
+
 import { readFileSync } from 'node:fs'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ItemRow } from '../src/components/ItemRow'
-import { QuadView } from '../src/components/QuadView'
 import { addDays, setToday } from '../src/lib/date'
 import { rowTail } from '../src/lib/row-tail'
 import type { Transport } from '@core/client.ts'
@@ -40,7 +40,7 @@ let calls: string[] = []
 let listHook: (() => 'fail' | Promise<void> | null) | null = null
 let saves: UiPrefs[] = []
 
-function mountApi(prefs: UiPrefs = {}, scenario: 'normal' | 'empty' = 'normal') {
+function mountApi(prefs: UiPrefs = { page: 'all', view: 'all' }, scenario: 'normal' | 'empty' = 'normal') {
   transport = createMockTransport({ scenario, net: 'instant', today })
   calls = []
   saves = []
@@ -154,7 +154,7 @@ describe('I1 items.list 出错', () => {
     listHook = () => (fail ? 'fail' : null)
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     /* 空库场景：要是把出错当成空库，就会出「开始使用」卡——正是这条要防的 */
-    mountApi({}, 'empty')
+    mountApi({ page: 'all', view: 'all' }, 'empty')
     render(<App />)
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveClass('empty-state', 'load-error')
@@ -178,7 +178,7 @@ describe('I1 items.list 出错', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
     expect(screen.queryByText('没能载入事项')).toBeNull()
     /* 恢复后按空库走：这时才轮到「开始使用」，添加行也回来 */
-    await waitFor(() => expect(document.querySelector('.onboard')).toBeTruthy())
+    await waitFor(() => expect(document.querySelector('.newl')).toBeTruthy())
     expect(document.querySelector('.newl')).toBeTruthy()
     expect(calls.filter(c => c === 'items.list').length).toBeGreaterThanOrEqual(2)
   })
@@ -186,9 +186,9 @@ describe('I1 items.list 出错', () => {
   /* 返工 r1 · I1：先成功拉到空列表，之后重拉失败——空缓存不能当成空库 */
   test('空缓存再拉取失败：进出错态（不出「开始使用」、不给添加行、不带错误码）；重试后恢复成真数据', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
-    mountApi({}, 'empty')
+    mountApi({ page: 'all', view: 'all' }, 'empty')
     render(<App />)
-    await waitFor(() => expect(document.querySelector('.onboard')).toBeTruthy())
+    await waitFor(() => expect(document.querySelector('.newl')).toBeTruthy())
     expect(screen.queryByRole('alert')).toBeNull()
     /* 后台新增一条 → 订阅触发重拉，这次 items.list 失败 */
     listHook = () => 'fail'
@@ -224,88 +224,11 @@ describe('I1 items.list 出错', () => {
     expect(screen.getByText('补测 B 区 3 层混凝土回弹')).toBeInTheDocument()
     expect(document.querySelector('.newl')).toBeTruthy()
   })
-
-  test('其余页（全部事项 / 四象限 / 日历 / 统计 / 搜索）也走同一个出错态，不画空网格', async () => {
-    listHook = () => 'fail'
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    mountApi({ page: 'all' }, 'empty')
-    render(<App />)
-    await screen.findByRole('alert')
-    expect(screen.queryByText('还没有事项')).toBeNull()
-    /* 六页（全部事项、我的一天清单、四象限、日历、统计、搜索）都不带错误码，也都没有添加行 */
-    const check = () => {
-      expect(screen.getByRole('alert')).toHaveTextContent('没能载入事项')
-      expect(screen.getByRole('alert').textContent).not.toMatch(/错误码|INTERNAL/)
-      expect(document.querySelector('.newl')).toBeNull()
-    }
-    check()
-    fireEvent.click(rail().getByRole('button', { name: '我的一天' }))
-    await waitFor(check)
-    fireEvent.click(screen.getByRole('button', { name: '四象限' }))
-    await waitFor(check)
-    expect(document.querySelector('.qc4')).toBeNull()
-    for (const name of ['日历', '统计', '搜索']) {
-      fireEvent.click(rail().getByRole('button', { name }))
-      await waitFor(check)
-      expect(document.querySelector('.cg, .kpi')).toBeNull()
-    }
-  })
-})
-
-/* ─────────────────────────────── 载入中（I3 / I2） ─────────────────────────────── */
-
-describe('I3 载入中侧栏不显示计数', () => {
-  test('items.list 没回来：归属按钮、我的一天都不带数字；回来后才出真数', async () => {
-    let release!: () => void
-    const pending = new Promise<void>(r => { release = r })
-    listHook = () => pending
-    mountApi()
-    render(<App />)
-    await waitFor(() => expect(document.querySelector('.app-shell')).toBeTruthy())
-    expect(calls).toContain('items.list')
-    const seg = within(screen.getByRole('group', { name: '归属' }))
-    expect(seg.getByRole('button', { name: '工程' }).querySelector('.ct')).toBeNull()
-    expect(seg.getByRole('button', { name: '日常' }).querySelector('.ct')).toBeNull()
-    expect(rail().getByRole('button', { name: '我的一天' }).querySelector('.ct')).toBeNull()
-    expect(document.querySelector('.skeleton')).toBeTruthy()
-    release()
-    await waitFor(() => expect(seg.getByRole('button', { name: /^工程 ?\d+$/ })).toBeInTheDocument())
-    expect(rail().getByRole('button', { name: '我的一天' }).querySelector('.ct')).toBeTruthy()
-  })
-
-  test('I2 启动自检没回来时先画窗口骨架：侧栏、标题栏带、内容列都在，不挂业务外壳标记', async () => {
-    window.api = {
-      request: () => new Promise(() => {}),
-      subscribe: () => () => {},
-      onFocusItem: () => () => {},
-      onQuickAdd: () => () => {},
-    }
-    render(<App />)
-    const skel = await screen.findByRole('status', { name: '正在打开数据' })
-    expect(skel).toHaveClass('app', 'startup-skel')
-    expect(skel).not.toHaveClass('app-shell')
-    expect(skel.querySelector('nav.side')).toBeTruthy()
-    expect(skel.querySelector('header.tb')).toBeTruthy()
-    expect(skel.querySelector('.sheet .skeleton')).toBeTruthy()
-  })
 })
 
 /* ─────────────────────────────── 侧栏 ─────────────────────────────── */
 
 describe('侧栏', () => {
-  test('只留域切换、五个页面、设置和同步：我的一天没有月历、日志', async () => {
-    mountApi()
-    render(<App />)
-    await screen.findByText('补测 B 区 3 层混凝土回弹')
-    expect([...document.querySelectorAll('.side-nav button')].map(b => b.getAttribute('aria-label')))
-      .toEqual(['我的一天', '全部事项', '日历', '统计', '搜索'])
-    expect(document.querySelector('.side-ctx, .mg, .je')).toBeNull()
-    /* 设置和同步并成一行：设置在前（左）、同步在后（右），Tab 顺序与屏幕一致；不再有 kbd 方框 */
-    const foot = document.querySelector('.side-foot')!
-    expect(foot.firstElementChild).toBe(within(foot as HTMLElement).getByRole('button', { name: '设置' }))
-    expect(foot.querySelector('kbd')).toBeNull()
-    expect(within(foot as HTMLElement).getByRole('button', { name: '设置' })).toHaveAttribute('title', '设置（Ctrl+,）')
-  })
 
   test('收起态的域切换：一颗按钮带 tooltip，点开是三项单选菜单，选了就切并收起', async () => {
     mountApi({ indexCollapsed: true })
@@ -343,47 +266,6 @@ describe('侧栏', () => {
     const all = await transport.send('items.list', {}) as Item[]
     for (const r of rows) expect(all.find(i => i.id === r.dataset.itemId)!.type).toBe('WORK_NOTE')
     expect(title('今日进场螺纹钢 12 吨')).toBe(true)
-  })
-})
-
-/* ─────────────────────────────── 我的一天：今天新记 ─────────────────────────────── */
-
-describe('今天新记', () => {
-  /* 新记按上海创建日算，mock 的 items.create 用真实时钟——这两条不钉 DAY，跟随真实今天 */
-  test('挪到要做后面、不是描边盒；默认露 4 条，「展开其余 N 条」后全露，可收起', async () => {
-    appDate.setToday(null)
-    mountApi({}, 'empty')
-    for (let i = 1; i <= 6; i++) await transport.send('items.create', { type: 'WORK_TASK', text: `新记 ${i}` })
-    await transport.send('items.create', { type: 'WORK_TASK', text: '今天要做' }).then(async r =>
-      transport.send('items.setPlanDate', { id: (r as { item: Item }).item.id, date: today() }))
-    render(<App />)
-    const box = await screen.findByRole('listbox', { name: '今天新记' })
-    const grp = box.closest('.new-grp')!
-    expect(grp).toBeTruthy()
-    expect(box.closest('.sticky')).toBeNull()
-    /* 在「要做」之后 */
-    const todo = screen.getByRole('listbox', { name: '我的一天' })
-    expect(todo.compareDocumentPosition(grp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(grp.querySelector('h2')).toHaveTextContent(/今天新记\s*6/)
-    expect(box.querySelectorAll('.row')).toHaveLength(4)
-    const more = screen.getByRole('button', { name: '展开其余 2 条' })
-    expect(more).toHaveAttribute('aria-expanded', 'false')
-    fireEvent.click(more)
-    expect(box.querySelectorAll('.row')).toHaveLength(6)
-    const less = screen.getByRole('button', { name: '收起' })
-    expect(less).toHaveAttribute('aria-expanded', 'true')
-    fireEvent.click(less)
-    expect(box.querySelectorAll('.row')).toHaveLength(4)
-  })
-
-  test('不超过 4 条时没有展开入口', async () => {
-    appDate.setToday(null)
-    mountApi({}, 'empty')
-    for (let i = 1; i <= 4; i++) await transport.send('items.create', { type: 'WORK_TASK', text: `新记 ${i}` })
-    render(<App />)
-    const box = await screen.findByRole('listbox', { name: '今天新记' })
-    expect(box.querySelectorAll('.row')).toHaveLength(4)
-    expect(screen.queryByRole('button', { name: /展开其余/ })).toBeNull()
   })
 })
 
@@ -429,7 +311,6 @@ describe('行与状态的样式（注入真实 CSS）', () => {
   let removeCss: () => void
   beforeAll(() => { removeCss = injectAppCss() })
   afterAll(() => removeCss())
-
   const noop = () => {}
   const renderRow = (item: Item, extra: { onAction?: (id: string) => void; focusable?: boolean } = {}) => render(
     <div className="sheet"><div className="listpane-rows">
@@ -555,40 +436,6 @@ describe('行与状态的样式（注入真实 CSS）', () => {
     expect(renderRow(mk({ id: 'q' }), { focusable: false }).container.querySelector<HTMLElement>('.row-menu')!.tabIndex).toBe(-1)
   })
 
-  test('今天新记行：「加到今天」和 ⋯ 都进 Tab 顺序；平时隐藏，悬停 / 聚焦 / 选中显出', () => {
-    const onMenu = vi.fn()
-    const node = (selected: boolean) => <div className="sheet"><div className="listpane-rows">
-      <ItemRow item={mk({ id: 'n' })} view="myday" selected={selected} pending={false} selecting={false} checked={false}
-        focusable onSelect={noop} onNavigate={noop} onToggle={noop} onCheck={noop}
-        onCheckRange={noop} onEnterMulti={noop} onMenu={onMenu} onFocusRow={noop} onOpenPhoto={noop}
-        onAction={noop} actionLabel="加到今天" />
-    </div></div>
-    const { container, rerender } = render(node(false))
-    const row = container.querySelector('.row')!
-    expect(tabButtons(row).map(nameOf)).toEqual(['加到今天', 'B3 事项 的更多操作'])
-    for (const b of tabButtons(row)) { expect(b.tabIndex).toBe(0); b.focus(); expect(b).toHaveFocus() }
-    checkStates(row, () => [container.querySelector('.row-acts')!], () => rerender(node(true)))
-    fireEvent.click(within(container.querySelector<HTMLElement>('.row-acts')!).getByRole('button', { name: /的更多操作$/ }))
-    expect(onMenu).toHaveBeenCalledTimes(1)
-    cleanup()
-    const off = renderRow(mk({ id: 'n2' }), { onAction: noop, focusable: false }).container
-    expect([...off.querySelectorAll<HTMLElement>('.row-acts button')].map(b => b.tabIndex)).toEqual([-1, -1])
-  })
-
-  test('四象限行：「↑ 重要」「☀ 今天」和 ⋯ 都进 Tab 顺序；.qops 和 ⋯ 平时透明且不接指针，悬停 / 聚焦 / 选中显出', () => {
-    const props = { viewDay: DAY, domain: 'work' as const, pendingIds: new Set<string>(), onSelect: noop, onNavigate: noop,
-      onToggle: noop, onMenu: noop, onPriority: noop, onPlan: noop, toast: noop }
-    const it = mk({ id: 'qa', text: '四象限一条', dueAt: DAY })
-    const { container, rerender } = render(<div className="sheet"><QuadView items={[it]} selectedId={null} {...props} /></div>)
-    const row = container.querySelector('.qrow')!
-    expect(row).toHaveAttribute('tabindex', '0')
-    expect(tabButtons(row).map(nameOf)).toEqual(['↑ 重要', '☀ 今天', '四象限一条 的更多操作'])
-    for (const b of tabButtons(row)) { expect(b.tabIndex).toBe(0); b.focus(); expect(b).toHaveFocus() }
-    checkStates(row, () => [container.querySelector('.qops')!, container.querySelector('.qrow .row-menu')!],
-      () => rerender(<div className="sheet"><QuadView items={[it]} selectedId="qa" {...props} /></div>))
-    expect(container.querySelector('.qrow')).toHaveAttribute('aria-selected', 'true')
-  })
-
   test('搜索结果 .hit：⋯ 进 Tab 顺序；平时透明且不接指针，悬停 / 聚焦 / 选中（没悬停）显出', async () => {
     mountApi({ page: 'find' })
     render(<App />)
@@ -679,23 +526,6 @@ describe('行与状态的样式（注入真实 CSS）', () => {
     expect(cs(ct).fontSize).toBe('var(--fs-xs)')
   })
 
-  test('四象限去染底：格子透明、无圆角，十字发丝线分格；h3 不再有色块', () => {
-    const { container } = render(<div className="sheet"><div className="qd">
-      {[1, 2, 3, 4].map(q => <div key={q} className={`qc4 q${q}`}><h3>格</h3></div>)}
-    </div></div>)
-    const cell = (q: number) => container.querySelector(`.qc4.q${q}`)!
-    for (const q of [1, 2, 3, 4]) {
-      expect(cs(cell(q)).background, `q${q}`).toBe('transparent')
-      expect(cs(cell(q)).borderRadius, `q${q}`).toMatch(/^0(px)?$/)
-    }
-    expect(cs(cell(1)).borderRightWidth).toBe('1px')
-    expect(cs(cell(1)).borderBottomWidth).toBe('1px')
-    expect(cs(cell(2)).borderBottomWidth).toBe('1px')
-    expect(cs(cell(3)).borderRightWidth).toBe('1px')
-    expect(cs(cell(4)).borderRightWidth || '0').toMatch(/^0(px)?$/)
-    expect(cs(container.querySelector('.qc4 h3')!, '::before').content || 'none').toMatch(/^(none|normal|)$/)
-  })
-
   test('AI 链接改墨色：今日摘要的链接、链接按钮都是 ink；焦点圈 2px --ring、offset 2', () => {
     const css = cssSource('v3.css')
     expect(css).toMatch(/\.gloss \.ga \.lk \{ color: var\(--ink\); \}/)
@@ -704,12 +534,6 @@ describe('行与状态的样式（注入真实 CSS）', () => {
     expect(css).toMatch(/\.gloss \.sgn \.gt:focus-visible \{ outline: 2px solid var\(--ring\); outline-offset: 2px;/)
     /* 主窗口样式里不再用 --ai（设置页的两处归 B5b，不在 v3.css） */
     expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/var\(--ai\)/)
-  })
-
-  test('日历页日期数字（去我的一天看那天的入口）有悬停和按下两态', () => {
-    const views = cssSource('views.css')
-    expect(views).toMatch(/\.cd:not\(\.t\) \.dn-go:hover > span \{/)
-    expect(views).toMatch(/\.cd:not\(\.t\) \.dn-go:active > span \{/)
   })
 })
 
@@ -891,70 +715,6 @@ describe('返工 r2 · 量宽替身：行尾段宽缓存（R1）与按钮层按�
     expect(meta().getAttribute('data-yield')).toBe(yieldN)
   })
 
-  /* 四象限：一条不重要、逾期、没安排到今天的问题 → 「↑ 重要」「☀ 今天」⋯ 三颗；体检展开时行首多一个标点 */
-  const quadProps = { viewDay: DAY, domain: 'work' as const, pendingIds: new Set<string>(), onNavigate: noop,
-    onToggle: noop, onMenu: noop, onPriority: noop, onPlan: noop, toast: noop, client: null }
-  const quadItem = mk({ id: 'qa', type: 'SITE_ISSUE', severity: 'high', text: '三层顶板东侧后浇带钢筋保护层厚度复核与整改回复', dueAt: addDays(DAY, -2) })
-  const renderQuad = (selectedId: string | null) => render(<div className="sheet">
-    <QuadView items={[quadItem]} selectedId={selectedId} onSelect={noop} {...quadProps} />
-  </div>)
-
-  test('R2：四象限窄格整套按钮层放不下就藏主按钮、只留 ⋯；行宽够时照常；不看整窗宽度', () => {
-    for (const [w, nopri] of [[300, true], [324, true], [380, true], [440, false], [600, false]] as const) {
-      W = w
-      const { container, unmount } = renderQuad(null)
-      remeasure()
-      const line = container.querySelector<HTMLElement>('.qrow .row-line')!
-      const meta = line.querySelector<HTMLElement>('.row-meta')!
-      expect(meta.classList.contains('nopri'), `行宽 ${w}`).toBe(nopri)
-      expect(declared(container.querySelector('.qops')!, 'display') === 'none', `行宽 ${w} 主按钮藏`).toBe(nopri)
-      const row = container.querySelector<HTMLElement>('.qrow')!
-      for (const state of [':hover', ':focus-within'] as const) inState(row, state, () => assertClear(line, `行宽 ${w} ${state}`))
-      /* ⋯ 一直在，菜单里有「加到今天」「标记为高优先级」 */
-      expect(container.querySelector('.qrow .row-menu')).not.toBeNull()
-      unmount()
-    }
-    /* 899 / 901 两侧：同样的行宽，结论只由行宽定 */
-    for (const iw of [899, 901]) {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: iw })
-      for (const [w, nopri] of [[324, true], [440, false]] as const) {
-        W = w
-        const { container, unmount } = renderQuad(null)
-        remeasure()
-        expect(container.querySelector('.row-meta')!.classList.contains('nopri'), `窗宽 ${iw} 行宽 ${w}`).toBe(nopri)
-        inState(container.querySelector('.qrow')!, ':hover', () => assertClear(container.querySelector('.qrow .row-line')!, `窗宽 ${iw} 行宽 ${w} 悬停`))
-        unmount()
-      }
-    }
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 })
-  })
-
-  test('R2：1024 悬停、1440 选中后详情停靠（格宽 324）、展开体检多出标点——标题与真实按钮矩形都不相交', () => {
-    /* 1440 选中：详情停靠后格宽同样只剩 324，选中态（没悬停）也要成立 */
-    W = 324
-    const sel = renderQuad('qa')
-    remeasure()
-    expect(sel.container.querySelector('.qrow')).toHaveAttribute('aria-selected', 'true')
-    assertClear(sel.container.querySelector('.qrow .row-line')!, '选中 324')
-    sel.unmount()
-    /* 展开体检：逾期没安排的会被体检点到，行首外侧多一个标点。设计准则修正 ⑥：
-     * 标点改成绝对定位、不占行宽——行宽 410 时整套按钮照样放得下，不再被标点挤出去。 */
-    W = 410
-    const { container } = renderQuad(null)
-    remeasure()
-    const meta = () => container.querySelector<HTMLElement>('.qrow .row-meta')!
-    expect(meta().classList.contains('nopri')).toBe(false)
-    inState(container.querySelector('.qrow')!, ':hover', () => assertClear(container.querySelector('.qrow .row-line')!, '410 无标点 悬停'))
-    fireEvent.click(screen.getByRole('button', { name: /^体检：/ }))
-    const mk2 = container.querySelector<HTMLElement>('.qrow .mk2')!
-    expect(mk2).not.toBeNull()
-    expect(cs(mk2).position).toBe('absolute')
-    remeasure()
-    expect(meta().classList.contains('nopri')).toBe(false)
-    for (const state of [':hover', ':focus-within'] as const)
-      inState(container.querySelector('.qrow')!, state, () => assertClear(container.querySelector('.qrow .row-line')!, `410 有标点 ${state}`))
-  })
-
   test('R2：列表行「加到今天」也按行宽取舍；窄到放不下只留 ⋯，悬停 / 选中都不压标题', () => {
     /* 预算 = 0.55W − 41；整套按钮层（「加到今天」+ ⋯）让位 106 → W < 267 时只留 ⋯ */
     for (const [w, nopri] of [[240, true], [260, true], [300, false], [712, false]] as const) {
@@ -978,59 +738,8 @@ describe('返工 r2 · 量宽替身：行尾段宽缓存（R1）与按钮层按�
 /* ─────────────────────────────── 返工 r2 · R3：四象限 / 搜索的游走焦点 ─────────────────────────────── */
 
 describe('返工 r2 · R3 四象限和搜索：事项行操作区游走焦点，行内 Tab 停靠数不随行数增长（体检建议区见 p144-b4-detail-overlays）', { timeout: 20_000 }, () => {
-  const noop = () => {}
   const tabStops = (root: Element) => [...root.querySelectorAll<HTMLElement>('button, [tabindex], input, a[href]')]
     .filter(el => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled)
-  const quadProps = { viewDay: DAY, domain: 'work' as const, pendingIds: new Set<string>(), onSelect: noop, onNavigate: noop,
-    onToggle: noop, onMenu: noop, onPriority: noop, onPlan: noop, toast: noop, client: null }
-  const many = (n: number) => Array.from({ length: n }, (_, i) => mk({ id: `q${i}`, text: `四象限第 ${i + 1} 条`,
-    dueAt: i % 2 ? addDays(DAY, 5) : DAY, priority: i % 3 ? 'normal' : 'high' }))
-
-  test('四象限：只有当前行和它的操作按钮在 Tab 顺序里；3 行和 12 行的行内停靠数相同；↑/↓ 换行，按钮跟着换', () => {
-    /* 行里的停靠点（行本身 + 它的操作按钮）只来自一行，3 行和 12 行一样多；
-     * 行外的（体检那一行）跟事项多少有关，单独不计 */
-    const counts: number[] = []
-    for (const n of [3, 12]) {
-      const { container, unmount } = render(<div className="sheet"><QuadView items={many(n)} selectedId={null} {...quadProps} /></div>)
-      const rows = [...container.querySelectorAll<HTMLElement>('.qrow')]
-      expect(rows).toHaveLength(n)
-      expect(rows.filter(r => r.tabIndex === 0)).toHaveLength(1)
-      const inRows = tabStops(container.querySelector('.quad-view')!).filter(el => el.closest('.qrow'))
-      expect(new Set(inRows.map(el => el.closest('.qrow'))).size).toBe(1)
-      expect(inRows.length).toBeLessThanOrEqual(4)
-      counts.push(inRows.length)
-      unmount()
-    }
-    expect(counts[0]).toBe(counts[1])
-
-    const { container } = render(<div className="sheet"><QuadView items={many(6)} selectedId={null} {...quadProps} /></div>)
-    const rows = () => [...container.querySelectorAll<HTMLElement>('.qrow')]
-    const cur = rows().find(r => r.tabIndex === 0)!
-    /* 当前行的每颗操作按钮都能 Tab 到（tabIndex 0、能 focus），其余行的按钮 -1 */
-    const curBtns = [...cur.querySelectorAll<HTMLElement>('.qops button, .row-menu')]
-    expect(curBtns.length).toBeGreaterThanOrEqual(2)
-    for (const b of curBtns) { expect(b.tabIndex).toBe(0); b.focus(); expect(b).toHaveFocus() }
-    for (const r of rows().filter(r => r !== cur)) for (const b of r.querySelectorAll<HTMLElement>('.qops button, .row-menu')) expect(b.tabIndex).toBe(-1)
-    /* ↓：焦点到下一行，Tab 入口跟着过去 */
-    cur.focus()
-    const order = rows()
-    const i = order.indexOf(cur)
-    fireEvent.keyDown(cur, { key: 'ArrowDown' })
-    const next = order[i + 1]!
-    expect(next).toHaveFocus()
-    expect(next.tabIndex).toBe(0)
-    expect(cur.tabIndex).toBe(-1)
-    for (const b of next.querySelectorAll<HTMLElement>('.qops button, .row-menu')) expect(b.tabIndex).toBe(0)
-    fireEvent.keyDown(next, { key: 'ArrowUp' })
-    expect(cur).toHaveFocus()
-    fireEvent.keyDown(cur, { key: 'End' })
-    expect(order[order.length - 1]).toHaveFocus()
-    /* 选中行优先做入口 */
-    cleanup()
-    const s = render(<div className="sheet"><QuadView items={many(6)} selectedId="q4" {...quadProps} /></div>)
-    expect(s.container.querySelector<HTMLElement>('.qrow[data-item-id="q4"]')!.tabIndex).toBe(0)
-    expect([...s.container.querySelectorAll<HTMLElement>('.qrow')].filter(r => r.tabIndex === 0)).toHaveLength(1)
-  })
 
   test('搜索：多条命中只有一个行入口 + 它的 ⋯；↑/↓ 在命中行之间换', async () => {
     mountApi({ page: 'find' })
@@ -1054,3 +763,34 @@ describe('返工 r2 · R3 四象限和搜索：事项行操作区游走焦点，
     expect(first.querySelector<HTMLElement>('.row-menu')!.tabIndex).toBe(-1)
   })
 })
+
+test('保留的全部事项与搜索页都显示载入失败，重试前不提供添加', async () => {
+  listHook = () => 'fail'
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  mountApi({ page: 'all', view: 'all' }, 'empty')
+  render(<App />)
+  const check = () => {
+    expect(screen.getByRole('alert')).toHaveTextContent('没能载入事项')
+    expect(screen.getByRole('alert').textContent).not.toMatch(/错误码|INTERNAL/)
+    expect(document.querySelector('.newl')).toBeNull()
+  }
+  await waitFor(check)
+  fireEvent.click(rail().getByRole('button', { name: '搜索' }))
+  await waitFor(check)
+})
+
+test('I2 启动自检没回来时先画窗口骨架：侧栏、标题栏带、内容列都在，不挂业务外壳标记', async () => {
+    window.api = {
+      request: () => new Promise(() => {}),
+      subscribe: () => () => {},
+      onFocusItem: () => () => {},
+      onQuickAdd: () => () => {},
+    }
+    render(<App />)
+    const skel = await screen.findByRole('status', { name: '正在打开数据' })
+    expect(skel).toHaveClass('app', 'startup-skel')
+    expect(skel).not.toHaveClass('app-shell')
+    expect(skel.querySelector('nav.side')).toBeTruthy()
+    expect(skel.querySelector('header.tb')).toBeTruthy()
+    expect(skel.querySelector('.sheet .skeleton')).toBeTruthy()
+  })

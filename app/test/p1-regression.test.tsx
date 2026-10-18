@@ -46,7 +46,7 @@ describe('I-1 快速新建', () => {
     window.api = {
       request: async (method, params) => {
         if (method === 'app.startupStatus') return { ok: true, value: { ok: true, code: 'READY', summary: '', dbPath: '', reportPath: '' } }
-        if (method === 'app.getUiState') return { ok: true, value: { prefs: { page: 'myday', domain: 'all' }, warning: null } }
+        if (method === 'app.getUiState') return { ok: true, value: { prefs: { page: 'all', view: 'all', domain: 'all' }, warning: null } }
         if (method === 'app.setUiState') return { ok: true, value: {} }
         try { return { ok: true, value: await transport.send(method, params) } }
         catch (e) { return { ok: false, code: 'ERR', message: String(e) } }
@@ -197,7 +197,7 @@ function reminderApi(view: ReminderCardView) {
   window.api = {
     request: async method => method === 'reminders.state'
       ? { ok: true, value: view }
-      : { ok: true, value: { prefs: {}, warning: null } },
+      : { ok: true, value: { prefs: { page: 'all', view: 'all' }, warning: null } },
     subscribe: () => () => {},
     onReminderCard: () => () => {},
     reportReminderHeight: noop,

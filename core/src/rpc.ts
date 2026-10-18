@@ -25,10 +25,10 @@ import { AI_METHODS, type AiFacade } from './rpc-ai-settings.ts'
 import { ASSIST_METHODS } from './rpc-assist.ts'
 import { todayKey } from './domain/date.ts'
 import { normalizeReminderInstant } from './domain/date.ts'
-import { TemplateService, type TemplateRow } from './service/templates.ts'
+import type { TemplateService } from './service/templates.ts'
 import { CANONICAL_STATUSES, CANONICAL_TYPES, ISSUE_CATEGORIES, shortcutProblem } from './types.ts'
 import type { AutostartView, BatchOp, CanonicalStatus, CaptureDraftInput, Priority, SearchParams, WidgetPrefsPatch } from './types.ts'
-import type { RepeatRule, Filter } from './types.ts'
+import type { RepeatRule } from './types.ts'
 
 /* 错误码定义在 errors.ts —— 那是个零依赖模块，
  * renderer 要按码分支但不该顺着这里的 import 链把数据库层拖进去。详见那个文件。 */
@@ -99,7 +99,7 @@ export interface WidgetFacade {
 export interface ReminderFacade {
   /** 卡片窗启动时主动拉当前该渲染的卡（服务重启后窗口重载的情况）。 */
   state(): unknown
-  /** 卡片动作：done / ack / snooze / open / ackAll / openMyDay / close。 */
+  /** 卡片动作：done / ack / snooze / open / ackAll / openAll / close。 */
   act(input: { cardId: string; action: string; itemId?: string; option?: number; id?: string; planDate?: string | null; remindAt?: string | null }): unknown
   /** 提醒设置视图（含「稍后」选项的可编辑预设）。 */
   settings(): unknown
@@ -177,23 +177,6 @@ export interface MethodDef {
   parse: (raw: unknown) => unknown
   run: (svc: Services, params: never, ai?: AiOrigin) => unknown
 }
-
-/**
- * 筛选条件的校验。
- *
- * 存进库的 JSON 若是畸形的，**下次载入时会在 renderer 里炸**，
- * 而且现场离出错点很远（写的时候没事，几天后打开应用才崩）。
- * 所以写入前就把形状卡死。
- */
-const filterShape: Validator<Filter> = object({
-  types: optional(arrayOf(oneOf(CANONICAL_TYPES), { max: 3 })),
-  statuses: optional(arrayOf(oneOf(CANONICAL_STATUSES), { max: 3 })),
-  categories: optional(arrayOf(oneOf(ISSUE_CATEGORIES), { max: 4 })),
-  severities: optional(arrayOf(oneOf(['high', 'mid', 'low'] as const), { max: 3 })),
-  priority: optional(oneOf(['high', 'normal'] as const)),
-  due: optional(oneOf(['has', 'none', 'overdue'] as const)),
-  tag: optional(str({ max: 40 })),
-}) as Validator<Filter>
 
 const idParam = object({ id: str({ min: 1, max: 128 }) })
 
@@ -492,31 +475,6 @@ export const METHODS: Record<string, MethodDef> = {
     run: (svc, p: SearchParams) => svc.items.search(p),
   },
 
-  'filters.list': {
-    permission: 'remote-allowed',
-    kind: 'read',
-    parse: object({}),
-    run: (svc) => svc.filters.list(),
-  },
-
-  'filters.save': {
-    permission: 'remote-allowed',
-    kind: 'write',
-    parse: object({
-      id: optional(str({ min: 1, max: 64 })),
-      name: str({ min: 1, max: 60 }),
-      filter: filterShape,
-    }),
-    run: (svc, p: { id?: string; name: string; filter: Filter }) => svc.filters.save(p),
-  },
-
-  'filters.delete': {
-    permission: 'remote-allowed',
-    kind: 'write',
-    parse: object({ id: str({ min: 1, max: 64 }) }),
-    run: (svc, p: { id: string }) => { svc.filters.remove(p.id); return { id: p.id } },
-  },
-
   'backup.status': {
     permission: 'local-only',
     kind: 'read',
@@ -641,45 +599,6 @@ export const METHODS: Record<string, MethodDef> = {
       if (!svc.remote) throw new RpcError('INTERNAL', '远程未接入')
       return svc.remote.configure(p)
     },
-  },
-
-  /* ── 模板（阶段 5）──────────────────────────────────────────
-   * 全是 `remote-allowed`：模板是应用数据，不是凭据也不碰磁盘路径。
-   * `apply` 会真的建条目，所以是 write —— 界面要跟着刷。 */
-  'templates.list': {
-    permission: 'remote-allowed',
-    kind: 'read',
-    parse: object({}),
-    run: (svc) => svc.templates.list(),
-  },
-
-  'templates.save': {
-    permission: 'remote-allowed',
-    kind: 'write',
-    parse: object({
-      id: optional(str({ min: 1, max: 64 })),
-      name: str({ min: 1, max: 60 }),
-      rows: arrayOf(object({
-        type: oneOf(CANONICAL_TYPES),
-        text: str({ min: 1, max: 500 }),
-        category: optional(oneOf(ISSUE_CATEGORIES)),
-      }), { max: 50 }),
-    }),
-    run: (svc, p: { id?: string; name: string; rows: TemplateRow[] }) => svc.templates.save(p),
-  },
-
-  'templates.delete': {
-    permission: 'remote-allowed',
-    kind: 'write',
-    parse: object({ id: str({ min: 1, max: 64 }) }),
-    run: (svc, p: { id: string }) => { svc.templates.remove(p.id); return { id: p.id } },
-  },
-
-  'templates.apply': {
-    permission: 'remote-allowed',
-    kind: 'write',
-    parse: object({ id: str({ min: 1, max: 64 }), domain: optional(oneOf(['work', 'daily', 'all'] as const)) }),
-    run: (svc, p: { id: string; domain?: 'work' | 'daily' | 'all' }) => svc.templates.apply(p.id, svc.items, p.domain),
   },
 
   /* ── 导出（阶段 5）──────────────────────────────────────────
@@ -832,7 +751,7 @@ export const METHODS: Record<string, MethodDef> = {
     kind: 'write',
     parse: object({
       cardId: str({ min: 1, max: 64 }),
-      action: oneOf(['done', 'ack', 'snooze', 'open', 'ackAll', 'openMyDay', 'close'] as const),
+      action: oneOf(['done', 'ack', 'snooze', 'open', 'ackAll', 'openAll', 'close'] as const),
       itemId: optional(str({ min: 1, max: 128 })),
       option: optional(int({ min: 0, max: 8 })),
     }),

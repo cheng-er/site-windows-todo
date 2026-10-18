@@ -9,6 +9,7 @@ import { hoverValue, expectHoverMotion } from './hover-motion'
  *   · 对话框、延期框、行菜单、筛选、日期面板的瘦身
  *   · 「之前安排、还没做完的」细线框（opt M8）；date-panel.css 死选择器已删
  *   · B3 复验 r2 遗留：日历混合月的灰点说明（R4）、四象限体检区游走焦点与整页 Tab 停靠（R3） */
+
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { DetailPane } from '../src/components/DetailPane'
@@ -16,11 +17,9 @@ import { DelayDialog } from '../src/components/DelayDialog'
 import { DatePanel } from '../src/components/DatePanel'
 import { FilterPopover } from '../src/components/FilterPopover'
 import { ItemMenu } from '../src/components/ItemMenu'
-import { CalendarView } from '../src/components/CalendarView'
-import { QuadView } from '../src/components/QuadView'
 import { addDays, setToday } from '../src/lib/date'
 import type { Item } from '../src/types'
-import { cs, cssSource, declared, injectAppCss } from './css-cascade'
+import { cs, declared, injectAppCss } from './css-cascade'
 
 const DAY = '2026-10-14'
 const noop = () => {}
@@ -276,107 +275,5 @@ describe('弹层与对话框瘦身', () => {
     cleanup()
     const fresh = render(<DatePanel item={{}} initialMode="due" onCommit={noop} onCancel={noop} />)
     expect(fresh.container.querySelector('.dp-note')).toBeNull()
-  })
-
-  test('死选择器 .side-ctx .mg .d span 已删；「之前安排、还没做完的」收成可展开组头：默认收起、圆点、组头右侧按钮', () => {
-    expect(cssSource('date-panel.css')).not.toContain('.side-ctx .mg')
-    const { container } = render(<div className="sheet"><section className="carry-grp">
-      <h2 className="h2row"><button type="button" className="carry-tog" aria-expanded="false"><svg className="i xs" />之前安排、还没做完的<small className="num">1</small></button>
-        <span className="r"><button type="button" className="tbb tool carry-all">都挪到今天</button></span></h2>
-      <div className="si"><span className="bx" /><button type="button" className="si-t si-open">旧安排</button></div>
-    </section></div>)
-    const grp = container.querySelector('.carry-grp')!
-    expect(cs(grp).marginTop).toBe('16px')
-    const tog = grp.querySelector('.carry-tog')!
-    expect(cs(tog).font).toBe('inherit')
-    expect(cs(tog).color).toBe('inherit')
-    /* 展开箭头：展开态转 90°；组头右侧按钮常规字重 */
-    expect(cssSource('v3.css')).toContain('.sheet .carry-tog[aria-expanded="true"] svg.i { transform: rotate(90deg); }')
-    expect(cs(grp.querySelector('.carry-all')!).fontWeight).toBe('400')
-    expect(cs(grp.querySelector('.bx')!).borderRadius).toBe('50%')
-  })
-})
-
-describe('B3 复验 r2 · R4：日历的安排灰点说明', () => {
-  const hint = '灰点表示有安排，点日期查看当天事项'
-  test('混合月（有截止条目又有本月灰点）：单独一行说明', () => {
-    const { container } = render(<CalendarView items={[mk({ id: 'd', dueAt: addDays(DAY, 2) }), mk({ id: 'p', myDayDate: addDays(DAY, 4) })]} selectedId={null} onSelect={noop} />)
-    expect(container.querySelector('.cal-empty')).toBeNull()
-    expect(container.querySelector('.cal-hint')).toHaveTextContent(hint)
-  })
-  test('只有月外格有灰点：不出说明', () => {
-    /* 2026-10 月历从 9/28 周一开格，9/29 是月外格 */
-    const { container } = render(<CalendarView items={[mk({ id: 'd', dueAt: addDays(DAY, 2) }), mk({ id: 'p', myDayDate: '2026-09-29' })]} selectedId={null} onSelect={noop} />)
-    expect(container.querySelector('.cd.o.pl')).toBeTruthy()
-    expect(container.textContent).not.toContain(hint)
-  })
-  test('空月有灰点：说明在空态里，不重复', () => {
-    const { container } = render(<CalendarView items={[mk({ id: 'p', myDayDate: addDays(DAY, 4) })]} selectedId={null} onSelect={noop} />)
-    expect(container.querySelector('.cal-empty')).toHaveTextContent(hint)
-    expect(container.querySelector('.cal-hint')).toBeNull()
-  })
-  test('有截止条目、没有灰点：不出说明', () => {
-    const { container } = render(<CalendarView items={[mk({ id: 'd', dueAt: addDays(DAY, 2) })]} selectedId={null} onSelect={noop} />)
-    expect(container.textContent).not.toContain(hint)
-  })
-})
-
-describe('B3 复验 r2 · R3：四象限体检建议区游走焦点，整页 Tab 停靠不随条数增长', { timeout: 20_000 }, () => {
-  const tabStops = (root: Element) => [...root.querySelectorAll<HTMLElement>('button, [tabindex], input, a[href]')]
-    .filter(el => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled)
-  const quadProps = { viewDay: DAY, domain: 'work' as const, pendingIds: new Set<string>(), onSelect: noop, onNavigate: noop,
-    onToggle: noop, onMenu: noop, onPriority: noop, onPlan: noop, toast: noop, client: null }
-  /* 逾期没排进今天 → 体检「加到今天」；一半是重要、一周内截止、没定哪天做 → 「设哪天做」 */
-  const many = (n: number) => Array.from({ length: n }, (_, i) => i % 2
-    ? mk({ id: `o${i}`, text: `逾期第 ${i} 条`, dueAt: addDays(DAY, -1 - i) })
-    : mk({ id: `u${i}`, text: `重要第 ${i} 条`, priority: 'high', dueAt: addDays(DAY, 3) }))
-  const page = (n: number) => render(<div className="sheet"><QuadView items={many(n)} selectedId={null} {...quadProps} /></div>)
-
-  test('收起态与展开态：3 条和 12 条的整页停靠数相同；展开后建议区只有一个当前建议和它的按钮', () => {
-    const totals: { closed: number; open: number; chk: number }[] = []
-    for (const n of [3, 12]) {
-      const { container, unmount } = page(n)
-      const root = container.querySelector('.quad-view')!
-      const closed = tabStops(root).length
-      fireEvent.click(screen.getByRole('button', { name: /看体检/ }))
-      const rows = [...container.querySelectorAll<HTMLElement>('.chk-row')]
-      expect(rows).toHaveLength(n)
-      expect(rows.filter(r => r.tabIndex === 0)).toHaveLength(1)
-      const inChk = tabStops(root).filter(el => el.closest('.chk-row'))
-      expect(new Set(inChk.map(el => el.closest('.chk-row'))).size).toBe(1)
-      totals.push({ closed, open: tabStops(root).length, chk: inChk.length })
-      unmount()
-    }
-    expect(totals[0]).toEqual(totals[1])
-    /* 当前建议 = 行入口 + 「设哪天做」+「不用」 */
-    expect(totals[0]!.chk).toBe(3)
-  })
-
-  test('↑/↓/Home/End 换建议，Tab 入口和按钮跟着换；每颗操作都能聚焦到', () => {
-    const { container } = page(4)
-    fireEvent.click(screen.getByRole('button', { name: /看体检/ }))
-    const rows = () => [...container.querySelectorAll<HTMLElement>('.chk-row')]
-    const first = rows()[0]!
-    expect(first).toHaveAttribute('role', 'group')
-    expect(first.getAttribute('aria-label')).toBeTruthy()
-    first.focus()
-    for (const b of first.querySelectorAll<HTMLElement>('button')) { expect(b.tabIndex).toBe(0); b.focus(); expect(b).toHaveFocus() }
-    fireEvent.keyDown(first.querySelector('button')!, { key: 'ArrowDown' })
-    const second = rows()[1]!
-    expect(second).toHaveFocus()
-    expect(second.tabIndex).toBe(0)
-    expect(first.tabIndex).toBe(-1)
-    for (const b of first.querySelectorAll<HTMLElement>('button')) expect(b.tabIndex).toBe(-1)
-    for (const b of second.querySelectorAll<HTMLElement>('button')) expect(b.tabIndex).toBe(0)
-    fireEvent.keyDown(second, { key: 'End' })
-    expect(rows()[3]).toHaveFocus()
-    fireEvent.keyDown(rows()[3]!, { key: 'Home' })
-    expect(rows()[0]).toHaveFocus()
-    fireEvent.keyDown(rows()[0]!, { key: 'ArrowUp' })
-    expect(rows()[0]).toHaveFocus()
-    /* 两种建议的动作都在：逾期「加到今天」、未安排「设哪天做」 */
-    const names = rows().flatMap(r => [...r.querySelectorAll('button')].map(b => b.textContent))
-    expect(names).toContain('加到今天')
-    expect(names).toContain('设哪天做')
   })
 })

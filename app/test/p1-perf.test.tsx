@@ -1,6 +1,5 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { QuadView } from '../src/components/QuadView'
 import { ListPane } from '../src/components/ListPane'
 import { RowMeta } from '../src/components/RowMeta'
 import App from '../src/App'
@@ -48,7 +47,7 @@ afterEach(() => {
 const countC = () => h.metaRender.mock.calls.filter(([sig]) => String(sig).includes('事项 C')).length
 
 describe('G-3 大列表约束', () => {
-  test.each(['all', 'quad'] as const)('App 的 %s 内容切换选中项，未变化的第三行不重新渲染', async content => {
+  test.each(['all'] as const)('App 的 %s 内容切换选中项，未变化的第三行不重新渲染', async content => {
     const transport = createMockTransport({ scenario: 'normal', net: 'instant', today })
     const seeded: Item[] = []
     for (const row of items) {
@@ -74,16 +73,6 @@ describe('G-3 大列表约束', () => {
     await act(async () => { fireEvent.click(row(1)) })
     expect(row(1)).toHaveAttribute('aria-selected', 'true')
     expect(countC()).toBe(before)
-  })
-
-  test('四象限切换选中项，未变化的第三行不重新渲染', () => {
-    const props = { items, domain: 'all' as const, selectedId: 'a', pendingIds: new Set<string>(),
-      onSelect: noop, onNavigate: noop, onToggle: noop, onMenu: noop, onPriority: noop, onPlan: noop, toast: noop }
-    const view = render(<QuadView {...props} />)
-    const before = countC()
-    view.rerender(<QuadView {...props} selectedId="b" />)
-    expect(countC()).toBe(before)
-    expect(view.container.querySelector('[data-item-id="b"]')).toHaveAttribute('aria-selected', 'true')
   })
 
   test('列表切换选中项，未变化的第三行不重新渲染', () => {

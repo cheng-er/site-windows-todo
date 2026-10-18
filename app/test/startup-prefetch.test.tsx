@@ -16,7 +16,7 @@ test.each([true, false])('脚本启动并行预取；数据库就绪=%s 时缓�
   await import('../src/App')
   await import('../src/App')
   expect(request.mock.calls.map(c => c[0])).toEqual([
-    'app.startupStatus', 'app.getUiState', 'items.list', 'items.delays', 'filters.list', 'templates.list', 'reminders.unanswered',
+    'app.startupStatus', 'app.getUiState', 'items.list', 'items.delays', 'reminders.unanswered',
   ])
   const cache = fetches.mock.instances[0]!
   expect(cache.getQueryData(['items'])).toBeUndefined()

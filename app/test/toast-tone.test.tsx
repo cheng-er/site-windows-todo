@@ -32,7 +32,7 @@ beforeEach(() => {
   window.api = {
     request: async (method: string, params: unknown) => {
       if (method === 'app.startupStatus') return { ok: true as const, value: { ok: true, code: 'READY', summary: '', dbPath: '', reportPath: '' } }
-      if (method === 'app.getUiState') return { ok: true as const, value: { prefs: {}, warning: null } }
+      if (method === 'app.getUiState') return { ok: true as const, value: { prefs: { page: 'all', view: 'all' }, warning: null } }
       if (method === 'app.setUiState') return { ok: true as const, value: {} }
       if (method === 'items.toggleDone' && rejectToggle) {
         return { ok: false as const, code: 'INTERNAL', message: 'T2_TEST_TOGGLE_DENIED' }

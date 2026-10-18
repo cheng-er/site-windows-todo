@@ -66,10 +66,10 @@ export function startReminders(d: ReminderWiring): ReminderService {
         sendWhenReady(w, 'app:focus-item', itemId)
       }
     },
-    openMyDay: () => {
+    openAll: () => {
       d.showMainWindow()
       const w = d.mainWindow()
-      if (w && !w.isDestroyed()) sendWhenReady(w, 'app:open-myday')
+      if (w && !w.isDestroyed()) sendWhenReady(w, 'app:open-all')
     },
     trayDot: d.trayDot,
     broadcast: d.broadcast,

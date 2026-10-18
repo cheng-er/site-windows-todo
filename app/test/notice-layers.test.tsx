@@ -24,7 +24,7 @@ beforeEach(() => {
   window.api = {
     request: async (method: string, params: unknown) => {
       if (method === 'app.startupStatus') return { ok: true as const, value: { ok: true, code: 'READY', summary: '', dbPath: '', reportPath: '' } }
-      if (method === 'app.getUiState') return { ok: true as const, value: { prefs: {}, warning: null } }
+      if (method === 'app.getUiState') return { ok: true as const, value: { prefs: { page: 'all', view: 'all' }, warning: null } }
       if (method === 'app.setUiState') return { ok: true as const, value: {} }
       try { return { ok: true as const, value: await transport.send(method, params) } }
       catch (e) { return { ok: false as const, code: 'ERR', message: String((e as Error).message ?? e) } }
@@ -60,14 +60,14 @@ describe('通知收掉组件内部弹层', () => {
 
   test('同一事项的日期弹层开着，再来它的通知：日期弹层收掉，详情和草稿不受影响', async () => {
     await ready()
-    const row = document.querySelector<HTMLElement>('.row[data-item-id]')!
+    const row = [...document.querySelectorAll<HTMLElement>('.row[data-item-id]')].find(row => row.textContent?.includes('补测 B 区 3 层混凝土回弹'))!
     const id = row.dataset.itemId!
     act(() => noticeCb!(id))
     await waitFor(() => expect(document.querySelector('.detailpane')).toBeTruthy())
     const note = screen.getByPlaceholderText('添加备注') as HTMLTextAreaElement
     act(() => note.focus())
     fireEvent.change(note, { target: { value: '还没保存的备注' } })
-    fireEvent.click(screen.getByRole('button', { name: /^截止日：\d/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^截止日：/ }))
     expect(screen.getByRole('dialog')).toBeTruthy()
     act(() => noticeCb!(id))
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -78,7 +78,7 @@ describe('通知收掉组件内部弹层', () => {
   test('详情里的删除确认框开着：收掉，不删除', async () => {
     await ready()
     const target = await openIssue()
-    const row = document.querySelector<HTMLElement>('.row[data-item-id]')!
+    const row = [...document.querySelectorAll<HTMLElement>('.row[data-item-id]')].find(row => row.textContent?.includes('补测 B 区 3 层混凝土回弹'))!
     fireEvent.click(row)
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
     expect(screen.getByRole('alertdialog')).toBeTruthy()
@@ -108,14 +108,14 @@ describe('通知收掉组件内部弹层', () => {
    * M4：触发控件已不存在时用明确的替代焦点——落回列表。未保存的备注不能丢。 */
   test('日期弹层开着、目标已不存在：弹层和详情收掉，给提示，焦点落回列表，草稿不丢', async () => {
     await ready()
-    const row = document.querySelector<HTMLElement>('.row[data-item-id]')!
+    const row = [...document.querySelectorAll<HTMLElement>('.row[data-item-id]')].find(row => row.textContent?.includes('补测 B 区 3 层混凝土回弹'))!
     const id = row.dataset.itemId!
     act(() => noticeCb!(id))
     await waitFor(() => expect(document.querySelector('.detailpane')).toBeTruthy())
     const note = screen.getByPlaceholderText('添加备注') as HTMLTextAreaElement
     act(() => note.focus())
     fireEvent.change(note, { target: { value: '还没保存的备注' } })
-    fireEvent.click(screen.getByRole('button', { name: /^截止日：\d/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^截止日：/ }))
     expect(screen.getByRole('dialog')).toBeTruthy()
     act(() => noticeCb!('no-such-item'))
     await screen.findByText('这条事项已不在列表中（可能已删除）')

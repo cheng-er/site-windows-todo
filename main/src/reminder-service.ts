@@ -58,8 +58,8 @@ export interface ReminderDeps {
   notify: (n: { title: string; body: string }, onClick: () => void) => void
   /** 在主窗口打开这件事：显示主窗并定位到那条（「在主窗口打开」的唯一例外）。 */
   focusItem: (itemId: string) => void
-  /** 打开「我的一天」页（早上汇总卡片的按钮）。 */
-  openMyDay: () => void
+  /** 打开「全部事项」页（早上汇总卡片的按钮）。 */
+  openAll: () => void
   /** 托盘「没回应」小点：传当前挂着的标记数 */
   trayDot: (count: number) => void
   /** 数据账本变了 → 让主窗口重拉（没回应小标等） */
@@ -603,8 +603,8 @@ export class ReminderService {
     }
 
     if (cur.req.kind === 'morning') {
-      if (input.action === 'openMyDay') this.#d.openMyDay()
-      if (input.action === 'ack' || input.action === 'close' || input.action === 'openMyDay') {
+      if (input.action === 'openAll') this.#d.openAll()
+      if (input.action === 'ack' || input.action === 'close' || input.action === 'openAll') {
         return done()
       }
     }

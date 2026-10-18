@@ -1,8 +1,8 @@
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+
 import { afterEach, expect, test, vi } from 'vitest'
 import App from '../src/App'
-import { useActions } from '../src/lib/queries'
+
 import { BatchBar } from '../src/components/BatchBar'
 import { DetailPane } from '../src/components/DetailPane'
 import { SettingsView } from '../src/components/SettingsView'
@@ -34,37 +34,6 @@ test('r3 M3 同类出口：照片下载逐条成功返回不夹带异常原文�
   vi.stubGlobal('fetch', vi.fn(async () => { throw error }))
   expect(await downloadRemotePhotos('synthetic', [0])).toEqual([{ index: 0, ok: false, message: '操作没有完成，请重试。' }])
   expect(log.mock.calls.some(args => args.includes(error))).toBe(true)
-})
-
-test('r3 M3 真实模板service经RPC成功返回：界面无异常原文，日志有原文', async () => {
-  const h = makeHarness(), error = new Error(RAW), log = vi.spyOn(console, 'error').mockImplementation(() => {})
-  const template = h.rpc.dispatch('templates.save', { name: '合成模板', rows: [{ type: 'WORK_TASK', text: '合成事项' }] }) as { id: string }
-  vi.spyOn(h.svc, 'create').mockImplementation(() => { throw error })
-  const client = { request: async () => [], mutate: async (method: string, params: unknown) => h.rpc.dispatch(method, params), subscribe: () => () => {}, invalidate: () => {} }
-  const toast = vi.fn(), q = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  const { result } = renderHook(() => useActions(client as never, toast), {
-    wrapper: ({ children }) => <QueryClientProvider client={q}>{children}</QueryClientProvider>,
-  })
-  try {
-    act(() => result.current.applyTemplate(template.id))
-    await waitFor(() => expect(toast).toHaveBeenCalled())
-    expect(toast.mock.calls.flat().join('')).not.toContain(RAW)
-    expect(toast).toHaveBeenCalledWith('已建 0 条，1 条失败：操作没有完成，请重试。', { tone: 'error' })
-    expect(log.mock.calls.some(args => args.includes(error))).toBe(true)
-  } finally { h.db.close(); q.clear() }
-})
-
-test('r3 M3 模板成功信封夹带英文失败诊断也不进入toast', async () => {
-  const client = { request: async () => [], mutate: async () => ({ created: [], failed: [`合成事项：${RAW}`] }), subscribe: () => () => {}, invalidate: () => {} }
-  const toast = vi.fn(), q = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  const { result } = renderHook(() => useActions(client as never, toast), {
-    wrapper: ({ children }) => <QueryClientProvider client={q}>{children}</QueryClientProvider>,
-  })
-  act(() => result.current.applyTemplate('synthetic'))
-  await waitFor(() => expect(toast).toHaveBeenCalled())
-  expect(toast).toHaveBeenCalledWith('已建 0 条，1 条失败：操作没有完成，请重试。', { tone: 'error' })
-  expect(toast.mock.calls.flat().join('')).not.toContain(RAW)
-  q.clear()
 })
 
 test('r3 S1 A46/R5 旧库升级说明逐字定稿', async () => {

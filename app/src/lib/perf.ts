@@ -59,7 +59,7 @@ export function reportStartup(): void {
   } catch { /* A broken diagnostic bridge must not affect startup. */ }
 }
 const initialQueries = new Set<string>()
-const queries = new Set(['items.list', 'items.delays', 'filters.list', 'templates.list', 'reminders.unanswered', 'sync.settings', 'sync.status', 'backup.status'])
+const queries = new Set(['items.list', 'items.delays', 'reminders.unanswered', 'sync.settings', 'sync.status', 'backup.status'])
 const noTiming = (): void => {}
 export function perfRequest(method: string): (value?: unknown, ok?: boolean) => void {
   if (!window.perfTraceState && (painted || !queries.has(method))) return noTiming

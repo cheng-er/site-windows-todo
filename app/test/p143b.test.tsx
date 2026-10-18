@@ -2,10 +2,10 @@
  * 覆盖：首次使用判定（T12，全库口径）、「开始使用」卡片的显示/关闭/快捷键失败态（5.3）、
  * 空态细分（5.2）、统计不足占位（E05）、错误码→中文映射（T13/A63）、
  * 拒开失败分类的单测在 main/test/startup-failure.test.ts。 */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+
+import { render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import App from '../src/App'
-import { StartCard } from '../src/components/StartCard'
 import { batchFailureText, rpcErrorText } from '../src/lib/errors'
 import { ClientError } from '@core/client.ts'
 import { setToday, today } from '../src/lib/date'
@@ -44,61 +44,10 @@ async function mountApp({ scenario = 'normal', prefs = { page: 'myday' } }: Moun
   return { calls, setStatePatches }
 }
 
-describe('首次使用（T12：全库没有任何事项才算）', () => {
-  test('空库在我的一天显示「开始使用」卡片，点「知道了」后持久化关闭', async () => {
-    const { setStatePatches } = await mountApp({ scenario: 'empty', prefs: { page: 'myday' } })
-    const card = await screen.findByRole('complementary', { name: '开始使用' })
-    /* 快捷键读实际设置，不写死 */
-    expect(card.textContent).not.toContain('随手记')
-    expect(card.textContent).toContain('Ctrl+Alt+D')
-    expect(card.textContent).toContain('与手机同步')
-    fireEvent.click(screen.getByRole('button', { name: '知道了' }))
-    await waitFor(() => expect(screen.queryByRole('complementary', { name: '开始使用' })).toBeNull())
-    await waitFor(() => expect(setStatePatches.some(p => p.startCardDismissed === true)).toBe(true))
-  })
-
-  test('库里已有事项时不算首次使用，不出现卡片', async () => {
-    await mountApp({ scenario: 'normal', prefs: { page: 'myday' } })
-    /* 真断言：正常库要渲出真实事项行，而不是落在空态/恒真上 */
-    await waitFor(() => expect(document.querySelectorAll('[data-item-id]').length).toBeGreaterThan(0))
-    expect(screen.queryByRole('complementary', { name: '开始使用' })).toBeNull()
-  })
-
-  test('已点过「知道了」（prefs.startCardDismissed）不再出现', async () => {
-    await mountApp({ scenario: 'empty', prefs: { page: 'myday', startCardDismissed: true } })
-    await waitFor(() => expect(document.querySelector('.app-shell')).toBeTruthy())
-    expect(screen.queryByRole('complementary', { name: '开始使用' })).toBeNull()
-  })
-})
-
-describe('「开始使用」卡片快捷键失败态（5.3）', () => {
-  const mount = (widget: unknown) => {
-    const client = {
-      request: async () => widget,
-      mutate: async () => ({}), subscribe: () => () => {}, invalidate: () => {},
-    }
-    render(<StartCard client={client as never}
-      onOpenSync={() => {}} onOpenWidget={() => {}} onDismiss={() => {}} />)
-  }
-
-
-
-  test('桌面组件拿不到设置 → 引导走托盘', async () => {
-    mount(null)
-    await waitFor(() => expect(screen.getByText('可以从托盘菜单打开桌面组件。')).toBeTruthy())
-  })
-})
-
 describe('空态细分（5.2）', () => {
   test('全部事项空库 → 「还没有事项」', async () => {
-    await mountApp({ scenario: 'empty', prefs: { page: 'all' } })
+    await mountApp({ scenario: 'empty', prefs: { page: 'all', view: 'all' } })
     await screen.findByText('还没有事项')
-  })
-
-  test('统计页全库不足 3 条 → 只留一句占位说明，不画 KPI', async () => {
-    await mountApp({ scenario: 'empty', prefs: { page: 'stats' } })
-    await screen.findByText('还没有足够的数据')
-    expect(screen.queryByText('完成率')).toBeNull()
   })
 
   test('当前归属为空 → 提示切到另一边（不算首次使用）', async () => {
@@ -188,26 +137,6 @@ describe('「列表只剩已完成」空态说明（r1 / I-次要）', () => {
     /* 完成行直接摆开，没有「已完成 N」折叠条 */
     expect(document.querySelector('.done-fold')).toBeNull()
     expect(document.querySelectorAll('[data-item-id]').length).toBeGreaterThan(0)
-  })
-
-  test('清单视图（截止日分组）：只剩已完成 → 同一定稿说明', async () => {
-    const transport = await keepOnlyDone(it => it.type === 'WORK_TASK')
-    await mountWith(transport, { page: 'all', view: 'WORK_TASK' })
-    await screen.findByText('没有未完成的事项')
-    expect(screen.getByText(/已完成的在下方/)).toBeTruthy()
-    expect(document.querySelector('.done-fold')).toBeNull()
-  })
-
-  test('我的一天：今天的都做完了 → 「今天的事都做完了」', async () => {
-    const transport = createMockTransport({ scenario: 'normal', net: 'instant', today })
-    const all = await transport.send('items.list', {}) as { id: string; type: string; status: string; myDayDate?: string }[]
-    const task = all.find(it => it.type === 'WORK_TASK')!
-    for (const it of all) if (it.id !== task.id) await transport.send('items.delete', { id: it.id })
-    if (task.myDayDate !== '2026-09-30') await transport.send('items.setPlanDate', { id: task.id, date: '2026-09-30' })
-    if (task.status !== 'DONE') await transport.send('items.setStatus', { id: task.id, status: 'DONE' })
-    await mountWith(transport, { page: 'myday' })
-    await screen.findByText('今天的事都做完了')
-    expect(screen.queryByRole('complementary', { name: '开始使用' })).toBeNull()
   })
 })
 

@@ -1,11 +1,10 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import App from '../src/App'
 import WidgetApp from '../src/widget/WidgetApp'
 import { installFakeBridge } from '../src/widget/bridge'
 import { msToNextBusinessDay } from '../src/widget/logic'
 import { DatePanel } from '../src/components/DatePanel'
-import { StatsView } from '../src/components/StatsView'
 import { businessReminderInstant } from '@core/domain/date.ts'
 import { setToday, today } from '../src/lib/date'
 import { createMockTransport } from '../src/lib/mock-transport'
@@ -33,11 +32,6 @@ afterEach(() => {
 const flush = async (ms = 1): Promise<void> => {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 }
-function item(id: string, patch: Partial<Item> = {}): Item {
-  return { id, text: id, type: 'WORK_TASK', status: 'OPEN', domain: 'work',
-    businessDate: '2026-10-11', createdBy: 'pc', createdAtMs: Date.now(),
-    updatedAtMs: Date.now(), statusUpdatedAtMs: Date.now(), photos: [], tags: [], timeline: [], ...patch }
-}
 
 async function mountApp(items: Item[] = [], changes?: Set<(revision: number) => void>): Promise<void> {
   const transport = createMockTransport({ scenario: 'empty', net: 'instant', today })
@@ -47,7 +41,7 @@ async function mountApp(items: Item[] = [], changes?: Set<(revision: number) => 
       switch (method) {
         case 'items.list': return { ok: true, value: items }
         case 'app.startupStatus': return { ok: true, value: { ok: true, code: 'READY', summary: '', dbPath: '', reportPath: '' } }
-        case 'app.getUiState': return { ok: true, value: { prefs: { page: 'myday', mydayView: 'list' }, warning: null } }
+        case 'app.getUiState': return { ok: true, value: { prefs: { page: 'all', view: 'all' }, warning: null } }
         case 'app.setUiState': return { ok: true, value: {} }
         case 'sync.settings': return { ok: true, value: { enabled: false } }
         case 'sync.status':
@@ -65,7 +59,7 @@ async function mountApp(items: Item[] = [], changes?: Set<(revision: number) => 
       return () => { changes.delete(cb) }
     },
     onFocusItem: () => () => {}, onQuickAdd: () => () => {},
-    onUiWarning: () => () => {}, onOpenMyDay: () => () => {},
+    onUiWarning: () => () => {}, onOpenAll: () => () => {},
   }
   render(<App />)
   for (let i = 0; i < 40 && !document.querySelector('.listpane-rows'); i++) await flush()
@@ -100,14 +94,13 @@ test('隐藏的主窗口和组件收到换日广播立即校准，正反向切�
   await mountApp([], changes)
   await mountWidget(changes)
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
-  for (const [revision, zone, day, greeting] of [
+  for (const [revision, zone, day, _greeting] of [
     [1, 'Pacific/Kiritimati', '2026-10-13', '10月13日'],
     [2, 'America/Los_Angeles', '2026-10-12', '10月12日'],
   ] as const) {
     process.env.TZ = zone
     await act(async () => { for (const cb of changes) cb(revision) })
     expect(today()).toBe(day)
-    expect(document.querySelector('.greet')?.textContent).toContain(greeting)
     expect(widgetToday()).toContain(day)
   }
   cleanup()
@@ -122,7 +115,6 @@ test('换日广播仍尊重主窗口手动钉住的今天', async () => {
   vi.setSystemTime('2026-10-13T11:00:00Z')
   await act(async () => { for (const cb of changes) cb(1) })
   expect(today()).toBe('2026-10-11')
-  expect(document.querySelector('.greet')?.textContent).toContain('10月11日')
 })
 
 test.each(['2026-10-11T23:59:59-07:00', '2026-11-01T23:59:59-08:00'])('主窗口和桌面组件在本机零点换日：%s', async start => {
@@ -135,7 +127,6 @@ test.each(['2026-10-11T23:59:59-07:00', '2026-11-01T23:59:59-08:00'])('主窗口
   await flush(1100) // 在 30 秒兜底轮询之前，必须由本机午夜定时器换日。
   const next = before === '2026-10-11' ? '2026-10-12' : '2026-11-02'
   expect(today()).toBe(next)
-  expect(document.querySelector('.greet')?.textContent).toContain(next === '2026-10-12' ? '10月12日' : '11月2日')
   expect(widgetToday()).toContain(next)
 })
 
@@ -145,7 +136,6 @@ test('太平洋 09:00（北京零点）主窗口和组件均不换日', async ()
   await mountWidget()
   await flush(31_000)
   expect(today()).toBe('2026-10-11')
-  expect(document.querySelector('.greet')?.textContent).toContain('10月11日')
   expect(widgetToday()).toContain('2026-10-11')
 })
 
@@ -178,64 +168,4 @@ test('DatePanel 已过钟点按本机判断，边界到点置灰，键盘停点�
   expect(nine).toHaveAttribute('title', '已经过了')
   expect(screen.getByRole('radio', { name: '不提醒' }).tabIndex).toBe(0)
   expect(screen.getByRole('radio', { name: /14:00/ })).toBeEnabled()
-})
-
-test('StatsView 跨 2026-11-01 夏令时结束周：周一标签及新增、闭环边界正确', () => {
-  vi.setSystemTime('2026-11-09T12:00:00-08:00')
-  const boundary = Date.parse('2026-11-02T00:00:00-08:00')
-  render(<StatsView items={[
-    item('周日晚', { createdAtMs: boundary - 1, status: 'DONE', statusUpdatedAtMs: boundary - 1 }),
-    item('周一零点', { createdAtMs: boundary, status: 'DONE', statusUpdatedAtMs: boundary }),
-    item('上周一前', { createdAtMs: Date.parse('2026-10-25T23:30:00-07:00') }),
-    item('上周一凌晨', { createdAtMs: Date.parse('2026-10-26T00:30:00-07:00') }),
-  ]} />)
-  expect([...document.querySelectorAll('.wcol-label')].map(el => el.textContent)).toEqual([
-    '9/21', '9/28', '10/5', '10/12', '10/19', '10/26', '11/2', '11/9',
-  ])
-  expect(document.querySelector('[title="10/26 起这一周 · 新增 2 条"]')).not.toBeNull()
-  expect(document.querySelector('[title="11/2 起这一周 · 完成 1 条"]')).not.toBeNull()
-  expect(screen.getByText('近 7 天新增').parentElement?.querySelector('.v')?.textContent).toBe('1')
-})
-
-test('StatsView 在 2026-11-01 当周的周一标签正确', () => {
-  vi.setSystemTime('2026-11-01T12:00:00-08:00')
-  render(<StatsView items={[item('一'), item('二'), item('三')]} />)
-  expect([...document.querySelectorAll('.wcol-label')].map(el => el.textContent)).toEqual([
-    '9/7', '9/14', '9/21', '9/28', '10/5', '10/12', '10/19', '10/26',
-  ])
-})
-
-test('StatsView 夏令时开始周也保持周一标签，近 7 天按本机午夜截断', () => {
-  vi.setSystemTime('2026-03-09T12:00:00-07:00')
-  const boundary = Date.parse('2026-03-02T00:00:00-08:00')
-  render(<StatsView items={[
-    item('边界前', { createdAtMs: boundary - 1 }),
-    item('边界上', { createdAtMs: boundary }),
-    item('边界后', { createdAtMs: boundary + 1 }),
-  ]} />)
-  expect([...document.querySelectorAll('.wcol-label')].map(el => el.textContent)).toEqual([
-    '1/19', '1/26', '2/2', '2/9', '2/16', '2/23', '3/2', '3/9',
-  ])
-  expect(screen.getByText('近 7 天新增').parentElement?.querySelector('.v')?.textContent).toBe('2')
-})
-
-test('StatsView 近 30 天延期边界也按本机日期键，夏令时开始不多算一小时', () => {
-  vi.setSystemTime('2026-03-09T12:00:00-07:00')
-  const boundary = Date.parse('2026-02-07T00:00:00-08:00')
-  render(<StatsView items={[item('一'), item('二'), item('三')]} delays={[
-    { itemId: '一', atMs: boundary - 1, content: '延期' },
-    { itemId: '二', atMs: boundary, content: '延期' },
-  ]} />)
-  expect(screen.getByText('延期原因（近 30 天 1 次）')).toBeTruthy()
-})
-
-test('今天新记的按冻结 businessDate，创建瞬时值在本机的日期不改变归属', async () => {
-  vi.setSystemTime('2026-10-11T12:00:00-07:00')
-  await mountApp([
-    item('冻结在今天', { businessDate: '2026-10-11', createdAtMs: Date.parse('2026-10-11T00:30:00+08:00') }),
-    item('冻结在昨天', { businessDate: '2026-10-10', createdAtMs: Date.parse('2026-10-11T10:00:00-07:00') }),
-  ])
-  const section = document.querySelector('.new-grp')!
-  expect(within(section).getByText('冻结在今天')).toBeTruthy()
-  expect(within(section).queryByText('冻结在昨天')).toBeNull()
 })

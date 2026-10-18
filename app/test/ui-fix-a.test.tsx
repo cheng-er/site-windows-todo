@@ -1,8 +1,9 @@
 /* 前端显示修复 · A 级 7 条（3-1、10-1、12-1、12-2、12-5、13-1、15-1）的回归锁。
  * 层叠的做法见 css-cascade.ts；定位、尺寸这类要真实布局才能看的，另有实机截图（docs/history/p1/display-fixes/前端显示修复-交付说明.md（历史证据出处））。 */
+
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+
+
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import type { Item } from '../src/types'
 import { CompletionButton } from '../src/components/CompletionButton'
@@ -248,16 +249,6 @@ describe('13-1 行尾文字：按顺序露出、放不下从后往前丢（1.4.4
     expect(segs(container).map(c => c.textContent)).toContain('严重度高')
     expect(container.querySelector('.row-meta')!.hasAttribute('title')).toBe(false)
   })
-
-  test('四象限用的是同一个组件与同一份拼接，没有第二份量宽逻辑', () => {
-    const quad = readFileSync(join(process.cwd(), 'app', 'src', 'components', 'QuadView.tsx'), 'utf8')
-    expect(quad).toContain("import { RowMeta } from './RowMeta'")
-    expect(quad).toContain("import { issueDotLabel, rowTail } from '../lib/row-tail'")
-    expect(quad).not.toMatch(/function QRowMeta/)
-    const row = readFileSync(join(process.cwd(), 'app', 'src', 'components', 'ItemRow.tsx'), 'utf8')
-    expect(row).toContain("import { RowMeta } from './RowMeta'")
-    expect(row).toContain("import { issueDotLabel, rowTail } from '../lib/row-tail'")
-  })
 })
 
 describe('15-1 批量栏：v4 浅色浮条，对准主区中线、不进索引栏', () => {
@@ -291,7 +282,7 @@ describe('15-1 批量栏：v4 浅色浮条，对准主区中线、不进索引�
     render(<div className="sheet"><BatchBar {...props} kinds={{ task: 2, issue: 0 }} onStatus={onStatus} onPriority={onPriority} /></div>)
     const bar = screen.getByRole('toolbar', { name: '批量操作' })
     const names = [...bar.querySelectorAll('button')].map(b => b.getAttribute('aria-label') ?? b.textContent)
-    expect(names).toEqual(['都加到今天', '完成', '改状态', '优先级', '存为模板', '删除', '取消选择'])
+    expect(names).toEqual(['都加到今天', '完成', '改状态', '优先级', '删除', '取消选择'])
     fireEvent.click(within(bar).getByRole('button', { name: '完成' }))
     expect(onStatus).toHaveBeenLastCalledWith('DONE')
     fireEvent.click(within(bar).getByRole('button', { name: '优先级' }))
@@ -372,15 +363,14 @@ describe('15-1 批量栏：v4 浅色浮条，对准主区中线、不进索引�
     const onClear = vi.fn()
     render(<div className="sheet"><BatchBar {...props} onClear={onClear} kinds={{ task: 1, issue: 1 }} /></div>)
     const bar = screen.getByRole('toolbar', { name: '批量操作' })
-    for (const name of ['都加到今天', '完成 / 闭环', '优先级', '存为模板', '删除', '取消选择']) {
+    for (const name of ['都加到今天', '完成 / 闭环', '优先级', '删除', '取消选择']) {
       const b = within(bar).getByRole('button', { name })
       expect(b).toHaveAttribute('title', name)
     }
     expect(cs(bar.querySelector('.lb')!).display).not.toBe('none')
     bar.classList.add('compact')
     expect(cs(bar.querySelector('.lb')!).display).toBe('none')
-    fireEvent.click(within(bar).getByRole('button', { name: '存为模板' }))
-    expect(cs(bar.querySelector('.bbar-name input')!).width).toBe('88px')
+    expect(within(bar).queryByRole('button', { name: '存为模板' })).toBeNull()
     fireEvent.click(within(bar).getByRole('button', { name: '取消选择' }))
     expect(onClear).toHaveBeenCalledTimes(1)
   })

@@ -10,21 +10,11 @@ import logoUrl from '../assets/check-ring-32.svg'
 import { syncStatusText } from '@core/sync/status-text.ts'
 import { Popover } from './Popover'
 
-/* 侧栏（v4 §5.1 S1）：v3 的「图标栏 + 索引栏」并成一根 240px 的侧栏。
- *
- * 顶上是应用名（可拖动的窗口区），下面依次是：归属切换 → 五个页面 →
- * 本页上下文（1.4.4 B3：只剩「全部事项」的视图与清单；我的一天的月历和记录列表撤掉，
- * 月历在日历页，记录并进全部事项）→ 底部常驻同步状态行（S11）和「设置」。
- *
- * 收起成 52px：只剩图标，文字全进 title；`.side-ctx` 不渲染。
- * 归属切换收起后是一颗按钮（显示当前归属的单字，title 写全称），点开是三项的小菜单。
- * 图标一律用描边版（§9.2 S1：实心版的镂空填的是 --onbg 白，落在 --side-on 底上会露白洞）。 */
+/* 侧栏常驻归属切换、全部事项和搜索；同步状态与设置钉在底部。
+ * 收起成 52px 时只露图标，上下文视图由 AllIndex 提供。 */
 
 const PAGES: { key: Page; icon: IconName }[] = [
-  { key: 'myday', icon: 'sun' },
   { key: 'all', icon: 'all' },
-  { key: 'calendar', icon: 'cal' },
-  { key: 'stats', icon: 'stats' },
   { key: 'find', icon: 'search' },
 ]
 
@@ -84,18 +74,13 @@ function syncRow(sync: SyncSettingsView | null, status: SyncStatusView | null):
 }
 
 export function Sidebar({
-  page, onPage, domain, onDomain, domainCounts, mydayCount, collapsed, onToggleCollapsed,
+  page, onPage, domain, onDomain, collapsed, onToggleCollapsed,
   ctx, sync, syncStatus, onOpenSync, onOpenSettings,
 }: {
   page: Page
   onPage: (p: Page) => void
   domain: DomainSel
   onDomain: (d: DomainSel) => void
-  /** 我的一天时传 mydayRemain——归属按钮上的小字「今天还剩几件」（与 v3 的 .seg 一样只在这一页显示）。
-   *  载入中传 null（I3：不先显示 0 再跳成真数） */
-  domainCounts?: { work: number; daily: number } | null
-  /** 载入中传 undefined——不显示计数 */
-  mydayCount?: number
   collapsed: boolean
   onToggleCollapsed: () => void
   /** 「本页上下文」段的内容；没有的页传 null，渲染成一块留白把底栏顶下去 */
@@ -124,7 +109,6 @@ export function Sidebar({
             <button key={d} type="button" aria-pressed={domain === d} title={DOMAIN_LABEL[d]}
               onClick={() => onDomain(d)}>
               <span className="full">{DOMAIN_LABEL[d]}</span>
-              {domainCounts && d !== 'all' && <b className="ct num">{domainCounts[d]}</b>}
             </button>
           ))}
         </div>
@@ -139,7 +123,6 @@ export function Sidebar({
               onClick={() => onPage(key)}>
               <Icon name={icon} size="s" />
               <span className="label">{PAGE_LABEL[key]}</span>
-              {key === 'myday' && mydayCount !== undefined && <span className="ct num" aria-hidden="true">{mydayCount}</span>}
             </button>
           )
         })}

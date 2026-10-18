@@ -4,6 +4,7 @@
  * getUiState 回给定的偏好（模拟旧文件 / 新文件），setUiState 记下每次提交的补丁，
  * 用来验「存下来的是什么」和「重开之后是什么样」。
  */
+
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,10 +13,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import App from '../src/App'
 import { today } from '../src/lib/date'
 import { createMockTransport } from '../src/lib/mock-transport'
-import { dayTitle, detailLayout, isoWeek, resolveNav } from '../src/lib/nav'
+import { detailLayout } from '../src/lib/nav'
 import type { UiPrefs } from '../src/lib/ui-prefs'
-
-const FIRST = '补测 B 区 3 层混凝土回弹'
 
 let saves: UiPrefs[] = []
 let calls: string[] = []
@@ -91,7 +90,7 @@ test('S7 本页上下文是以页面名称标记的导航地标，收起后不�
   await ready()
   /* 1.4.4 B3：我的一天的侧栏上下文（月历、日志）撤掉，只有全部事项还有视图与清单 */
   expect(screen.queryByRole('navigation', { name: '我的一天' })).toBeNull()
-  expect(document.querySelector('.side-ctx')).toBeNull()
+  expect(document.querySelector('.side-ctx')).toBeTruthy()
   fireEvent.click(railBtn('全部事项'))
   expect(screen.getByRole('navigation', { name: '全部事项' })).toHaveClass('side-ctx')
   fireEvent.click(railBtn('收起侧栏'))
@@ -114,7 +113,7 @@ describe('主题：1.4.4 起只有浅色一套', () => {
   test('旧偏好带 theme（dark / system）时静默丢掉，其余字段照常生效，也不写回 theme', async () => {
     for (const theme of ['dark', 'system']) {
       fakeSystem(true)
-      await ready({ theme, page: 'all', indexCollapsed: true } as unknown as UiPrefs)
+      await ready({ theme, page: 'all', view: 'all', indexCollapsed: true } as unknown as UiPrefs)
       expect(htmlData()).toEqual({})
       expect(h1()).toHaveTextContent('全部事项')
       expect(screen.queryByRole('navigation', { name: '全部事项' })).toBeNull()
@@ -139,31 +138,21 @@ describe('主题：1.4.4 起只有浅色一套', () => {
 /* ─────────────────────────────── 导航 ─────────────────────────────── */
 
 describe('侧栏：每个页面', () => {
-  test('默认页是我的一天：标题栏带是「我的一天 · 第 N 周」（不带归属），问候语是当天日期', async () => {
+  test('默认页是全部事项的待办表格', async () => {
     await ready()
-    expect(railBtn('我的一天')).toHaveAttribute('aria-current', 'page')
-    expect(h1()).toHaveTextContent('我的一天')
-    /* v4 S5：副标题不带归属前缀（归属在侧栏顶部一直看得见） */
-    const sub = document.querySelector('.tb .tb-sub')!
-    expect(sub).toHaveTextContent(`第 ${isoWeek(today())} 周`)
-    expect(sub.textContent).not.toMatch(/工程 ·|日常 ·|全部 ·/)
-    /* 当天的日期是内容区的宋体问候语 */
-    expect(document.querySelector('.greet')).toHaveTextContent(dayTitle(today()))
-    const heading = screen.getByRole('heading', { level: 2, name: /要做/ })
-    expect(heading).toBeInTheDocument()
-    expect(heading).toHaveClass('h2row')
-    expect(within(heading).getByRole('button', { name: '筛选' })).toBeInTheDocument()
-    expect(within(heading).getByRole('button', { name: '多选' })).toBeInTheDocument()
+    expect(railBtn('全部事项')).toHaveAttribute('aria-current', 'page')
+    expect(h1()).toHaveTextContent('待办')
+    expect(document.querySelector('.item-table')).toBeTruthy()
   })
 
   test.each([
-    ['日历', () => expect(document.querySelector('.calview')).toBeTruthy()],
+
     ['全部事项', () => {
       /* 视图清单进了侧栏的「本页上下文」段（v4 S1：图标栏 + 索引栏合并） */
       expect(document.querySelector('.side-ctx')).toBeTruthy()
-      expect(sideCtx().getByRole('button', { name: /^全部/ })).toHaveAttribute('aria-current', 'true')
+      expect(sideCtx().getByRole('button', { name: /^待办/ })).toHaveAttribute('aria-current', 'true')
     }],
-    ['统计', () => expect(h1()).toHaveTextContent('统计')],
+
     ['搜索', () => {
       expect(h1()).toHaveTextContent('搜索')
       expect(screen.getByRole('textbox', { name: '搜索事项' })).toBeInTheDocument()
@@ -171,11 +160,11 @@ describe('侧栏：每个页面', () => {
     ['设置', () => {
       expect(screen.getByRole('dialog', { name: '常规' })).toBeInTheDocument()
       expect(screen.getByRole('navigation', { name: '设置分组' })).toBeInTheDocument()
-      expect(h1()).toHaveTextContent('我的一天')
+      expect(h1()).toHaveTextContent('搜索')
     }],
-    ['我的一天', () => expect(document.querySelector('.greet')).toHaveTextContent(dayTitle(today()))],
+
   ] as const)('点「%s」进到对应页面，按钮带 aria-current，展开态图标加名字', async (name, check) => {
-    await ready({ page: name === '我的一天' ? 'stats' : 'myday' })
+    await ready({ page: name === '搜索' ? 'all' : 'find' })
     const btn = railBtn(name)
     expect(btn.tabIndex).toBe(0)                 // 键盘 Tab 能走到
     expect(btn.getAttribute('title')).toMatch(new RegExp(`^${name}`))  // 设置的 title 带「（Ctrl+,）」尾巴
@@ -183,7 +172,7 @@ describe('侧栏：每个页面', () => {
     fireEvent.click(btn)
     if (name === '设置') {
       expect(btn).not.toHaveAttribute('aria-current')
-      expect(document.querySelector('.side [aria-current="page"]')).toHaveAttribute('aria-label', '我的一天')
+      expect(document.querySelector('.side [aria-current="page"]')).toHaveAttribute('aria-label', '搜索')
     } else await waitFor(() => expect(railBtn(name)).toHaveAttribute('aria-current', 'page'))
     check()
     /* 同一时刻只有一个选中 */
@@ -193,7 +182,7 @@ describe('侧栏：每个页面', () => {
   test('没有上下文内容的页面那段不渲染，留白把底栏顶下去', async () => {
     await ready()
     /* 我的一天现在有上下文（月历+日志），不在这份名单里 */
-    for (const name of ['日历', '统计', '搜索']) {
+    for (const name of ['搜索']) {
       fireEvent.click(railBtn(name))
       await waitFor(() => expect(railBtn(name)).toHaveAttribute('aria-current', 'page'))
       expect(document.querySelector('.side-ctx')).toBeNull()
@@ -211,39 +200,13 @@ describe('侧栏上下文：全部事项的每一项', () => {
     ['待办', '待办', 'WORK_TASK'],
     ['问题', '问题', 'SITE_ISSUE'],
     ['记录', '记录', 'WORK_NOTE'],
-    ['有截止', '有截止', 'plan'],
+
   ] as const)('点「%s」：标题换成「%s」、带 aria-current、记进偏好', async (label, title, view) => {
     await ready({ page: 'all', view: label === '全部' ? 'WORK_TASK' : 'all' })
     fireEvent.click(idx().getByRole('button', { name: new RegExp(`^${label}`) }))
     await waitFor(() => expect(h1()).toHaveTextContent(title))
     expect(idx().getByRole('button', { name: new RegExp(`^${label}`) })).toHaveAttribute('aria-current', 'true')
     await waitFor(() => expect(persisted()).toMatchObject({ page: 'all', view }))
-  })
-
-  test('清单：把当前筛选存成清单 → 出现在索引栏 → 点开 → 删除', async () => {
-    await ready({ page: 'all', view: 'all' })
-    const saveBtn = idx().getByRole('button', { name: '把当前筛选存成清单' })
-    /* 没有筛选条件时存不了 */
-    expect(saveBtn).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: '筛选', exact: true }))
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '问题', exact: true }))
-    fireEvent.keyDown(document, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-
-    fireEvent.click(idx().getByRole('button', { name: '把当前筛选存成清单' }))
-    const name = idx().getByRole('textbox', { name: '清单名称' })
-    fireEvent.change(name, { target: { value: '只看问题' } })
-    fireEvent.keyDown(name, { key: 'Enter' })
-    await waitFor(() => expect(calls).toContain('filters.save'))
-
-    const saved = await waitFor(() => idx().getByRole('button', { name: '只看问题' }))
-    fireEvent.click(saved)
-    await waitFor(() => expect(h1()).toHaveTextContent('只看问题'))
-    expect(idx().getByRole('button', { name: '只看问题' })).toHaveAttribute('aria-current', 'true')
-
-    fireEvent.click(idx().getByRole('button', { name: '删除清单 只看问题' }))
-    await waitFor(() => expect(idx().queryByRole('button', { name: '只看问题' })).toBeNull())
-    expect(calls).toContain('filters.delete')
   })
 })
 
@@ -254,7 +217,7 @@ describe('设置对话框（v4 批次 3）', () => {
     expect(document.querySelector('.side-ctx')).toBeTruthy()
     expect(screen.getByRole('navigation', { name: '设置分组' })).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: '常规' })).toBeInTheDocument()
-    for (const id of ['set-general', 'set-widget', 'set-remind', 'set-sync', 'set-backup', 'set-templates', 'set-remote', 'set-status', 'set-advanced', 'set-ai']) {
+    for (const id of ['set-general', 'set-widget', 'set-remind', 'set-sync', 'set-backup', 'set-remote', 'set-status', 'set-advanced', 'set-ai']) {
       expect(document.getElementById(id), `#${id}`).toBeTruthy()
     }
     expect(document.getElementById('set-danger')).toBeNull()
@@ -262,55 +225,6 @@ describe('设置对话框（v4 批次 3）', () => {
     const general = document.getElementById('set-general')!.closest('section')!
     expect(within(general).queryByRole('group', { name: '主题' })).toBeNull()
     expect(within(general).getByText('点窗口的关闭按钮时', { selector: '.set-label' })).toBeInTheDocument()
-  })
-})
-
-describe('旧的界面偏好落到新页面', () => {
-  test('旧的「列表 + 我的一天」→ 我的一天', async () => {
-    await ready({ page: 'list', view: 'myday' })
-    expect(railBtn('我的一天')).toHaveAttribute('aria-current', 'page')
-    expect(document.querySelector('.greet')).toHaveTextContent(dayTitle(today()))
-  })
-
-  test('旧的「列表 + today」→ 我的一天', async () => {
-    await ready({ page: 'list', view: 'today' })
-    expect(railBtn('我的一天')).toHaveAttribute('aria-current', 'page')
-    expect(document.querySelector('.greet')).toHaveTextContent(dayTitle(today()))
-  })
-
-  test.each([
-    ['SITE_ISSUE', '问题'],
-    ['WORK_TASK', '待办'],
-    ['WORK_NOTE', '记录'],
-    ['plan', '有截止'],
-    ['all', '全部'],
-  ] as const)('旧的「列表 + %s」→ 全部事项下的「%s」', async (view, label) => {
-    await ready({ page: 'list', view })
-    expect(railBtn('全部事项')).toHaveAttribute('aria-current', 'page')
-    expect(sideCtx().getByRole('button', { name: new RegExp(`^${label}`) })).toHaveAttribute('aria-current', 'true')
-  })
-
-  test.each([
-    ['calendar', '日历'],
-    ['stats', '统计'],
-  ] as const)('旧的 %s 照旧', async (page, label) => {
-    await ready({ page, view: 'WORK_TASK' })
-    expect(railBtn(label)).toHaveAttribute('aria-current', 'page')
-  })
-
-  test('不认识的值回到我的一天', async () => {
-    expect(resolveNav({ page: 'bogus' } as unknown as UiPrefs)).toEqual({ page: 'myday', view: 'all', mydayView: 'list' })
-    expect(resolveNav({ page: 'list' })).toEqual({ page: 'myday', view: 'all', mydayView: 'list' })
-    expect(resolveNav({})).toEqual({ page: 'myday', view: 'all', mydayView: 'list' })
-    await ready({ page: 'bogus', view: 'nope' } as unknown as UiPrefs)
-    expect(railBtn('我的一天')).toHaveAttribute('aria-current', 'page')
-  })
-
-  test('新界面不再写旧值 list', async () => {
-    await ready({ page: 'list', view: 'SITE_ISSUE' })
-    fireEvent.click(railBtn('统计'))
-    await waitFor(() => expect(persisted().page).toBe('stats'))
-    expect(saves.every(s => s.page !== 'list')).toBe(true)
   })
 })
 
@@ -395,18 +309,11 @@ describe('详情：宽、窄两种形态', () => {
   test('判断逻辑看 .work 宽度：放得下「列表最小宽 + 详情宽」才停靠（v4 §5.4）', () => {
     /* 1440 宽窗、侧栏展开：work = 1440 − 240 = 1200，各页都停靠（宽屏详情 400） */
     expect(detailLayout(1440 - 240, 'all', false)).toBe('inline')
-    expect(detailLayout(1440 - 240, 'myday', false)).toBe('inline')
-    expect(detailLayout(1440 - 240, 'myday', false, 'quad')).toBe('inline')
-    expect(detailLayout(1440 - 240, 'calendar', false)).toBe('inline')
     /* 统计页永不停靠（LIST_MIN 9999） */
-    expect(detailLayout(1440 - 240, 'stats', false)).toBe('drawer')
     /* 1024 窄窗（侧栏 220、详情 360）：我的一天 / 全部 / 找回停靠，四象限 / 日历抽屉 */
     const work = 1024 - 220
-    expect(detailLayout(work, 'myday', true)).toBe('inline')    // 420 + 360 = 780 ≤ 804
     expect(detailLayout(work, 'all', true)).toBe('inline')      // 400 + 360 = 760 ≤ 804
     expect(detailLayout(work, 'find', true)).toBe('inline')     // 780 ≤ 804
-    expect(detailLayout(work, 'myday', true, 'quad')).toBe('drawer')     // 960 > 804
-    expect(detailLayout(work, 'calendar', true)).toBe('drawer')
     /* 临界值与兜底 */
     expect(detailLayout(760, 'all', true)).toBe('inline')
     expect(detailLayout(759, 'all', true)).toBe('drawer')
@@ -480,13 +387,5 @@ describe('详情：宽、窄两种形态', () => {
       fireEvent.keyDown(document, { key: 'Escape' })
       await waitFor(() => expect(document.querySelector('.detailpane')).toBeNull())
     })
-  })
-
-  test('我的一天的行也能打开详情', async () => {
-    await ready()
-    await screen.findByText(FIRST)
-    const text = document.querySelector('.listpane-rows .row[data-item-id] .row-title')!.textContent
-    await openFirst()
-    expect((screen.getByLabelText('标题') as HTMLTextAreaElement).value).toBe(text)
   })
 })

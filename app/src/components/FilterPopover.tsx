@@ -1,10 +1,8 @@
-import { useState } from 'react'
 import { typesForSide } from '@core/domain/item-types.ts'
 import type { CanonicalStatus, IssueCategory, Priority, Severity } from '../types'
 import { ISSUE_CATEGORIES, SEVERITY_LABEL, STATUS_LABEL, TYPE_LABEL } from '../types'
 import type { Filter } from '../lib/filter'
-import { isEmptyFilter, suggestName } from '../lib/filter'
-import { isComposing } from '../lib/ime'
+import { isEmptyFilter } from '../lib/filter'
 import { Icon } from './icons'
 
 const STATUSES: CanonicalStatus[] = ['OPEN', 'FOLLOW_UP', 'DONE']
@@ -18,18 +16,15 @@ function toggle<T>(list: T[] | undefined, v: T): T[] | undefined {
 }
 
 export function FilterPopover({
-  filter, tags, onChange, onSave, onClear, hideIssue = false,
+  filter, tags, onChange, onClear, hideIssue = false,
 }: {
   filter: Filter
   tags: string[]
   onChange: (f: Filter) => void
-  onSave: (name: string) => void
   onClear: () => void
   /** 日常归属下问题不出现——类型选项和问题专属条件都不摆出来 */
   hideIssue?: boolean
 }) {
-  const [naming, setNaming] = useState(false)
-  const [name, setName] = useState('')
 
   const set = (patch: Partial<Filter>) => onChange({ ...filter, ...patch })
   const seg = (on: boolean) => ({ 'aria-pressed': on })
@@ -115,22 +110,9 @@ export function FilterPopover({
 
       <div className="picker-foot filter-foot">
         <button className="linkish" onClick={onClear} disabled={isEmptyFilter(filter)}>清除条件</button>
-        {!naming ? (
-          <button className="linkish" disabled={isEmptyFilter(filter)}
-            onClick={() => { setName(suggestName(filter)); setNaming(true) }}>存为清单</button>
-        ) : (
-          <span className="save-row">
-            <input value={name} onChange={e => setName(e.target.value)} autoFocus
-              onKeyDown={e => { if (e.key === 'Enter' && !isComposing(e) && name.trim()) onSave(name.trim()) }}
-              aria-label="清单名称" />
-            <button className="linkish" disabled={!name.trim()} onClick={() => onSave(name.trim())}>保存</button>
-          </span>
-        )}
       </div>
 
-      <div className="picker-note">
-        保存后显示在左侧栏，仅在这台电脑上可用。
-      </div>
+
     </div>
   )
 }

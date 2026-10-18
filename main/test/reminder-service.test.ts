@@ -131,7 +131,7 @@ function makeRig(patch?: Partial<ReminderDeps>): Rig {
     createWin: (h) => { const w = new StubWin(h); wins.push(w); return w },
     notify: (n, onClick) => { notifications.push(n); notifyClicks.push(onClick) },
     focusItem: (id) => { focused.push(id) },
-    openMyDay: () => { myDayOpened++ },
+    openAll: () => { myDayOpened++ },
     trayDot: (n) => { trayDots.push(n) },
     broadcast: () => { broadcasts++ },
     workArea: () => AREA,
@@ -456,12 +456,12 @@ describe('reminder-service', () => {
     expect(r2.lastView().kind).toBe('morning')
   })
 
-  it('「看看我的一天」→ openMyDay（主窗动作），卡片收场', () => {
+  it('「看看我的一天」→ openAll（主窗动作），卡片收场', () => {
     saveReminderSettings(r.db, { morningOn: true })
     r.svc.tick()                                     // 触发 08:00 汇总
     const v = r.lastView()
     if (v.kind !== 'morning') throw new Error('expected morning')
-    r.svc.act({ cardId: v.cardId, action: 'openMyDay' })
+    r.svc.act({ cardId: v.cardId, action: 'openAll' })
     expect(r.myDayOpened).toBe(1)
     expect(r.wins[0]!.visible).toBe(false)
     expect(r.focused).toHaveLength(0)                // 开我的一天 ≠ focusItem

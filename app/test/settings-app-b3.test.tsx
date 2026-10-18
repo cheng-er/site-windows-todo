@@ -97,7 +97,7 @@ test('输入框中 Ctrl+, 保留搜索，菜单占用 Esc 栈时让位', async (
 test('旧 settings 偏好回到我的一天，不自动打开设置', async () => {
   expect(LIST_MIN).not.toHaveProperty('settings')
   await ready({ page: 'settings', view: 'WORK_TASK' })
-  expect(document.querySelector('.app-shell')).toHaveClass('page-myday')
-  expect(screen.getByRole('button', { name: '我的一天' })).toHaveAttribute('aria-current', 'page')
+  expect(document.querySelector('.app-shell')).toHaveClass('page-all')
+  expect(screen.getByRole('button', { name: '全部事项' })).toHaveAttribute('aria-current', 'page')
   expect(screen.queryByRole('dialog')).toBeNull()
 })

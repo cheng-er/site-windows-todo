@@ -6,7 +6,7 @@ import ts from 'typescript'
 import App from '../src/App'
 import { createMockTransport } from '../src/lib/mock-transport'
 import { today } from '../src/lib/date'
-import type { SavedFilter } from '../src/lib/filter'
+
 
 let transport: ReturnType<typeof createMockTransport>
 let calls: { method: string; params: unknown }[]
@@ -84,28 +84,6 @@ test('DNI-R1-5 混合问题与待办筛选在日常只筛待办并只显示待�
   expect(screen.queryByText(dailyTexts[2])).toBeNull()
   await side('工程')
   expect(labels()).toEqual(['问题／待办'])
-})
-
-test('DNI-R1-6 已保存问题清单用同一生效规则，切边不改保存条件', async () => {
-  const filter = { types: ['SITE_ISSUE' as const], statuses: ['OPEN' as const] }
-  render(<App />); await flush()
-  choose('问题'); choose('未处理'); await flush()
-  fireEvent.click(screen.getByRole('button', { name: '把当前筛选存成清单' }))
-  const name = screen.getByRole('textbox', { name: '清单名称' })
-  fireEvent.change(name, { target: { value: '回归清单' } })
-  fireEvent.keyDown(name, { key: 'Enter' }); await flush()
-  fireEvent.click(screen.getByRole('button', { name: '回归清单' })); await flush()
-  const issueIds = rows().map(e => e.getAttribute('data-item-id'))
-  expect(issueIds.length).toBeGreaterThan(0)
-  await side('日常'); expectDaily()
-  expect(labels()).toEqual(['未处理'])
-  await side('工程')
-  expect(labels()).toEqual(['问题', '未处理'])
-  expect(rows().map(e => e.getAttribute('data-item-id'))).toEqual(issueIds)
-  const saved = await transport.send('filters.list', {}) as SavedFilter[]
-  expect(saved.find(f => f.name === '回归清单')!.filter).toEqual(filter)
-  expect(calls.filter(c => c.method === 'filters.save')).toHaveLength(1)
-  expect(calls.some(c => c.method === 'filters.delete')).toBe(false)
 })
 
 test('DNI-R1-7 日常编辑其他条件不顺带丢失隐藏的原问题类型', async () => {

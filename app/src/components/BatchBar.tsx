@@ -1,18 +1,17 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { CanonicalStatus } from '../types'
 import { STATUS_LABEL } from '../types'
-import { isComposing } from '../lib/ime'
 import { Icon } from './icons'
 import { ItemMenu } from './ItemMenu'
 
 /** 批量条（v3 .bbar：墨色胶囊，浮在主区底部）。只放台账整理真会用到的动作，不做成万能工具条。
  *  破坏性的只有删除，走二次确认；其余都可撤销，不拦。
  *
- *  修复单 15-1（设计方定 A）：照 v3 精简——加到今天、完成/闭环、优先级 ▾、存为模板、删除、取消。
+ *  修复单 15-1（设计方定 A）：照 v3 精简——加到今天、完成/闭环、优先级 ▾、删除、取消。
  *  功能一个不少：「高 / 普通」收进优先级下拉；「跟进中 / 未处理」收进完成按钮旁的 ▾。
  *  叫法（修复单 6-4）：选中全是待办说「完成」，全是问题说「闭环」，混选说「完成 / 闭环」。 */
 export function BatchBar({
-  count, allDone, kinds = { task: 0, issue: 0 }, onStatus, onPriority, onMyDay, onDelete, onClear, onSaveTemplate,
+  count, allDone, kinds = { task: 0, issue: 0 }, onStatus, onPriority, onMyDay, onDelete, onClear,
 }: {
   count: number
   allDone: boolean
@@ -23,19 +22,7 @@ export function BatchBar({
   onMyDay: () => void
   onDelete: () => void
   onClear: () => void
-  onSaveTemplate: (name: string) => void
 }) {
-  /* 「存为模板」要个名字。**不能用 `window.prompt`**——
-   * Electron 里它是被禁用的，调了没有对话框，只在控制台留一行错误，
-   * 表现就是「点了没反应」。所以就地展开一个输入框。 */
-  const [naming, setNaming] = useState(false)
-  const [name, setName] = useState('')
-  const commit = (): void => {
-    const t = name.trim()
-    if (!t) return
-    onSaveTemplate(t)
-    setName(''); setNaming(false)
-  }
   const [menu, setMenu] = useState<{ kind: 'status' | 'priority'; x: number; y: number; anchor: HTMLButtonElement } | null>(null)
   const openMenu = (kind: 'status' | 'priority') => (e: React.MouseEvent<HTMLButtonElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -46,16 +33,15 @@ export function BatchBar({
 
   /* 栏是 position:fixed，水平位置对准纸页中线；左右两边都不许出主区的可见范围
    * （左不压进索引栏，右不越过窗口/滚动条，返工 r2 · F1）。
-   * 主区放不下整条栏时切到紧凑态：按钮只留图标（title/aria-label 写全名），模板名输入框缩窄；
+   * 主区放不下整条栏时切到紧凑态：按钮只留图标（title/aria-label 写全名）；
    * 不换行、不越界。是否紧凑按「这个状态下完整栏的宽度」判断，记下来，避免来回跳。
    * 纸页随窗口宽度、索引栏收起/展开而移动，所以量纸页、主区和栏本身，变了就重量。 */
   const barRef = useRef<HTMLDivElement>(null)
   const [left, setLeft] = useState<number | null>(null)
   const [compact, setCompact] = useState(false)
-  const fullW = useRef<Record<string, number>>({})
-  const stateKey = naming ? 'naming' : 'plain'
-  const live = useRef({ compact, stateKey })
-  useLayoutEffect(() => { live.current = { compact, stateKey } })
+  const fullW = useRef<number | null>(null)
+  const live = useRef(compact)
+  useLayoutEffect(() => { live.current = compact })
   useLayoutEffect(() => {
     const bar = barRef.current
     const sheet = bar?.closest<HTMLElement>('.sheet')
@@ -63,8 +49,8 @@ export function BatchBar({
     const measure = () => {
       const r = sheet.getBoundingClientRect()
       if (r.width === 0) return
-      const { compact: isCompact, stateKey: key } = live.current
-      if (!isCompact) fullW.current[key] = bar.offsetWidth
+      const isCompact = live.current
+      if (!isCompact) fullW.current = bar.offsetWidth
       const hostEl = sheet.parentElement
       const host = hostEl?.getBoundingClientRect()
       let lo = -Infinity, hi = Infinity
@@ -73,7 +59,7 @@ export function BatchBar({
         lo = host.left + 8
         hi = Math.min(host.right - sbw, window.innerWidth) - 8
       }
-      const want = fullW.current[key] ?? bar.offsetWidth
+      const want = fullW.current ?? bar.offsetWidth
       const needCompact = Number.isFinite(lo) && want > hi - lo
       if (needCompact !== isCompact) setCompact(needCompact)
       const half = (needCompact === isCompact ? bar.offsetWidth : Math.min(bar.offsetWidth, hi - lo)) / 2
@@ -114,21 +100,6 @@ export function BatchBar({
         aria-label="优先级" title="优先级">
         <Icon name="flag" size="s" /><span className="lb">优先级</span><Icon name="chevD" size="xs" />
       </button>
-
-      {naming ? (
-        <span className="bbar-name">
-          <input autoFocus value={name}
-            placeholder="模板名" aria-label="模板名"
-            onChange={e => setName(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter' && !isComposing(e)) commit()
-              if (e.key === 'Escape') { e.stopPropagation(); setName(''); setNaming(false) }
-            }} />
-          <button type="button" onClick={commit}>存</button>
-        </span>
-      ) : (
-        <button type="button" onClick={() => setNaming(true)} aria-label="存为模板" title="存为模板"><Icon name="copy" size="s" /><span className="lb">存为模板</span></button>
-      )}
 
       <span className="sep" aria-hidden="true" />
 

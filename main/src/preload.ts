@@ -26,8 +26,8 @@ const UI_WARNING_CHANNEL = 'app:ui-warning'
 const REMINDER_CARD_CHANNEL = 'reminder:card'
 /** 提醒卡片：renderer 报内容高度上去（reminder-service.setHeight）。 */
 const REMINDER_HEIGHT_CHANNEL = 'reminder:height'
-/** 早上汇总卡的「看看我的一天」：main 让主窗切到我的一天页。 */
-const OPEN_MYDAY_CHANNEL = 'app:open-myday'
+/** 早上汇总卡的「看看全部事项」：main 让主窗切到全部事项页。 */
+const OPEN_ALL_CHANNEL = 'app:open-all'
 /** 桥上传的形状。与 main/src/ipc.ts 的 Envelope 一致。
  *  **必须是可结构化克隆的普通对象**：contextBridge 会丢掉 Error 的自定义属性，
  *  稳定错误码只能这样带过去。 */
@@ -131,11 +131,11 @@ contextBridge.exposeInMainWorld('api', {
     }
   },
 
-  /** 「看看我的一天」：main 让主窗切过去。 */
-  onOpenMyDay(cb: () => void): () => void {
+  /** 「看看全部事项」：main 让主窗切过去。 */
+  onOpenAll(cb: () => void): () => void {
     const handler = (): void => { cb() }
-    ipcRenderer.on(OPEN_MYDAY_CHANNEL, handler)
-    return () => { ipcRenderer.removeListener(OPEN_MYDAY_CHANNEL, handler) }
+    ipcRenderer.on(OPEN_ALL_CHANNEL, handler)
+    return () => { ipcRenderer.removeListener(OPEN_ALL_CHANNEL, handler) }
   },
 
 })

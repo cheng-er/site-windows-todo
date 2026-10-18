@@ -332,7 +332,7 @@ function MorningCard({ view, act, guarded }: {
       )}
       <div className="acts end">
         <button className="b ghost" disabled={guarded} onClick={() => act('ack')}>知道了</button>
-        <button className="b pri" disabled={guarded} onClick={() => act('openMyDay')}>打开我的一天</button>
+        <button className="b pri" disabled={guarded} onClick={() => act('openAll')}>打开全部事项</button>
       </div>
     </>
   )

@@ -7,7 +7,8 @@
  * 两种组词信号都要挡：标准的 isComposing，以及只给 keyCode=229 的兼容路径。
  * 组词结束后的普通 Enter 恰好新建一次。
  */
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import App from '../src/App'
 import { today } from '../src/lib/date'
@@ -24,7 +25,7 @@ beforeEach(() => {
     request: async (method: string, params: unknown) => {
       calls.push(method)
       if (method === 'app.startupStatus') return { ok: true as const, value: { ok: true, code: 'READY', summary: '', dbPath: '', reportPath: '' } }
-      if (method === 'app.getUiState') return { ok: true as const, value: { prefs: {}, warning: null } }
+      if (method === 'app.getUiState') return { ok: true as const, value: { prefs: { page: 'all', view: 'all' }, warning: null } }
       if (method === 'app.setUiState') return { ok: true as const, value: {} }
       try { return { ok: true as const, value: await transport.send(method, params) } }
       catch (e) { return { ok: false as const, code: 'ERR', message: String((e as Error).message ?? e) } }
@@ -57,39 +58,5 @@ describe('底部“添加”框', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
     await waitFor(() => expect(count('items.create')).toBe(1))
     await screen.findByText('复核钢筋隐蔽')
-  })
-})
-
-describe('同类“回车即保存”的名字框', () => {
-  test('保存的清单名：组词中 Enter 不保存', async () => {
-    await ready()
-    fireEvent.click(screen.getByRole('button', { name: '筛选', exact: true }))
-    const dialog = screen.getByRole('dialog')
-    fireEvent.click(within(dialog).getByRole('button', { name: '待办', exact: true }))
-    fireEvent.click(within(dialog).getByRole('button', { name: '存为清单' }))
-    const name = within(dialog).getByLabelText('清单名称')
-    fireEvent.change(name, { target: { value: '本周验收' } })
-    composeEnter(name, 'flag')
-    composeEnter(name, '229')
-    await act(async () => {})
-    expect(count('filters.save')).toBe(0)
-    fireEvent.keyDown(name, { key: 'Enter' })
-    await waitFor(() => expect(count('filters.save')).toBe(1))
-  })
-
-  test('模板名：组词中 Enter 不保存', async () => {
-    await ready()
-    fireEvent.click(screen.getByRole('button', { name: '多选', exact: true }))
-    const row = document.querySelector<HTMLElement>('.row[data-item-id]')!
-    fireEvent.click(row)
-    fireEvent.click(screen.getByRole('button', { name: '存为模板' }))
-    const name = screen.getByLabelText('模板名')
-    fireEvent.change(name, { target: { value: '周检模板' } })
-    composeEnter(name, 'flag')
-    composeEnter(name, '229')
-    await act(async () => {})
-    expect(count('templates.save')).toBe(0)
-    fireEvent.keyDown(name, { key: 'Enter' })
-    await waitFor(() => expect(count('templates.save')).toBe(1))
   })
 })

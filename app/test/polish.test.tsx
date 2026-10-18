@@ -3,6 +3,7 @@ import { hoverValue, expectHoverMotion } from './hover-motion'
  * 编号对应交付说明里的打磨清单（G = 全局 / 公共，S = 单个界面）。
  * 层叠做法见 css-cascade.ts；布局、实际颜色和焦点圈是否被裁，另有实机截图与实机焦点检查。
  * 不依赖真实日期：用到日期的组件一律钉在 2026-09-29。 */
+
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
@@ -10,9 +11,8 @@ import { join } from 'node:path'
 import postcss from 'postcss'
 import type { Item } from '../src/types'
 import { ItemRow } from '../src/components/ItemRow'
-import { MydayHeader } from '../src/components/MydayHeader'
-import { TbContext } from '../src/components/TbContext'
-import { AllIndex } from '../src/components/IndexPane'
+
+
 import { RemoteLogin } from '../src/components/RemoteLogin'
 import { SettingsView } from '../src/components/SettingsView'
 import { FilterPopover } from '../src/components/FilterPopover'
@@ -70,7 +70,7 @@ describe('G9 颜色一律走令牌', () => {
     const files = ['components/RemoteLogin.tsx', 'components/SettingsView.tsx', 'reminder/ReminderApp.tsx',
       'components/DetailPane.tsx', 'components/FilterPopover.tsx',
       /* 整理批 T2-2：SettingsView 的各段拆进 components/settings/，路径跟着搬 */
-      ...['Sync', 'Backup', 'Templates', 'Remind', 'Remote', 'Status', 'Advanced', 'Widget']
+      ...['Sync', 'Backup', 'Remind', 'Remote', 'Status', 'Advanced', 'Widget']
         .map(s => `components/settings/${s}Section.tsx`),
       'components/settings/ShortcutRow.tsx', 'components/settings/Fold.tsx']
     const found = files.flatMap(f => [...read(f).matchAll(/style=\{\{[^}]*\}\}/g)].map(m => `${f}: ${m[0]}`))
@@ -378,20 +378,6 @@ describe('S3 / S4 筛选', () => {
   })
 })
 
-describe('S5 我的一天视图切换', () => {
-  test('标题栏复用分段组件，未选中的四象限仍用次要色', () => {
-    const { container } = render(<header className="tb" />)
-    render(<TbContext.Provider value={container.querySelector('header')}>
-      <MydayHeader view="list" day="2026-09-29" isToday count={0} onView={noop} onBackToday={noop} />
-    </TbContext.Provider>)
-    const el = screen.getByRole('button', { name: '四象限' })
-    expect(el.closest('.segment')).toBeTruthy()
-    expect(el).toHaveAttribute('aria-pressed', 'false')
-    expect(hoverValue(el, 'color')).toBe('var(--ink2)')
-    expectHoverMotion(el, '--hover-ink')
-  })
-})
-
 describe('S6 / S7 设置', () => {
   const view = () => render(<SettingsView sync={null} syncStatus={null}
     onSyncConfigure={noop} onSyncNow={noop} onExport={vi.fn()} templates={[]} onTemplateApply={noop}
@@ -449,16 +435,6 @@ describe('S13 照片查看器', () => {
     expect(cs(nav).width).toBe('44px')
     expect(cs(nav).height).toBe('44px')
     expect(cs(nav).borderRadius).toBe('50%')
-  })
-})
-
-describe('AllIndex 禁用项', () => {
-  test('「把当前筛选存成清单」没筛选时是禁用样子', () => {
-    const { container } = render(<div className="side-ctx"><AllIndex view="all" savedId={null} counts={{}} saved={[]} onView={noop} onSaved={noop}
-      onDeleteSaved={noop} canSaveFilter={false} suggestedName="x" onSaveFilter={noop} /></div>)
-    const add = container.querySelector('.ni.add') as HTMLButtonElement
-    expect(add.disabled).toBe(true)
-    expect(cs(add).color).toBe('var(--ink3)')
   })
 })
 
@@ -665,12 +641,12 @@ describe('r2 全站输入框清点：每一个输入框 / 文本域都归到一�
    * 就地编辑框、带框输入框两组的规则由上面 r1-M1 / r1-A1 / r2-N1 锁；容器画圈的由修复单 7-2 与 r2 F2 的测试锁。 */
   const INVENTORY: Record<string, string[]> = {
     'App.tsx': ['容器画圈：.find-search（找回搜索框）'],
-    'components/BatchBar.tsx': ['带框（深色栏）：.bbar .bbar-name input'],
+    'components/BatchBar.tsx': [],
     'components/DelayDialog.tsx': ['带框：.dlg .ta'],
     'components/DetailPane.tsx': ['就地编辑：.detail-title textarea', '就地编辑：.note-area'],
     'components/Steps.tsx': ['就地编辑：.step-row input'],
-    'components/FilterPopover.tsx': ['带框：.save-row input'],
-    'components/IndexPane.tsx': ['就地编辑：.side-ctx .naming input'],
+    'components/FilterPopover.tsx': [],
+    'components/IndexPane.tsx': [],
     'components/ListPane.tsx': ['容器画圈：.newl（新建行）'],
     'components/pickers.tsx': ['带框：.picker-custom input（天数）'],
     'components/DatePanel.tsx': ['带框：.dp-time .ti（提醒钟点）'],
@@ -692,9 +668,9 @@ describe('r2 全站输入框清点：每一个输入框 / 文本域都归到一�
   })
   test('表外的组件文件里没有输入框（开发期的 DevPanel、系统形态稿除外）', () => {
     /* v4：Rail.tsx 随侧栏合并删掉，新文件 Sidebar.tsx 进清点 */
-    const files = ['components/BatchBar.tsx', 'components/CalendarView.tsx', 'components/CompletionButton.tsx', 'components/FindView.tsx',
+    const files = ['components/BatchBar.tsx', 'components/CompletionButton.tsx', 'components/FindView.tsx',
       'components/ItemMenu.tsx', 'components/ItemRow.tsx', 'components/PhotoImage.tsx', 'components/PhotoViewer.tsx', 'components/Popover.tsx',
-      'components/QuadView.tsx', 'components/RowMeta.tsx', 'components/Sidebar.tsx', 'components/StatsView.tsx', 'reminder/ReminderApp.tsx']
+      'components/RowMeta.tsx', 'components/Sidebar.tsx', 'reminder/ReminderApp.tsx']
       .filter(f => !(f in INVENTORY))
     const stray = files.filter(f => /<(input|textarea)\b/.test(read(f)))
     expect(stray).toEqual([])

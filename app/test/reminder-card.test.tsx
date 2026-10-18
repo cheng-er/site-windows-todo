@@ -10,7 +10,7 @@
  *   · Enter=完成、Esc=知道了、数字键=稍后档位，按钮与键盘同语义；
  *   · act 一律带 cardId——陈旧卡片的迟到点击由 main 丢；
  *   · 合并卡逐行操作带 itemId、全卡「都知道了」是 ackAll；
- *   · 早上汇总的「打开我的一天」是 openMyDay；
+ *   · 早上汇总的「打开全部事项」是 openAll；
  *   · 内容高度回报给 reportReminderHeight。
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -376,15 +376,15 @@ describe('早上汇总卡', () => {
     expect(screen.getByText('上周没做完的')).toBeTruthy()
   })
 
-  test('「打开我的一天」是 openMyDay；知道了是 ack', async () => {
+  test('「打开全部事项」是 openAll；知道了是 ack', async () => {
     vi.useFakeTimers()
     stateView = MORNING
     render(<ReminderApp />)
     await flush()
     screen.getByText('早上好，今天 3 件事')
     await guardOff()
-    await act(async () => { fireEvent.click(screen.getByText('打开我的一天')) })
-    expect(acts.at(-1)).toEqual({ cardId: 'g1', action: 'openMyDay' })
+    await act(async () => { fireEvent.click(screen.getByText('打开全部事项')) })
+    expect(acts.at(-1)).toEqual({ cardId: 'g1', action: 'openAll' })
     expect(screen.queryByRole('button', { name: '返回' })).toBeNull()
     await act(async () => { fireEvent.click(screen.getByText('知道了')) })
     expect(acts.at(-1)).toEqual({ cardId: 'g1', action: 'ack' })

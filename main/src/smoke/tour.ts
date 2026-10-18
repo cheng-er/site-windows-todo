@@ -89,7 +89,7 @@ export async function uiTour(win: BrowserWindow, userData: string): Promise<void
     if (await clickText('筛选')) { await wait(400); await shot('08-筛选') 
       await js<boolean>(`(() => { document.body.click(); return true })()`); await wait(300) }
 
-    for (const [nav, name] of [['日历', '09-日历'], ['统计', '10-统计'], ['设置', '11-设置']] as const) {
+    for (const [nav, name] of [['搜索', '09-搜索'], ['设置', '11-设置']] as const) {
       if (await clickText(nav, '.sidebar-foot button, .sidebar-foot *')) {
         await wait(700); await shot(name)
       }

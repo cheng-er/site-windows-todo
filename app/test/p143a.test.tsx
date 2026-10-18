@@ -60,19 +60,19 @@ describe('I1 换页滚动归零', () => {
     /* 上一页滚到一半 */
     mainwrap.scrollTop = 480
     /* 切到统计页 */
-    fireEvent.click(screen.getByRole('button', { name: '统计' }))
-    await waitFor(() => expect(document.querySelector('.app-shell')).toHaveClass('page-stats'))
+    fireEvent.click(screen.getByRole('button', { name: '搜索' }))
+    await waitFor(() => expect(document.querySelector('.app-shell')).toHaveClass('page-find'))
     expect(mainwrap.scrollTop).toBe(0)
     /* 再滚，换回我的一天 */
     mainwrap.scrollTop = 320
-    fireEvent.click(screen.getByRole('button', { name: '我的一天' }))
-    await waitFor(() => expect(document.querySelector('.app-shell')).toHaveClass('page-myday'))
+    fireEvent.click(screen.getByRole('button', { name: '全部事项' }))
+    await waitFor(() => expect(document.querySelector('.app-shell')).toHaveClass('page-all'))
     expect(mainwrap.scrollTop).toBe(0)
     /* 同页换视图（全部 → 有截止）也归零 */
     fireEvent.click(screen.getByRole('button', { name: '全部事项' }))
     await waitFor(() => expect(document.querySelector('.app-shell')).toHaveClass('page-all'))
     mainwrap.scrollTop = 200
-    fireEvent.click(screen.getByRole('button', { name: /有截止/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^问题/ }))
     expect(mainwrap.scrollTop).toBe(0)
   })
 })

@@ -14,7 +14,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import WidgetApp from '../src/widget/WidgetApp'
 import { installFakeBridge, type WidgetBridge, type Envelope } from '../src/widget/bridge'
-import { businessToday, dayList, inDomain, markedDays, monthTitle, msToNextBusinessDay, onWidgetDay, quadBuckets, quadChips } from '../src/widget/logic'
+import { businessToday, dayList, inDomain, markedDays, monthTitle, msToNextBusinessDay, onWidgetDay, quadBuckets, quadChips, QUAD_NAME } from '../src/widget/logic'
+
+test('桌面组件保留四格名称（原 design-guide ⑦ 的共享断言）', () => {
+  expect(QUAD_NAME).toEqual({ 1: '重要且紧急', 2: '重要不紧急', 3: '紧急不重要', 4: '不重要不紧急' })
+})
 import { quadrant } from '../src/lib/item'
 import { addDays } from '../src/lib/date'
 import { calendarCellDay, sidebarDays, widgetDays } from '../src/lib/days'

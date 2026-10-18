@@ -209,13 +209,11 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
       /* `export.build` 只产字符串，远程拿到自己下载。
        * 对应的 `export.save` 要写磁盘，在下面那张 local-only 清单里。 */
       'export.build',
-      'filters.delete', 'filters.list', 'filters.save',
       'items.batch', 'items.counts', 'items.create', 'items.delete',
       'items.get', 'items.list', 'items.patch', 'items.setStatus',
       'items.toggleDone', 'items.toggleMyDay',
       'sync.status',
       /* 模板是应用数据，不是凭据、也不碰磁盘路径，所以对远程开放。 */
-      'templates.apply', 'templates.delete', 'templates.list', 'templates.save',
     ]
     const actual = Object.entries(METHODS)
       .filter(([, d]) => d.permission === 'remote-allowed')

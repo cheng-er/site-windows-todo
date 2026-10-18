@@ -49,8 +49,6 @@ const delay = (net: NetMode): Promise<void> =>
 
 export function createMockTransport(opts: MockOptions): Transport {
   let items: Item[] = seed(opts.scenario)
-  let mockFilters: { id: string; name: string; filter: unknown; sortOrder: number }[] = []
-  let mockSeq = 0
   let revision = 0
   const listeners = new Set<(rev: number) => void>()
   let nowMs = Date.now()
@@ -67,6 +65,7 @@ export function createMockTransport(opts: MockOptions): Transport {
 
   /** 把 domain 算出的 patch 落到内存数组上。真实现落的是 SQLite，规则是同一份——
    *  timeline 一条也照推（延期记录就靠它出现在 items.delays 里）。 */
+  let mockSeq = 0
   const apply = (id: string, compute: (it: Item, env: { nowMs: number; today: string }) => ItemChange) => {
     const before = find(id)
     // 时钟往前走一点，好让版本戳像真的一样单调
@@ -211,19 +210,6 @@ export function createMockTransport(opts: MockOptions): Transport {
           }
           return notify({ done, failed, revision: ++revision })
         }
-        /* 保存的筛选在假后端里只存内存 —— DevPanel 场景本来就是一次性的 */
-        case 'filters.list': return mockFilters
-        case 'filters.save': {
-          const id = (p['id'] as string | undefined) ?? `mf-${++mockSeq}`
-          const raw = (params ?? {}) as Record<string, unknown>
-          const f = { id, name: p['name'], filter: raw['filter'], sortOrder: mockFilters.length }
-          mockFilters = [...mockFilters.filter(x => x.id !== id), f as never]
-          return f
-        }
-        case 'filters.delete':
-          mockFilters = mockFilters.filter(x => x.id !== p['id'])
-          return { id: p['id'] }
-
         default:
           throw new ClientError('UNKNOWN_METHOD', '未知方法')
       }

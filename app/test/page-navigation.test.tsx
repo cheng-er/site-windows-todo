@@ -80,7 +80,7 @@ function mount(items: Item[], view: 'all' | 'myday', height: number, start = 0) 
 
 describe('F-1 一屏翻页与扩选', () => {
   test.each([
-    ['all', 900, 24], ['all', 640, 17], ['myday', 900, 24], ['myday', 640, 17],
+    ['all', 900, 24], ['all', 640, 17],
   ] as const)('%s 的 1000 普通行按可视区 %i 高翻页，而不是全列表高度', (view, height, target) => {
     const v = mount(ordinary, view, height)
     expect(v.list.clientHeight).toBe(38104)
@@ -94,7 +94,7 @@ describe('F-1 一屏翻页与扩选', () => {
     expect(Element.prototype.scrollIntoView).toHaveBeenLastCalledWith({ block: 'nearest' })
   })
 
-  test.each(['all', 'myday'] as const)('%s 按照片行实际位置翻页，包含日期分组间隔', view => {
+  test.each(['all'] as const)('%s 按照片行实际位置翻页，包含日期分组间隔', view => {
     const v = mount(mixed, view, 640)
     expect(v.rows[0]!.querySelector('.row-thumbs')).not.toBeNull()
     expect(v.tops[1]! - v.tops[0]!).toBe(90)

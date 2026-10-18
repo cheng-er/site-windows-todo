@@ -7,7 +7,7 @@ import { useModalFocus } from '../lib/modal-focus'
 /* 1.4.4 B5b：9 个分类，顺序与名称照方向稿 N02 / N03（main.html 设置部分）。
  * 原「AI」并入「高级」，开发期的「危险操作」也收进「高级」里（仍只在开发且显式开关时渲染）。
  * 导航不再带图标，分类名只用文字。 */
-export type SettingsSection = 'general' | 'widget' | 'remind' | 'sync' | 'backup' | 'templates' | 'remote' | 'status' | 'advanced'
+export type SettingsSection = 'general' | 'widget' | 'remind' | 'sync' | 'backup' | 'remote' | 'status' | 'advanced'
 
 const SETTINGS_SECTIONS: { key: SettingsSection; label: string }[] = [
   { key: 'general', label: '常规' },
@@ -15,7 +15,6 @@ const SETTINGS_SECTIONS: { key: SettingsSection; label: string }[] = [
   { key: 'remind', label: '提醒' },
   { key: 'sync', label: '同步' },
   { key: 'backup', label: '备份与数据' },
-  { key: 'templates', label: '模板' },
   { key: 'remote', label: '远程访问' },
   { key: 'status', label: '运行状态' },
   { key: 'advanced', label: '高级' },

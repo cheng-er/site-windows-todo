@@ -15,7 +15,7 @@ import {
 } from '@tanstack/react-query'
 import type { AppClient } from '@core/client.ts'
 import { ClientError } from '@core/client.ts'
-import type { BatchOp, CanonicalStatus, DoneToken, Filter, Item, Priority, SavedFilter, Template, TemplateRow, UndoDoneResult } from '@core/types.ts'
+import type { BatchOp, CanonicalStatus, DoneToken, Item, Priority, UndoDoneResult } from '@core/types.ts'
 import type { CsvWarning } from '@core/service/export-file.ts'
 import type { ItemPatch } from '@core/domain/item.ts'
 import { applyOptimistic, reconcile, rollback } from '@core/optimistic.ts'
@@ -26,8 +26,6 @@ import type { ToastTone } from './assist'
 import { downloadRemotePhotos } from './photo-download'
 
 export const ITEMS_KEY = ['items'] as const
-export const FILTERS_KEY = ['filters'] as const
-export const TEMPLATES_KEY = ['templates'] as const
 export const DELAYS_KEY = ['delays'] as const
 /** 提醒账本（批次 6）：设置视图与「没回应」标记。local-only——远程页调了必 FORBIDDEN。 */
 export const REMINDER_SETTINGS_KEY = ['reminder-settings'] as const
@@ -201,27 +199,7 @@ export function useChangeSubscription(client: AppClient, qc: QueryClient): void 
   }, [client, qc])
 }
 
-/** 保存的筛选。落库了，所以重开还在。 */
-export function useSavedFilters(client: AppClient) {
-  return useQuery({
-    queryKey: FILTERS_KEY,
-    queryFn: () => client.request<SavedFilter[]>('filters.list', {}),
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-  })
-}
-
-
-export function useTemplates(client: AppClient) {
-  return useQuery({
-    queryKey: TEMPLATES_KEY,
-    queryFn: () => client.request<Template[]>('templates.list', {}),
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-  })
-}
-
-/** 本地延期记录（详情页「延期记录」节、统计页「延期原因」共用）。
+/** 本地延期记录（详情页「延期记录」节）。
  *  `items.delays` 是 local-only——远程页拿它必 FORBIDDEN，直接不查。 */
 export function useDelays(client: AppClient) {
   return useQuery({
@@ -414,8 +392,6 @@ export interface Actions {
   create(input: { type: Item['type']; text: string; dueAt?: string; myDayDate?: string },
          domain?: 'work' | 'daily'): void
   batch(ids: string[], op: BatchOp, arg?: { status?: CanonicalStatus; priority?: Priority }): Promise<number | null>
-  saveFilter(input: { id?: string; name: string; filter: Filter }): void
-  deleteFilter(id: string): void
   /* true=落库成功；false=失败（回滚与报错已在内部完成）。
    * 详情草稿要拿这个结果决定「失败草稿是否继续留着等重试」。 */
   patch(id: string, p: ItemPatch, label: string, options?: { acceptNoChange?: boolean }): Promise<boolean>
@@ -425,11 +401,6 @@ export interface Actions {
   exportFile(format: 'csv' | 'markdown' | 'json'): Promise<{ saved?: boolean; warnings?: CsvWarning[] } | null>
   /** 照片导出只接受事项 id 和索引，main/remote 各自走受控下载面。 */
   exportPhotos(itemId: string, indices: number[]): void
-  /** 把选中的几条存成模板 */
-  saveTemplate(name: string, rows: TemplateRow[]): void
-  /** 一键按模板建多条 */
-  applyTemplate(id: string, domain?: 'work' | 'daily' | 'all'): void
-  deleteTemplate(id: string): void
   pendingIds: Set<string>
 }
 
@@ -605,22 +576,6 @@ export function useActions(
     }
   }, [client, qc, toast])
 
-  const saveFilter = useCallback((input: { id?: string; name: string; filter: Filter }) => {
-    void (async () => {
-      try { await client.mutate('filters.save', input) }
-      catch (e) { toast(rpcErrorText(e, '保存清单失败'), { tone: 'error' }) }
-      finally { void qc.invalidateQueries({ queryKey: FILTERS_KEY }) }
-    })()
-  }, [client, qc, toast])
-
-  const deleteFilter = useCallback((id: string) => {
-    void (async () => {
-      try { await client.mutate('filters.delete', { id }) }
-      catch (e) { toast(rpcErrorText(e, '删除清单失败'), { tone: 'error' }) }
-      finally { void qc.invalidateQueries({ queryKey: FILTERS_KEY }) }
-    })()
-  }, [client, qc, toast])
-
   /* 导出。**两条路，按有没有本机壳分**：
    *
    * - 桌面窗口 → `export.save`：main 弹保存对话框、写磁盘。
@@ -683,43 +638,7 @@ export function useActions(
     })()
   }, [client, toast])
 
-  const saveTemplate = useCallback((name: string, rows: TemplateRow[]) => {
-    void (async () => {
-      try {
-        await client.mutate('templates.save', { name, rows })
-        toast(`已存为模板「${name}」（${rows.length} 条）`)
-      } catch (e) {
-        toast(rpcErrorText(e, '存模板失败'), { tone: 'error' })
-      } finally { void qc.invalidateQueries({ queryKey: TEMPLATES_KEY }) }
-    })()
-  }, [client, qc, toast])
-
-  const applyTemplate = useCallback((id: string, domain: 'work' | 'daily' | 'all' = 'work') => {
-    void (async () => {
-      let results: { revision?: number }[] | undefined
-      try {
-        const r = await client.mutate<{ created: string[]; failed: string[]; revision?: number }>(
-          'templates.apply', { id, domain })
-        if (!r.failed.length) results = [r]
-        /* **失败的要说出来。** 服务端是「建成几条算几条」，
-         * 只报成功数的话用户不会知道有一条没建上。 */
-        if (r.failed.length === 0) toast(`已建 ${r.created.length} 条`)
-        else toast(`已建 ${r.created.length} 条，${r.failed.length} 条失败：操作没有完成，请重试。`, { tone: 'error' })
-      } catch (e) {
-        toast(rpcErrorText(e, '应用模板失败'), { tone: 'error' })
-      } finally { void settleItemWrites(client, qc, results) }
-    })()
-  }, [client, qc, toast])
-
-  const deleteTemplate = useCallback((id: string) => {
-    void (async () => {
-      try { await client.mutate('templates.delete', { id }) }
-      catch (e) { toast(rpcErrorText(e, '删除模板失败'), { tone: 'error' }) }
-      finally { void qc.invalidateQueries({ queryKey: TEMPLATES_KEY }) }
-    })()
-  }, [client, qc, toast])
-
   return { toggleDone, setStatus, setPlanDate, setDomain, delay, create, patch, remove,
-           batch, saveFilter, deleteFilter, exportFile, exportPhotos,
-           saveTemplate, applyTemplate, deleteTemplate, pendingIds }
+           batch, exportFile, exportPhotos,
+           pendingIds }
 }

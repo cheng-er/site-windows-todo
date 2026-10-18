@@ -79,7 +79,6 @@ export interface ItemTableProps {
   onToggle: (id: string) => void
   onCreate: (text: string) => void
   onFilter: (f: Filter) => void
-  onSaveFilter: (name: string) => void
   onToggleSelecting: () => void
   onSetSelecting: (v: boolean) => void
   onCheck: (id: string) => void
@@ -95,7 +94,6 @@ export interface ItemTableProps {
   onBatchPriority: (p: 'high' | undefined) => void
   onBatchMyDay: () => void
   onBatchDelete: () => void
-  onBatchSaveTemplate: (name: string) => void
 }
 
 type CellPos = { id: string; key: TableColumnKey }
@@ -107,10 +105,10 @@ export function ItemTable({
   viewKey, columns: columnOrder = TODO_TABLE_COLUMNS, items, title, domain, tags, filter,
   editorFilter = filter, hideIssue = false, selectedId, pendingIds, loading, loadError = null,
   selecting, checkedIds, flashId, unansweredIds, quickAddNonce, prefs, domainEmpty = null,
-  onSavePrefs, onNavigate, onToggle, onCreate, onFilter, onSaveFilter,
+  onSavePrefs, onNavigate, onToggle, onCreate, onFilter,
   onToggleSelecting, onSetSelecting, onCheck, onCheckAll, onMenu, onOpenPhoto,
   onPatch, onStatus, onDomain, onDates, onBatchStatus, onBatchPriority, onBatchMyDay,
-  onBatchDelete, onBatchSaveTemplate,
+  onBatchDelete,
 }: ItemTableProps) {
   const [initial] = useState(() => tableViewPrefsOrDefault(prefs))
   const [hidden, setHidden] = useState<Set<TableColumnKey>>(() => new Set(initial.hidden))
@@ -738,7 +736,6 @@ export function ItemTable({
           onPriority={onBatchPriority}
           onMyDay={onBatchMyDay}
           onDelete={onBatchDelete}
-          onSaveTemplate={onBatchSaveTemplate}
           onClear={() => onCheckAll([])}
         />
       )}
@@ -747,7 +744,6 @@ export function ItemTable({
         <Popover anchor={filterAnchor} onClose={() => setFilterAnchor(null)} width={300}>
           <FilterPopover filter={editorFilter} tags={tags} hideIssue={hideIssue}
             onChange={onFilter}
-            onSave={name => { onSaveFilter(name); setFilterAnchor(null) }}
             onClear={() => onFilter({})} />
         </Popover>
       )}

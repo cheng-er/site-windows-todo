@@ -349,7 +349,7 @@ describe('提醒调度订阅换日', () => {
     db.exec(SCHEMA)
     const svc = new ReminderService({
       db, items: {} as never, createWin: () => { throw new Error('不该建卡') },
-      notify() {}, focusItem() {}, openMyDay() {}, trayDot() {}, broadcast() {},
+      notify() {}, focusItem() {}, openAll() {}, trayDot() {}, broadcast() {},
       workArea: () => ({ x: 0, y: 0, width: 1920, height: 1080 }), nowMs: () => Date.now(), pollMs: 0,
     })
     const tick = vi.spyOn(svc, 'tick')

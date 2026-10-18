@@ -1,6 +1,6 @@
 /* 1.4.4 B5b：设置页重排 + 开机自启 / 关闭方式 / 不透明度的界面
  *
- *   · 9 个分类的顺序；对照表里每个旧设置项都能在新分类里找到（逐项断言）
+ *   · 8 个分类的顺序；对照表里每个旧设置项都能在新分类里找到（逐项断言）
  *   · 常规 › 启动：四种状态的显示、以回读为准、set 失败回滚、每次打开现查
  *   · 常规 › 关闭：切换后写入偏好（app.setUiState），失败回滚
  *   · 桌面组件 › 外观：不透明度夹取 40–100、拖动节流生效、方向键调节、恢复不透明勾选
@@ -175,7 +175,6 @@ const MAP: [string, string[]][] = [
   // 旧「备份与导出」→ 备份与数据
   ['set-backup', ['立即备份', '备份放在哪', '导出', '完整数据包', '最近一份检查通过的备份', '备份轮换已暂停', '升级前的旧备份', '怎样从备份恢复']],
   // 旧「模板」原样
-  ['set-templates', ['已存的模板', '周例会']],
   // 旧「用手机浏览器打开」→ 远程访问
   ['set-remote', ['允许其他设备访问', '访问设置与状态', '访问口令', '端口', '用这个地址打开', '现在谁连着', '最近一次访问', '证书指纹']],
   // 旧「运行状态」：版本块和「出问题时看这里」原样（「了解更多」挪去高级）
@@ -198,13 +197,13 @@ describe('分类与对照表', () => {
   }
   const nav = () => screen.getByRole('navigation', { name: '设置分组' })
 
-  test('9 个分类，顺序照稿，导航只有文字', () => {
+  test('8 个分类，顺序照稿，导航只有文字', () => {
     render(<Host settings={baseProps()} />)
     const buttons = within(nav()).getAllByRole('button')
-    expect(buttons.map(b => b.textContent)).toEqual(['常规', '桌面组件', '提醒', '同步', '备份与数据', '模板', '远程访问', '运行状态', '高级'])
+    expect(buttons.map(b => b.textContent)).toEqual(['常规', '桌面组件', '提醒', '同步', '备份与数据', '远程访问', '运行状态', '高级'])
     expect(nav().querySelectorAll('svg')).toHaveLength(0)
     /* 每个分类恰好对应一个分组，点哪个只显示哪个 */
-    const ids = ['general', 'widget', 'remind', 'sync', 'backup', 'templates', 'remote', 'status', 'advanced']
+    const ids = ['general', 'widget', 'remind', 'sync', 'backup', 'remote', 'status', 'advanced']
     expect([...document.querySelectorAll('.set-group')].map(g => g.id).sort()).toEqual(ids.map(id => `set-${id}`).sort())
     buttons.forEach((button, i) => {
       fireEvent.click(button)
@@ -251,8 +250,8 @@ describe('分类与对照表', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
     expect(buttons[0]).toHaveFocus()
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })
-    expect(buttons[8]).toHaveFocus()
-    expect(buttons[8]).toHaveTextContent('高级')
+    expect(buttons[7]).toHaveFocus()
+    expect(buttons[7]).toHaveTextContent('高级')
     fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
     fireEvent.click(document.activeElement!)
     expect(screen.getByRole('dialog')).toHaveAttribute('data-section', 'advanced')

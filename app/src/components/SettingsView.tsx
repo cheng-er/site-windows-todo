@@ -1,6 +1,5 @@
 import { ConfirmDialog } from './Popover'
 import { useEffect, useState } from 'react'
-import type { Template } from '../types'
 import type { RemoteStatusView } from '../lib/remote-ui'
 import type { ReminderSettingsView } from '../lib/queries'
 import type { SyncAcknowledgeInput } from '../lib/sync-ui'
@@ -8,7 +7,6 @@ import type { AppClient } from '@core/client.ts'
 import { GeneralSection } from './SettingsSystem'
 import { SyncSection } from './settings/SyncSection'
 import { BackupSection } from './settings/BackupSection'
-import { TemplatesSection } from './settings/TemplatesSection'
 import { RemindSection } from './settings/RemindSection'
 import { RemoteSection } from './settings/RemoteSection'
 import { StatusSection } from './settings/StatusSection'
@@ -50,7 +48,7 @@ export type {
 
 export function SettingsView({
   sync, syncStatus, onSyncConfigure, onSyncNow, onAcknowledge, onExport,
-  templates, onTemplateApply, onTemplateDelete, remote, onRemoteConfigure,
+  remote, onRemoteConfigure,
   backup, onBackup, onOpenBackupDirectory, onAbandonPendingDelivery,
   reminder, onReminderConfigure,
   widgetClient, aiClient, systemClient,
@@ -65,9 +63,6 @@ export function SettingsView({
   /** 导出三个格式。返回完整快照导出后需要展示的信息（CSV 超长清单）。
    *  返回值是 Promise 时界面会用它做防重复点击的忙态窗口。 */
   onExport: (format: 'csv' | 'markdown' | 'json') => Promise<ExportOutcome | null> | void
-  templates: Template[]
-  onTemplateApply: (id: string) => void
-  onTemplateDelete: (id: string) => void
   remote: RemoteStatusView | null
   onRemoteConfigure: (patch: Record<string, unknown>) => void
   backup?: BackupStatusView | null
@@ -130,8 +125,6 @@ export function SettingsView({
           onExport={onExport} dataClient={dataClient} onBackupStatusChanged={onBackupStatusChanged}
           latest={latest} onRechecked={() => setIntegrityTick(n => n + 1)} />
 
-        {/* ── 模板 ────────────────────────────────────────── */}
-        <TemplatesSection templates={templates} onTemplateApply={onTemplateApply} onTemplateDelete={onTemplateDelete} />
 
         {/* ── 提醒（批次 6）：真设置，存 meta、只在本机、不同步。
              * reminder 为 null（远程页/还没拉回来）时整节禁用——

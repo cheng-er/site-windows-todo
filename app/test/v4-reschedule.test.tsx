@@ -19,7 +19,7 @@ const flush = async () => { await act(async () => {}) }
 function makeService() {
   const win: CardWindowLike = { isDestroyed: () => false, isVisible: () => true, show() {}, showInactive() {}, hide() {}, focus() {}, setAlwaysOnTop() {}, setBounds() {},
     webContents: { isLoading: () => false, send: (ch, v) => { if (ch === 'reminder:card') pushed?.(v) } } }
-  return new ReminderService({ db, items, createWin: () => win, notify() {}, focusItem() {}, openMyDay() {}, trayDot() {}, broadcast() {},
+  return new ReminderService({ db, items, createWin: () => win, notify() {}, focusItem() {}, openAll() {}, trayDot() {}, broadcast() {},
     workArea: () => ({ x: 0, y: 0, width: 1920, height: 1040 }), nowMs: () => Date.now(), pollMs: 0 })
 }
 beforeEach(() => {

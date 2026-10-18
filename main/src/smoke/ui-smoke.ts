@@ -284,29 +284,23 @@ async function phase2Smoke(
       const partial = mix.value.done.length === 2 && mix.value.failed.length === 1
         && mix.value.failed[0].code === 'NOT_CLOSABLE'
 
-      // ── 保存的筛选：落库 ──
-      const f = await req('filters.save', { name: '冒烟清单-可删', filter: { priority: 'high' } }, 'p2-f')
-      const list = await req('filters.list', {})
-      const savedOk = f.ok && list.value.some(x => x.name === '冒烟清单-可删')
-
       // ── 提醒：设得进去 ──
       const remindOk = (await req('items.patch',
         { id: b, remindAt: '2030-01-01T08:00:00+08:00' }, 'p2-r')).ok
 
       // 清理
       await req('items.batch', { ids: [a, b, note], op: 'delete' }, 'p2-clean')
-      if (f.ok) await req('filters.delete', { id: f.value.id }, 'p2-fclean')
 
-      return JSON.stringify({ setNotToggle, partial, savedOk, remindOk,
+      return JSON.stringify({ setNotToggle, partial, remindOk,
         batchFailed: r2.value.failed.length })
     })()`)
     await wait(400)
 
     try {
       const v = JSON.parse(r) as Record<string, unknown>
-      const ok = v['setNotToggle'] && v['partial'] && v['savedOk'] && v['remindOk']
+      const ok = v['setNotToggle'] && v['partial'] && v['remindOk']
       console.log(`  阶段2：批量set=${v['setNotToggle']} 部分失败=${v['partial']} `
-        + `筛选落库=${v['savedOk']} 提醒可设=${v['remindOk']} —— ${ok ? '✓ 通' : '✗'}`)
+        + `提醒可设=${v['remindOk']} —— ${ok ? '✓ 通' : '✗'}`)
     } catch {
       console.log(`  阶段2：${r}`)
     }
@@ -412,7 +406,7 @@ async function remoteSmoke(js: <T>(expr: string) => Promise<T>): Promise<void> {
 }
 
 /**
- * 阶段 5 冒烟：导出 · 模板 · 快速添加。
+ * 阶段 5 冒烟：导出 · 快速添加。
  *
  * 出口判据是「导出文件可被 Excel／编辑器正常打开」。
  * **光看字符串对不对不够**——真正会出问题的是落盘那一步的编码，
@@ -441,26 +435,6 @@ async function phase5Smoke(
       out.csvBom = csv.ok && csv.value.content.charCodeAt(0) === 0xFEFF
       out.csvText = csv.ok ? csv.value.content : ''
 
-      // ── 模板：存 → 应用 → 删 ──
-      const before = await req('items.counts', {}, undefined)
-      const t = await req('templates.save', { name: '冒烟模板-可删', rows: [
-        { type: 'WORK_TASK', text: '冒烟模板项一-可删' },
-        { type: 'WORK_TASK', text: '冒烟模板项二-可删' },
-      ] }, 'smoke-tpl')
-      out.saved = t.ok
-      const applied = t.ok ? await req('templates.apply', { id: t.value.id }, 'smoke-apply') : null
-      out.created = applied?.ok ? applied.value.created.length : -1
-      out.failed = applied?.ok ? applied.value.failed.length : -1
-      const after = await req('items.counts', {}, undefined)
-      out.taskDelta = (after.value.WORK_TASK ?? 0) - (before.value.WORK_TASK ?? 0)
-
-      // 清场：删掉建出来的与模板本身
-      if (applied?.ok) for (const id of applied.value.created) {
-        await req('items.delete', { id }, 'smoke-del-' + id)
-      }
-      if (t.ok) await req('templates.delete', { id: t.value.id }, 'smoke-tpl-del')
-      out.left = (await req('templates.list', {}, undefined)).value.length
-
       return JSON.stringify(out)
     })()`)
 
@@ -476,10 +450,6 @@ async function phase5Smoke(
     const bomOnDisk = raw[0] === 0xEF && raw[1] === 0xBB && raw[2] === 0xBF
     const hasCn = readFileSync(p, 'utf8').includes('类型')
     console.log(`         落盘：BOM 字节=${bomOnDisk} 中文可读=${hasCn} —— ${bomOnDisk && hasCn ? '✓ 通' : '✗ 不通'}（${p}）`)
-
-    console.log(`  阶段5 模板：存=${v['saved']} 建了 ${v['created']} 条（失败 ${v['failed']}）`
-      + ` 待办数变化=${v['taskDelta']} 清场后剩 ${v['left']} 个模板`
-      + ` —— ${v['created'] === 2 && v['taskDelta'] === 2 && v['left'] === 0 ? '✓ 通' : '✗ 不通'}`)
 
     // ── 快速添加：发一次 IPC，看焦点有没有真的落进添加框 ──
     host.mainWindow()?.webContents.send('app:quick-add')

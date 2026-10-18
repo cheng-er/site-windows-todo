@@ -27,7 +27,7 @@ const bindApi = (t: ReturnType<typeof createMockTransport>) => {
         return { ok: true as const, value: { ok: true, code: 'READY', summary: '', dbPath: '', reportPath: '' } }
       }
       if (method === 'app.getUiState') {
-        return { ok: true as const, value: { prefs: {}, warning: null } }
+        return { ok: true as const, value: { prefs: { page: 'all', view: 'all' }, warning: null } }
       }
       if (method === 'app.setUiState') return { ok: true as const, value: {} }
       try {

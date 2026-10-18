@@ -1,21 +1,20 @@
 /* 前端显示修复 · B、C 级的回归锁（能用 jsdom 锁的那些；布局、居中、对比度实测见实机截图）。
  * 层叠做法见 css-cascade.ts。业务日钉死在 2026-09-29，不跟真实日期走。 */
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Item } from '../src/types'
 import { ItemRow } from '../src/components/ItemRow'
 import { DetailPane } from '../src/components/DetailPane'
-import { CalendarView } from '../src/components/CalendarView'
-import { StatsView } from '../src/components/StatsView'
 import { ConfirmDialog, Popover } from '../src/components/Popover'
 import { DatePicker, DatePanel } from '../src/components/pickers'
 import { PhotoImage } from '../src/components/PhotoImage'
 import { dateHeading, dayLabel, dueText, md, setToday, stampLabel } from '../src/lib/date'
 import { planLabel } from '../src/lib/item'
 import { installRingReveal } from '../src/lib/focus-ring'
-import { TbContext } from '../src/components/TbContext'
+
 import { cs, cssSource, injectAppCss } from './css-cascade'
 import { assertSingleLightTheme, tokenContrast } from './light-tokens'
 
@@ -138,24 +137,6 @@ describe('4 对齐和节奏', () => {
     expect(cs(container.querySelector('.row-thumbs')!).margin).toBe('0px 0px 8px 29px')
   })
 
-  test('4-3 日历、统计的说明进标题栏带副标题（.tb-sub），不再是贴着内容的眉题/副行', () => {
-    /* v4 S2：页头搬进 .tb，说明文字是 .tb-sub；S5：副标题不带归属前缀 */
-    for (const node of [
-      <CalendarView key="c" items={[]} selectedId={null} onSelect={noop} />,
-      <StatsView key="s" items={[]} domain="work" />,
-    ]) {
-      const host = document.createElement('div')
-      const view = render(<TbContext.Provider value={host}><div className="sheet">{node}</div></TbContext.Provider>)
-      const sub = host.querySelector('.tb-sub')
-      expect(sub).toBeTruthy()
-      expect(sub!.textContent).not.toMatch(/工程 ·|日常 ·|全部 ·/)
-      /* 内容区不再有旧眉题/副行 */
-      expect(view.container.querySelector('.page-head .eye')).toBeNull()
-      expect(view.container.querySelector('.sub')).toBeNull()
-      view.unmount()
-    }
-  })
-
   test('4-6 记录左空位与勾选框同宽 17px', () => {
     expect(cssSource('app.css')).toMatch(/\.row-date \{\s*width: 17px;/)
   })
@@ -189,11 +170,6 @@ describe('6 文字', () => {
     expect(dateHeading('2026-09-27')).toBe('9/27 周日')
     expect(planLabel('2026-09-29')).toBe('今天')
     expect(planLabel('2026-10-05')).toBe('10/5 周一')
-  })
-
-  test('6-2 日历页脚不再写「今天是 今天」', () => {
-    const { container } = render(<CalendarView items={[]} selectedId={null} onSelect={noop} />)
-    expect(container.textContent).not.toContain('今天是')
   })
 
   test('6-4 待办说「完成」，问题说「闭环」', () => {
@@ -401,42 +377,6 @@ describe('14 细节质感', () => {
 })
 
 describe('15 页面按 v3 换装', () => {
-  test('15-2 日历：星期在网格里写「周一」，条目是圆点+文字，逾期只点变红', () => {
-    const items: Item[] = [
-      { ...base, id: 'o', text: '逾期的', dueAt: '2026-09-20' },
-      { ...base, id: 'n', text: '正常的', dueAt: '2026-09-30' },
-    ]
-    const { container } = render(<div className="sheet"><CalendarView items={items} selectedId={null} onSelect={noop} /></div>)
-    const heads = [...container.querySelectorAll('.cg > .cw')].map(e => e.textContent)
-    expect(heads).toEqual(['周一', '周二', '周三', '周四', '周五', '周六', '周日'])
-    const overdue = [...container.querySelectorAll('.ce')].find(e => e.textContent === '逾期的')!
-    expect(overdue).toHaveClass('red')
-    expect(cs(overdue.querySelector('i')!).background).toBe('var(--red)')
-    expect(cs(overdue).color).toBe('var(--ink)')
-    expect(cs(container.querySelector('.cd')!).height).toBe('112px')
-    expect(container.querySelector('.cd.t')).toBeTruthy()
-  })
-
-  test('15-3 统计：KPI 一行、黑体 28px 数字；图不套框；看图/看表是分段选择', () => {
-    /* v4 S2：「看图/看表」分段进了标题栏带的 .tb-tools——给它挂个宿主 */
-    const tbHost = document.createElement('div')
-    /* 统计页事项少于 3 条只显示占位说明（B 批空态），这里凑够 3 条看 KPI */
-    const items = [base,
-      { ...base, id: 'bc-2', text: '修复单测试事项二', status: 'DONE' as const },
-      { ...base, id: 'bc-3', text: '修复单测试事项三' }]
-    const { container } = render(<TbContext.Provider value={tbHost}><div className="sheet"><StatsView items={items} /></div></TbContext.Provider>)
-    expect(container.querySelectorAll('.kpi > div')).toHaveLength(5)
-    expect(cs(container.querySelector('.kpi .v')!).font).toBe('600 var(--fs-num)/1.2 var(--sans)')
-    const card = container.querySelector('.chart-card')!
-    expect(cs(card).border || 'none').toBe('none')
-    const seg = within(tbHost).getByRole('group', { name: '展示方式' })
-    expect(seg).toHaveClass('segment')
-    fireEvent.click(within(seg).getByRole('button', { name: '看表' }))
-    expect(within(seg).getByRole('button', { name: '看表' })).toHaveAttribute('aria-pressed', 'true')
-    /* 近 8 周走势紧跟 KPI */
-    act(() => { fireEvent.click(within(seg).getByRole('button', { name: '看图' })) })
-    expect(container.querySelector('.chart-card .chart-title')!.textContent).toContain('近 8 周')
-  })
 
   test('15-4 分段选择是 r-sm 轨道，选中那格 --onbg 浮起', () => {
     const { container } = render(<span className="segment"><button aria-pressed="true">a</button><button aria-pressed="false">b</button></span>)

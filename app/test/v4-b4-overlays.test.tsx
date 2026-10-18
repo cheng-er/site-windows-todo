@@ -179,7 +179,7 @@ describe('v4 b4 · 弹层与对话框', () => {
     expect(cs(selected).color).toBe('var(--ink)')
     expect(cs(selected).boxShadow).toBe('none')
     expect(cs(pop.querySelector('.picker-foot')!).margin).toBe('0px')
-    expect(cs(pop.querySelector('.picker-note')!).margin).toBe('0px')
+    expect(pop.querySelector('.picker-note')).toBeNull()
   })
 
   test.each([
