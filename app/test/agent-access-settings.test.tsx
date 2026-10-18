@@ -27,6 +27,7 @@ test('默认关闭，配置按钮置灰，说明含轮换和即时断开；开�
   const toggle = screen.getByRole('switch', { name: '允许本机 AI 工具读写闪记' })
   await waitFor(() => expect(toggle).toBeEnabled())
   expect(toggle).toHaveAttribute('aria-checked', 'false')
+  expect(screen.getByText('默认关闭。可读写，不能删除。')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '复制接入配置' })).toBeDisabled()
   expect(screen.getByText(/每次打开开关或重启闪记都会换新口令/)).toBeInTheDocument()
   fireEvent.click(toggle)

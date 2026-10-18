@@ -90,7 +90,7 @@ export { md }
 /* ── 延期（P1 批次 4 阶段 B，任务单 §3.5）──────────────────── */
 
 /** 快捷原因。选「其他」或没选 → 必须写自由说明（domain 同一条规则）。 */
-export const DELAY_REASONS = ['等材料', '等别人回复', '天气', '图纸变更', '插了急事', '其他'] as const
+export { DELAY_REASONS, isDelayDue } from '@core/domain/delay.ts'
 
 /** 延期记录：timeline 里 action='delay' 的那条，content 是结构化 JSON。 */
 export interface DelayRecord {
@@ -113,11 +113,6 @@ export function delayOf(content: string): DelayRecord | null {
       trigger: c['trigger'] === 'plan' ? 'plan' : 'due',
     }
   } catch { return null }
-}
-
-/** 改截止日构不构成延期：原就有截止日，往后改或清空（提前、不变都不是）。 */
-export function isDelayDue(item: Item, due: string | null | undefined): boolean {
-  return !!item.dueAt && (due === null || due === undefined || due > item.dueAt)
 }
 
 /** `items.delay` 的入参（与 core DelayArgs 同形，app 侧不引 core 的内部类型）。 */

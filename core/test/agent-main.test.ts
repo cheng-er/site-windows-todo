@@ -8,6 +8,8 @@ import { makeHarness } from './helpers.ts'
 import { AgentAccess } from '../../main/src/agent-access.ts'
 import { AgentServer, MAX_BODY, MAX_CONCURRENT, MAX_EVENTS } from '../src/agent/server.ts'
 import { todayKey } from '../src/domain/date.ts'
+import { UiStateStore } from '../../main/src/ui-state.ts'
+import { METHODS, Rpc } from '../src/rpc.ts'
 
 type Connection = { port: number; token: string; version: string; pid: number; startedAtMs: number }
 async function setup(t: TestContext, enabled = true) {
@@ -59,7 +61,7 @@ test('main 默认关闭，连接文件原子生成；关闭删除、重开及重
   assert.deepEqual(Object.keys(a).toSorted(), ['port','token','version','pid','startedAtMs'].toSorted())
   assert.ok(a.port > 0); assert.match(a.token, /^[A-Za-z0-9_-]{43,}$/); assert.equal(Buffer.from(a.token, 'base64url').length, 32)
   assert.equal(a.version, '0.1'); assert.equal(a.pid, process.pid)
-  assert.deepEqual(await readdir(dir), ['agent-access.json'])
+  assert.deepEqual((await readdir(dir)).toSorted(), ['agent-access.json', 'ui-state.json'])
   await controller.configure({ enabled: false })
   assert.equal(controller.status().port, null); await assert.rejects(access(file)); await assert.rejects(call(a))
   await controller.configure({ enabled: true })
@@ -89,9 +91,12 @@ test('main 真 HTTP：鉴权失败/成功、Host、任何 Origin、写方法和�
     assert.equal(res.status, 403); assert.equal(res.value.code, 'FORBIDDEN_ORIGIN')
   }
   assert.equal((await call(c, { headers: { Host: `evil.example:${c.port}` } })).value.code, 'BAD_HOST')
-  for (const method of ['items.create', 'items.patch', 'items.setStatus', 'ai.undo', 'photos.get', 'agentAccess.configure', 'export.save', '__proto__']) {
+  for (const method of ['items.delete', 'items.batch', 'photos.get', 'agentAccess.configure', 'export.save', '__proto__']) {
     const res = await call(c, { body: JSON.stringify({ method, params: { path: 'C:/secret.txt' } }) })
     assert.equal(res.value.code, 'UNKNOWN_METHOD')
+  }
+  for (const method of ['items.create', 'items.patch', 'items.setStatus', 'ai.undo']) {
+    assert.equal((await call(c, { body: JSON.stringify({ method, params: { path: 'C:/secret.txt' } }) })).value.code, 'BAD_PARAMS')
   }
   for (const path of ['/agent-access.json', '/../secret', '/rpc?path=C:/secret.txt']) assert.equal((await call(c, { path })).value.code, 'UNKNOWN_METHOD')
 })
@@ -151,7 +156,7 @@ test('main 日志仅元数据、内存有界，状态推送、日切计数不依
   assert.deepEqual(Object.keys(status.lastAccess!).toSorted(), ['atMs','method','actor','durationMs','code'].toSorted())
   assert.equal(status.lastAccess!.method, 'unknown'); assert.equal(status.lastAccess!.code, 'UNKNOWN_METHOD')
   assert.equal(JSON.stringify(status).includes(secret), false); assert.equal(JSON.stringify(status).includes(c.token), false)
-  assert.ok(pushes() >= 106); assert.deepEqual(await readdir(dir), ['agent-access.json'])
+  assert.ok(pushes() >= 106); assert.deepEqual((await readdir(dir)).toSorted(), ['agent-access.json', 'ui-state.json'])
   h.clock.setDay('2026-02-03'); assert.equal(controller.status().todayCalls, 0)
 })
 
@@ -167,7 +172,7 @@ test('启动配置错误可见；默认关闭清理崩溃残留连接文件', as
   const { controller, file, h, dir } = await setup(t, false)
   await writeFile(file, '{"token":"stale"}')
   await controller.sync(); await assert.rejects(access(file))
-  const failed = new AgentAccess({ db: h.db, items: h.svc, clock: h.clock, stateDir: join(dir, 'missing'), onStatus: () => {} })
+  const failed = new AgentAccess({ db: h.db, items: h.svc, clock: h.clock, stateDir: join(dir, 'missing'), uiState: new UiStateStore(dir), onStatus: () => {} })
   try {
     const status = await failed.configure({ enabled: true })
     assert.equal(status.running, false); assert.ok(status.lastError)
@@ -205,4 +210,123 @@ test('服务限制 RPC 在途并发，超额请求拒绝，释放后恢复；SSE
 test('远程 RPC 不能读写接入设置', async t => {
   const { h } = await setup(t, false)
   for (const method of ['agentAccess.status', 'agentAccess.configure']) assert.throws(() => h.rpc.dispatch(method, { enabled: true }, 'remote'), (e: any) => e.code === 'FORBIDDEN')
+})
+
+
+test('L2b 真 HTTP 修改全部字段、延期、状态、归属和安排日后按同一批撤回；摘要与服务读回一致', async t => {
+  const { h, connection, controller } = await setup(t)
+  const c = await connection()
+  const task = h.seed({ dueAt: '2026-02-05' })
+  const issue = h.seed({ type: 'SITE_ISSUE', category: '安全' })
+  const original = h.svc.get(task), originalIssue = h.svc.get(issue)
+  const actor = { client: 'http-test', model: 'http-model', opId: 'http-batch' }
+  const rpc = async (method: string, params: unknown, source: unknown = actor) =>
+    (await call(c, { body: JSON.stringify({ method, params, actor: source }) })).value
+  for (const [method, params] of [
+    ['items.patch', { id: task, title: 'HTTP 标题私密', note: 'HTTP 备注私密', priority: 'high',
+      steps: [{ text: '步骤私密', done: true }], tags: ['标签私密'], remindAt: '2026-02-04 09:00' }],
+    ['items.patch', { id: issue, category: '质量', severity: 'high' }],
+    ['items.setDue', { id: task, dueAt: '2026-02-07', delayReason: '等材料' }],
+    ['items.setPlanDate', { ids: [task], date: '2026-02-04' }],
+    ['items.setDomain', { ids: [task], domain: 'daily' }],
+    ['items.setStatus', { ids: [task, issue], status: 'done' }],
+  ] as const) {
+    const r = await rpc(method, params)
+    assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(r.value.opId, actor.opId)
+    for (const item of r.value.items) assert.equal(item.title, h.svc.get(item.id).text)
+  }
+  const stream = await events(c)
+  const event = new Promise<string>(resolve => stream.res.once('data', chunk => resolve(String(chunk))))
+  const before = (await rpc('meta.revision', {})).value.revision
+  const undone = await rpc('ai.undo', { opId: actor.opId })
+  assert.equal(undone.ok, true); assert.ok(undone.value.undone >= 12)
+  assert.match(await event, new RegExp(`"revision":${before + 1}`))
+  stream.res.destroy(); stream.req.destroy()
+  const after = await rpc('items.get', { id: task })
+  for (const field of ['text', 'note', 'priority', 'tags', 'steps', 'dueAt', 'myDayDate', 'remindAt', 'status', 'domain', 'closedAtMs', 'closedBy', 'result'] as const) {
+    assert.deepEqual(h.svc.get(task)[field], original[field], field)
+  }
+  assert.equal(h.svc.get(issue).category, originalIssue.category)
+  assert.equal(h.svc.get(issue).severity, originalIssue.severity)
+  assert.equal(after.value.title, original.text)
+  assert.equal(after.value.timeline.filter((e: any) => e.action === 'delay').length, 1)
+  const status = JSON.stringify(controller.status())
+  for (const secret of ['HTTP 标题私密', 'HTTP 备注私密', '步骤私密', '标签私密']) assert.equal(status.includes(secret), false)
+  assert.equal(controller.status().lastAccess?.method, 'items.get')
+  const created = await rpc('records.add', { text: 'HTTP 记录', date: '2026-02-01' }, {})
+  assert.equal(created.ok, true); assert.ok(created.value.opId)
+  assert.equal(created.value.items[0].businessDate, '2026-02-01')
+  assert.equal((await rpc('ai.undo', { opId: created.value.opId })).value.undone, 1)
+  const newTask = await rpc('items.create', { type: 'task', title: 'HTTP 新建' }, {})
+  assert.equal(newTask.ok, true)
+  assert.equal((await rpc('ai.undo', { opId: newTask.value.opId })).value.undone, 1)
+})
+
+test('L2b 写方法继承 HTTP 全部守卫；失败不写库，日志不带写入内容', async t => {
+  const { h, connection, controller } = await setup(t)
+  const c = await connection()
+  const body = JSON.stringify({ method: 'items.create', params: { type: 'task', title: '私密写入内容' } })
+  for (const headers of [{ Origin: 'http://localhost' }, { Host: 'evil.example:80' }, { Authorization: 'Bearer wrong' }]) {
+    assert.equal((await call(c, { body, headers })).value.ok, false)
+  }
+  assert.equal(h.svc.list().length, 0)
+  assert.equal(JSON.stringify(controller.status()).includes('私密写入内容'), false)
+  h.clock.tick(1000)
+  const rejected = await call(c, { body: JSON.stringify({ method: 'items.setDue', params: { id: h.seed({ dueAt: '2026-02-01' }), dueAt: null } }) })
+  assert.equal(rejected.status, 400); assert.equal(rejected.value.code, 'DELAY_REASON_REQUIRED')
+})
+
+test('L2b 开关偏好从旧 meta 迁移一次，ui-state 优先；新库和导入不改变本机选择', async t => {
+  const { h, dir, controller } = await setup(t, false)
+  await controller.stop()
+  h.db.run("INSERT INTO meta(k,v) VALUES ('agent_access_enabled','true')")
+  const prefs = new UiStateStore(dir)
+  prefs.savePrefs({ dateTimezone: 'local', page: 'all' })
+  const migrated = new AgentAccess({ db: h.db, items: h.svc, clock: h.clock, stateDir: dir, uiState: prefs, onStatus: () => {} })
+  try {
+    assert.equal(migrated.status().enabled, true)
+    assert.equal(h.db.get("SELECT v FROM meta WHERE k='agent_access_enabled'"), undefined)
+    const disk = JSON.parse(await readFile(join(dir, 'ui-state.json'), 'utf8'))
+    assert.equal(disk.prefs.agentAccessEnabled, true); assert.equal(disk.prefs.dateTimezone, 'local')
+    await migrated.configure({ enabled: false })
+    prefs.savePrefs({ page: 'settings' }); prefs.flush()
+    assert.equal(JSON.parse(await readFile(join(dir, 'ui-state.json'), 'utf8')).prefs.agentAccessEnabled, false)
+  } finally { await migrated.stop() }
+  // 备份恢复带来的旧行不能覆盖已有的本机关闭决定。
+  h.db.run("INSERT INTO meta(k,v) VALUES ('agent_access_enabled','true')")
+  const restored = new AgentAccess({ db: h.db, items: h.svc, clock: h.clock, stateDir: dir, onStatus: () => {} })
+  try {
+    assert.equal(restored.status().enabled, false)
+    assert.equal(h.db.get("SELECT v FROM meta WHERE k='agent_access_enabled'"), undefined)
+  } finally { await restored.stop() }
+})
+
+test('L2b 偏好迁移落盘失败保留旧行；开关保存失败不改变内存或监听', async t => {
+  const { h, dir, controller } = await setup(t, false)
+  await controller.stop()
+  const prefs = new UiStateStore(dir)
+  h.db.run("INSERT INTO meta(k,v) VALUES ('agent_access_enabled','true')")
+  const failure = t.mock.method(prefs, 'saveAgentAccessEnabled', () => { throw new Error('注入磁盘失败') })
+  assert.throws(() => new AgentAccess({ db: h.db, items: h.svc, clock: h.clock, stateDir: dir, uiState: prefs, onStatus: () => {} }))
+  assert.equal(h.db.get<{ v: string }>("SELECT v FROM meta WHERE k='agent_access_enabled'")!.v, 'true')
+  failure.mock.restore()
+  h.db.run("DELETE FROM meta WHERE k='agent_access_enabled'")
+  const next = new AgentAccess({ db: h.db, items: h.svc, clock: h.clock, stateDir: dir, uiState: prefs, onStatus: () => {} })
+  try {
+    t.mock.method(prefs, 'saveAgentAccessEnabled', () => { throw new Error('注入磁盘失败') })
+    await assert.rejects(next.configure({ enabled: true }))
+    assert.equal(next.status().enabled, false); assert.equal(next.status().running, false)
+  } finally { await next.stop() }
+})
+
+test('L2b configure 是写方法且显式禁止业务广播；实际配置仍持久化并启停', async t => {
+  const { h, controller } = await setup(t, false)
+  assert.equal(METHODS['agentAccess.configure']!.kind, 'write')
+  assert.equal(METHODS['agentAccess.configure']!.broadcast, false)
+  let changes = 0
+  const rpc = new Rpc({ items: h.svc, filters: {} as never, templates: {} as never, sync: null, saveFile: null, remote: null, agentAccess: controller }, () => changes++)
+  await rpc.dispatch('agentAccess.configure', { enabled: true })
+  assert.equal(controller.status().running, true); assert.equal(changes, 0)
+  await rpc.dispatch('agentAccess.configure', { enabled: false })
+  assert.equal(controller.status().running, false); assert.equal(changes, 0)
 })

@@ -21,6 +21,7 @@ export type RpcErrorCode =
   | 'RATE_LIMITED'
   | 'UNKNOWN_METHOD'   // 方法不在白名单里
   | 'BAD_PARAMS'       // 参数校验没过
+  | 'DELAY_REASON_REQUIRED' // 推迟或清空截止日需要延期原因
   | 'FORBIDDEN'        // 权限不允许（远程调 local-only）
   | 'NOT_FOUND'        // 目标不存在
   | 'NOT_CLOSABLE'     // 记录不参与闭环

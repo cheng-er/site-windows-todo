@@ -98,7 +98,7 @@ class AiAuditError extends DomainError {
 }
 
 export interface AiUndoResult {
-  /** 恢复的业务字段行数 + 删除的事项数；新建事项的初始化字段不重复计算。 */
+  /** 恢复的业务字段行数 + 撤回的新建事项数；状态及闭环信息按一组计数。 */
   undone: number
   skipped: { itemId: string; field: string | null; reason: 'item_missing' | 'changed_after_create' | 'value_changed' }[]
   alreadyUndone?: true
@@ -126,7 +126,12 @@ const GENERATED_COMPANIONS = new Set([
   'domainUpdatedBy', 'myDayUpdatedBy', 'domainAsserted', 'myDayAsserted', 'myDayOutboundPaused',
 ])
 const isGenerated = (field: string): boolean => GENERATED_STAMPS.has(field) || GENERATED_COMPANIONS.has(field)
-const UNDO_FIELDS = new Set(['priority', 'myDayDate', 'remindAt'])
+const UNDO_FIELDS = new Set(['priority', 'myDayDate', 'remindAt', 'text', 'note', 'steps', 'tags',
+  'category', 'severity', 'dueAt', 'status', 'domain', 'closedAtMs', 'closedBy', 'result'])
+const STATUS_FIELDS = ['status', 'closedAtMs', 'closedBy', 'result'] as const
+const FIELD_VERSION: Record<string, string> = { text: 'updatedAtMs', category: 'updatedAtMs',
+  dueAt: 'dueUpdatedAtMs', remindAt: 'remindUpdatedAtMs', status: 'statusUpdatedAtMs',
+  domain: 'domainUpdatedAtMs', myDayDate: 'myDayUpdatedAtMs' }
 const CREATION_SETUP_FIELDS = new Set(['domain', 'businessDate'])
 // 用户可见的内容、闭环、管理字段和升格关联。版本戳及同步投递/镜像不作为内容差异。
 const CREATION_VALUE_COLUMNS = [
@@ -163,11 +168,42 @@ function readAiAudit(raw: string | null): AiAuditData {
   return data
 }
 
-function aiLogValue(row: AiEdit, value: string | null): string | number | undefined {
-  if (value === null && (row.field === 'priority' || row.field === 'domain' || row.field === 'businessDate')) {
+/** 状态变更必有四个业务字段；缺审计时不能用领域默认值冒充原闭环信息。 */
+function statusEdits(rows: AiEdit[], row: AiEdit): AiEdit[] {
+  const timelineId = readAiAudit(row.result).timelineId
+  if (!timelineId) throw new AiAuditError('invalid_audit')
+  const group = rows.filter(r => r.item_id === row.item_id
+    && STATUS_FIELDS.includes(r.field as typeof STATUS_FIELDS[number]) && readAiAudit(r.result).timelineId === timelineId)
+  if (group.length !== STATUS_FIELDS.length || new Set(group.map(r => r.field)).size !== STATUS_FIELDS.length) {
+    throw new AiAuditError('invalid_audit')
+  }
+  return group
+}
+
+function aiLogValue(row: AiEdit, value: string | null): unknown {
+  if (value === null && ['priority', 'domain', 'businessDate', 'status', 'text', 'tags', 'steps'].includes(row.field!)) {
     throw new AiAuditError('invalid_audit')
   }
   if (value === null) return undefined
+  if (row.field === 'steps' || row.field === 'tags') {
+    try {
+      const parsed: unknown = JSON.parse(value)
+      if (!Array.isArray(parsed)) throw new Error()
+      if (row.field === 'tags' && !parsed.every(v => typeof v === 'string')) throw new Error()
+      if (row.field === 'steps' && !parsed.every(v => v && typeof v.id === 'string'
+          && typeof v.text === 'string' && typeof v.done === 'boolean')) throw new Error()
+      return parsed
+    } catch { throw new AiAuditError('invalid_audit') }
+  }
+  if (row.field === 'closedAtMs') {
+    const n = Number(value)
+    if (!Number.isSafeInteger(n) || n < 0) throw new AiAuditError('invalid_audit')
+    return n
+  }
+  if (row.field === 'status' && !['OPEN', 'FOLLOW_UP', 'DONE'].includes(value)) throw new AiAuditError('invalid_audit')
+  if (row.field === 'closedBy' && !['pc', 'sj'].includes(value)) throw new AiAuditError('invalid_audit')
+  if (row.field === 'category' && !['安全', '质量', '进度', '协调'].includes(value)) throw new AiAuditError('invalid_audit')
+  if (row.field === 'severity' && !['high', 'mid', 'low'].includes(value)) throw new AiAuditError('invalid_audit')
   if (row.field && GENERATED_COMPANIONS.has(row.field)) {
     if (row.field === 'domainUpdatedBy' || row.field === 'myDayUpdatedBy') {
       if (value !== 'pc' && value !== 'sj') throw new AiAuditError('invalid_audit')
@@ -182,7 +218,7 @@ function aiLogValue(row: AiEdit, value: string | null): string | number | undefi
     return number
   }
   if (row.field === 'priority' && value !== 'high' && value !== 'normal') throw new AiAuditError('invalid_audit')
-  if ((row.field === 'myDayDate' || row.field === 'businessDate') && !isDateKey(value)) throw new AiAuditError('invalid_audit')
+  if ((row.field === 'myDayDate' || row.field === 'businessDate' || row.field === 'dueAt') && !isDateKey(value)) throw new AiAuditError('invalid_audit')
   if (row.field === 'domain' && value !== 'work' && value !== 'daily') throw new AiAuditError('invalid_audit')
   if (row.field === 'remindAt') {
     try { normalizeReminderInstant(value) } catch { throw new AiAuditError('invalid_audit') }
@@ -337,8 +373,8 @@ export class ItemService {
     return { ...result, revision: this.#revision }
   }
 
-  setStatus(id: string, to: CanonicalStatus): WriteResult {
-    return this.#apply(id, (item, env) => setStatus(item, to, env))
+  setStatus(id: string, to: CanonicalStatus, ai?: AiOrigin): WriteResult {
+    return this.#apply(id, (item, env) => setStatus(item, to, env), this.#aiAudit(ai))
   }
 
   toggleMyDay(id: string): WriteResult {
@@ -352,8 +388,8 @@ export class ItemService {
   }
 
   /** 归属：工程 / 日常。同步 v2 用独立版本出箱，问题强制工程。 */
-  setDomain(id: string, domain: ItemDomain): WriteResult {
-    return this.#apply(id, (item, env) => setDomain(item, domain, env))
+  setDomain(id: string, domain: ItemDomain, ai?: AiOrigin): WriteResult {
+    return this.#apply(id, (item, env) => setDomain(item, domain, env), this.#aiAudit(ai))
   }
 
   patch(id: string, p: ItemPatch, ai?: AiOrigin): WriteResult {
@@ -361,8 +397,31 @@ export class ItemService {
   }
 
   /** 延期（阶段 B）。四条事务落笔见 domain.delay 的注释。 */
-  delay(id: string, args: DelayArgs): WriteResult {
-    return this.#apply(id, (item, env) => delay(item, args, env))
+  delay(id: string, args: DelayArgs, ai?: AiOrigin): WriteResult {
+    return this.#apply(id, (item, env) => delay(item, args, env), this.#aiAudit(ai))
+  }
+
+  /** 本机接口的批量设置整体原子；无变化的项不计数，其他错误整批回滚。 */
+  setMany(ids: string[], target: { status: CanonicalStatus } | { date: string | null } | { domain: ItemDomain }, ai: AiOrigin):
+    { items: Item[]; updated: number } {
+    const audit = this.#aiAudit(ai)
+    const env = { nowMs: this.#clock.nowMs(), today: this.#clock.today() }
+    const result = this.#db.tx(() => {
+      let updated = 0
+      const items = [...new Set(ids)].map(id => {
+        try {
+          this.#applyIn(id, (item, e) => 'status' in target ? setStatus(item, target.status, e)
+            : 'domain' in target ? setDomain(item, target.domain, e) : this.#planChange(item, target.date, e, audit), env, audit)
+          updated++
+        } catch (error) {
+          if (!(error instanceof DomainError) || error.code !== 'NO_CHANGE') throw error
+        }
+        return this.get(id)
+      })
+      return { items, updated }
+    })
+    if (result.updated) this.#revision++
+    return result
   }
 
   /** 搜索页搜索（P1 批次 5）。local-only 的宽口径：标题/步骤/备注/标签/时间线
@@ -389,12 +448,21 @@ export class ItemService {
    * 所以事务边界照抄，只是把 UPDATE 换成 INSERT。
    */
   create(input: { type: Item['type']; text: string; category?: Item['category'];
-                  dueAt?: string; myDayDate?: string }): WriteResult {
+                  dueAt?: string; myDayDate?: string; domain?: ItemDomain; businessDate?: string;
+                  severity?: Item['severity']; note?: string; steps?: Item['steps']; tags?: string[]; remindAt?: string }, ai?: AiOrigin): WriteResult {
+    const audit = this.#aiAudit(ai)
     const env: Env = { nowMs: this.#clock.nowMs(), today: this.#clock.today() }
     const { item, change } = newItem({ id: this.#ids.item(), ...input }, env)
 
     const saved = this.#db.tx(() => {
-      this.#insertNew(item, change, env)
+      this.#insertNew(item, change, env, audit)
+      if (input.domain && input.domain !== item.domain) this.#applyIn(item.id, (it, e) => setDomain(it, input.domain!, e), env, audit)
+      const setup = Object.fromEntries(['businessDate', 'severity', 'note', 'steps', 'tags', 'remindAt']
+        .filter(k => Object.hasOwn(input, k)).map(k => [k, input[k as keyof typeof input]]))
+      if (Object.keys(setup).length) {
+        try { this.#applyIn(item.id, (it, e) => patchItem(it, setup as ItemPatch, e), env, audit) }
+        catch (error) { if (!(error instanceof DomainError) || error.code !== 'NO_CHANGE') throw error }
+      }
       return this.get(item.id)
     })
 
@@ -765,6 +833,7 @@ export class ItemService {
       }
       aiLogValue(row, row.old_value)
       aiLogValue(row, row.new_value)
+      if (STATUS_FIELDS.includes(row.field as typeof STATUS_FIELDS[number])) statusEdits(rows, row)
     }
     const actions: AiEdit[] = []
     const skipped: AiUndoResult['skipped'] = []
@@ -788,11 +857,21 @@ export class ItemService {
         if (changed || !this.#creationUnchanged(row, rows)) skipped.push({ itemId: row.item_id, field: null, reason: 'changed_after_create' })
         else { actions.push(row); state.set(row.item_id, null) }
       } else if (row.op === 'set' && row.field) {
-        if (toLogValue(item[row.field]) !== row.new_value) {
+        // 闭环是一个整体：状态、闭环时间、作者及结果必须一起检查、一起恢复。
+        if (STATUS_FIELDS.includes(row.field as typeof STATUS_FIELDS[number]) && row.field !== 'status') continue
+        const related = row.field === 'status' ? statusEdits(rows, row) : [row]
+        const changedLater = related.some(r => this.#db.get(
+          `SELECT 1 FROM edit_log WHERE item_id=? AND field=? AND id>? AND source<>'maintenance'
+           AND (source<>'ai' OR batch_id IS NULL OR batch_id<>?) LIMIT 1`, r.item_id, r.field, r.id, opId))
+        // 手机摄取没有 edit_log，独立同步版本也须核对；绝不把旧版本盖回去。
+        const version = FIELD_VERSION[row.field]
+        const lastVersion = version ? rows.find(r => r.item_id === row.item_id && r.field === version) : undefined
+        const versionChanged = lastVersion && toLogValue(item[version!]) !== lastVersion.new_value
+        if (changedLater || versionChanged || related.some(r => toLogValue(item[r.field!]) !== r.new_value)) {
           skipped.push({ itemId: row.item_id, field: row.field, reason: 'value_changed' })
         } else {
           actions.push(row)
-          item[row.field] = row.old_value ?? undefined
+          for (const r of related) item[r.field!] = aiLogValue(r, r.old_value)
         }
       } else {
         throw new AiAuditError('unsupported_field')
@@ -828,22 +907,36 @@ export class ItemService {
   }
 
   #restoreField(item: Item, row: AiEdit, env: Env): ItemChange {
+    let change: ItemChange
     switch (row.field) {
-      case 'priority':
-        return patchItem(item, { priority: row.old_value as Priority }, env)
-      case 'remindAt':
-        return patchItem(item, { remindAt: row.old_value }, env)
+      case 'status': {
+        change = setStatus(item, row.old_value as CanonicalStatus, env)
+        const rows = this.#db.all<AiEdit>("SELECT * FROM edit_log WHERE source='ai' AND batch_id=? AND item_id=?",
+          this.#db.get<{ batch_id: string }>('SELECT batch_id FROM edit_log WHERE id=?', row.id)!.batch_id, row.item_id)
+        const companions = statusEdits(rows, row).filter(r => r.field !== 'status')
+        for (const r of companions) Object.assign(change.patch, { [r.field!]: aiLogValue(r, r.old_value) })
+        // close 载荷也恢复原闭环信息；同步版本仍由 setStatus 重新铸造。
+        for (const ev of change.outbox) if (ev.event === 'close') Object.assign(ev.payload, {
+          closed_at_ms: change.patch.closedAtMs, closed_by: change.patch.closedBy,
+        })
+        break
+      }
+      case 'domain':
+        change = setDomain(item, row.old_value as ItemDomain, env); break
       case 'myDayDate': {
-        const change = setPlanDate(item, row.old_value, env)
+        change = setPlanDate(item, row.old_value, env)
         // 提醒有独立审计行和独立冲突检查，撤回安排日不能顺带覆盖用户后来改过的提醒。
         delete change.patch.remindAt
         delete change.patch.remindUpdatedAtMs
         change.outbox = change.outbox.filter(ev => ev.event !== 'remind')
-        return change
+        break
       }
       default:
-        throw new DomainError('INTERNAL', 'AI 字段记录不支持撤回')
+        if (!row.field || !UNDO_FIELDS.has(row.field)) throw new DomainError('INTERNAL', 'AI 字段记录不支持撤回')
+        change = patchItem(item, { [row.field]: aiLogValue(row, row.old_value) }, env)
     }
+    change.timeline = { action: 'note', content: '撤回 AI 改动' }
+    return change
   }
 
   #writeTimeline(id: string, change: ItemChange, env: Env, sharedBatch?: string): number {

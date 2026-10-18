@@ -30,9 +30,9 @@
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { parseCheckupPrefs, type CheckupPrefs } from '@core/domain/checkup-prefs.ts'
-import { parseAssistPrefs, type AssistPrefs } from '@core/domain/assist-prefs.ts'
-import { RpcError } from '@core/errors.ts'
+import { parseCheckupPrefs, type CheckupPrefs } from '../../core/src/domain/checkup-prefs.ts'
+import { parseAssistPrefs, type AssistPrefs } from '../../core/src/domain/assist-prefs.ts'
+import { RpcError } from '../../core/src/errors.ts'
 
 export const UI_STATE_VERSION = 1
 
@@ -112,8 +112,9 @@ export type UiPage = 'myday' | 'calendar' | 'all' | 'stats' | 'find' | 'settings
 export type UiView = 'myday' | 'today' | 'plan' | 'all' | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'
 export type UiDomain = 'work' | 'daily' | 'all'
 
-/** renderer 允许提交的字段就这几个。窗口几何永远由 main 自己写。 */
+/** 本机偏好。接入开关与窗口几何由 main 专用入口写，其余字段可由 renderer 提交。 */
 export interface UiPrefs {
+  agentAccessEnabled?: boolean
   dateTimezone?: 'beijing' | 'local'
   /** 主窗口关闭：默认收进托盘；quit 走正常退出守卫。 */
   closeAction?: 'tray' | 'quit'
@@ -252,6 +253,7 @@ export function sanitizeState(raw: unknown): UiState {
   if (p !== null && typeof p === 'object' && !Array.isArray(p)) {
     const prefs = p as Record<string, unknown>
     if (prefs['dateTimezone'] === 'beijing' || prefs['dateTimezone'] === 'local') st.prefs.dateTimezone = prefs['dateTimezone']
+    if (typeof prefs['agentAccessEnabled'] === 'boolean') st.prefs.agentAccessEnabled = prefs['agentAccessEnabled']
     if (prefs['closeAction'] === 'tray' || prefs['closeAction'] === 'quit') st.prefs.closeAction = prefs['closeAction']
     if (typeof prefs['page'] === 'string' && (PAGES.has(prefs['page']) || LEGACY_PAGES.has(prefs['page']))) {
       st.prefs.page = prefs['page'] as UiPage | 'list' | 'quad'
@@ -443,6 +445,15 @@ export class UiStateStore {
    *  页面/视图切换是低频离散操作，当场写、成败当场报。 */
   savePrefs(patch: unknown): UiPrefs {
     const clean = parsePrefsPatch(patch)
+    return this.#savePrefs(clean)
+  }
+
+  /** 接入开关只由 AgentAccess 写入，不能绕过监听启停单独改偏好。 */
+  saveAgentAccessEnabled(enabled: boolean): void {
+    this.#savePrefs({ agentAccessEnabled: enabled })
+  }
+
+  #savePrefs(clean: UiPrefs): UiPrefs {
     const before = this.#state
     this.#state = { ...this.#state, prefs: { ...this.#state.prefs, ...clean } }
     const err = this.#write()

@@ -15,18 +15,16 @@ import type { ItemService, AiOrigin } from './service/items.ts'
 import type { FilterService } from './service/filters.ts'
 import { DomainError } from './domain/item.ts'
 import {
-  ValidationError, object, str, oneOf, optional, nullable, arrayOf, bool, int, union,
-  type Validator,
+  ValidationError, object, str, oneOf, optional, nullable, arrayOf, bool, int,
 } from './validate.ts'
 import { RpcError, type RpcErrorCode } from './errors.ts'
 import type { SyncAcknowledge } from './sync/v2-storage.ts'
 import { buildExport, type ExportFormat } from './service/export-file.ts'
 import { todayKey } from './domain/date.ts'
-import { normalizeReminderInstant } from './domain/date.ts'
+import { patchFields, dateKey, reminderValue, aiEnvelope } from './item-params.ts'
 import type { TemplateService } from './service/templates.ts'
 import { CANONICAL_STATUSES, CANONICAL_TYPES, ISSUE_CATEGORIES, shortcutProblem } from './types.ts'
 import type { AutostartView, BatchOp, CanonicalStatus, CaptureDraftInput, Priority, SearchParams, WidgetPrefsPatch } from './types.ts'
-import type { RepeatRule } from './types.ts'
 
 /* 错误码定义在 errors.ts —— 那是个零依赖模块，
  * renderer 要按码分支但不该顺着这里的 import 链把数据库层拖进去。详见那个文件。 */
@@ -164,6 +162,8 @@ function parseAcknowledge(raw: unknown): SyncAcknowledge {
 export interface MethodDef {
   permission: Permission
   kind: 'read' | 'write'
+  /** 本机偏好写入不广播业务版本。 */
+  broadcast?: false
   /** 未标记的方法一律不给 AI。与远程权限独立，不扩大 remote-allowed。 */
   ai?: 'read' | 'write'
   /** 在 parse 之前检查原始键，连夹带 undefined 的越权字段也拒绝。 */
@@ -173,18 +173,6 @@ export interface MethodDef {
 }
 
 const idParam = object({ id: str({ min: 1, max: 128 }) })
-
-/** YYYY-MM-DD。只认格式，真实性（2026-02-30）由 domain 兜。 */
-const dateKey = str({ min: 10, max: 10, pattern: /^\d{4}-\d{2}-\d{2}$/ })
-
-const reminderValue: Validator<string> = (raw, path = '') => {
-  const value = str({ max: 40 })(raw, path)
-  try {
-    return normalizeReminderInstant(value)
-  } catch {
-    throw new ValidationError(path, '提醒时间不是合法的业务时刻')
-  }
-}
 
 export interface BackupFacade {
   status(): unknown
@@ -208,50 +196,6 @@ export interface DataFacade {
 export interface PhotoFacade {
   exportPhotos(input: { itemId: string; indices: number[] }): Promise<unknown> | unknown
 }
-
-/* union 的各分支返回类型不同，TS 会拿第一个分支去套其余分支。
- * 这里的判别联合本来就是「几种不同形状」，显式标成 RepeatRule 让它别推。 */
-const repeatRule: Validator<RepeatRule> = union<RepeatRule>('kind', {
-  daily: object({ kind: oneOf(['daily'] as const) }) as Validator<RepeatRule>,
-  weekly: object({ kind: oneOf(['weekly'] as const) }) as Validator<RepeatRule>,
-  monthly: object({ kind: oneOf(['monthly'] as const) }) as Validator<RepeatRule>,
-  yearly: object({ kind: oneOf(['yearly'] as const) }) as Validator<RepeatRule>,
-  custom: object({ kind: oneOf(['custom'] as const), everyDays: int({ min: 1, max: 3650 }) }) as Validator<RepeatRule>,
-})
-
-const step = object({
-  id: str({ min: 1, max: 64 }),
-  text: str({ max: 500 }),
-  done: bool(),
-})
-
-/**
- * patch 的字段白名单。
- *
- * **这里就是安全边界。** 没列进来的字段一律拒——
- * 尤其是 `statusUpdatedAtMs` / `canonical_status` 这类协议版本戳：
- * 它们只能由 main 铸造（`01-架构` §3.1 的硬约束），
- * 让 renderer 传进来等于把铸造权还回去了。
- *
- * 上限值不是随手填的：正文 5000、备注 20000 是「够长到不碍事、
- * 短到不会有人拿它当文件存储」；步骤 200 条同理。
- */
-const patchFields = object({
-  id: str({ min: 1, max: 128 }),
-  text: optional(str({ max: 5000 })),
-  note: optional(str({ max: 20000 })),
-  category: optional(oneOf(ISSUE_CATEGORIES)),
-  severity: optional(oneOf(['high', 'mid', 'low'] as const)),
-  priority: optional(oneOf(['high', 'normal'] as const)),
-  /* 手动紧急：电脑本地，不同步；AI 不可写（见 items.patch 的 aiParams）。 */
-  manualUrgent: optional(bool()),
-  dueAt: optional(nullable(dateKey)),
-  remindAt: optional(nullable(reminderValue)),
-  repeat: optional(nullable(repeatRule)),
-  steps: optional(arrayOf(step, { max: 200 })),
-  tags: optional(arrayOf(str({ min: 1, max: 40 }), { max: 50 })),
-  businessDate: optional(dateKey),
-})
 
 const CLEARABLE_PATCH_FIELDS = new Set(['dueAt', 'remindAt', 'repeat'])
 
@@ -579,7 +523,7 @@ export const METHODS: Record<string, MethodDef> = {
   },
   'agentAccess.configure': {
     // 只改本机偏好，不广播业务 revision；状态由 main 独立推送。
-    permission: 'local-only', kind: 'read', parse: object({ enabled: bool() }),
+    permission: 'local-only', kind: 'write', broadcast: false, parse: object({ enabled: bool() }),
     run: (svc, p: { enabled: boolean }) => {
       if (!svc.agentAccess) throw new RpcError('INTERNAL', 'AI 工具接入未就绪')
       return svc.agentAccess.configure(p)
@@ -915,12 +859,6 @@ export const METHODS: Record<string, MethodDef> = {
   },
 }
 
-const aiEnvelope = object({
-  opId: str({ min: 1, max: 128 }),
-  provider: str({ min: 1, max: 128 }),
-  model: str({ min: 1, max: 256 }),
-})
-
 /* ── requestId 防重 ────────────────────────────────────────────
  * 单写者解决的是「同时持有写句柄」，**不解决重复请求**（`01-架构` §3.5）。
  * 网络抖动、renderer 重试、用户连点，都会让同一笔写发两次。
@@ -1029,7 +967,7 @@ export class Rpc {
     /* 广播在 commit **之后**（`01-架构` §3.3）。
      * service 的 #apply 已经 commit 完才返回，所以这里发是安全的。
      * 它只是「缓存已失效」的提示，不是事实源——订阅方拿到就全量重拉。 */
-    if (def.kind === 'write' && (method !== 'ai.undo' || (result as { undone: number }).undone > 0)
+    if (def.kind === 'write' && def.broadcast !== false && (method !== 'ai.undo' || (result as { undone: number }).undone > 0)
       && (method !== 'items.undoDone' || (result as { outcome: string }).outcome === 'restored')) {
       this.#onChange?.(this.#svc.items.revision)
     }

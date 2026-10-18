@@ -684,6 +684,7 @@ async function openDatabase(): Promise<BootResult> {
     })
 
     agentAccess = new AgentAccess({ db, items: svc, clock, stateDir: app.getPath('userData'),
+      uiState: uiState!, onChange: () => notifyChange(svc.revision),
       // 接口状态不修改业务数据；独立推送本机窗口，不能触发自身 SSE 或访问日志循环。
       onStatus: () => broadcastChange(BrowserWindow.getAllWindows(), svc.revision),
     })

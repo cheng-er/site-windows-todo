@@ -37,7 +37,7 @@ export function AgentAccessSection({ client }: { client: AppClient | null }) {
   return <section className="set-group" id="set-agent-access">
     <h2>AI 工具接入</h2>
     <div className="set-card">
-      <Row label="允许本机 AI 工具读写闪记" hint="默认关闭。当前版本只提供读取。">
+      <Row label="允许本机 AI 工具读写闪记" hint="默认关闭。可读写，不能删除。">
         <Toggle on={status?.enabled ?? false} onChange={value => { void configure(value) }}
           disabled={!client || !status || busy} label="允许本机 AI 工具读写闪记" />
       </Row>
