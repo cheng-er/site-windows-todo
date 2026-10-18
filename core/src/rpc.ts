@@ -35,7 +35,8 @@ export type Caller = 'local' | 'remote'
 export type Permission = 'local-only' | 'remote-allowed'
 
 export interface Services {
-  agentAccess?: { status(): unknown; configure(patch: { enabled: boolean }): Promise<unknown> } | null
+  agentAccess?: { status(): unknown; configure(patch: { enabled: boolean }): Promise<unknown>; connectionConfig?(): unknown;
+    memoryRecent?(): Promise<unknown>; memoryUndo?(opId: string): Promise<unknown>; memoryDeactivate?(id: string): Promise<unknown>; memoryOpenFolder?(): Promise<unknown> } | null
   autostart?: {
     get(): Promise<AutostartView>
     set(input: { on: boolean }): Promise<AutostartView>
@@ -521,12 +522,47 @@ export const METHODS: Record<string, MethodDef> = {
       return svc.agentAccess.status()
     },
   },
+  'agentAccess.connectionConfig': {
+    permission: 'local-only', kind: 'read', parse: object({}),
+    run: svc => {
+      if (!svc.agentAccess?.connectionConfig) throw new RpcError('INTERNAL', 'AI 工具接入配置未就绪')
+      return svc.agentAccess.connectionConfig()
+    },
+  },
   'agentAccess.configure': {
     // 只改本机偏好，不广播业务 revision；状态由 main 独立推送。
     permission: 'local-only', kind: 'write', broadcast: false, parse: object({ enabled: bool() }),
     run: (svc, p: { enabled: boolean }) => {
       if (!svc.agentAccess) throw new RpcError('INTERNAL', 'AI 工具接入未就绪')
       return svc.agentAccess.configure(p)
+    },
+  },
+  'agentAccess.memoryRecent': {
+    permission: 'local-only', kind: 'read', parse: object({}),
+    run: svc => {
+      if (!svc.agentAccess?.memoryRecent) throw new RpcError('INTERNAL', '记忆未就绪')
+      return svc.agentAccess.memoryRecent()
+    },
+  },
+  'agentAccess.memoryUndo': {
+    permission: 'local-only', kind: 'write', broadcast: false, parse: object({ opId: str({ min: 1, max: 128 }) }),
+    run: (svc, p: { opId: string }) => {
+      if (!svc.agentAccess?.memoryUndo) throw new RpcError('INTERNAL', '记忆未就绪')
+      return svc.agentAccess.memoryUndo(p.opId)
+    },
+  },
+  'agentAccess.memoryDeactivate': {
+    permission: 'local-only', kind: 'write', broadcast: false, parse: object({ id: str({ min: 1, max: 128 }) }),
+    run: (svc, p: { id: string }) => {
+      if (!svc.agentAccess?.memoryDeactivate) throw new RpcError('INTERNAL', '记忆未就绪')
+      return svc.agentAccess.memoryDeactivate(p.id)
+    },
+  },
+  'agentAccess.memoryOpenFolder': {
+    permission: 'local-only', kind: 'read', parse: object({}),
+    run: svc => {
+      if (!svc.agentAccess?.memoryOpenFolder) throw new RpcError('INTERNAL', '记忆未就绪')
+      return svc.agentAccess.memoryOpenFolder()
     },
   },
   'remote.status': {

@@ -6,8 +6,10 @@ import { addDays, businessDateTimeParts, isDateKey, parseReminderInstant } from 
 import { inDayCarried, inDayTodo, inDayFresh, inDayDone } from '../domain/day-pools.ts'
 import { RpcError } from '../errors.ts'
 import { object, str, oneOf, optional, int, ValidationError } from '../validate.ts'
+import { previewCapture } from './capture.ts'
+import type { PhotoCacheStatus } from '../photo-cache.ts'
 
-export const READ_METHODS = ['meta.revision', 'overview', 'items.list', 'items.get', 'items.search', 'stats'] as const
+export const READ_METHODS = ['meta.revision', 'overview', 'items.list', 'items.get', 'items.search', 'stats', 'capture.preview'] as const
 const typeMap = { WORK_TASK: 'task', SITE_ISSUE: 'issue', WORK_NOTE: 'record' } as const
 const statusMap = { OPEN: 'open', FOLLOW_UP: 'follow', DONE: 'done' } as const
 const date = (raw: unknown): string => {
@@ -34,7 +36,7 @@ export const FIELD_NOTES = {
   businessDate: '事项归属的业务日，时间跨度和 week 统计按此字段。',
   doneDate: '当前完成状态的最后状态变更业务日；未完成为空。',
   timeline: '事项历史；delay 条目的 text 保留结构化延期原因及说明。',
-  photos: '照片数量；本段不返回路径或照片内容。',
+  photos: '摘要为照片数量；详情为从 0 开始的序号及缓存状态，不触发下载。photos.get 按事项编号和序号只读缩图。',
   steps: '列表是完成数和总数；详情为步骤文字和完成状态。',
   today: 'carried 旧安排未到期；today 今天安排或已到期；fresh 当天新记未安排未到期；doneToday 沿用安排日或当天到期完成规则。',
   recent: '近七天含今天；新建按创建时刻，完成按当前 DONE 的状态时刻，延期按时间线事件计数。',
@@ -65,10 +67,12 @@ export class AgentReader {
   readonly #items: Pick<ItemService, 'list' | 'get' | 'search'>
   readonly #clock: Clock
   readonly #revision: () => number
+  readonly #photoStatus: (ref: string) => PhotoCacheStatus
   readonly #cursorKey = randomBytes(32)
 
-  constructor(items: Pick<ItemService, 'list' | 'get' | 'search'>, clock: Clock, revision: () => number) {
+  constructor(items: Pick<ItemService, 'list' | 'get' | 'search'>, clock: Clock, revision: () => number, photoStatus: (ref: string) => PhotoCacheStatus = () => 'retry') {
     this.#items = items; this.#clock = clock; this.#revision = revision
+    this.#photoStatus = photoStatus
   }
 
   dispatch(method: unknown, rawParams: unknown = {}): unknown {
@@ -76,12 +80,14 @@ export class AgentReader {
     try {
       const today = this.#clock.today()
       switch (method) {
+        case 'capture.preview': return previewCapture(rawParams, this.#clock)
         case 'meta.revision': object({})(rawParams); return { revision: this.#revision() }
         case 'overview': object({})(rawParams); return this.#overview(today)
         case 'items.get': {
           const { id } = object({ id: str({ min: 1, max: 128 }) })(rawParams)
           const item = this.#items.get(id)
           return { ...itemSummary(item, today), note: item.note ?? '',
+            photos: item.photos.map((ref, index) => ({ index, status: this.#photoStatus(ref) })),
             steps: (item.steps ?? []).map(s => ({ text: s.text, done: s.done })),
             timeline: item.timeline.map(t => ({ at: new Date(t.atMs).toISOString(), action: t.action, text: t.content })) }
         }

@@ -1,17 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import type { Clock, ItemService } from '../service/items.ts'
 import { DomainError, type ItemPatch } from '../domain/item.ts'
-import { isDateKey } from '../domain/date.ts'
+import { isDateKey, businessReminderInstant } from '../domain/date.ts'
 import { ISSUE_CATEGORIES } from '../types.ts'
 import { object, str, oneOf, optional, nullable, arrayOf, int, bool, ValidationError } from '../validate.ts'
 import { patchFields, reminderValue, aiEnvelope } from '../item-params.ts'
 import { RpcError, type RpcErrorCode } from '../errors.ts'
 import { itemSummary } from './reader.ts'
 import { DELAY_REASONS, isDelayDue } from '../domain/delay.ts'
+import { previewCapture } from './capture.ts'
 export { DELAY_REASONS } from '../domain/delay.ts'
 
 export const WRITE_METHODS = ['items.create', 'items.patch', 'items.setDue', 'items.setPlanDate',
-  'items.setStatus', 'items.setDomain', 'records.add', 'ai.ops', 'ai.undo'] as const
+  'items.setStatus', 'items.setDomain', 'records.add', 'ai.ops', 'ai.undo', 'items.capture'] as const
 const id = str({ min: 1, max: 128 })
 const ids = arrayOf(id, { max: 50 })
 const date = (raw: unknown): string => {
@@ -20,14 +21,22 @@ const date = (raw: unknown): string => {
 }
 const steps = arrayOf(object({ text: str({ max: 500 }), done: bool() }), { max: 200 })
 const tags = arrayOf(str({ min: 1, max: 40 }), { max: 50 })
+/** 本机工具的无偏移时间按设置时区解释；不改同步协议的东八区兜底。 */
+const agentReminder = (raw: unknown): string => {
+  const value = str({ max: 40 })(raw)
+  const local = /^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})$/.exec(value)
+  if (!local) return reminderValue(value)
+  reminderValue(value) // 沿用真实性与钟点范围校验。
+  return businessReminderInstant(local[1]!, Number(local[2]), Number(local[3]))
+}
 const patch = object({ id, title: optional(str({ max: 5000 })), note: optional(str({ max: 20000 })),
   priority: optional(oneOf(['high', 'normal'])), steps: optional(steps), tags: optional(tags),
-  remindAt: optional(nullable(reminderValue)), category: optional(oneOf(ISSUE_CATEGORIES)),
+  remindAt: optional(nullable(agentReminder)), category: optional(oneOf(ISSUE_CATEGORIES)),
   severity: optional(oneOf(['high', 'mid', 'low'])) })
 const create = object({ type: oneOf(['task', 'issue', 'record']), title: str({ min: 1, max: 5000 }),
   dueAt: optional(date), planDate: optional(date), domain: optional(oneOf(['work', 'daily'])),
   category: optional(oneOf(ISSUE_CATEGORIES)), severity: optional(oneOf(['high', 'mid', 'low'])),
-  note: optional(str({ max: 20000 })), steps: optional(steps), tags: optional(tags), remindAt: optional(reminderValue) })
+  note: optional(str({ max: 20000 })), steps: optional(steps), tags: optional(tags), remindAt: optional(agentReminder) })
 
 /** 本机接口独立白名单；仅调用服务，不把通用 RPC（尤其删除）转发给工具。 */
 export class AgentWriter {
@@ -54,6 +63,17 @@ export class AgentWriter {
       const before = this.#items.revision
       let items, updated: number | undefined
       switch (method) {
+        case 'items.capture': {
+          const drafts = previewCapture(params, this.#clock)
+          items = this.#items.createDrafts(drafts.map(d => ({
+            type: ({ task: 'WORK_TASK', issue: 'SITE_ISSUE', record: 'WORK_NOTE' } as const)[d.type],
+            text: d.title, domain: d.domain, ...(d.category ? { category: d.category } : {}),
+            ...(d.type !== 'record' && d.dueAt ? { dueAt: d.dueAt } : {}),
+            ...(d.planDate ? { planDate: d.planDate } : {}),
+            ...(d.remindAt ? { remindAt: agentReminder(d.remindAt) } : {}), businessDate: d.businessDate,
+          })), undefined, ai, { preserveCaptureState: true }).items
+          break
+        }
         case 'items.create': {
           const p = create(params)
           if (p.type === 'record' && p.dueAt) throw new DomainError('BAD_FIELD', '记录不能有截止日')

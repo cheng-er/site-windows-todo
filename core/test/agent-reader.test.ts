@@ -30,10 +30,10 @@ function fixture() {
 }
 const bad = (run: () => unknown, code = 'BAD_PARAMS') => assert.throws(run, (e: unknown) => e instanceof RpcError && e.code === code)
 
-test('六个只读方法白名单；写、照片、文件及原型名称全部拒绝', () => {
+test('七个只读方法白名单；写、照片、文件及原型名称全部拒绝', () => {
   const { h, reader } = fixture()
   try {
-    assert.equal(READ_METHODS.length, 6)
+    assert.equal(READ_METHODS.length, 7)
     for (const method of ['items.create', 'items.patch', 'items.setStatus', 'ai.undo', 'photos.get', 'export.save', 'memory.get', 'constructor', '__proto__', 3, null]) bad(() => reader.dispatch(method, {}), 'UNKNOWN_METHOD')
     assert.deepEqual(reader.dispatch('meta.revision'), { revision: 7 })
     assert.equal(h.svc.revision, 0)
@@ -62,6 +62,7 @@ test('摘要和详情精确投影契约，不返回照片路径、令牌及内�
     assert.deepEqual(it.steps, { done: 1, total: 1 })
     assert.equal(JSON.stringify(list).includes('secret.jpg'), false)
     const detail = reader.dispatch('items.get', { id: 'overdue' }) as any
+    assert.deepEqual(detail.photos, [{ index: 0, status: 'retry' }])
     assert.equal(detail.note, '第一行\n第二行')
     assert.deepEqual(detail.steps, [{ text: '核对步骤关键词', done: true }])
     assert.equal(detail.timeline[0].action, 'delay'); assert.match(detail.timeline[0].text, /等材料/)

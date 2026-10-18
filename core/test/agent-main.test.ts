@@ -91,11 +91,11 @@ test('main 真 HTTP：鉴权失败/成功、Host、任何 Origin、写方法和�
     assert.equal(res.status, 403); assert.equal(res.value.code, 'FORBIDDEN_ORIGIN')
   }
   assert.equal((await call(c, { headers: { Host: `evil.example:${c.port}` } })).value.code, 'BAD_HOST')
-  for (const method of ['items.delete', 'items.batch', 'photos.get', 'agentAccess.configure', 'export.save', '__proto__']) {
+  for (const method of ['items.delete', 'items.batch', 'agentAccess.configure', 'export.save', '__proto__']) {
     const res = await call(c, { body: JSON.stringify({ method, params: { path: 'C:/secret.txt' } }) })
     assert.equal(res.value.code, 'UNKNOWN_METHOD')
   }
-  for (const method of ['items.create', 'items.patch', 'items.setStatus', 'ai.undo']) {
+  for (const method of ['items.create', 'items.patch', 'items.setStatus', 'ai.undo', 'photos.get']) {
     assert.equal((await call(c, { body: JSON.stringify({ method, params: { path: 'C:/secret.txt' } }) })).value.code, 'BAD_PARAMS')
   }
   for (const path of ['/agent-access.json', '/../secret', '/rpc?path=C:/secret.txt']) assert.equal((await call(c, { path })).value.code, 'UNKNOWN_METHOD')
@@ -274,6 +274,21 @@ test('L2b 写方法继承 HTTP 全部守卫；失败不写库，日志不带写�
   h.clock.tick(1000)
   const rejected = await call(c, { body: JSON.stringify({ method: 'items.setDue', params: { id: h.seed({ dueAt: '2026-02-01' }), dueAt: null } }) })
   assert.equal(rejected.status, 400); assert.equal(rejected.value.code, 'DELAY_REASON_REQUIRED')
+})
+
+test('L2c main 接线允许随手记预览、批量保存和撤回；接入配置仅本机读取', async t => {
+  const { h, connection, controller } = await setup(t)
+  const c = await connection()
+  const rpcCall = async (method: string, params: unknown, opId = 'l2c-main') => (await call(c, { body: JSON.stringify({ method, params, actor: { client: '测试', model: 'unknown', opId } }) })).value
+  const input = { text: '明天下午三点交资料\n后天前买菜' }
+  const preview = await rpcCall('capture.preview', input)
+  assert.equal(preview.ok, true); assert.equal(preview.value.length, 2); assert.equal(h.svc.list().length, 0)
+  const saved = await rpcCall('items.capture', input)
+  assert.equal(saved.ok, true); assert.equal(saved.value.items.length, 2)
+  assert.equal((await rpcCall('ai.undo', { opId: saved.value.opId })).value.undone, 2)
+  assert.equal((await rpcCall('agentAccess.connectionConfig', {})).code, 'UNKNOWN_METHOD')
+  assert.equal(METHODS['agentAccess.connectionConfig']!.permission, 'local-only')
+  await controller.stop()
 })
 
 test('L2b 开关偏好从旧 meta 迁移一次，ui-state 优先；新库和导入不改变本机选择', async t => {

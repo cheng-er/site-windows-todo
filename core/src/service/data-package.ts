@@ -59,47 +59,59 @@ export async function exportDataPackage(deps: DataPackageDeps, outputPath: strin
     record(await writer.addFile('data.db', snapshotPath))
     const dictionaryPath = deps.dictionaryPath instanceof URL ? (await import('node:url')).fileURLToPath(deps.dictionaryPath) : deps.dictionaryPath
     record(await writer.addFile('数据字典.md', dictionaryPath))
-    const root = resolve(deps.photoRoot)
-    if (await exists(root)) {
-      const rootReal = await realpath(root)
-      const visit = async (dir: string, ancestors: ReadonlySet<string>): Promise<void> => {
-        for (const entry of await readdir(dir, { withFileTypes: true })) {
-          const path = join(dir, entry.name); const name = '照片/' + relative(root, path).split(sep).join('/')
-          const stat = await lstat(path)
-          if (stat.isDirectory() || stat.isSymbolicLink()) {
-            const realDir = realPhotoPathInside(root, path, true)
-            if (realDir) {
-              const identity = process.platform === 'win32' ? realDir.toLowerCase() : realDir
-              if (ancestors.has(identity)) { manifest.skipped.push({ path: name, reason: '目录联接形成循环' }); continue }
-              await visit(path, new Set([...ancestors, identity])); continue
+    // 记忆根由数据目录派生，不能从接口参数指定。两类资源共用句柄身份与祖先归属复验。
+    for (const resource of [{ root: resolve(deps.photoRoot), label: '照片', strict: false },
+      { root: join(dirname(resolve(deps.db.path)), '记忆'), label: '记忆', strict: true }]) {
+      const { root, label, strict } = resource
+      if (await exists(root)) {
+        const rootReal = await realpath(root)
+        if (strict && (await lstat(root)).isSymbolicLink()) {
+          manifest.skipped.push({ path: label, reason: '记忆根目录不能是符号链接或目录联接' }); continue
+        }
+        const visit = async (dir: string, ancestors: ReadonlySet<string>): Promise<void> => {
+          for (const entry of await readdir(dir, { withFileTypes: true })) {
+            const path = join(dir, entry.name); const name = label + '/' + relative(root, path).split(sep).join('/')
+            const stat = await lstat(path)
+            if (strict && (stat.isSymbolicLink() || (stat.isFile() && stat.nlink > 1) || entry.name.endsWith('.tmp'))) {
+              manifest.skipped.push({ path: name, reason: '记忆链接或未完成的临时文件，已跳过' }); continue
+            }
+            if (stat.isDirectory() || stat.isSymbolicLink()) {
+              const realDir = realPhotoPathInside(root, path, true)
+              if (realDir) {
+                const identity = process.platform === 'win32' ? realDir.toLowerCase() : realDir
+                if (ancestors.has(identity)) { manifest.skipped.push({ path: name, reason: '目录联接形成循环' }); continue }
+                await visit(path, new Set([...ancestors, identity])); continue
+              }
+            }
+            const identity = realPhotoIdentityInside(root, path)
+            if (identity === null) { manifest.skipped.push({ path: name, reason: `真实路径不属于${label}根目录、不可读或不是普通文件` }); continue }
+            const realFile = identity.path; const expected = identity.stat
+            try {
+              record(await writer!.addFile(name, realFile, async (_file, opened) => {
+                if (opened.dev !== expected.dev || opened.ino !== expected.ino) throw new PhotoChanged('打开的照片文件身份在导出期间改变')
+                // 打开后重验路径与每一级祖先的归属，拒绝换成根外的联接。
+                if (await realpath(root) !== rootReal || realPhotoPathInside(root, path) !== realFile) throw new PhotoChanged('打开后的照片路径归属在导出期间改变')
+                for (let parent = dirname(path); parent !== root; parent = dirname(parent)) {
+                  if (realPhotoPathInside(root, parent, true) === null) throw new PhotoChanged('打开后的照片祖先归属在导出期间改变')
+                  if (strict && (await lstat(parent)).isSymbolicLink()) throw new PhotoChanged('记忆祖先被替换为链接')
+                }
+                if (strict && ((await lstat(root)).isSymbolicLink() || (await lstat(path)).isSymbolicLink() || opened.nlink > 1)) throw new PhotoChanged('记忆文件被替换为链接')
+              }))
+            } catch (error) {
+              /* skipped 的原因是给界面/包内 manifest 看的固定中文分类句；
+               * 原始异常（errno、绝对路径、身份细节）只进日志（R1-I01 同类）。 */
+              if (error instanceof PhotoChanged) {
+                console.error(`${label}归属校验原始诊断：`, error)
+                manifest.skipped.push({ path: name, reason: `${label}在导出期间发生变化或归属改变，已跳过` })
+              } else if (typeof (error as NodeJS.ErrnoException | null)?.code === 'string') {
+                console.error(`${label}读取失败原始诊断：`, error)
+                manifest.skipped.push({ path: name, reason: `${label}读取失败，已跳过` })
+              } else throw error
             }
           }
-          const identity = realPhotoIdentityInside(root, path)
-          if (identity === null) { manifest.skipped.push({ path: name, reason: '真实路径不属于照片根目录、不可读或不是普通文件' }); continue }
-          const realFile = identity.path; const expected = identity.stat
-          try {
-            record(await writer!.addFile(name, realFile, async (_file, opened) => {
-              if (opened.dev !== expected.dev || opened.ino !== expected.ino) throw new PhotoChanged('打开的照片文件身份在导出期间改变')
-              // 打开后重验路径与每一级祖先的归属，拒绝换成根外的联接。
-              if (await realpath(root) !== rootReal || realPhotoPathInside(root, path) !== realFile) throw new PhotoChanged('打开后的照片路径归属在导出期间改变')
-              for (let parent = dirname(path); parent !== root; parent = dirname(parent)) {
-                if (realPhotoPathInside(root, parent, true) === null) throw new PhotoChanged('打开后的照片祖先归属在导出期间改变')
-              }
-            }))
-          } catch (error) {
-            /* skipped 的原因是给界面/包内 manifest 看的固定中文分类句；
-             * 原始异常（errno、绝对路径、身份细节）只进日志（R1-I01 同类）。 */
-            if (error instanceof PhotoChanged) {
-              console.error('照片归属校验原始诊断：', error)
-              manifest.skipped.push({ path: name, reason: '照片在导出期间发生变化或归属改变，已跳过' })
-            } else if (typeof (error as NodeJS.ErrnoException | null)?.code === 'string') {
-              console.error('照片读取失败原始诊断：', error)
-              manifest.skipped.push({ path: name, reason: '照片读取失败，已跳过' })
-            } else throw error
-          }
         }
+        await visit(root, new Set([process.platform === 'win32' ? rootReal.toLowerCase() : rootReal]))
       }
-      await visit(root, new Set([process.platform === 'win32' ? rootReal.toLowerCase() : rootReal]))
     }
     await writer.addBuffer('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'))
     await writer.finish()

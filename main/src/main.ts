@@ -10,7 +10,7 @@ import { diagnosticStartup, needsVersionCheck, recordCheckedVersion } from './st
 import { startupTiming } from './startup-timing.ts'
 import { closeMainDatabase } from './close-main-db.ts'
 import { packagedSelfCheckBenchmark } from './perf-bench-mode.ts'
-import { app, Menu, BrowserWindow, clipboard, dialog, globalShortcut, powerMonitor, screen, shell } from 'electron'
+import { app, Menu, BrowserWindow, clipboard, dialog, globalShortcut, nativeImage, powerMonitor, screen, shell } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { extname, join } from 'node:path'
@@ -45,6 +45,8 @@ import { DayClock, detectSystemZone, resolveBusinessZone, type DayChange } from 
 import { handleMainClose } from './main-close.ts'
 import { RemoteServer } from '@core/remote/server.ts'
 import { AgentAccess } from './agent-access.ts'
+import { agentThumbnail } from './agent-photo.ts'
+import { makeMcpConfig } from './agent-config.ts'
 import { canEnable, loadRemote, saveRemote, setRemotePassword } from '@core/remote/settings.ts'
 import { installPhotoProtocol, registerPhotoScheme } from './photo-protocol.ts'
 import { writeGateLock } from '@core/sync/write-gate.ts'
@@ -684,6 +686,10 @@ async function openDatabase(): Promise<BootResult> {
     })
 
     agentAccess = new AgentAccess({ db, items: svc, clock, stateDir: app.getPath('userData'),
+      openFolder: path => openPath(path),
+      photoCache, thumbnail: (path, edge) => agentThumbnail(photoDir, path, edge, bytes => nativeImage.createFromBuffer(bytes)),
+      connectionConfig: () => makeMcpConfig({ packaged: app.isPackaged, execPath: process.execPath,
+        resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
       uiState: uiState!, onChange: () => notifyChange(svc.revision),
       // 接口状态不修改业务数据；独立推送本机窗口，不能触发自身 SSE 或访问日志循环。
       onStatus: () => broadcastChange(BrowserWindow.getAllWindows(), svc.revision),

@@ -484,7 +484,7 @@ export class ItemService {
    *   · 带批次 ID 的，提交过的记进 meta.capture_batches；同一批再来什么都不写，
    *     回 `alreadySaved: true`（顺手把残留的暂存清掉），界面当成功处理。
    */
-  createDrafts(drafts: CaptureDraftInput[], batchId?: string, ai?: AiOrigin):
+  createDrafts(drafts: CaptureDraftInput[], batchId?: string, ai?: AiOrigin, options?: { preserveCaptureState: true }):
     { items: Item[]; revision: number; alreadySaved?: true } {
     const audit = this.#aiAudit(ai)
     if (drafts.length === 0) throw new DomainError('BAD_FIELD', '一条都没勾选')
@@ -493,7 +493,7 @@ export class ItemService {
     const items = this.#db.tx((): Item[] | null => {
       const seen = batchId ? this.#capturedBatches() : []
       if (batchId && seen.includes(batchId)) {
-        this.#db.run('DELETE FROM meta WHERE k = ?', META_CAPTURE_STATE)
+        if (!options?.preserveCaptureState) this.#db.run('DELETE FROM meta WHERE k = ?', META_CAPTURE_STATE)
         return null
       }
       const made = drafts.map(d => {
@@ -518,7 +518,8 @@ export class ItemService {
         }
         return this.get(item.id)
       })
-      this.#db.run('DELETE FROM meta WHERE k = ?', META_CAPTURE_STATE)
+      // 本机 AI 随手记不拥有旧小窗的草稿，不清除其暂存。
+      if (!options?.preserveCaptureState) this.#db.run('DELETE FROM meta WHERE k = ?', META_CAPTURE_STATE)
       if (batchId) {
         this.#db.run('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v',
           META_CAPTURE_BATCHES, JSON.stringify([...seen, batchId].slice(-CAPTURE_BATCHES_KEEP)))

@@ -3,9 +3,12 @@ import type { Clock, ItemService } from '../../core/src/service/items.ts'
 import { businessDateTimeParts } from '../../core/src/domain/date.ts'
 import { AgentReader, READ_METHODS } from '../../core/src/agent/reader.ts'
 import { AgentWriter } from '../../core/src/agent/writer.ts'
+import { AgentMemory, MEMORY_METHODS } from '../../core/src/agent/memory.ts'
+import { AgentPhotos, type Thumbnail } from '../../core/src/agent/photos.ts'
+import type { PhotoCacheService } from '../../core/src/photo-cache.ts'
 import { UiStateStore } from './ui-state.ts'
 import { AgentServer } from '../../core/src/agent/server.ts'
-import type { AgentAccessLog, AgentAccessStatus } from '../../core/src/agent/types.ts'
+import type { AgentAccessLog, AgentAccessStatus, AgentConnectionConfig } from '../../core/src/agent/types.ts'
 
 const KEY = 'agent_access_enabled'
 
@@ -15,7 +18,10 @@ export class AgentAccess {
   readonly #clock: Clock
   readonly #server: AgentServer
   readonly #onStatus: () => void
+  readonly #connectionConfig?: () => AgentConnectionConfig
   readonly #logs: AgentAccessLog[] = []
+  readonly #memory: AgentMemory
+  readonly #openFolder?: (path: string) => Promise<unknown>
   #enabled: boolean
   #revision = 0
   #error: string | null = null
@@ -24,8 +30,11 @@ export class AgentAccess {
   #todayCalls = 0
   #shutdown = false
 
-  constructor(opts: { db: Db; items: ItemService; clock: Clock; stateDir: string; uiState?: UiStateStore; onStatus(): void; onChange?(): void }) {
+  constructor(opts: { db: Db; items: ItemService; clock: Clock; stateDir: string; uiState?: UiStateStore; onStatus(): void; onChange?(): void; connectionConfig?(): AgentConnectionConfig; photoCache?: PhotoCacheService; thumbnail?: Thumbnail; openFolder?(path: string): Promise<unknown> }) {
     this.#clock = opts.clock; this.#onStatus = opts.onStatus
+    this.#connectionConfig = opts.connectionConfig
+    this.#openFolder = opts.openFolder
+    this.#memory = new AgentMemory(opts.stateDir, () => opts.clock.nowMs(), () => { this.changed(); this.#onStatus() })
     this.#prefs = opts.uiState ?? new UiStateStore(opts.stateDir)
     const old = opts.db.get<{ v: string }>('SELECT v FROM meta WHERE k = ?', KEY)
     // 本机偏好优先；先可靠落盘再删旧行，迁移失败不得丢失旧设置。
@@ -34,10 +43,18 @@ export class AgentAccess {
       opts.db.run('DELETE FROM meta WHERE k = ?', KEY)
     }
     this.#enabled = this.#prefs.state.prefs.agentAccessEnabled === true
-    const reader = new AgentReader(opts.items, opts.clock, () => this.#revision)
+    const photos = new AgentPhotos(opts.items, opts.photoCache, opts.thumbnail)
+    const reader = new AgentReader(opts.items, opts.clock, () => this.#revision, ref => photos.status(ref))
     const writer = new AgentWriter(opts.items, opts.clock, () => { if (opts.onChange) opts.onChange(); else this.changed() })
-    this.#server = new AgentServer({ stateDir: opts.stateDir, dispatch: (m, p, a) =>
-      typeof m === 'string' && (READ_METHODS as readonly string[]).includes(m) ? reader.dispatch(m, p) : writer.dispatch(m, p, a),
+    this.#server = new AgentServer({ stateDir: opts.stateDir, dispatch: async (m, p, a) => {
+      if (typeof m === 'string' && (MEMORY_METHODS as readonly string[]).includes(m)) return this.#memory.dispatch(m, p, a)
+      if (m === 'overview') {
+        const overview = reader.dispatch(m, p) as object
+        const memory = await this.#memory.dispatch('memory.index', {}) as import('../../core/src/agent/memory-types.ts').MemoryIndex
+        return { ...overview, memory: { ...memory, errorCount: memory.errors.length } }
+      }
+      return m === 'photos.get' ? photos.get(p) : typeof m === 'string' && (READ_METHODS as readonly string[]).includes(m) ? reader.dispatch(m, p) : writer.dispatch(m, p, a)
+    },
       revision: () => this.#revision, nowMs: () => opts.clock.nowMs(), onLog: log => this.#log(log) })
   }
 
@@ -46,6 +63,19 @@ export class AgentAccess {
     return { enabled: this.#enabled, running: this.#server.port > 0, port: this.#server.port || null,
       lastError: this.#error, lastAccess: this.#logs.at(-1) ?? null, todayCalls: this.#todayCalls,
       logs: this.#logs.map(log => ({ ...log, actor: { ...log.actor } })) }
+  }
+
+  connectionConfig(): AgentConnectionConfig {
+    if (!this.#connectionConfig) throw new Error('接入配置未就绪')
+    return this.#connectionConfig()
+  }
+
+  memoryRecent() { return this.#memory.recent() }
+  memoryUndo(opId: string) { return this.#memory.dispatch('memory.undo', { opId }, { client: '本机设置' }) }
+  memoryDeactivate(id: string) { return this.#memory.dispatch('memory.deactivate', { id }, { client: '本机设置' }) }
+  async memoryOpenFolder() {
+    if (!this.#openFolder) throw new Error('文件管理器未就绪')
+    return this.#openFolder(await this.#memory.folder())
   }
 
   sync(): Promise<AgentAccessStatus> { return this.#enqueue(() => this.#sync()) }

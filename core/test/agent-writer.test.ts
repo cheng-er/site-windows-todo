@@ -19,9 +19,9 @@ function setup(t: import('node:test').TestContext) {
 }
 const bad = (fn: () => unknown, code = 'BAD_PARAMS') => assert.throws(fn, (e: unknown) => e instanceof RpcError && e.code === code)
 
-test('全部九个写入及审计方法有明确白名单；删除和通用批量不存在', t => {
+test('全部十个写入及审计方法有明确白名单；删除和通用批量不存在', t => {
   const h = setup(t)
-  assert.equal(WRITE_METHODS.length, 9)
+  assert.equal(WRITE_METHODS.length, 10)
   for (const method of ['items.delete', 'items.remove', 'items.batch', 'items.clear', 'photos.add', 'memory.set', 'constructor', '__proto__']) {
     bad(() => h.call(method, {}), 'UNKNOWN_METHOD')
   }
