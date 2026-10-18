@@ -33,11 +33,9 @@ import { UiStateStore, defaultUiState, planWindow, parsePrefsPatch } from './ui-
 import { installWindowReveal, persistWindowBounds } from './window-restore.ts'
 import { focusItem, startReminders } from './reminder-scheduler.ts'
 import type { ReminderService } from './reminder-service.ts'
-import { startCapture } from './capture-window.ts'
-import type { CaptureService } from './capture-service.ts'
 import { startWidget } from './widget-window.ts'
 import type { WidgetService } from './widget-service.ts'
-import { bindMainRaise, focusCapturedItemWhenReady, handleActivate, handleOpenUnanswered, handleQuickAdd, interceptMainRaise, showMainWindow } from './main-raise.ts'
+import { bindMainRaise, focusItemWhenReady, handleActivate, handleOpenUnanswered, handleQuickAdd, showMainWindow } from './main-raise.ts'
 import { loadReminderSettings, saveReminderSettings, unansweredIds, clearUnanswered, snoozeLabel } from '@core/reminders.ts'
 import { SyncScheduler } from './sync-scheduler.ts'
 import { createWebdavClient, davFor } from '@core/sync/webdav.ts'
@@ -52,7 +50,6 @@ import { writeGateLock } from '@core/sync/write-gate.ts'
 import { assertProtocolSwitchAllowed, hasPasswordCipher, isConfigured, loadSettings, saveSettings, toView, type SyncSettings } from './sync-settings.ts'
 import { createAiFacade } from './ai-settings.ts'
 import { APP_USER_MODEL_ID, configureUserData } from './user-data.ts'
-import { checkShotDebugIsolation } from './capture-shot-debug.ts'
 import { describeOpenFailure, type StartupMigrationView } from './startup-failure.ts'
 import { canUpgradeDatabase } from './db-upgrade.ts'
 import { createBundledDatabaseUpgrade } from './bundled-db-upgrade.ts'
@@ -89,7 +86,7 @@ configureUserData(app, process.env)
  * 页面加载时报一个和真实原因毫无关系的错。 */
 registerPhotoScheme()
 
-if (!checkShotDebugIsolation(app) || !app.requestSingleInstanceLock()) {
+if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   startupTiming.setFile(join(app.getPath('userData'), 'startup-timing.json'))
@@ -109,8 +106,6 @@ function main(): void {
     return startupCheck
   }
   bindMainRaise({
-    isSelecting: () => shots?.isSelecting() ?? false,
-    refocusSelectors: () => { shots?.refocusSelectors() },
     present: presentMainWindow,
   })
   app.setAppUserModelId(APP_USER_MODEL_ID)
@@ -196,7 +191,7 @@ function main(): void {
 
     drainIpc = installIpc({
         ready,
-        waitForServices: method => !backgroundStarted && /^(capture\.|widget\.|reminders\.(?!unanswered)|remote\.|sync\.configure)/.test(method)
+        waitForServices: method => !backgroundStarted && /^(widget\.|reminders\.(?!unanswered)|remote\.|sync\.configure)/.test(method)
           ? servicesReady : undefined,
         get rpc() { return boot?.rpc ?? null },
         recordStartupTiming: batch => {
@@ -271,10 +266,10 @@ function main(): void {
         },
         devUrl: DEV_URL,
         windows: () => BrowserWindow.getAllWindows(),
-        focusCapturedItem: (id: string) => {
-          focusCapturedItemWhenReady(mainWindow(), id, focusItem)
+        focusItem: (id: string) => {
+          focusItemWhenReady(mainWindow(), id, focusItem)
         },
-        /* 桌面组件「打开主窗口」：走主窗唤起守卫——框选截图中不抬主窗。 */
+        /* 桌面组件「打开主窗口」复用主窗唤起入口。 */
         showMainWindow: () => { showMainWindow() },
       })
 
@@ -312,7 +307,6 @@ function main(): void {
         db: boot.db,
         getWindow: () => mainWindow(),
         showWindow: () => { showMainWindow() },
-        interceptRaise: interceptMainRaise,
         syncNow: () => { void boot?.sync.runNow() },
         quit: requestQuit,
         stopRemote: () => {
@@ -355,20 +349,11 @@ function main(): void {
         console.warn('  全局快捷键 Ctrl+Alt+N 注册失败（可能被别的软件占用）')
       }
 
-      /* 随手记（批次 7）：挑/注册唤起快捷键，小窗第一次按下才建。
-       * 放在快速添加之后——录制时要能认出「这个键本软件自己占着」。
-       * 小窗**不碰主窗口**：服务的依赖里就没有它。 */
+      /* 全局快速添加快捷键注册完成。 */
       startupTiming.mark('main.shortcuts-started')
-      captureSvc = startCapture({
-        db: boot.db,
-        devUrl: DEV_URL,
-        ownedElsewhere: accel => globalShortcut.isRegistered(accel),
-        bindShots: (next) => { shots = next },
-      })
-      startupTiming.mark('main.capture-started')
 
       /* 桌面组件（P4）：挑/注册快捷键，上次开着就自己回来（showInactive 不抢焦点）。
-       * 小窗**不碰主窗口**：打开条目走 ipc.ts 的 widget:open-item → openItemGuarded。 */
+       * 小窗**不碰主窗口**：打开条目走 ipc.ts 的 widget:open-item → openItem。 */
       widgetSvc = startWidget({
         db: boot.db,
         devUrl: DEV_URL,
@@ -435,8 +420,6 @@ function main(): void {
     stopAutomaticBackupScheduler?.()
     widgetSvc?.dispose()
     widgetSvc = null
-    captureSvc?.dispose()
-    captureSvc = null
     globalShortcut.unregisterAll()
     tray?.destroy()
     tray = null
@@ -530,12 +513,8 @@ let tray: AppTray | null = null
 let remote: RemoteServer | null = null
 /** 提醒卡片服务（批次 6）。库开不出来时是 null，门面那时只回兜底值。 */
 let reminderSvc: ReminderService | null = null
-/** 随手记服务（批次 7）。库开不出来时是 null，门面那时只回兜底值。 */
-let captureSvc: CaptureService | null = null
 /** 桌面组件服务（P4）。库开不出来时是 null——组件不出现、托盘项不可用。 */
 let widgetSvc: WidgetService | null = null
-/** 截图会话视图。主窗守卫和随手记快捷键读的是同一份 isSelecting。 */
-let shots: { isSelecting(): boolean; refocusSelectors(): void } | null = null
 /** ui-state.json 的唯一写者。建窗口前就存在，所以 createWindow 可以直接读。 */
 let uiState: UiStateStore | null = null
 /** 真的要退出了吗。不设这个的话托盘的「退出」会被 close 事件拦回去。 */
@@ -567,7 +546,7 @@ function mainWindow(): BrowserWindow | undefined {
 }
 
 /** 把主窗口叫到前面。窗口可能已经被关掉（收进托盘了），那就重建一个。
- *  截图守卫在 showMainWindow；提醒仍走这里，弹出和点开事项的行为不改。 */
+ *  提醒与桌面组件复用主窗口，弹出和点开事项的行为不改。 */
 function presentMainWindow(): void {
   if (quitting) return
   const w = mainWindow()
@@ -582,7 +561,7 @@ function presentMainWindow(): void {
 /** 「数据已变更」的本机总出口（1.4.3 修复C / B01）。
  *
  * 组件即时刷新用的就是这条通路：写成功后广播 app:changed，订阅方全量重拉。
- * 所有写入来源——主窗 / 随手记 / 组件 / 远程浏览器的 RPC 写、同步下行摄取、
+ * 所有写入来源——主窗 / 组件 / 远程浏览器的 RPC 写、同步下行摄取、
  * 提醒账本——都汇进这一个函数，托盘「今天 / 已逾期」计数挂同一处做合并重查，
  * 不在每个 RPC 方法里各补一遍。
  * （远程浏览器的 SSE 广播只在 RPC 写这一路有，保持现状，见 rpc 的 onChange。） */
@@ -837,16 +816,6 @@ async function openDatabase(): Promise<BootResult> {
       /* AI 门面（P2 线 A）。key 加解密、AiConfig 组装都在 ai-settings 里现做现弃；
        * 设置三条 local-only 方法和 C/D 线的调用通道共用这一个门面。 */
       ai: createAiFacade(db, { log: line => console.log(line) }),
-      /* 随手记（批次 7）。服务在 whenReady 里才起，这里挂懒引用——
-       * 没起来时设置页读到「没注册」，小窗根本不会存在。 */
-      capture: {
-        settings: () => captureSvc?.settings() ?? { accelerator: null, status: 'all-taken', defaultSide: 'follow' },
-        configure: (patch) => captureSvc?.configure(patch) ?? null,
-        record: (input) => captureSvc?.record(input) ?? { ok: false, message: '数据未能打开，请在主窗口查看。' },
-        state: () => captureSvc?.state() ?? null,
-        saveState: (input) => captureSvc?.saveState(input) ?? { ok: true },
-        hide: () => captureSvc?.hide() ?? { ok: true },
-      },
       /* 桌面组件（P4）。服务在 whenReady 里才起，这里挂懒引用；
        * 拒开态（库打不开）服务根本不会建，rpc 也拿不到这个对象。 */
       widget: {

@@ -1683,11 +1683,10 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           lede: mydayLede,
           firstUse,
           /* 「开始使用」卡片：首次使用且没点过「知道了」时挂上去（5.3）。
-           * 快捷键由卡片自己读 capture.settings / widget.settings。 */
+           * 快捷键由卡片自己读 widget.settings。 */
           onboard: firstUse && !startCardDismissed ? (
             <StartCard
               client={backend.kind === 'ipc' ? backend.client : null}
-              onOpenCaptureSettings={() => { setSettingsSection('capture'); openSettings() }}
               onOpenSync={openSyncSettings}
               onOpenWidget={() => {
                 void backend.client?.mutate('widget.configure', { open: true })
@@ -1779,7 +1778,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         dataClient={backend.kind === 'ipc' ? backend.client : null}
         onBackupStatusChanged={() => { void qc.invalidateQueries({ queryKey: ['backup-status'] }) }}
         reminder={reminderSettingsQ.data ?? null} onReminderConfigure={onReminderConfigure}
-        captureClient={backend.kind === 'ipc' ? backend.client : null}
+        widgetClient={backend.kind === 'ipc' ? backend.client : null}
         aiClient={backend.kind === 'ipc' ? backend.client : null}
         /* 1.4.4 B5b：开机自启、关闭方式只在本机窗口可调 */
         systemClient={backend.kind === 'ipc' ? backend.client : null}

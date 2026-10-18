@@ -87,7 +87,7 @@ export async function mountTable(opts: MountOptions = {}): Promise<TableHarness>
       if (method === 'app.getUiState') return { ok: true as const, value: { prefs: { ...prefs }, warning: null } }
       if (method === 'app.setUiState') { saves.push(params as UiPrefs); return { ok: true as const, value: {} } }
       if (method === 'sync.settings') return { ok: true as const, value: { enabled: false } }
-      if (method === 'capture.settings') return { ok: true as const, value: { accelerator: 'Ctrl+Alt+Space', status: 'ok' } }
+
       if (method === 'widget.settings') return { ok: true as const, value: { accelerator: 'Ctrl+Alt+D', status: 'ok' } }
       try { return { ok: true as const, value: await transport.send(method, params) } }
       catch (e) { return { ok: false as const, code: 'ERR', message: String((e as Error).message ?? e) } }

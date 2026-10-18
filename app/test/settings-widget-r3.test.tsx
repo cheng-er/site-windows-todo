@@ -19,7 +19,7 @@ function make(realClient = false, deferAll = false) {
   const subs = new Set<() => void>()
   const client = {
     request: async (method: string) => {
-      if (method === 'capture.settings') return { accelerator: 'Ctrl+Alt+Space', status: 'ok', defaultSide: 'follow' }
+
       if (method !== 'widget.settings') throw Error(method)
       reads++
       const snap = { ...stored }
@@ -59,7 +59,7 @@ function make(realClient = false, deferAll = false) {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks() })
 async function mount(realClient = false, deferAll = false) {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }); vi.setSystemTime(10000)
-  const notice = vi.fn(); const h = make(realClient, deferAll); render(<SettingsView {...props} captureClient={h.client} onNotice={notice} />); await act(async () => {})
+  const notice = vi.fn(); const h = make(realClient, deferAll); render(<SettingsView {...props} widgetClient={h.client} onNotice={notice} />); await act(async () => {})
   expect(h.counts()).toEqual({ reads: realClient ? 2 : 1, writes: 0 }); return { ...h, notice }
 }
 async function key(key: string) { await act(async () => { fireEvent.keyDown(screen.getByRole('slider'), { key }) }) }
@@ -195,4 +195,3 @@ test.each(['read-first', 'record-first', 'failure'])('快捷键录制共享序�
   if (mode === 'failure') expect(h.notice).toHaveBeenCalledWith('没录上，再试一次')
   await bounded(h, 2, 1)
 })
-

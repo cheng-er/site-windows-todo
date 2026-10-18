@@ -203,7 +203,6 @@
 /* S4：一次只显示当前组；不卸载控件，保留尚未提交的草稿。 */
 .set-dlg .set-group { display: none; }
 .set-dlg[data-section="general"] #set-general,
-.set-dlg[data-section="capture"] #set-capture,
 .set-dlg[data-section="widget"] #set-widget,
 .set-dlg[data-section="remind"] #set-remind,
 .set-dlg[data-section="sync"] #set-sync,

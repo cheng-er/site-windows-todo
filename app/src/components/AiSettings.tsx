@@ -313,7 +313,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
     <div className="set-part" id="set-ai">
       <h3 className="set-sub">AI</h3>
       <div className="set-callout ai-note">
-        <p>AI 用于随手记识别、安排今天的先后顺序、四象限体检和回答问题。未添加 AI 服务时，不会向外发送任何内容，这些功能改用内置规则。</p>
+        <p>AI 用于安排今天的先后顺序和四象限体检。未添加 AI 服务时，不会向外发送任何内容，这些功能改用内置规则。</p>
         <p>密钥加密保存在这台电脑上，不同步。AI 只提供草稿和建议，写入前都需要你确认；AI 带来的改动可以整批撤销。此规则不可更改。</p>
       </div>
       <div className="set-ai-body">
@@ -475,7 +475,7 @@ export function AiSection({ client }: { client: AppClient | null }) {
             )}
 
             {/* ── 各用途用哪个模型 ── */}
-            <Row label="快速" hint="随手记识别、四象限体检">{routeSelect('fast')}</Row>
+            <Row label="快速" hint="四象限体检">{routeSelect('fast')}</Row>
             <Row label="深入" hint="问 AI、日报、早上排序">{routeSelect('deep')}</Row>
             <Row label="识图" hint="截图识别；只列测试过支持识图的模型">{routeSelect('vision', true)}</Row>
 

@@ -3,7 +3,6 @@ import {test,expect,afterEach,vi} from 'vitest';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import App from '../src/App';
 import {AiSection} from '../src/components/AiSettings';
-import CaptureApp from '../src/capture/CaptureApp';
 import {ClientError} from '../../core/src/client.ts';
 import {useSyncUi} from '../src/lib/sync-ui';
 import {useActions} from '../src/lib/queries';
@@ -24,11 +23,7 @@ test('I5 AI设置 INTERNAL 原文不显示',async()=>{
  const client={request:async()=>aiView,mutate:async()=>{throw new ClientError('INTERNAL',RAW)},subscribe:()=>()=>{},invalidate:()=>{}};
  render(<AiSection client={client as never}/>);fireEvent.click(await screen.findByRole('switch',{name:'用 AI'}));const alert=await screen.findByRole('alert');console.log('AI alert',alert.textContent);expect(alert.textContent).toBe('操作没有完成，请重试。');expect(document.body.textContent).not.toContain(RAW);
 });
-test('I5 随手记保存 INTERNAL 原文不显示',async()=>{
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- window.api=api(async(method)=>{if(method==='items.createDrafts')return {ok:false,code:'INTERNAL',message:RAW};if(method==='capture.state')return {ok:true,value:null};if(method==='app.getUiState')return {ok:true,value:{prefs:{},warning:null}};if(method==='ai.settings')return {ok:true,value:aiView};return {ok:true,value:{}}}) as never;
- render(<CaptureApp/>);const box=await screen.findByRole('textbox',{name:'记一件事'});await act(async()=>{});fireEvent.change(box,{target:{value:'明天买螺丝'}});fireEvent.keyDown(box,{key:'Enter'});const button=await screen.findByRole('button',{name:/确认.*保存|保存/});fireEvent.click(button);await screen.findByText(/保存失败/);console.log('capture',document.body.textContent);expect(document.body.textContent).not.toContain(RAW);expect(document.body.textContent).toContain('操作没有完成，请重试。');
-});
+
 test('I5 同步catch INTERNAL 原文不显示',async()=>{
  const toast=vi.fn();const client={request:async()=>({}),mutate:async()=>{throw new ClientError('INTERNAL',RAW)},subscribe:()=>()=>{},invalidate:()=>{}};
  const {result}=renderHook(()=>useSyncUi(client as never,toast));act(()=>result.current.runNow(false));await waitFor(()=>expect(toast).toHaveBeenCalled());console.log('sync rejected',toast.mock.calls);expect(toast).toHaveBeenCalledWith('操作没有完成，请重试。', { tone: 'error' });
@@ -91,14 +86,6 @@ test.each([false,true])('升级返回结果的原文只可进入诊断详情，b
   });
 });
 
-test('随手记失败通用句不出现双句号',async()=>{
-  vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
-  window.api=api(async method=>method==='items.createDrafts'?{ok:false,code:'INTERNAL',message:RAW}:method==='capture.state'?{ok:true,value:null}:method==='app.getUiState'?{ok:true,value:{prefs:{},warning:null}}:method==='ai.settings'?{ok:true,value:aiView}:{ok:true,value:{}}) as never;
-  render(<CaptureApp/>);const box=await screen.findByRole('textbox',{name:'记一件事'});await act(async()=>{});
-  fireEvent.change(box,{target:{value:'明天买螺丝'}});fireEvent.keyDown(box,{key:'Enter'});
-  fireEvent.click(await screen.findByRole('button',{name:/确认.*保存|保存/}));await screen.findByText(/保存失败/);
-  expect(document.body.textContent).not.toContain('。。');
-});
 
 test.each(['offline','unconfigured','missing','unsupported','retry'])('照片%s响应的原文不上屏',async status=>{
   vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify({status,message:RAW}),{status:503})));

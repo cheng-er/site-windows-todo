@@ -36,8 +36,6 @@ export interface TrayDeps {
   db: Db
   getWindow: () => BrowserWindow | undefined
   showWindow: () => void
-  /** 截图框选中为真：单击/双击不再显示或收起主窗。判断只在主进程一处。 */
-  interceptRaise?: () => boolean
   syncNow: () => void
   quit: () => void
   /** 一键关远程。**开着的端口必须能立刻关掉**，不用先找到设置页。 */
@@ -100,16 +98,10 @@ export class AppTray {
      * 形态稿专门写了这条——反复点托盘图标却只是「重复置顶」，
      * 那个交互会让人以为没反应。 */
     this.#tray.on('click', () => {
-      if (this.#deps.interceptRaise?.()) return
       const w = this.#deps.getWindow()
       if (w && w.isVisible() && !w.isMinimized()) w.hide()
       else this.#deps.showWindow()
     })
-    /* 产品原来没有单独的双击开合。截图中如果系统发出 double-click，同样只还焦点，避免和 click 叠成两次开关。 */
-    this.#tray.on('double-click', () => {
-      if (this.#deps.interceptRaise?.()) return
-    })
-
     // 右键菜单打开时重建，系统设置或设置页改动后立即显示真实状态。
     this.#tray.on('right-click', () => { void this.#openContextMenu() })
     /* 换日：托盘自己没有零点定时器，跨零点、换时区以后靠这条立刻重算（1.4.5）。 */

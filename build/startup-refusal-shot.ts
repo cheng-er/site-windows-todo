@@ -58,7 +58,6 @@ contextBridge.exposeInMainWorld('api', {
     if (method === 'filters.list') return { ok: true, value: [] }
     if (method === 'templates.list') return { ok: true, value: [] }
     if (method === 'sync.settings') return { ok: true, value: { enabled: false } }
-    if (method === 'capture.settings') return { ok: true, value: { accelerator: 'Ctrl+Alt+Space', status: 'ok' } }
     if (method === 'widget.settings') return { ok: true, value: { accelerator: 'Ctrl+Alt+D', status: 'ok' } }
     return { ok: true, value: null }
   },

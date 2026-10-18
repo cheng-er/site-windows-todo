@@ -14,7 +14,7 @@ function runBootstrap(timing: StartupTiming, userData: string, ownsLock: boolean
   const app = { getPath: () => userData, requestSingleInstanceLock: vi.fn(() => ownsLock), quit: vi.fn(), on: vi.fn() }
   const main = vi.fn()
   runInNewContext(bootstrap, { app, process: { env: {} }, join, startupTiming: timing, main,
-    configureUserData: vi.fn(), registerPhotoScheme: vi.fn(), checkShotDebugIsolation: () => true, showMainWindow: vi.fn() })
+    configureUserData: vi.fn(), registerPhotoScheme: vi.fn(), showMainWindow: vi.fn() })
   return { app, main }
 }
 

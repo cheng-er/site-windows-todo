@@ -234,17 +234,12 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
        * 撤回与操作列表（P2 线 B）同样只给本机。 */
       'ai.configure', 'ai.ops', 'ai.probe', 'ai.settings', 'ai.undo',
       'app.autostart.get', 'app.autostart.set',
-      'ask.run',
       /* 页边 AI 助手（P2 线 D1）：payload 里有本机安排日/归属字段，
        * 返回的建议也只落本机 ui-prefs 缓存——不给远程。 */
       'assist.available', 'assist.myDayFirst', 'assist.quadCheckup',
       /* 「写到指定路径」一律不给远程（`01-架构` §10.5.6）。C 批加的核实与
        * 最近好备份查询同样要读备份目录——远程连「有没有备份」都不该看见。 */
       'backup.latestChecked', 'backup.openDirectory', 'backup.recheck', 'backup.run', 'backup.status',
-      /* 随手记（P1 批次 7）整套 local-only：快捷键、小窗状态都是本机的；
-       * `items.createDrafts` 会定归属和安排日——那两样本来就是 local-only 的字段。 */
-      'capture.configure', 'capture.hide', 'capture.recognize', 'capture.record', 'capture.saveState',
-      'capture.settings', 'capture.state',
       /* 数据完整性（1.4.3 C 批）：检查读真库、数据包写磁盘。 */
       'data.check',
       'export.dataPackage',

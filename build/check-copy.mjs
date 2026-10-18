@@ -23,8 +23,6 @@ const EXT = /\.(ts|tsx|mts|cts)$/
 const ALLOW = [
   /* key 是 parse() 的入参变量，出现在模板表达式里，不是界面文字 */
   { file: 'app/src/lib/date.ts', match: 'parse(key)', why: 'key 是变量名，不是文案' },
-  /* 正则字符类：匹配用户输入里的弯引号，识别他处复制来的文本用，不改 */
-  { file: 'core/src/capture/time-evidence.ts', match: '[“”「」', why: '匹配用户输入的引号字符，非界面文案' },
 ]
 
 const RULES = [

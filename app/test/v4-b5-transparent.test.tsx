@@ -7,7 +7,7 @@
  * 断言节点层叠后拿到的声明值。var() 不解析，令牌取值另检查产品 tokens.css。
  * §8 的透明像素检查是实机步骤，归第二段；这里锁样式源与层叠。
  */
-import { fireEvent, render } from '@testing-library/react'
+import { render } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -22,7 +22,6 @@ const mainConstant = (file: string, name: string): number => {
   if (!match) throw new Error(`未找到 ${name}`)
   return Number(match[1])
 }
-const CAPTURE_BLEED = mainConstant('capture-service.ts', 'CAPTURE_BLEED')
 const CARD_BLEED = mainConstant('reminder-service.ts', 'CARD_BLEED')
 
 /** 按给定顺序注入一组样式表，返回撤掉函数 */
@@ -36,25 +35,8 @@ const inject = (files: string[]): (() => void) => {
 /* 两扇小窗的实际加载顺序：
  * 随手记 capture/main.tsx = tokens → app → v3（v3 开头 @import controls）→ capture.css
  * 提醒卡 reminder/main.tsx = tokens → controls → reminder.css */
-const CAPTURE_SHEETS = ['styles/tokens.css', 'styles/app.css', 'styles/controls.css', 'styles/v3.css', 'capture/capture.css']
 const REMINDER_SHEETS = ['styles/tokens.css', 'styles/controls.css', 'reminder/reminder.css']
 
-test('r1 单条标题沿用就地编辑边框和对齐内边距，聚焦为墨色', () => {
-  const off = inject(CAPTURE_SHEETS)
-  try {
-    const { container } = render(<div className="qc"><div className="qc-single"><input className="fg-title" /></div></div>)
-    const title = container.querySelector('input')!
-    expect(cs(title).border).toBe('1px solid transparent')
-    expect(cs(title).padding).toBe('6px 8px')
-    expect(cs(title).margin).toBe('-7px -9px')
-    title.focus(); fireEvent.focus(title)
-    expect(cs(title).borderColor).toBe('var(--ink)')
-    // 负左 margin + 左边框 + 左 padding = 0，文字与内容左缘对齐。
-    const margin = cs(title).margin.split(' ').map(parseFloat)
-    const padding = cs(title).padding.split(' ').map(parseFloat)
-    expect(margin[1] + parseFloat(cs(title).border) + padding[1]).toBe(0)
-  } finally { off() }
-})
 
 test('r1 汇总的还有 N 条不受合并卡按钮宽度约束', () => {
   const off = inject(REMINDER_SHEETS)
@@ -115,16 +97,7 @@ describe('§8 卡片外壳：圆角 --r-lg（1.4.4 起指向 --r-md = 10）、--
     expect(read('styles/tokens.css')).not.toMatch(/:root\s*\[/)  /* 没有按属性切换的第二套 */
   })
 
-  test('随手记 .qc 层叠结果', () => {
-    const off = inject(CAPTURE_SHEETS)
-    const { container } = render(<div className="qc" />)
-    const qc = container.querySelector('.qc')!
-    expect(cs(qc).borderRadius).toBe('var(--r-lg)') /* = --r-md 10px（1.4.4 设计令牌 §4） */
-    expect(cs(qc).boxShadow).toBe('var(--float)')
-    expect(cs(qc).background).toBe('var(--raise)')
-    expect(cs(qc).border).toBe('1px solid var(--fline)')
-    off()
-  })
+
 
   test('提醒卡 .rc 层叠结果', () => {
     const off = inject(REMINDER_SHEETS)
@@ -138,7 +111,7 @@ describe('§8 卡片外壳：圆角 --r-lg（1.4.4 起指向 --r-md = 10）、--
   })
 
   test.each([
-    ['qc', CAPTURE_SHEETS, CAPTURE_BLEED], ['qc mode-ask', [...CAPTURE_SHEETS, 'capture/ask/ask.css'], CAPTURE_BLEED], ['rc', REMINDER_SHEETS, CARD_BLEED],
+    ['rc', REMINDER_SHEETS, CARD_BLEED],
   ] as const)('%s 实际外壳阴影逐侧外扩不能超过 %s 出血', (name, sheets, bleed) => {
     const off = inject([...sheets]), { container } = render(<div className={name} />)
     try {
@@ -155,15 +128,7 @@ describe('§8 卡片外壳：圆角 --r-lg（1.4.4 起指向 --r-md = 10）、--
 })
 
 describe('§8 圆角外全透明：html / body / #root 无底色，body margin = 出血', () => {
-  test('随手记：24px 出血（CAPTURE_BLEED），三层透明', () => {
-    const rules = rulesOf('capture/capture.css')
-    for (const sel of ['html:has(body.capture-body)', 'body.capture-body', 'body.capture-body #root']) {
-      expect(rules.find(r => r.sels.includes(sel))?.decls['background']).toBe('transparent')
-    }
-    const body = rules.find(r => r.sels.includes('body.capture-body') && 'margin' in r.decls)
-    expect(body?.decls['margin']).toBe(`${CAPTURE_BLEED}px`)
-    expect(read('capture/CaptureApp.tsx')).toMatch(new RegExp(`const BLEED = ${CAPTURE_BLEED}\\b`))
-  })
+
 
   test('提醒卡：12px 出血（CARD_BLEED），三层透明', () => {
     const rules = rulesOf('reminder/reminder.css')
@@ -176,27 +141,6 @@ describe('§8 圆角外全透明：html / body / #root 无底色，body margin =
   })
 })
 
-describe('④ 段关键数值：随手记', () => {
-  const F = 'capture/capture.css'
-  test.each([
-    ['.qc .qc-in', 'font', '16px/1.6 var(--sans)'],      /* 1.4.4：17 并进 16（随手记输入） */
-    ['.qc .qc-in', 'margin-top', '0'],
-    ['.qc-hint', 'font-size', '12px'],
-    ['.qc .draft-h', 'font-size', '12px'],
-    ['.qc .fg-r', 'grid-template-columns', '64px 1fr'],
-    ['.qc .fg .k', 'font-size', '12px'],
-    ['.qc .fg .v', 'font-size', '14px'],
-    ['.qc .fg .uns', 'border-radius', 'var(--r-xs)'],
-    ['.qc .bx', 'width', '16px'], ['.qc .bx', 'border-radius', 'var(--r-xs)'],
-    ['.qc .mr', 'gap', '10px'], ['.qc .mr b', 'font-size', '14px'],
-    ['.qc .mr-why', 'font-size', '12px'],
-    ['.qc-foot', 'font-size', '12px'],
-  ])('%s 的 %s = %s', (sel, prop, want) => {
-    expect(decl(F, sel, prop), `${sel} { ${prop} }`).toBe(want)
-  })
-
-
-})
 
 describe('④ 段关键数值：提醒卡', () => {
   const F = 'reminder/reminder.css'
@@ -220,21 +164,7 @@ describe('④ 段关键数值：提醒卡', () => {
 })
 
 describe('保留项：行为性规则一条不许丢（§9.0 精神）', () => {
-  test('随手记', () => {
-    const rules = rulesOf('capture/capture.css')
-    /* 焦点圈 2px 外扩（§7 统一约定；1.4.4 颜色改 --ring，只在 :focus-visible 出现） */
-    expect(decl('capture/capture.css', '.qc :focus-visible', 'outline')).toBe('2px solid var(--ring)')
-    /* 勾选框按下缩放在「减少动态效果」下关掉 */
-    const media = rules.filter(r => /prefers-reduced-motion/.test(r.media))
-    expect(media.find(r => r.sels.includes('.qc .bx:active'))?.decls['transform']).toBe('none')
-    /* 点开编辑格：就地展开容器 + 焦点圈向内画（圆角容器不裁圈） */
-    expect(rules.find(r => r.sels.includes('.qc .fg-edit'))).toBeTruthy()
-    expect(decl('capture/capture.css', '.qc .fg-edit :focus-visible', 'outline-offset')).toBe('-2px')
-    /* 主输入框是 textarea：复位与只读 / 占位色保留（设计稿画的是 div 的 .ph / .ro） */
-    expect(decl('capture/capture.css', '.qc .qc-in', 'resize')).toBe('none')
-    expect(decl('capture/capture.css', '.qc .qc-in::placeholder', 'color')).toBe('var(--ink3)')
-    expect(decl('capture/capture.css', '.qc .qc-in[readonly]', 'color')).toBe('var(--ink2)')
-  })
+
 
   test('提醒卡', () => {
     /* 守卫期（显示后 600ms）按钮 disabled 但不压暗——否则每次弹卡整张闪一下 */
@@ -248,12 +178,6 @@ describe('保留项：行为性规则一条不许丢（§9.0 精神）', () => {
   })
 })
 
-test('B6 随手记顶栏标记和键位方框移除，类型/提醒用行尾文字', () => {
-  const src = read('capture/CaptureApp.tsx')
-  expect(src).not.toMatch(/assets\/(eclipse|check)-ring|<kbd>|<RowChips/)
-  expect(src).toContain('qc-mode')
-  expect(src).toContain('RowSummary')
-})
 
 function resolveShadow(raw: string): string {
   let value = raw
@@ -285,8 +209,6 @@ function shadowReach(value: string) {
 }
 
  test.each([
-  ['capture/capture.css', '.qc input:focus-visible'],
-  ['capture/ask/ask.css', '.ask-panel textarea:focus-visible'],
   ['reminder/reminder.css', '.rc :is(input, textarea):focus-visible'],
   ['widget/widget.css', '.wdg :is(input, textarea):focus-visible'],
  ])('B6 %s 的输入聚焦不叠外环', (file, selector) => {
@@ -294,8 +216,6 @@ function shadowReach(value: string) {
    expect(decl(file, selector, 'box-shadow')).toBe('none')
  })
  test.each([
-  ['capture/capture.css', '.qc :focus-visible'],
-  ['capture/ask/ask.css', '.ask-panel button:focus-visible'],
   ['reminder/reminder.css', ':focus-visible'],
   ['widget/widget.css', '.wdg button:focus-visible'],
  ])('B6 %s 的按钮焦点用 ring', (file, selector) => {

@@ -258,27 +258,22 @@ export const META_CAPTURE_STATE = 'capture_state'
 export const META_CAPTURE_BATCHES = 'capture_batches'
 export const CAPTURE_BATCHES_KEEP = 200
 
-/** 首次启动依次试的默认唤起快捷键（任务单 §3.1），用第一个注册成功的。 */
-export const CAPTURE_DEFAULT_SHORTCUTS = [
-  'Ctrl+Alt+Space', 'Ctrl+Shift+Space', 'Ctrl+Alt+J', 'Ctrl+Alt+K',
-] as const
-
 /** 录制时认的普通键：字母、数字、F1～F24、空格。 */
-const CAPTURE_KEY = /^(?:[A-Z]|[0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Space)$/
-const CAPTURE_MODS = ['Ctrl', 'Alt', 'Shift'] as const
+const SHORTCUT_KEY = /^(?:[A-Z]|[0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Space)$/
+const SHORTCUT_MODS = ['Ctrl', 'Alt', 'Shift'] as const
 
 /**
  * 唤起快捷键的格式规矩——**录制界面和 main 注册前共用这一处**。
  * 必须带 Ctrl 或 Alt，再加一个普通键；修饰键按 Ctrl、Alt、Shift 的顺序写，不重复。
  * 合格返回 null，不合格返回给人看的原因。
  */
-export function captureShortcutProblem(accel: string): string | null {
+export function shortcutProblem(accel: string): string | null {
   const parts = accel.split('+')
   const key = parts.pop() ?? ''
-  if (!CAPTURE_KEY.test(key)) return '要按一个字母、数字、F1～F24 或空格作为最后一个键'
+  if (!SHORTCUT_KEY.test(key)) return '要按一个字母、数字、F1～F24 或空格作为最后一个键'
   let last = -1
   for (const m of parts) {
-    const i = (CAPTURE_MODS as readonly string[]).indexOf(m)
+    const i = (SHORTCUT_MODS as readonly string[]).indexOf(m)
     if (i <= last) return '组合键写法不对'
     last = i
   }
@@ -288,7 +283,7 @@ export function captureShortcutProblem(accel: string): string | null {
 
 /* ── 桌面组件（P4）───────────────────────────────────────────
  * 小组件的本机偏好。存 main 的 meta 表（widget_prefs / widget_shortcut），
- * 只在本机、不进业务库、不同步——形状与随手记的取舍相同。 */
+ * 只在本机、不进业务库、不同步。 */
 
 export type WidgetView = 'quad' | 'month'
 export type WidgetDomain = 'work' | 'daily' | 'all'
@@ -336,7 +331,7 @@ export interface WidgetSettingsView extends WidgetPrefsPatch {
   bounds?: { x: number; y: number; width: number; height: number }
 }
 
-/** 组件默认快捷键依次试（Ctrl+Alt+N 与随手记默认组都不沾）。 */
+/** 组件默认快捷键依次试（不占用 Ctrl+Alt+N）。 */
 export const WIDGET_DEFAULT_SHORTCUTS = ['Ctrl+Alt+D'] as const
 
 /** 一次完成的权威版本；只用于条件撤销，不持久化、不参与同步。 */

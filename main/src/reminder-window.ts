@@ -19,7 +19,7 @@ import { BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { CARD_BLEED, type CardWindowLike, type CardWinHandlers } from './reminder-service.ts'
 import { trustWindow } from './ipc.ts'
-import { pinFloatingWindow } from './capture-topmost.ts'
+import { pinFloatingWindow } from './floating-topmost.ts'
 
 export interface ReminderWindowOpts {
   /** 开发态 vite 地址；打包态 undefined → loadFile */

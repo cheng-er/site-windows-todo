@@ -13,7 +13,6 @@ import { RemindSection } from './settings/RemindSection'
 import { RemoteSection } from './settings/RemoteSection'
 import { StatusSection } from './settings/StatusSection'
 import { AdvancedSection } from './settings/AdvancedSection'
-import { CaptureSection } from './settings/CaptureSection'
 import { WidgetSection } from './settings/WidgetSection'
 import type {
   BackupStatusView, ExportOutcome, LatestCheckedView, SyncSettingsView, SyncStatusView,
@@ -54,7 +53,7 @@ export function SettingsView({
   templates, onTemplateApply, onTemplateDelete, remote, onRemoteConfigure,
   backup, onBackup, onOpenBackupDirectory, onAbandonPendingDelivery,
   reminder, onReminderConfigure,
-  captureClient, aiClient, systemClient,
+  widgetClient, aiClient, systemClient,
   dataClient, backupSectionOpen, onBackupStatusChanged, onNotice,
 }: {
   sync: SyncSettingsView | null
@@ -77,8 +76,8 @@ export function SettingsView({
   /** 提醒设置（批次 6）。null = 还没拉回来 / 不是本机窗口（远程页没有提醒）。 */
   reminder?: ReminderSettingsView | null
   onReminderConfigure?: (patch: Record<string, unknown>) => void
-  /** 随手记设置（批次 7）走的本机通道。null/不传 = 远程页，整节只读说明。 */
-  captureClient?: AppClient | null
+  /** 桌面组件设置走的本机通道。null/不传 = 远程页，整节只读说明。 */
+  widgetClient?: AppClient | null
   /** AI 设置（P2 线 A）走的本机通道。null/不传 = 远程页，整节只读说明。 */
   aiClient?: AppClient | null
   /** 1.4.4 B5b：开机自启、关闭方式走的本机通道（app.autostart.* / app.getUiState / app.setUiState）。
@@ -148,8 +147,7 @@ export function SettingsView({
         {/* ── 高级（1.4.4 B5b）：AI、同步协议细节，开发期另有危险操作 ── */}
         <AdvancedSection aiClient={aiClient} sync={sync} syncStatus={syncStatus} onSyncConfigure={onSyncConfigure} />
 
-        <CaptureSection client={captureClient ?? null} />
-        <WidgetSection client={captureClient ?? null} onNotice={onNotice} />
+        <WidgetSection client={widgetClient ?? null} onNotice={onNotice} />
     </>
   )
   return groups

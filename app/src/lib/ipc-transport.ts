@@ -12,7 +12,6 @@
 
 import { ClientError, type Transport } from '@core/client.ts'
 import type { RpcErrorCode } from '@core/errors.ts'
-import type { CaptureShotResult } from '@core/capture/shot.ts'
 import { perfRequest } from './perf'
 
 type Envelope =
@@ -22,13 +21,6 @@ type Envelope =
 interface Bridge {
   businessZone?(): string
   readonly perfTrace?: boolean
-  startCaptureShot?(requestId:string):Promise<CaptureShotResult>
-  cancelCaptureShot?(requestId:string):void
-  onCaptureShotReading?(cb:()=>void):()=>void
-  onCaptureShotFocus?(cb:()=>void):()=>void
-  /** 仅调试模式暴露；不传原话。 */
-  reportCaptureShotFocus?(evidence:{selectionStart:number;selectionEnd:number;valueLength:number;activeElementIsInput:boolean}):void
-  cancelCaptureRecognition?(requestId: string): void
   request(method: string, params: unknown, requestId?: string): Promise<Envelope>
   subscribe(cb: (revision: number) => void): () => void
   onFocusItem?(cb: (itemId: string) => void): () => void
@@ -40,12 +32,6 @@ interface Bridge {
   reportReminderHeight?(px: number): void
   /** 早上汇总卡的「打开我的一天」：main 让主窗切页 */
   onOpenMyDay?(cb: () => void): () => void
-  /** 随手记小窗：被快捷键叫出来了（只有小窗会收到） */
-  onCaptureShow?(cb: () => void): () => void
-  /** 随手记小窗：回报内容高度 */
-  reportCaptureHeight?(px: number): void
-  /** 随手记小窗：打开主窗里的一条事项 */
-  openCaptureItem?(id: string): void
 }
 
 declare global {
@@ -105,47 +91,16 @@ export function onOpenMyDay(cb: () => void): () => void {
   return api.onOpenMyDay(cb)
 }
 
-/* ── 随手记小窗（P1 批次 7）─────────────────────────────────── */
-
-/** 小窗被快捷键叫出来了。只在小窗里用。 */
-export function onCaptureShow(cb: () => void): () => void {
-  const api = window.api
-  if (!api?.onCaptureShow) return () => {}
-  return api.onCaptureShow(cb)
-}
-
-/** 小窗报内容高度，main 换算窗口 bounds。只在小窗里用。 */
-export function reportCaptureHeight(px: number): void {
-  window.api?.reportCaptureHeight?.(px)
-}
-
-/** 小窗点一条事项。主进程校验 id，并走截图守卫。 */
-export function openCaptureItem(id: string): void {
-  window.api?.openCaptureItem?.(id)
-}
-
-export function createIpcTransport(signal?: AbortSignal): Transport {
+export function createIpcTransport(): Transport {
   const api = window.api
   if (!api) throw new Error('闪记没有正常启动，请重新打开。')
 
   return {
     async send(method, params, requestId) {
-      const cancellable = signal && (method === 'capture.recognize' || method === 'ask.run')
-      const noun = method === 'ask.run' ? '问答' : '识别'
-      if (cancellable && signal.aborted) throw new DOMException(`${noun}已取消`, 'AbortError')
-      const id = cancellable ? crypto.randomUUID() : requestId
-      let stop = (): void => {}
-      const aborted = new Promise<never>((_resolve, reject) => {
-        if (!cancellable) return
-        const cancel = (): void => { api.cancelCaptureRecognition?.(id!); reject(new DOMException(`${noun}已取消`, 'AbortError')) }
-        signal.addEventListener('abort', cancel, { once: true })
-        stop = () => signal.removeEventListener('abort', cancel)
-      })
       let env: Envelope
       const finishTiming = perfRequest(method)
-      try { env = await Promise.race([api.request(method, params, id), aborted]) }
+      try { env = await api.request(method, params, requestId) }
       catch (error) { finishTiming(undefined, false); throw error }
-      finally { stop() }
       finishTiming(env.ok ? env.value : undefined, env.ok)
       if (env.ok) return env.value
       throw new ClientError(env.code as RpcErrorCode, env.message)

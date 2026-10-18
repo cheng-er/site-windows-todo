@@ -20,8 +20,7 @@ vi.mock('electron', () => ({
   },
 }))
 
-import { captureAiRequests, installIpc, RPC_CHANNEL, trustWindow, trustWidgetWindow } from '../src/ipc'
-import { captureSignal } from '@core/capture/request-signal.ts'
+import { installIpc, RPC_CHANNEL, trustWindow, trustWidgetWindow } from '../src/ipc'
 import { WidgetService, WIDGET_CALL_CHANNEL, WIDGET_OPEN_ITEM_CHANNEL, WIDGET_OPEN_MAIN_CHANNEL } from '../src/widget-service'
 import { Rpc } from '@core/rpc.ts'
 
@@ -56,7 +55,7 @@ function harness(opts: { widget?: StubWin; rpc?: { dispatch: (...a: unknown[]) =
     uiState: {} as never,
     devUrl: undefined,
     windows: () => [],
-    focusCapturedItem: focusItem,
+    focusItem: focusItem,
     showMainWindow: showMain,
   })
   const callWidget = (s: StubWin, method: string, params?: unknown) =>
@@ -68,12 +67,8 @@ function harness(opts: { widget?: StubWin; rpc?: { dispatch: (...a: unknown[]) =
   /* 面向主窗的通道——组件 sender 在这些上必须一律吃 FORBIDDEN/不动作（r2-I1） */
   const callAppRpc = (s: StubWin, method: string, params?: unknown) =>
     handlers.get(RPC_CHANNEL)!(evt(s) as never, { method, params } as never)
-  const sendCancelRecognition = (s: StubWin, requestId: unknown) =>
-    listeners.get('capture:cancel-recognition')!(evt(s) as never, requestId as never)
-  const sendCaptureOpenItem = (s: StubWin, id: unknown) =>
-    listeners.get('capture:open-item')!(evt(s) as never, id as never)
   return { main, widget, dispatch, focusItem, showMain,
-    callWidget, sendOpenItem, sendOpenMain, callAppRpc, sendCancelRecognition, sendCaptureOpenItem }
+    callWidget, sendOpenItem, sendOpenMain, callAppRpc }
 }
 
 test.each(['items.list', 'items.undoDone', 'widget.hover'])('组件窗调白名单方法 %s → 进同一个 registry', async (method) => {
@@ -211,33 +206,4 @@ test('主窗 sender 调 app:rpc 照常用——能力不因组件存在而收回
   const env = await h.callAppRpc(h.main, 'items.create', { text: 'x' }) as { ok: boolean; value: unknown }
   expect(env).toMatchObject({ ok: true, value: 'ok:items.create' })
   expect(h.dispatch).toHaveBeenCalledWith('items.create', { text: 'x' }, 'local', undefined)
-})
-
-test('组件 sender 发 capture:open-item → 不动作；主窗发 → 照样定位', () => {
-  const h = harness()
-  h.sendCaptureOpenItem(h.widget, 'it-1')
-  expect(h.focusItem).not.toHaveBeenCalled()
-  h.sendCaptureOpenItem(h.main, 'it-1')
-  expect(h.focusItem).toHaveBeenCalledTimes(1)
-})
-
-test('组件 sender 发 capture:cancel-recognition → 不能取消（哪怕表里真有它的号）', async () => {
-  const h = harness()
-  let sig: AbortSignal | null = null
-  void captureAiRequests.run(h.widget.wc.id, 'req-1', () => {
-    sig = captureSignal()!
-    return new Promise<never>(() => {})
-  }, 'capture.recognize')
-  await Promise.resolve(); await Promise.resolve()   // action 在微任务里才拿 signal
-  h.sendCancelRecognition(h.widget, 'req-1')
-  expect(sig!.aborted).toBe(false)
-  /* 对照：主窗对自己名下的请求照样取消得了 */
-  let sig2: AbortSignal | null = null
-  void captureAiRequests.run(h.main.wc.id, 'req-2', () => {
-    sig2 = captureSignal()!
-    return new Promise<never>(() => {})
-  }, 'capture.recognize')
-  await Promise.resolve(); await Promise.resolve()
-  h.sendCancelRecognition(h.main, 'req-2')
-  expect(sig2!.aborted).toBe(true)
 })

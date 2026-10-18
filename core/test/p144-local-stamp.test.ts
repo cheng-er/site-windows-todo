@@ -6,7 +6,6 @@ import type { Item } from '../src/types.ts'
 import { ingestUplink } from '../src/sync/ingest.ts'
 import { buildDownlink } from '../src/sync/export.ts'
 import { parseCapabilities } from '../src/sync/protocol.ts'
-import { findAskItems } from '../src/ask/find.ts'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,7 +14,6 @@ import { ItemService } from '../src/service/items.ts'
 import { FakeClock, SeqIds } from './helpers.ts'
 import { v2Harness, snapshot as v2Snapshot } from './v2-harness.ts'
 import { ingestV2 } from '../src/sync/v2-ingest.ts'
-import { askPayload } from '../src/ask/answer.ts'
 import { assistQuadCheckup } from '../src/service/assist.ts'
 import type { AiGateway } from '../src/service/ai-gateway.ts'
 
@@ -174,7 +172,7 @@ test('本地字段恢复旧值再重做仍不抬戳；完成撤销与重做仍�
   assert.ok(redone.statusUpdatedAtMs > undone.item!.statusUpdatedAtMs)
 })
 
-test('最近更新从审计推导本地戳，list/get/search 与 AI 查询一致，独立于共享内容戳', t => {
+test('最近更新从审计推导本地戳，list/get/search 一致，独立于共享内容戳', t => {
   const h = makeHarness()
   t.after(() => h.db.close())
   const older = h.seed({ text: '相同标题' }), newer = h.seed({ text: '相同标题' })
@@ -185,13 +183,6 @@ test('最近更新从审计推导本地戳，list/get/search 与 AI 查询一致
   assert.equal(h.svc.get(newer).localUpdatedAtMs, ms)
   assert.equal(h.svc.list().find(i => i.id === newer)!.localUpdatedAtMs, ms)
   assert.equal(h.svc.search({ q: '相同标题', domain: 'all', includeDone: true }).hits.find(i => i.item.id === newer)!.item.localUpdatedAtMs, ms)
-  for (const keywords of [[], ['相同标题']]) {
-    const items = findAskItems(h.svc, { domain: 'all', types: [], status: 'any', keywords,
-      dateField: null, from: null, to: null, sort: 'updatedAtMs' }, h.clock.today())
-    assert.equal(items[0]!.item.id, newer)
-    const payload = askPayload(items, keywords, { title: false, steps: false, note: false, timeline: false }, h.svc, h.clock.today())
-    assert.equal(payload.items[0]!.updatedAtMs, ms)
-  }
   assert.equal(h.svc.get(newer).updatedAtMs, 1000)
 })
 

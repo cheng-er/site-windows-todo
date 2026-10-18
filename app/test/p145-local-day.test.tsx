@@ -54,7 +54,7 @@ async function mountApp(items: Item[] = [], changes?: Set<(revision: number) => 
         case 'remote.status': return { ok: true, value: { running: false } }
         case 'assist.available': return { ok: true, value: { fast: false, deep: false } }
         case 'reminders.unanswered': return { ok: true, value: [] }
-        case 'capture.settings': return { ok: true, value: { accelerator: 'Ctrl+Alt+Space', status: 'ok' } }
+
         case 'widget.settings': return { ok: true, value: { accelerator: 'Ctrl+Alt+D', status: 'ok' } }
         default: return { ok: true, value: await transport.send(method, params) }
       }

@@ -185,11 +185,7 @@ describe('items.createDrafts 是 local-only', () => {
     assert.equal(countRows(h.db, 'items'), 0)
   })
 
-  it('capture.* 门面方法全是 local-only', () => {
-    const names = Object.keys(METHODS).filter(n => n.startsWith('capture.'))
-    assert.ok(names.length > 0)
-    for (const n of names) assert.equal(METHODS[n]!.permission, 'local-only', n)
-  })
+
 })
 
 /* ── 返工 r2 · F1：保存和清草稿同一个事务；同一批只存一次 ────────────

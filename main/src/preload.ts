@@ -28,11 +28,6 @@ const REMINDER_CARD_CHANNEL = 'reminder:card'
 const REMINDER_HEIGHT_CHANNEL = 'reminder:height'
 /** 早上汇总卡的「看看我的一天」：main 让主窗切到我的一天页。 */
 const OPEN_MYDAY_CHANNEL = 'app:open-myday'
-/** 随手记小窗：main 说「你刚被叫出来了」（capture-service.ts）。 */
-const CAPTURE_SHOW_CHANNEL = 'capture:show'
-/** 随手记小窗：renderer 报内容高度上去（capture-service.setHeight）。 */
-const CAPTURE_HEIGHT_CHANNEL = 'capture:height'
-
 /** 桥上传的形状。与 main/src/ipc.ts 的 Envelope 一致。
  *  **必须是可结构化克隆的普通对象**：contextBridge 会丢掉 Error 的自定义属性，
  *  稳定错误码只能这样带过去。 */
@@ -46,24 +41,6 @@ ipcRenderer.on('app:business-zone', (_e: unknown, zone: string) => { businessZon
 contextBridge.exposeInMainWorld('api', {
   businessZone: (): string => businessZone,
   perfTrace: process.env['PERF_TRACE'] === '1',
-  ...(process.env['GCJL_SHOT_DEBUG']==='1'?{
-    reportCaptureShotFocus:(evidence:{selectionStart:number;selectionEnd:number;valueLength:number;activeElementIsInput:boolean}):void=>{
-      ipcRenderer.send('capture-shot:input-focus',evidence)
-    },
-  }:{}),
-  startCaptureShot:(requestId:string):Promise<unknown>=>ipcRenderer.invoke('capture-shot:start',requestId),
-  cancelCaptureShot:(requestId:string):void=>{if(typeof requestId==='string'&&requestId.length>0&&requestId.length<=128)ipcRenderer.send('capture-shot:cancel',requestId)},
-  onCaptureShotReading:(cb:()=>void):(()=>void)=>{
-    const handler=():void=>cb();ipcRenderer.on('capture-shot:reading',handler)
-    return ()=>{ipcRenderer.off('capture-shot:reading',handler)}
-  },
-  onCaptureShotFocus:(cb:()=>void):(()=>void)=>{
-    const handler=():void=>cb();ipcRenderer.on('capture-shot:focus',handler)
-    return ()=>{ipcRenderer.off('capture-shot:focus',handler)}
-  },
-  cancelCaptureRecognition(requestId: string): void {
-    if (typeof requestId === 'string' && requestId.length <= 128) ipcRenderer.send('capture:cancel-recognition', requestId)
-  },
   /**
    * 调一个方法。method 名不校验——**校验在 main**，
    * 这边校验没有意义（页面本来就能改这里的代码）。
@@ -161,29 +138,4 @@ contextBridge.exposeInMainWorld('api', {
     return () => { ipcRenderer.removeListener(OPEN_MYDAY_CHANNEL, handler) }
   },
 
-  /* ── 随手记小窗（批次 7）────────────────────────────────────────── */
-
-  /** 小窗被快捷键叫出来了：重读主题/归属、把焦点放进输入框。只有小窗会收到。 */
-  onCaptureShow(cb: () => void): () => void {
-    const handler = (): void => { cb() }
-    ipcRenderer.on(CAPTURE_SHOW_CHANNEL, handler)
-    return () => { ipcRenderer.removeListener(CAPTURE_SHOW_CHANNEL, handler) }
-  },
-
-  /** 小窗报自己的内容高度——只发数字，不收任何东西。 */
-  reportCaptureHeight(px: number): void {
-    if (typeof px === 'number' && Number.isFinite(px)) {
-      ipcRenderer.send(CAPTURE_HEIGHT_CHANNEL, px)
-    }
-  },
-
-  /** 小窗打开一条事项。只送 id；主进程再校验，并在截图框选中不唤起主窗。 */
-  openCaptureItem(id: string): void {
-    if (typeof id !== 'string' || id.length < 1 || id.length > 128) return
-    for (let i = 0; i < id.length; i++) {
-      const ch = id[i] ?? ''
-      if (ch.charCodeAt(0) <= 31 || ch.trim() === '') return
-    }
-    ipcRenderer.send('capture:open-item', id)
-  },
 })

@@ -9,8 +9,7 @@ const at = (p: string): string => fileURLToPath(new URL(p, import.meta.url))
  *
  * 打包态页面走 file://，没有响应头可设，Electron 文档给的办法就是 `<meta http-equiv>`；
  * 远程访问时同一份 dist/renderer 经 HTTPS 静态提供，meta 同样生效。两种载入方式下
- * 'self' 都指页面自己的来源（file: 本地文件 / 远程服务的同源）；capture-shot.html 自带的
- * `script-src 'self'` 早已在 file:// 下随包运行，可作旁证。
+ * 'self' 都指页面自己的来源（file: 本地文件 / 远程服务的同源）。
  *
  * 逐项依据（按 app/src 实际用到的资源核过）：
  *   · script-src 'self'：只有 Vite 产出的外链模块脚本，无内联脚本、无 eval、无 Worker。
@@ -22,7 +21,7 @@ const at = (p: string): string => fileURLToPath(new URL(p, import.meta.url))
  *   · blob: 只用于 <a download> 下载（不受 img-src / connect-src 管），所以不放行。
  *
  * 只在 build 注入：开发态 Vite 与 React Refresh 要插内联脚本。
- * 自带更严 CSP 的页面（capture-shot.html：default-src 'none'）保持原样，不再叠加第二条。 */
+ * 自带更严 CSP 的页面（default-src 'none'）保持原样，不再叠加第二条。 */
 const RENDERER_CSP = [
   "default-src 'self'",
   "script-src 'self'",
@@ -100,10 +99,7 @@ export default defineConfig(({ command }) => ({
       input: {
         main: at('./app/index.html'),
         reminder: at('./app/reminder.html'),
-        /* 随手记小窗是第三个页面（批次 7），载法同提醒卡片窗 */
-        capture: at('./app/capture.html'),
-        captureShot: at('./app/capture-shot.html'),
-        /* 桌面组件是第五页（P4），载法同随手记/提醒卡片窗 */
+        /* 桌面组件独立页面，载法同提醒卡片窗 */
         widget: at('./app/widget.html'),
       },
     },

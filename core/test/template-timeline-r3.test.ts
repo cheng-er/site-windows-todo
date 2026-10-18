@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { makeHarness } from './helpers.ts'
 import { TemplateService } from '../src/service/templates.ts'
-import { allowedAskTimeline } from '../src/ask/timeline.ts'
 
 const RAW = 'INTERNAL ENGLISH RAW SQLITE_DIAGNOSTIC_143B'
 test('r3 M3 模板逐条异常原文进日志，成功结果只带标题和定稿', t => {
@@ -26,8 +25,5 @@ test('r3 S2 真实ItemService安排与取消落库使用哪天做', () => {
     h.svc.setPlanDate(id, null)
     const rows = h.db.all<{ content: string }>("SELECT content FROM timeline WHERE item_id=? AND action='note' ORDER BY rowid", id)
     assert.deepEqual(rows.map(row => row.content), ['哪天做改为 2026-10-09', '取消哪天做'])
-    for (const entry of h.svc.get(id)!.timeline.filter(row => row.action === 'note')) {
-      assert.equal(allowedAskTimeline(entry, { title: false, steps: false, note: false, timeline: true }), true)
-    }
   } finally { h.db.close() }
 })

@@ -52,7 +52,6 @@ export const targets = [
     banner: { js: 'module.exports = function(require) { const module = { exports: {} }; const exports = module.exports;' },
     footer: { js: 'return module.exports; };' } },
   { ...common, entryPoints: [resolve(ROOT, 'main/src/preload.ts')], outdir: resolve(ROOT, 'dist/main') },
-  { ...common, entryPoints: [resolve(ROOT, 'main/src/capture-shot-preload.ts')], outdir: resolve(ROOT, 'dist/main') },
   /* 桌面组件的窄 preload（P4）——同一份 CJS 规矩 */
   { ...common, entryPoints: [resolve(ROOT, 'main/src/widget-preload.ts')], outdir: resolve(ROOT, 'dist/main') },
 ]

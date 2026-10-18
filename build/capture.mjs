@@ -2,9 +2,8 @@
  *
  * 用法：
  *   node build/capture.mjs --exe "release\win-unpacked\工程记录.exe" ^
- *       --user-data <隔离目录> --out <截图目录> [--seed] [--steps <json>] [--capture]
- * --capture：启动前用 main inspector 核实路径，直接调用本进程登记的随手记回调（不按全局快捷键）。
- * 步骤可用 mainEval、waitText、desktopShot；后者在自建纯色背景上截真实桌面小窗。
+ *       --user-data <隔离目录> --out <截图目录> [--seed] [--steps <json>]
+ * 步骤支持 waitText、点击、按键和页面截图。
  *
  * 做什么：
  *   1. --seed 时先跑 seed-fixture.mjs 造合成库；
@@ -29,7 +28,7 @@ for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i]
   if (a.startsWith('--')) {
     const k = a.slice(2)
-    if (k === 'seed' || k === 'capture' || k === 'fail-fast') { args[k] = true; continue }
+    if (k === 'seed' || k === 'fail-fast') { args[k] = true; continue }
     args[k] = process.argv[++i]
   }
 }
@@ -64,11 +63,9 @@ const connect = async url => {
 }
 
 let activePage
-let activePageUrl = 'capture.html'
 
 /* ── 启动：解析 CDP 端口 ── */
 const child = spawn(exe, [
-  ...(args.capture ? ['--inspect-brk=127.0.0.1:0'] : []),
   `--user-data-dir=${userData}`,
   '--remote-debugging-port=0',
   '--no-first-run',
@@ -87,25 +84,6 @@ const endpoint = async pattern => {
   }
   throw new Error('调试端口超时')
 }
-let main = null
-if (args.capture) {
-  try {
-    main = await connect(await endpoint(/Debugger listening on (ws:\/\/\S+)/))
-    await main.send('Debugger.enable')
-    const paused = main.event('Debugger.paused')
-    await main.send('Runtime.runIfWaitingForDebugger')
-    const pause = await paused
-    const r = await main.send('Debugger.evaluateOnCallFrame', { callFrameId: pause.callFrames[0].callFrameId, returnByValue: true,
-      expression: `(() => { const e = require('electron'); globalThis.__captureElectron = e; return { packaged: e.app.isPackaged, userData: e.app.getPath('userData'), dbPath: require('node:path').join(e.app.getPath('userData'), 'data.db') } })()` })
-    const pre = r.result?.value
-    console.log(`启动前隔离核对: ${JSON.stringify(pre)}`)
-    if (!pre?.packaged || resolve(pre.userData).toLowerCase() !== userData.toLowerCase() || resolve(pre.dbPath).toLowerCase() !== join(userData, 'data.db').toLowerCase()) throw new Error('启动前隔离失败')
-    await main.send('Debugger.evaluateOnCallFrame', { callFrameId: pause.callFrames[0].callFrameId,
-      expression: `(() => { const g = __captureElectron.globalShortcut, register = g.register.bind(g); globalThis.__captureCallbacks = new Map(); g.register = (key, callback) => { __captureCallbacks.set(key, callback); return register(key, callback) } })()` })
-    await main.send('Debugger.resume')
-  } catch (e) { child.kill(); throw e }
-}
-
 const wsUrl = await endpoint(/DevTools listening on (ws:\/\/\S+)/)
 
 const port = new URL(wsUrl).port
@@ -175,32 +153,6 @@ if (typeof dbPath !== 'string' || !dbPath.toLowerCase().startsWith(userData.toLo
 }
 console.log('✓ userData 隔离已核实')
 
-const mainEval = async expression => {
-  if (!main) throw new Error('mainEval 需要 --capture')
-  const r = await main.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
-  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
-  return r.result?.value
-}
-if (args.capture) {
-  const settings = await send('Runtime.evaluate', { expression: "window.api.request('capture.settings', {}).then(e => e.value)", awaitPromise: true, returnByValue: true })
-  await mainEval(`(() => {
-    for (const w of __captureElectron.BrowserWindow.getAllWindows()) w.hide();
-    const cb = __captureCallbacks.get(${JSON.stringify(settings.result.value.accelerator)}); if (!cb) throw Error('没有随手记回调'); cb(); return true;
-  })()`)
-  let target
-  for (let i = 0; i < 60; i++) {
-    target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.url.includes('capture.html'))
-    if (target) break
-    await new Promise(r => setTimeout(r, 100))
-  }
-  if (!target) { child.kill(); throw Error('未建随手记窗口') }
-  ws.close()
-  const capture = await connect(target.webSocketDebuggerUrl)
-  activePage = capture
-  send = capture.send
-  await send('Page.enable'); await send('Runtime.enable')
-}
-
 const evalJs = async (expression) => {
   const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
   if (r.exceptionDetails) throw new Error(`页面内执行失败: ${JSON.stringify(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)}`)
@@ -259,29 +211,7 @@ const shot = async name => {
   writeFileSync(join(outDir, `${name}.png`), Buffer.from(r.data, 'base64'))
   console.log(`  📷 ${name}.png`)
 }
-const desktopShot = async name => {
-  await mainEval(`globalThis.__captureBackdrop?.hide()`)
-  const bounds = await mainEval(`(() => { const w = __captureElectron.BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('capture.html')); return w.getBounds() })()`)
-  const destination = join(outDir, `${name}.png`).replaceAll("'", "''")
-  const backdropPath = join(outDir, 'backdrop.ps1')
-  writeFileSync(backdropPath, `Add-Type -AssemblyName System.Windows.Forms; $taskDummy = New-Object System.Windows.Forms.Form; $taskDummy.ShowInTaskbar=$false; $taskDummy.Show(); $taskDummy.Hide(); $taskDummy.Dispose(); $taskForm = New-Object System.Windows.Forms.Form; $taskForm.Text='P2C Isolated Backdrop'; $taskForm.FormBorderStyle='None'; $taskForm.StartPosition='Manual'; $taskForm.Location=New-Object System.Drawing.Point(${bounds.x - 40},${bounds.y - 40}); $taskForm.Size=New-Object System.Drawing.Size(${bounds.width + 80},${bounds.height + 80}); $taskForm.BackColor=[System.Drawing.Color]::FromArgb(46,110,115); $taskForm.TopMost=$true; $taskForm.ShowInTaskbar=$false; $taskForm.Add_Shown({[Console]::WriteLine('BACKDROP_READY')}); [System.Windows.Forms.Application]::Run($taskForm)`)
-  const backdrop = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', backdropPath], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
-  await new Promise((res, rej) => {
-    const timer = setTimeout(() => { backdrop.kill(); rej(Error('纯色背景未就绪')) }, 5000)
-    backdrop.stdout.on('data', c => { if (String(c).includes('BACKDROP_READY')) { clearTimeout(timer); res() } })
-    backdrop.stderr.on('data', c => { clearTimeout(timer); backdrop.kill(); rej(Error(String(c))) })
-    backdrop.on('exit', code => { clearTimeout(timer); if (code) rej(Error(`背景退出 ${code}`)) })
-  })
-  await mainEval(`(() => { const w=__captureElectron.BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().includes('capture.html')); w.show(); w.moveTop(); w.focus(); return { bounds:w.getBounds(),visible:w.isVisible(),focused:w.isFocused()} })()`)
-  await sleep(150)
-  const ps = `Add-Type -AssemblyName System.Drawing; $taskBitmap = New-Object System.Drawing.Bitmap(${bounds.width + 40}, ${bounds.height + 40}); $taskGraphics = [System.Drawing.Graphics]::FromImage($taskBitmap); $taskGraphics.CopyFromScreen(${bounds.x - 20}, ${bounds.y - 20}, 0, 0, $taskBitmap.Size); $taskBitmap.Save('${destination}'); [Console]::WriteLine($taskBitmap.GetPixel(0,0).ToString()); $taskGraphics.Dispose(); $taskBitmap.Dispose()`
-  const r = spawnSync('powershell', ['-NoProfile', '-Command', ps], { windowsHide: true })
-  backdrop.kill()
-  if (r.status !== 0) throw new Error(String(r.stderr))
-  console.log(`  真实桌面 ${name}.png 背景 ${String(r.stdout).trim()}`)
-}
 const key = async (k, code = k, modifiers = 0) => {
-  if (args.capture && activePageUrl === 'capture.html') await mainEval(`(() => { const w=__captureElectron.BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().includes('capture.html')); w.show(); w.focus() })()`)
   const codes = { Escape: 27, ArrowDown: 40, ArrowUp: 38, Home: 36, End: 35, Enter: 13, Tab: 9 }
   const vk = codes[k] ?? (/^\d$/.test(k) ? k.charCodeAt(0) : 0)
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, modifiers, windowsVirtualKeyCode: vk, ...(k === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : {}) })
@@ -303,8 +233,6 @@ for (const [i, step] of steps.entries()) {
     else if (step.ctxRowText) ok = await ctxRowText(step.ctxRowText)
     else if (step.type) ok = await typeText(step.type.sel ?? step.type, step.type.text ?? '')
     else if (step.shot) await shot(step.shot)
-    else if (step.desktopShot) await desktopShot(step.desktopShot)
-    else if (step.mainEval) console.log(`  main → ${JSON.stringify(await mainEval(step.mainEval))}`)
     else if (step.page) {
       let target
       const start = Date.now()
@@ -315,7 +243,6 @@ for (const [i, step] of steps.entries()) {
       }
       if (!target) throw Error(`未找到页面 ${step.page}`)
       activePage?.close(); activePage = await connect(target.webSocketDebuggerUrl); send = activePage.send
-      activePageUrl = step.page
       await send('Page.enable'); await send('Runtime.enable')
     }
     else if (step.mouse) await send('Input.dispatchMouseEvent', step.mouse)
@@ -344,7 +271,7 @@ if (failures) console.error(`\n${failures} 个步骤失败`)
 else console.log('\n全部步骤完成')
 
 /* 若步骤里没要求 quit，也尽量走正常退出 */
-main?.close()
+
 try {
   await Promise.race([
     evalJs("window.api && window.api.request('app.quit', {})"),

@@ -1,15 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AppClient } from '@core/client.ts'
-import { captureShortcutProblem } from '@core/types.ts'
-import { comboFromKey } from '../../capture/logic'
+import { shortcutProblem } from '@core/types.ts'
+import { comboFromKey } from '../../lib/shortcut'
 
-/* ── 随手记（P1 批次 7）──────────────────────────────────────────
- * 照 v3 `#set/general` 的「随手记」两行：唤起快捷键（显示 + 重新录制）、默认记到。
- * 设置存在 main 的 meta 里，只在本机、不同步；读写走 capture.settings / capture.configure /
- * capture.record（全是 local-only），做法同提醒一节。
- *
- * 录制：
- *   · 格式规矩只有一处——core 的 captureShortcutProblem（main 注册前也用它）；
+/* 桌面组件快捷键录制：
+ *   · 格式规矩只有一处——core 的 shortcutProblem（main 注册前也用它）；
  *   · 合格就立刻交给 main 试注册：成功就换，失败当场提示「X 已被别的软件占用，换一个」，
  *     旧的原样生效、继续录制；Esc 取消；
  *   · 被别的软件用系统热键拿走的组合，按下那一下根本到不了页面，main 也就没机会试注册：
@@ -17,15 +12,15 @@ import { comboFromKey } from '../../capture/logic'
  *       - 按下、松开都收不到的（实机：Ctrl+Alt+Space），页面只看得见修饰键起落——
  *         这时当场提示「只收到了 Ctrl+Alt…多半已被别的软件占用，换一个」。 */
 
-/** 快捷键录制：试注册→成功换/失败报，全按 captureShortcutProblem 的规矩走。
- *  随手记和桌面组件共用这一个——方法名是唯一的区别。 */
+/** 快捷键录制：试注册→成功换/失败报，全按 shortcutProblem 的规矩走。
+ *  与主进程注册前使用同一套校验。 */
 export function useShortcutRecorder<V extends { accelerator: string | null; status: string }>(
   client: AppClient | null,
-  method: 'capture.record' | 'widget.record',
+  method: 'widget.record',
   apply: (v: V, ticket?: number) => void,
   /** 可选：发出录制写入时领一张版本票，回包连票一起交给 apply（桌面组件节用它统一读写版本号）。 */
   begin?: () => number,
-  /** 桌面组件的 RPC 写失败走全局通知；随手记沿用录制行提示。 */
+  /** RPC 写失败走全局通知。 */
   onFailure?: () => void,
 ) {
   const [recording, setRecording] = useState(false)
@@ -41,7 +36,7 @@ export function useShortcutRecorder<V extends { accelerator: string | null; stat
   useEffect(() => {
     if (!recording || !client) return
     const attempt = (combo: string): void => {
-      const why = captureShortcutProblem(combo)
+      const why = shortcutProblem(combo)
       if (why) { setMsg({ ok: false, text: why }); return }
       if (busy.current) return
       busy.current = true
@@ -90,7 +85,7 @@ export function useShortcutRecorder<V extends { accelerator: string | null; stat
       /* 修饰键全松开了、整轮一个普通键都没见到：按下和松开都被别的软件的系统热键吞了
        * （这类组合根本到不了页面，main 也就没机会试注册）——当场说一声 */
       if (MOD_OF[e.key] && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-        const seen = CAPTURE_MOD_ORDER.filter(m => mods.has(m))
+        const seen = MOD_ORDER.filter(m => mods.has(m))
         if (!sawKey && (mods.has('Ctrl') || mods.has('Alt'))) {
           setMsg({ ok: false, text: `只检测到 ${seen.join('+')}。这个组合可能已被其他软件占用，请换一个。` })
         }
@@ -111,11 +106,11 @@ export function useShortcutRecorder<V extends { accelerator: string | null; stat
     recording,
     toggle: () => { setMsg(null); setRecording(r => !r) },
     msg,
-    /* 非录制的写失败也走这条 callout（默认记到/组件设置没落库——r2-N3 恢复提示） */
+    /* 非录制的写失败也走这条 callout（组件设置没落库——r2-N3 恢复提示） */
     fail: (text: string) => { setMsg({ ok: false, text }) },
   }
 }
 
 /** 修饰键：KeyboardEvent.key → 组合键写法里的名字 */
 const MOD_OF: Record<string, string> = { Control: 'Ctrl', Alt: 'Alt', Shift: 'Shift' }
-const CAPTURE_MOD_ORDER = ['Ctrl', 'Alt', 'Shift']
+const MOD_ORDER = ['Ctrl', 'Alt', 'Shift']

@@ -31,7 +31,6 @@ async function mountApp({ scenario = 'normal', prefs = { page: 'myday' } }: Moun
       if (method === 'app.getUiState') return { ok: true, value: { prefs, warning: null } }
       if (method === 'app.setUiState') { setStatePatches.push(params as Record<string, unknown>); return { ok: true, value: {} } }
       if (method === 'sync.settings') return { ok: true, value: { enabled: false } }
-      if (method === 'capture.settings') return { ok: true, value: { accelerator: 'Ctrl+Alt+Space', status: 'ok' } }
       if (method === 'widget.settings') return { ok: true, value: { accelerator: 'Ctrl+Alt+D', status: 'ok' } }
       try { return { ok: true, value: await transport.send(method, params) } }
       catch (e) { return { ok: false, code: 'ERR', message: String(e) } }
@@ -50,7 +49,7 @@ describe('首次使用（T12：全库没有任何事项才算）', () => {
     const { setStatePatches } = await mountApp({ scenario: 'empty', prefs: { page: 'myday' } })
     const card = await screen.findByRole('complementary', { name: '开始使用' })
     /* 快捷键读实际设置，不写死 */
-    await waitFor(() => expect(card.textContent).toContain('Ctrl+Alt+Space'))
+    expect(card.textContent).not.toContain('随手记')
     expect(card.textContent).toContain('Ctrl+Alt+D')
     expect(card.textContent).toContain('与手机同步')
     fireEvent.click(screen.getByRole('button', { name: '知道了' }))
@@ -73,24 +72,19 @@ describe('首次使用（T12：全库没有任何事项才算）', () => {
 })
 
 describe('「开始使用」卡片快捷键失败态（5.3）', () => {
-  const mount = (capture: unknown, widget: unknown) => {
+  const mount = (widget: unknown) => {
     const client = {
-      request: async (m: string) => m === 'capture.settings' ? capture : widget,
+      request: async () => widget,
       mutate: async () => ({}), subscribe: () => () => {}, invalidate: () => {},
     }
     render(<StartCard client={client as never}
-      onOpenCaptureSettings={() => {}} onOpenSync={() => {}} onOpenWidget={() => {}} onDismiss={() => {}} />)
+      onOpenSync={() => {}} onOpenWidget={() => {}} onDismiss={() => {}} />)
   }
 
-  test('随手记快捷键注册失败 → 换说法 + 「去设置」', async () => {
-    mount({ accelerator: null, status: 'taken' }, { accelerator: 'Ctrl+Alt+D', status: 'ok' })
-    await waitFor(() => expect(screen.getByText('随手记的快捷键还没设置好。')).toBeTruthy())
-    expect(screen.getByRole('button', { name: '去设置' })).toBeTruthy()
-    await waitFor(() => expect(screen.getByText('Ctrl+Alt+D')).toBeTruthy())
-  })
+
 
   test('桌面组件拿不到设置 → 引导走托盘', async () => {
-    mount({ accelerator: 'Ctrl+Alt+Space', status: 'ok' }, null)
+    mount(null)
     await waitFor(() => expect(screen.getByText('可以从托盘菜单打开桌面组件。')).toBeTruthy())
   })
 })
@@ -118,7 +112,7 @@ describe('空态细分（5.2）', () => {
         if (method === 'app.getUiState') return { ok: true, value: { prefs: { page: 'all', domain: 'daily' }, warning: null } }
         if (method === 'app.setUiState') return { ok: true, value: {} }
         if (method === 'sync.settings') return { ok: true, value: { enabled: false } }
-        if (method === 'capture.settings') return { ok: true, value: { accelerator: 'Ctrl+Alt+Space', status: 'ok' } }
+
         if (method === 'widget.settings') return { ok: true, value: { accelerator: 'Ctrl+Alt+D', status: 'ok' } }
         try { return { ok: true, value: await transport.send(method, params) } }
         catch (e) { return { ok: false, code: 'ERR', message: String(e) } }
@@ -173,7 +167,7 @@ describe('「列表只剩已完成」空态说明（r1 / I-次要）', () => {
         if (method === 'app.getUiState') return { ok: true, value: { prefs, warning: null } }
         if (method === 'app.setUiState') return { ok: true, value: {} }
         if (method === 'sync.settings') return { ok: true, value: { enabled: false } }
-        if (method === 'capture.settings') return { ok: true, value: { accelerator: 'Ctrl+Alt+Space', status: 'ok' } }
+
         if (method === 'widget.settings') return { ok: true, value: { accelerator: 'Ctrl+Alt+D', status: 'ok' } }
         try { return { ok: true, value: await transport.send(method, params) } }
         catch (e) { return { ok: false, code: 'ERR', message: String(e) } }

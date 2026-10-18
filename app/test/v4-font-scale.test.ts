@@ -60,7 +60,7 @@ test('全部窗口加载的样式表只使用 1.4.4 字号档位，登录页和�
   expect(names).toEqual(expect.arrayContaining([
     'src/styles/app.css', 'src/styles/views.css', 'src/styles/controls.css',
     'src/styles/tokens.css', 'src/styles/v3.css',
-    'src/capture/capture.css', 'src/reminder/reminder.css',
+    'src/reminder/reminder.css',
   ]))
   const violations: string[] = []
   for (const file of sheets) {

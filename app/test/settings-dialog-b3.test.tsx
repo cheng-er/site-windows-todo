@@ -63,12 +63,12 @@ describe('b3 设置对话框', () => {
     expect(dialog()).toHaveAttribute('aria-modal', 'true')
     expect(dialog()).toHaveAccessibleName('常规')
     expect(dialog()).toHaveAttribute('data-section', 'general')
-    /* 1.4.4 B5b：10 个分类，顺序照方向稿；导航不带图标；留白分隔在「运行状态」前 */
-    const names = ['常规', '随手记', '桌面组件', '提醒', '同步', '备份与数据', '模板', '远程访问', '运行状态', '高级']
+    /* 1.4.4 B5b：9 个分类，顺序照方向稿；导航不带图标；留白分隔在「运行状态」前 */
+    const names = ['常规', '桌面组件', '提醒', '同步', '备份与数据', '模板', '远程访问', '运行状态', '高级']
     const buttons = within(nav()).getAllByRole('button')
     expect(buttons.map(b => b.textContent)).toEqual(names)
     expect(buttons.every(b => b.querySelector('svg') === null)).toBe(true)
-    expect(nav().querySelector('.sep')?.nextElementSibling).toBe(buttons[8])
+    expect(nav().querySelector('.sep')?.nextElementSibling).toBe(buttons[7])
     expect(dialog().querySelector('#set-danger')).toBeNull()
     expect(buttons[0]).toHaveFocus()
     expect(visibleGroups().map(g => g.id)).toEqual(['set-general'])
@@ -76,7 +76,7 @@ describe('b3 设置对话框', () => {
     expect(dialog().querySelectorAll('.set-scroll')).toHaveLength(1)
   })
 
-  test('十组切换更新标题和当前项、保留 h2，滚动回顶且只有当前组可见', () => {
+  test('九组切换更新标题和当前项、保留 h2，滚动回顶且只有当前组可见', () => {
     render(<Host />)
     open()
     const scroller = dialog().querySelector<HTMLElement>('.set-scroll')!
@@ -135,7 +135,7 @@ describe('b3 设置对话框', () => {
     expect(buttons[1]).toHaveFocus()
     expect(dialog()).toHaveAttribute('data-section', 'general')
     fireEvent.click(buttons[1])
-    expect(dialog()).toHaveAttribute('data-section', 'capture')
+    expect(dialog()).toHaveAttribute('data-section', 'widget')
   })
 
   test('正反 Tab 环绕且不进隐藏分组，背景 inert、外部抢焦点被隔离', () => {
@@ -255,15 +255,15 @@ describe('b3 设置对话框', () => {
     const mutate = vi.fn(async () => { throw new Error('Esc 不应提交录制') })
     const client: AppClient = {
       request: async <T,>(method: string): Promise<T> => {
-        if (method !== 'capture.settings') throw new Error(method)
+        if (method !== 'widget.settings') throw new Error(method)
         return { accelerator: 'Ctrl+Alt+Space', status: 'ok', defaultSide: 'follow' } as T
       },
       mutate, subscribe: () => () => {}, invalidate: () => {},
     }
-    render(<Host settings={{ ...props(), captureClient: client }} />)
+    render(<Host settings={{ ...props(), widgetClient: client }} />)
     const opener = open()
     await act(async () => {})
-    pick('随手记')
+    pick('桌面组件')
     const record = within(dialog()).getByRole('button', { name: '重新录制' })
     record.focus()
     fireEvent.click(record)

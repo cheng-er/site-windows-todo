@@ -14,10 +14,10 @@
 
 import type { Db } from '@core/db.ts'
 import {
-  captureShortcutProblem, WIDGET_DEFAULT_SHORTCUTS,
+  shortcutProblem, WIDGET_DEFAULT_SHORTCUTS,
   type WidgetPrefs, type WidgetPrefsPatch, type WidgetSettingsView,
 } from '@core/types.ts'
-import { pinFloatingWindow } from './capture-topmost.ts'
+import { pinFloatingWindow } from './floating-topmost.ts'
 import { fitRectToAreas, type Rect } from './ui-state.ts'
 
 /** 与任务单同源——组件最小尺寸；默认尺寸。改这里，widgetWindowOptions 一起跟着走。 */
@@ -241,7 +241,7 @@ export class WidgetService {
   /** 录新组合键：先试注册新的，成功才撤旧的；失败旧的原样留着。 */
   record(input: { accelerator: string }): unknown {
     const accel = input.accelerator
-    const why = captureShortcutProblem(accel)
+    const why = shortcutProblem(accel)
     if (why) return { ok: false, message: why, settings: this.settings() }
     if (accel === this.#active) return { ok: true, settings: this.settings() }
     if (this.#d.ownedElsewhere?.(accel)) {

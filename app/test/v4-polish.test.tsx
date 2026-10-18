@@ -10,7 +10,6 @@ import { Rpc } from '@core/rpc.ts'
 import { morningSummary } from '@core/reminders.ts'
 import type { Item } from '@core/types.ts'
 import App from '../src/App'
-import CaptureApp from '../src/capture/CaptureApp'
 import ReminderApp from '../src/reminder/ReminderApp'
 import { SettingsDialog, type SettingsSection } from '../src/components/SettingsDialog'
 import { setToday } from '../src/lib/date'
@@ -62,13 +61,10 @@ beforeEach(() => {
       if (method === 'app.startupStatus') return { ok: true, value: { ok: true, code: 'READY', dbPath: '', reportPath: '' } }
       if (method === 'app.getUiState') return { ok: true, value: { prefs: structuredClone(prefs), warning: null } }
       if (method === 'app.setUiState') { prefs = { ...prefs, ...structuredClone(params as UiPrefs) }; return { ok: true, value: prefs } }
-      if (method === 'capture.settings') return { ok: true, value: { defaultSide: 'follow', accelerator: 'Ctrl+Alt+J', status: 'ok' } }
-      if (method === 'capture.state') return { ok: true, value: null }
       try { return { ok: true, value: h.rpc.dispatch(method, params) } }
       catch (error) { return { ok: false, code: 'ERR', message: (error as Error).message } }
     },
     subscribe: cb => { h.listeners.add(cb); return () => { h.listeners.delete(cb) } }, onFocusItem: () => () => {}, onQuickAdd: () => () => {},
-    onCaptureShow: () => () => {}, reportCaptureHeight() {},
   }
 })
 afterEach(async () => {
@@ -240,13 +236,6 @@ test('7 搜索标签命中与摘要一致；不相关词无命中', async () => 
   expect(screen.queryByText('无关键字的标题')).toBeNull()
 })
 
-test('8 随手记日常提示只含 Alt+1 与 Alt+3；工程保留 Alt+2', async () => {
-  prefs.domain = 'daily'; render(<CaptureApp />); await flush()
-  expect(document.querySelector('.qc-hint')).toHaveTextContent('↵ 识别Esc 收起')
-  expect(document.querySelector('.qc-hint')).not.toHaveTextContent('Alt+2')
-  fireEvent.click(screen.getByRole('button', { name: '归属', exact: true })); fireEvent.click(screen.getByRole('button', { name: '工程', exact: true })); await flush()
-  expect(document.querySelector('.qc-hint')).not.toHaveTextContent('Alt+')
-})
 
 const settings = () => ({ sync: null, syncStatus: null,
   onSyncConfigure: vi.fn(), onSyncNow: vi.fn(), onExport: vi.fn(), templates: [],
@@ -260,7 +249,7 @@ test('9 常规 › 启动 / 关闭用最终文案（1.4.4 B5b 接手 B1 的两�
     expect(row).not.toHaveTextContent('已开启'); expect(row).not.toHaveTextContent('未开启')
   }
   expect(screen.getByText('登录 Windows 后在托盘里静默启动，不弹窗口。')).toBeInTheDocument()
-  expect(screen.getByText('收进托盘后，提醒和随手记照常可用。')).toBeInTheDocument()
+  expect(screen.getByText('收进托盘后，提醒照常可用。')).toBeInTheDocument()
   expect(screen.queryByText('点 ✕ 会收进托盘，从托盘菜单退出')).toBeNull()
   expect(screen.queryByText('开机自动启动：请在 Windows 设置 › 启动应用里设置')).toBeNull()
   expect(screen.getByRole('button', { name: '关闭设置' })).toBeEnabled()

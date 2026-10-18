@@ -212,7 +212,7 @@ function CloseActionRow({ client }: { client: AppClient | null }) {
     )
     : error ? <span className="set-note" role="alert">{error}</span> : undefined
   return (
-    <Row label="点窗口的关闭按钮时" hint="收进托盘后，提醒和随手记照常可用。" note={note}>
+    <Row label="点窗口的关闭按钮时" hint="收进托盘后，提醒照常可用。" note={note}>
       {!api ? LOCAL_ONLY : load === 'loading' ? <span className="set-value set-muted">正在读取…</span> : (
         <span className="segment" role="group" aria-label="点窗口的关闭按钮时">
           {CLOSE_OPTIONS.map(o => (

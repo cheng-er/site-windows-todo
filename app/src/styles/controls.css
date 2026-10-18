@@ -42,7 +42,7 @@
 ::-webkit-scrollbar-corner { background: transparent; }
 
 /* ---------- 就地编辑框 ---------- */
-:is(.detail-host .detail-title textarea, .detail-host .step-row input, .side-ctx .naming input), :is(.detail-host .note-area, .qc .fg-title) {
+:is(.detail-host .detail-title textarea, .detail-host .step-row input, .side-ctx .naming input), :is(.detail-host .note-area) {
   border: 1px solid transparent; border-radius: var(--r-sm); padding: 6px 8px; margin: -7px -9px;
   background: transparent; outline: none;
   transition: border-color var(--t-fast), background-color var(--t-fast);
@@ -57,9 +57,9 @@
 .side-ctx .naming input {
   width: 100%; min-width: 0; flex: 1;
 }
-.detail-host .detail-title textarea:hover, .detail-host .step-row input:hover, .detail-host .note-area:hover, .qc .fg-title:hover, .side-ctx .naming input:hover { border-color: var(--rule); }
-.detail-host .detail-title textarea:focus, .detail-host .step-row input:focus, .detail-host .note-area:focus, .qc .fg-title:focus, .side-ctx .naming input:focus { border-color: var(--ink); background: var(--field); }
-.detail-host .detail-title textarea:focus-visible, .detail-host .step-row input:focus-visible, .detail-host .note-area:focus-visible, .qc .fg-title:focus-visible, .side-ctx .naming input:focus-visible { outline: none; }
+.detail-host .detail-title textarea:hover, .detail-host .step-row input:hover, .detail-host .note-area:hover, .side-ctx .naming input:hover { border-color: var(--rule); }
+.detail-host .detail-title textarea:focus, .detail-host .step-row input:focus, .detail-host .note-area:focus, .side-ctx .naming input:focus { border-color: var(--ink); background: var(--field); }
+.detail-host .detail-title textarea:focus-visible, .detail-host .step-row input:focus-visible, .detail-host .note-area:focus-visible, .side-ctx .naming input:focus-visible { outline: none; }
 
 /* ---------- 带框的输入框：聚焦只换框线，不叠外圈 ---------- */
 .set-input:focus, .dlg .ta:focus, .picker-custom input:focus, .save-row input:focus { border-color: var(--ink); }

@@ -1,6 +1,6 @@
 /* 1.4.4 B5b：设置页重排 + 开机自启 / 关闭方式 / 不透明度的界面
  *
- *   · 10 个分类的顺序；对照表里每个旧设置项都能在新分类里找到（逐项断言）
+ *   · 9 个分类的顺序；对照表里每个旧设置项都能在新分类里找到（逐项断言）
  *   · 常规 › 启动：四种状态的显示、以回读为准、set 失败回滚、每次打开现查
  *   · 常规 › 关闭：切换后写入偏好（app.setUiState），失败回滚
  *   · 桌面组件 › 外观：不透明度夹取 40–100、拖动节流生效、方向键调节、恢复不透明勾选
@@ -18,7 +18,6 @@ import {
   AUTOSTART_STALE_FIX, CLOSE_SAVE_FAIL, GeneralSection,
 } from '../src/components/SettingsSystem'
 import { clampOpacityPct } from '../src/lib/widget-opacity'
-import { captureShotNotice } from '../src/capture/shot'
 
 /* ── 替身 client ───────────────────────────────────────────── */
 
@@ -70,7 +69,6 @@ const client: AppClient = {
       if (holdWidgetReads) return new Promise<T>(resolve => { heldWidgetReads.push(() => resolve(snap as T)) })
       return snap as T
     }
-    if (method === 'capture.settings') return { accelerator: 'Ctrl+Alt+Space', status: 'ok', defaultSide: 'follow' } as T
     if (method === 'ai.settings') {
       return { enabled: false, encryptionAvailable: true, providers: [], routes: { fast: null, deep: null, vision: null },
         content: { title: true, steps: true, note: true, timeline: true } } as T
@@ -158,7 +156,7 @@ const fullProps = (): ComponentProps<typeof SettingsView> => ({
   reminder: { renotifyEveryMin: 5, renotifyMax: 3, snooze: [{ kind: 'minutes', minutes: 10 }], snoozeLabels: ['10 分钟'],
     morningOn: true, morningAt: '09:00', osNotify: true },
   onReminderConfigure: vi.fn(),
-  captureClient: client, aiClient: client, systemClient: client, dataClient: client, backupSectionOpen: true,
+  widgetClient: client, aiClient: client, systemClient: client, dataClient: client, backupSectionOpen: true,
 })
 
 /* ── 对照表：旧位置 → 新位置（交付说明里同一张表） ───────────── */
@@ -167,8 +165,6 @@ const fullProps = (): ComponentProps<typeof SettingsView> => ({
 const MAP: [string, string[]][] = [
   // 旧「常规」的两句说明 → 常规 › 启动 / 关闭（真控件）
   ['set-general', ['开机自动启动', '点窗口的关闭按钮时']],
-  // 旧「随手记」原样
-  ['set-capture', ['唤起快捷键', '默认记到']],
   // 旧「桌面组件」：开合快捷键改名「开合桌面组件」挪到 › 快捷键；新增 › 外观两项
   ['set-widget', ['显示桌面组件', '总在最前', '不透明度', '开合桌面组件']],
   // 旧「提醒与系统」→ 提醒
@@ -202,13 +198,13 @@ describe('分类与对照表', () => {
   }
   const nav = () => screen.getByRole('navigation', { name: '设置分组' })
 
-  test('10 个分类，顺序照稿，导航只有文字', () => {
+  test('9 个分类，顺序照稿，导航只有文字', () => {
     render(<Host settings={baseProps()} />)
     const buttons = within(nav()).getAllByRole('button')
-    expect(buttons.map(b => b.textContent)).toEqual(['常规', '随手记', '桌面组件', '提醒', '同步', '备份与数据', '模板', '远程访问', '运行状态', '高级'])
+    expect(buttons.map(b => b.textContent)).toEqual(['常规', '桌面组件', '提醒', '同步', '备份与数据', '模板', '远程访问', '运行状态', '高级'])
     expect(nav().querySelectorAll('svg')).toHaveLength(0)
     /* 每个分类恰好对应一个分组，点哪个只显示哪个 */
-    const ids = ['general', 'capture', 'widget', 'remind', 'sync', 'backup', 'templates', 'remote', 'status', 'advanced']
+    const ids = ['general', 'widget', 'remind', 'sync', 'backup', 'templates', 'remote', 'status', 'advanced']
     expect([...document.querySelectorAll('.set-group')].map(g => g.id).sort()).toEqual(ids.map(id => `set-${id}`).sort())
     buttons.forEach((button, i) => {
       fireEvent.click(button)
@@ -229,10 +225,9 @@ describe('分类与对照表', () => {
     }
     /* 运行状态最上方的版本块仍在运行状态 */
     expect(document.querySelector('#set-status > .about-id')).toHaveTextContent('版本')
-    /* AI 整节在「高级」里（随手记截图的 no-vision 提示指向这里） */
+    /* AI 整节仍在「高级」里，留给 A2c 移除 */
     expect(document.getElementById('set-ai')!.closest('section')!.id).toBe('set-advanced')
     expect(within(document.getElementById('set-ai')!).getByRole('heading', { name: 'AI' })).toBeInTheDocument()
-    expect(captureShotNotice({ ok: false, reason: 'no-vision', message: 'x' })).toContain('设置 › 高级 › AI')
   })
 
   test('开发期的危险操作也收在「高级」里；正式模式不出现', () => {
@@ -245,7 +240,7 @@ describe('分类与对照表', () => {
     expect(document.getElementById('set-danger')).toBeNull()
   })
 
-  test('键盘：分类导航上下方向键循环，10 项走一圈回到常规', () => {
+  test('键盘：分类导航上下方向键循环，9 项走一圈回到常规', () => {
     render(<Host settings={baseProps()} />)
     const buttons = within(nav()).getAllByRole('button')
     buttons[0].focus()
@@ -256,8 +251,8 @@ describe('分类与对照表', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
     expect(buttons[0]).toHaveFocus()
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })
-    expect(buttons[9]).toHaveFocus()
-    expect(buttons[9]).toHaveTextContent('高级')
+    expect(buttons[8]).toHaveFocus()
+    expect(buttons[8]).toHaveTextContent('高级')
     fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
     fireEvent.click(document.activeElement!)
     expect(screen.getByRole('dialog')).toHaveAttribute('data-section', 'advanced')
@@ -428,7 +423,7 @@ const widget = () => document.getElementById('set-widget')!
 const slider = () => within(widget()).getByRole('slider', { name: '不透明度' }) as HTMLInputElement
 const opacityCalls = () => callsOf('widget.configure').map(c => (c.params as { opacity?: number }).opacity).filter(v => v !== undefined)
 const mountWidget = async () => {
-  render(<SettingsView {...baseProps()} captureClient={client} />)
+  render(<SettingsView {...baseProps()} widgetClient={client} />)
   await flush()
 }
 
@@ -527,7 +522,7 @@ describe('桌面组件 › 外观', () => {
 
   test('写失败：提示「不透明度没能保存」，显示回到已保存的值', async () => {
     const notice = vi.fn()
-    render(<SettingsView {...baseProps()} captureClient={client} onNotice={notice} />)
+    render(<SettingsView {...baseProps()} widgetClient={client} onNotice={notice} />)
     await flush()
     failWidgetConfigure = true
     fireEvent.keyDown(slider(), { key: 'ArrowLeft' })
@@ -590,7 +585,7 @@ describe('返工 r1', () => {
   function ClosableHost({ notice }: { notice: (text: string) => void }) {
     const [open, setOpen] = useState(true)
     return open
-      ? <SettingsDialog {...baseProps()} captureClient={client} onNotice={notice}
+      ? <SettingsDialog {...baseProps()} widgetClient={client} onNotice={notice}
           section="widget" onSectionChange={() => {}} onClose={() => setOpen(false)} />
       : <p>设置已关闭</p>
   }

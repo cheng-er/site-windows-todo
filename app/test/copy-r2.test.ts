@@ -1,15 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 import { batchFailureText } from '../src/lib/errors'
-import { askFailureText } from '../src/capture/ask/useAsk'
 const source = (p: string) => readFileSync(new URL('../src/' + p, import.meta.url), 'utf8')
 
 test('A52/A54/A63 INTERNAL、FORBIDDEN批量统一定稿通用句', () => {
   for (const code of ['INTERNAL', 'FORBIDDEN']) expect(batchFailureText(code)).toBe('操作没有完成，请重试。')
 })
-test('A54 问答未知错误用定稿通用句', () => {
-  expect(askFailureText('INTERNAL ENGLISH RAW SQLITE_DIAGNOSTIC_143B')).toBe('操作没有完成，请重试。')
-})
+
 test('T11 拒开页不要求发给维护者', () => {
   expect(source('App.tsx')).not.toMatch(/把诊断报告发给维护者|联系开发者/)
 })

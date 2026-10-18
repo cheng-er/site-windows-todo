@@ -1,5 +1,3 @@
-import { interceptMainRaise } from './main-raise.ts'
-
 /* 窗口首次显示的恢复策略 —— 拆出来只为一件事：调用顺序可测。
  *
  * 背景（返修单 R9）：保存的 maximized=true + 隐藏启动（--hidden，
@@ -39,7 +37,6 @@ export function installWindowReveal(win: RevealWin, opts: RevealOpts): RevealHan
   let revealed = false
   win.once('ready-to-show', () => {
     if (opts.startedHidden()) return
-    if (interceptMainRaise()) return
     if (pending) { pending = false; win.maximize() }
     win.show()
   })

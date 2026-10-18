@@ -254,7 +254,7 @@ describe('设置对话框（v4 批次 3）', () => {
     expect(document.querySelector('.side-ctx')).toBeTruthy()
     expect(screen.getByRole('navigation', { name: '设置分组' })).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: '常规' })).toBeInTheDocument()
-    for (const id of ['set-general', 'set-capture', 'set-widget', 'set-remind', 'set-sync', 'set-backup', 'set-templates', 'set-remote', 'set-status', 'set-advanced', 'set-ai']) {
+    for (const id of ['set-general', 'set-widget', 'set-remind', 'set-sync', 'set-backup', 'set-templates', 'set-remote', 'set-status', 'set-advanced', 'set-ai']) {
       expect(document.getElementById(id), `#${id}`).toBeTruthy()
     }
     expect(document.getElementById('set-danger')).toBeNull()

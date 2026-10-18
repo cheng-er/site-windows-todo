@@ -30,7 +30,7 @@ async function harness() {
   const backup = { settle: vi.fn(async () => {}) }, drainIpc = vi.fn(async () => {})
   const context = {
     app, process: { env: {} }, join, console: { log: vi.fn(), error: vi.fn(), warn: vi.fn() },
-    uiState: null, boot: null, tray: null, shots: null, reminderSvc: null, captureSvc: null, widgetSvc: null, quitting: false,
+    uiState: null, boot: null, tray: null, reminderSvc: null, widgetSvc: null, quitting: false,
     remote: { sync: async () => { events.push('remote') }, status: null, stop: vi.fn() },
     bindMainRaise: vi.fn(), presentMainWindow: vi.fn(), showMainWindow: vi.fn(), mainWindow: () => win,
     APP_USER_MODEL_ID: 'test', DEV_URL: undefined, Menu: { setApplicationMenu: vi.fn() }, watchParent: vi.fn(),
@@ -50,7 +50,6 @@ async function harness() {
     startAutomaticBackupScheduler: () => events.push('backup'),
     AppTray: class { create() { events.push('tray') }; refresh = vi.fn(); updateRemote = vi.fn(); destroy = vi.fn() },
     globalShortcut: { register: () => { events.push('shortcut'); return true }, isRegistered: () => false, unregisterAll: vi.fn() },
-    startCapture: () => { events.push('capture'); return { dispose: vi.fn() } },
     startWidget: () => { events.push('widget-restore'); return { isOpen: () => true, dispose: vi.fn() } },
     loadSettings: () => ({}), isConfigured: () => false, requestQuit: vi.fn(), interceptMainRaise: vi.fn(),
     canUpgradeDatabase: vi.fn(), openPath: vi.fn(), existsSync: vi.fn(), handleActivate: vi.fn(),
@@ -74,7 +73,7 @@ test('真实启动接线：窗口加载与 IPC 早于慢开库，首屏一秒后
   h.paint(); await vi.advanceTimersByTimeAsync(999)
   expect(h.events).toHaveLength(3)
   await vi.advanceTimersByTimeAsync(51)
-  expect(h.events.slice(3)).toEqual(['remote', 'reminders', 'sync', 'backup', 'tray', 'shortcut', 'capture', 'widget-restore'])
+  expect(h.events.slice(3)).toEqual(['remote', 'reminders', 'sync', 'backup', 'tray', 'shortcut', 'widget-restore'])
   expect(h.ipc.waitForServices?.('widget.configure')).toBeUndefined()
   expect(h.context.runStartupCheck).not.toHaveBeenCalled()
   await vi.advanceTimersByTimeAsync(29_000)
@@ -180,7 +179,6 @@ test('完整自检运行中退出：先停止已启动服务，等自检收尾�
   expect(reminder.stop).toHaveBeenCalledOnce()
   expect(h.context.globalShortcut.unregisterAll).toHaveBeenCalledOnce()
   expect(h.context.widgetSvc).toBeNull()
-  expect(h.context.captureSvc).toBeNull()
   expect(h.context.startupTiming.close).not.toHaveBeenCalled()
   expect(h.app.quit).not.toHaveBeenCalled()
   finishCheck(); await vi.advanceTimersByTimeAsync(0)
@@ -190,7 +188,7 @@ test('完整自检运行中退出：先停止已启动服务，等自检收尾�
 
 test('真实启动接线：开机自启隐藏无首屏埋点仍在1.5秒创建托盘、快捷键、恢复组件', async () => {
   const h = await harness(); await h.finish()
-  const pending = h.ipc.waitForServices?.('capture.settings')
+  const pending = h.ipc.waitForServices?.('widget.settings')
   expect(typeof pending?.then).toBe('function')
   await vi.advanceTimersByTimeAsync(1500); await pending
   expect(h.events).toEqual(expect.arrayContaining(['tray', 'shortcut', 'widget-restore', 'reminders']))

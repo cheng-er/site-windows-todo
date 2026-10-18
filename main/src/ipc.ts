@@ -11,8 +11,7 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent, type WebFrameMain } from 'electron'
 import { Rpc } from '@core/rpc.ts'
 import { RpcError } from '@core/errors.ts'
-import { CaptureAiRequests } from './capture-ai-requests.ts'
-import { openItemGuarded } from './main-raise.ts'
+import { openItem } from './main-raise.ts'
 import {
   WIDGET_CALL_CHANNEL, WIDGET_METHODS,
   WIDGET_OPEN_ITEM_CHANNEL, WIDGET_OPEN_MAIN_CHANNEL,
@@ -23,9 +22,6 @@ import { parseRendererTiming, type RendererTiming } from './startup-timing.ts'
 
 export const RPC_CHANNEL = 'app:rpc'
 export const CHANGE_CHANNEL = 'app:changed'
-/** 在途 AI 请求表（按窗口隔离）。导出只为让测试能观察取消是否真的生效。 */
-export const captureAiRequests = new CaptureAiRequests()
-
 export interface StartupStatusView {
   ok: boolean
   code: string
@@ -73,7 +69,7 @@ export interface UiStateIpc {
 
 /** 谁算「我们自己的窗口」。main 建窗口时登记，关掉时注销。 */
 const trusted = new Set<number>()
-export type WindowRole = 'main' | 'capture' | 'reminder' | 'widget'
+export type WindowRole = 'main' | 'reminder' | 'widget'
 const windowRoles = new Map<number, { window: BrowserWindow; role: WindowRole }>()
 let mainWindow: BrowserWindow | undefined
 
@@ -90,16 +86,10 @@ export function trustWindow(win: BrowserWindow, role: WindowRole = 'main'): void
   trusted.add(id)
   windowRoles.set(id, { window: win, role })
   if (role === 'main') mainWindow = win
-  win.webContents.on('render-process-gone', () => captureAiRequests.cancel(id))
-  win.webContents.on('will-navigate', () => captureAiRequests.cancel(id))
-  win.webContents.on('did-start-navigation', (_event, _url, _inPlace, isMainFrame) => {
-    if (isMainFrame) captureAiRequests.cancel(id)
-  })
   win.on('closed', () => {
     trusted.delete(id)
     windowRoles.delete(id)
     if (mainWindow === win) mainWindow = undefined
-    captureAiRequests.cancel(id)
   })
 }
 
@@ -171,9 +161,9 @@ export interface IpcOptions {
   devUrl: string | undefined
   /** 拿到当前所有可信窗口，用于广播 */
   windows: () => BrowserWindow[]
-  /** 小窗打开一条事项。只收已经校验过的 id，由调用方发给主窗定位。 */
-  focusCapturedItem?: (id: string) => void
-  /** 组件窗「打开主窗口」——不定位条目，只是把主窗叫出来（带唤起守卫）。 */
+  /** 桌面组件打开一条事项。只收已经校验过的 id，由调用方发给主窗定位。 */
+  focusItem?: (id: string) => void
+  /** 组件窗「打开主窗口」——不定位条目，只是把主窗叫出来。 */
   showMainWindow?: () => void
 }
 
@@ -196,7 +186,7 @@ export type Envelope =
   | { ok: false; code: string; message: string }
 
 /** 「打开某条事项」只收一条 id。空白和控制字符在这里丢掉，不进主窗。
- *  随手记小窗和桌面组件共用这一条。 */
+ *  桌面组件通过窄通道调用。 */
 function openItemId(raw: unknown): string | null {
   if (typeof raw !== 'string' || raw.length < 1 || raw.length > 128) return null
   for (let i = 0; i < raw.length; i++) {
@@ -219,22 +209,12 @@ export function installIpc(opts: IpcOptions): () => Promise<void> {
   }
   let startupReady = !opts.ready
   void opts.ready?.then(() => { startupReady = true })
-  ipcMain.on('capture:cancel-recognition', (event, requestId: unknown) => {
-    if (!closing && isMainUiSender(event, opts.devUrl) && typeof requestId === 'string' && requestId.length <= 128) {
-      captureAiRequests.cancel(event.sender.id, requestId)
-    }
-  })
-  ipcMain.on('capture:open-item', (event, raw: unknown) => {
-    const id = openItemId(raw)
-    if (closing || !isMainUiSender(event, opts.devUrl) || !opts.focusCapturedItem || !id) return
-    openItemGuarded(id, opts.focusCapturedItem)
-  })
   /* ── 桌面组件（P4）──────────────────────────────────────────
    * 打开条目与「叫出主窗」是 send 通道；读数据/勾完成/偏好走 widget:call。 */
   ipcMain.on(WIDGET_OPEN_ITEM_CHANNEL, (event, raw: unknown) => {
     const id = openItemId(raw)
-    if (closing || !isWidgetSender(event, opts.devUrl) || !opts.focusCapturedItem || !id) return
-    openItemGuarded(id, opts.focusCapturedItem)
+    if (closing || !isWidgetSender(event, opts.devUrl) || !opts.focusItem || !id) return
+    openItem(id, opts.focusItem)
   })
   ipcMain.on(WIDGET_OPEN_MAIN_CHANNEL, (event) => {
     if (closing || !isWidgetSender(event, opts.devUrl)) return
@@ -350,13 +330,7 @@ export function installIpc(opts: IpcOptions): () => Promise<void> {
         if (closing) return { ok: false, code: 'SHUTTING_DOWN', message: '闪记正在退出。' }
         if (!isMainUiSender(event, opts.devUrl)) return { ok: false, code: 'FORBIDDEN', message: '拒绝' }
       }
-      const dispatch = () => opts.rpc!.dispatch(payload.method, payload.params, 'local', payload.requestId)
-      const cancellable = payload.method === 'capture.recognize' || payload.method === 'ask.run'
-      if (cancellable && (typeof payload.requestId !== 'string' || !payload.requestId || payload.requestId.length > 128)) {
-        throw new RpcError('BAD_PARAMS', '操作没有完成，请重试。')
-      }
-      const value: unknown = await (cancellable && typeof payload.requestId === 'string'
-        ? captureAiRequests.run(event.sender.id, payload.requestId, dispatch, payload.method as string) : dispatch())
+      const value: unknown = await opts.rpc.dispatch(payload.method, payload.params, 'local', payload.requestId)
       return { ok: true, value }
     } catch (e) {
       const err = e instanceof RpcError ? e : new RpcError('INTERNAL', '内部错误')

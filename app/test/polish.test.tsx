@@ -34,7 +34,7 @@ const read = (rel: string): string => {
 }
 /** 三扇窗口实际加载的全部样式表（shapes.css 是开发期系统形态稿，不进正式界面，照旧豁免） */
 const SHEETS = ['styles/tokens.css', 'styles/app.css', 'styles/views.css', 'styles/controls.css', 'styles/v3.css',
-  'capture/capture.css', 'reminder/reminder.css']
+  'reminder/reminder.css']
 /** 读样式表；新文件修前还不存在时按空表算，让断言本身（而不是缺文件）去失败 */
 const readIf = (rel: string): string => (existsSync(join(SRC, rel)) ? read(rel) : '')
 const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -70,7 +70,7 @@ describe('G9 颜色一律走令牌', () => {
     const files = ['components/RemoteLogin.tsx', 'components/SettingsView.tsx', 'reminder/ReminderApp.tsx',
       'components/DetailPane.tsx', 'components/FilterPopover.tsx',
       /* 整理批 T2-2：SettingsView 的各段拆进 components/settings/，路径跟着搬 */
-      ...['Sync', 'Backup', 'Templates', 'Remind', 'Remote', 'Status', 'Advanced', 'Capture', 'Widget']
+      ...['Sync', 'Backup', 'Templates', 'Remind', 'Remote', 'Status', 'Advanced', 'Widget']
         .map(s => `components/settings/${s}Section.tsx`),
       'components/settings/ShortcutRow.tsx', 'components/settings/Fold.tsx']
     const found = files.flatMap(f => [...read(f).matchAll(/style=\{\{[^}]*\}\}/g)].map(m => `${f}: ${m[0]}`))
@@ -154,14 +154,12 @@ describe('G8 按钮、按键提示、分段选择只写一份', () => {
     })
   })
 
-  test('三扇窗都加载 controls.css，且主窗口 / 随手记里它排在 app.css 之后', () => {
+  test('主窗和提醒都加载 controls.css，且主窗口里它排在 app.css 之后', () => {
     /* 主窗口、随手记经 v3.css 最前面的 @import 带进来；不在入口里单独 import——
      * 三个入口都引的样式会被 Vite 拆进最先加载的公共块、排到 app.css 前面，.tool 会反过来盖住 .b。 */
     const v3 = stripComments(read('styles/v3.css')).trimStart()
     expect(v3.startsWith("@import './controls.css';")).toBe(true)
     expect(read('App.tsx')).not.toMatch(/controls\.css/)
-    expect(read('capture/main.tsx')).not.toMatch(/controls\.css/)
-    expect(read('capture/main.tsx')).toMatch(/import '\.\.\/styles\/app\.css'\s*\nimport '\.\.\/styles\/v3\.css'/)
     expect(read('reminder/main.tsx')).toMatch(/import '\.\.\/styles\/controls\.css'/)
   })
 
@@ -358,8 +356,7 @@ describe('G12 对话框面板有进场动效，并遵守减少动态', () => {
 })
 
 describe('G10 浮窗阴影装得下出血', () => {
-  test('随手记与提醒卡共用 --float', () => {
-    expect(read('capture/capture.css')).toMatch(/\.qc \{[^}]*box-shadow: var\(--float\)/)
+  test('提醒卡使用 --float', () => {
     expect(read('reminder/reminder.css')).toMatch(/\.rc \{[^}]*box-shadow: var\(--float\)/)
   })
 })
@@ -481,11 +478,11 @@ const rulesOf = (file: string) => {
 describe('r1-M1 就地编辑框：标题、添加步骤、备注、随手记标题格同一套聚焦约定', () => {
   /* 返工 r2 · N1：索引栏「清单命名」框也是就地编辑，归进这一组。
    * v4：索引栏并进侧栏，容器从 .idx 改成 .side-ctx（§11.1）。 */
-  const FIELDS = ['.detail-host .detail-title textarea', '.detail-host .step-row input', '.detail-host .note-area', '.qc .fg-title', '.side-ctx .naming input']
+  const FIELDS = ['.detail-host .detail-title textarea', '.detail-host .step-row input', '.detail-host .note-area', '.side-ctx .naming input']
   const find = (want: string[]) => rulesOf('styles/controls.css').find(r => want.every(s => r.sel.includes(s)))
 
-  test('controls.css 里一条规则同时管五处：预留透明 1px 边框、圆角 r-sm、文字到框线 ≥6px', () => {
-    const base = find([':is(.detail-host .detail-title textarea, .detail-host .step-row input, .side-ctx .naming input)', ':is(.detail-host .note-area, .qc .fg-title)'])
+  test('controls.css 里一条规则同时管四处：预留透明 1px 边框、圆角 r-sm、文字到框线 ≥6px', () => {
+    const base = find([':is(.detail-host .detail-title textarea, .detail-host .step-row input, .side-ctx .naming input)', ':is(.detail-host .note-area)'])
     expect(base, '四个选择器写在同一条规则里').toBeTruthy()
     expect(base!.decls['border']).toBe('1px solid transparent')
     expect(base!.decls['border-radius']).toBe('var(--r-sm)')
@@ -571,13 +568,11 @@ describe('r1-A2 要读的句子、按钮文字不用 ink3', () => {
 })
 
 describe('r1-A3 减少动态：按下缩放也收掉', () => {
-  test('主窗口的勾选框、步骤圈；随手记的勾选框', () => {
+  test('主窗口的勾选框、步骤圈', () => {
     const v3 = rulesOf('styles/v3.css').filter(r => /prefers-reduced-motion/.test(r.media))
     for (const s of ['.step-box:active', '.row-box:active']) {
       expect(v3.find(r => r.sel.includes(s))?.decls['transform'], s).toBe('none')
     }
-    const cap = rulesOf('capture/capture.css').filter(r => /prefers-reduced-motion/.test(r.media))
-    expect(cap.find(r => r.sel.includes('.qc .bx:active'))?.decls['transform']).toBe('none')
   })
 })
 
@@ -670,7 +665,6 @@ describe('r2 全站输入框清点：每一个输入框 / 文本域都归到一�
    * 就地编辑框、带框输入框两组的规则由上面 r1-M1 / r1-A1 / r2-N1 锁；容器画圈的由修复单 7-2 与 r2 F2 的测试锁。 */
   const INVENTORY: Record<string, string[]> = {
     'App.tsx': ['容器画圈：.find-search（找回搜索框）'],
-    'capture/CaptureApp.tsx': ['容器即框：.qc-in（随手记主输入，整张小窗就是它的框）', '就地编辑：单条 .qc .fg-title', '就地编辑：多条展开 .qc .fg-title'],
     'components/BatchBar.tsx': ['带框（深色栏）：.bbar .bbar-name input'],
     'components/DelayDialog.tsx': ['带框：.dlg .ta'],
     'components/DetailPane.tsx': ['就地编辑：.detail-title textarea', '就地编辑：.note-area'],
