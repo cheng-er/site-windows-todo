@@ -10,8 +10,11 @@ import type { Item } from '../types'
 import { diffDays, md, today as todayKey, weekOf } from './date'
 import { reminderParts } from './date-model'
 import {
-  inDayCarried, inDayDone, inDayFresh, inDayTodo,
+  inDayCarried, inDayFresh, inDayTodo,
 } from '@core/domain/day-pools.ts'
+/* 「今天做完的」要按设置的业务时区换算完成时刻，用 item.ts 里带 businessZone() 的包装，
+ * 不能直接调 core 版——渲染进程的系统时区可能和设置不同（见 day-pools.ts 的 inDayDone 注释）。 */
+import { inDayDone } from './item'
 import type { TableColumnKey, TableGroup, TableSort } from './table-prefs'
 
 /* ── 排序 ───────────────────────────────────────────────── */

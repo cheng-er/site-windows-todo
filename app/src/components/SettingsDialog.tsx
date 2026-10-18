@@ -4,10 +4,10 @@ import { Icon } from './icons'
 import { pushEscape } from '../lib/esc-stack'
 import { useModalFocus } from '../lib/modal-focus'
 
-/* 1.4.4 B5b：8 个分类，顺序与名称照方向稿 N02 / N03（main.html 设置部分）。
+/* 设置分类沿用方向稿；1.6 将 AI 工具接入放在远程访问之后。
  * 开发期的「危险操作」也收进「高级」里（仍只在开发且显式开关时渲染）。
  * 导航不再带图标，分类名只用文字。 */
-export type SettingsSection = 'general' | 'widget' | 'remind' | 'sync' | 'backup' | 'remote' | 'status' | 'advanced'
+export type SettingsSection = 'general' | 'widget' | 'remind' | 'sync' | 'backup' | 'remote' | 'agent-access' | 'status' | 'advanced'
 
 const SETTINGS_SECTIONS: { key: SettingsSection; label: string }[] = [
   { key: 'general', label: '常规' },
@@ -16,6 +16,7 @@ const SETTINGS_SECTIONS: { key: SettingsSection; label: string }[] = [
   { key: 'sync', label: '同步' },
   { key: 'backup', label: '备份与数据' },
   { key: 'remote', label: '远程访问' },
+  { key: 'agent-access', label: 'AI 工具接入' },
   { key: 'status', label: '运行状态' },
   { key: 'advanced', label: '高级' },
 ]

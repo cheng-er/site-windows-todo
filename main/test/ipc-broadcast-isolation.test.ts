@@ -7,7 +7,7 @@ vi.mock('electron', () => ({ ipcMain: {} }))
 import { broadcastChange, CHANGE_CHANNEL } from '../src/ipc.ts'
 
 test('第一个窗口发送抛错，其余窗口与真实 RPC 接线的 SSE 仍收到同一 revision，只记日志', () => {
-  const send = vi.fn(), remote = { broadcast: vi.fn() }, tray = { scheduleCountsRefresh: vi.fn() }
+  const send = vi.fn(), remote = { broadcast: vi.fn() }, tray = { scheduleCountsRefresh: vi.fn() }, agentAccess = { changed: vi.fn() }
   const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
     const windows = [
@@ -25,9 +25,10 @@ test('第一个窗口发送抛错，其余窗口与真实 RPC 接线的 SSE 仍�
     visit(source)
     expect(callback).toBeDefined()
     const js = ts.transpileModule(`${notify.getText(source)}\n(${callback!.getText(source)})(42)`, {}).outputText
-    runInNewContext(js, { broadcastChange, BrowserWindow: { getAllWindows: () => windows }, tray, remote })
+    runInNewContext(js, { broadcastChange, BrowserWindow: { getAllWindows: () => windows }, tray, remote, agentAccess })
     expect(send).toHaveBeenCalledWith(CHANGE_CHANNEL, 42)
     expect(remote.broadcast).toHaveBeenCalledWith(42)
+    expect(agentAccess.changed).toHaveBeenCalledOnce()
     expect(tray.scheduleCountsRefresh).toHaveBeenCalledOnce()
     expect(warning).toHaveBeenCalledOnce()
   } finally { warning.mockRestore() }

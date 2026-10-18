@@ -1,17 +1,18 @@
 /* 事项级领域逻辑。纯函数，不碰 React、不碰存储——将来直接搬到主进程复用。 */
 
-export {
-  inDayTodo, inDayCarried, inDayFresh, inDayDone,
-} from '@core/domain/day-pools.ts'
+export { inDayTodo, inDayCarried, inDayFresh } from '@core/domain/day-pools.ts'
+import { inDayDone as coreInDayDone } from '@core/domain/day-pools.ts'
 
 import type { Item, RepeatRule, TimelineEntry } from '../types'
 import { closable } from '../types'
 import {
-  businessDateTimeParts, parseReminderInstant, reminderForPlan,
+  businessDateTimeParts, businessZone, parseReminderInstant, reminderForPlan,
 } from './business-date'
 import { addDays, dayLabel, md, today } from './date'
 
 let seq = 0
+// renderer 的系统时区未必等于设置时区；仅适配时区，判断规则统一引用 core。
+export const inDayDone = (item: Item, day: string): boolean => coreInDayDone(item, day, businessZone())
 const uid = () => `t${Date.now().toString(36)}${(seq++).toString(36)}`
 
 function push(item: Item, action: TimelineEntry['action'], content: string): TimelineEntry[] {
@@ -89,7 +90,7 @@ export { md }
 /* ── 延期（P1 批次 4 阶段 B，任务单 §3.5）──────────────────── */
 
 /** 快捷原因。选「其他」或没选 → 必须写自由说明（domain 同一条规则）。 */
-export const DELAY_REASONS = ['等材料', '等别人回复', '天气', '图纸变更', '插了急事', '其他'] as const
+export { DELAY_REASONS, isDelayDue } from '@core/domain/delay.ts'
 
 /** 延期记录：timeline 里 action='delay' 的那条，content 是结构化 JSON。 */
 export interface DelayRecord {
@@ -112,11 +113,6 @@ export function delayOf(content: string): DelayRecord | null {
       trigger: c['trigger'] === 'plan' ? 'plan' : 'due',
     }
   } catch { return null }
-}
-
-/** 改截止日构不构成延期：原就有截止日，往后改或清空（提前、不变都不是）。 */
-export function isDelayDue(item: Item, due: string | null | undefined): boolean {
-  return !!item.dueAt && (due === null || due === undefined || due > item.dueAt)
 }
 
 /** `items.delay` 的入参（与 core DelayArgs 同形，app 侧不引 core 的内部类型）。 */

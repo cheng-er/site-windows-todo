@@ -32,6 +32,7 @@ async function harness() {
     app, process: { env: {} }, join, console: { log: vi.fn(), error: vi.fn(), warn: vi.fn() },
     uiState: null, boot: null, tray: null, reminderSvc: null, widgetSvc: null, quitting: false,
     remote: { sync: async () => { events.push('remote') }, status: null, stop: vi.fn() },
+    agentAccess: { sync: vi.fn(async () => {}), stop: vi.fn(async () => {}) },
     bindMainRaise: vi.fn(), presentMainWindow: vi.fn(), showMainWindow: vi.fn(), mainWindow: () => win,
     APP_USER_MODEL_ID: 'test', DEV_URL: undefined, Menu: { setApplicationMenu: vi.fn() }, watchParent: vi.fn(),
     startupTiming: { mark: vi.fn(), mergeRenderer: vi.fn(), close: vi.fn(async () => true) },
@@ -74,6 +75,7 @@ test('真实启动接线：窗口加载与 IPC 早于慢开库，首屏一秒后
   expect(h.events).toHaveLength(3)
   await vi.advanceTimersByTimeAsync(51)
   expect(h.events.slice(3)).toEqual(['remote', 'reminders', 'sync', 'backup', 'tray', 'shortcut', 'widget-restore'])
+  expect(h.context.agentAccess.sync).toHaveBeenCalledOnce()
   expect(h.ipc.waitForServices?.('widget.configure')).toBeUndefined()
   expect(h.context.runStartupCheck).not.toHaveBeenCalled()
   await vi.advanceTimersByTimeAsync(29_000)
@@ -106,6 +108,7 @@ test('退出/升级重启共用收尾：封 IPC、等待在途写入与同步备
   expect(h.win.destroy).not.toHaveBeenCalled()
   expect(h.context.boot).toBeNull()
   expect(h.app.quit).toHaveBeenCalledOnce()
+  expect(h.context.agentAccess.stop).toHaveBeenCalledOnce()
   h.app.emit('before-quit', { preventDefault: vi.fn() })
   h.app.emit('will-quit')
   expect(h.db.close).toHaveBeenCalledOnce()

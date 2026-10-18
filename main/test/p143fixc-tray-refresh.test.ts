@@ -89,9 +89,9 @@ const notifyJs = ((): string => {
 })()
 
 const makeNotify = (wins: FakeWin[], tray: AppTray | null): ((revision: number) => void) =>
-  new Function('CHANGE_CHANNEL', 'BrowserWindow', 'tray',
+  new Function('CHANGE_CHANNEL', 'BrowserWindow', 'tray', 'agentAccess',
     `${broadcastJs}\n${notifyJs}\nreturn notifyChange`)(
-    'app:changed', { getAllWindows: () => wins }, tray) as (revision: number) => void
+    'app:changed', { getAllWindows: () => wins }, tray, null) as (revision: number) => void
 
 /* ── 夹具 ─────────────────────────────────────────────────────── */
 const T = '2026-09-30'

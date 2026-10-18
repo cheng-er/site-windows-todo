@@ -289,7 +289,7 @@ describe('P2 写库走同步 v2', () => {
     assert.equal(h.db.get('SELECT 1 FROM mobile_tombstones WHERE item_id = ?', item.id), undefined)
   })
 
-  test('手机只抬安排日版本、日期相同：按内容仍可撤回，撤回再抬版本出箱', t => {
+  test('手机后来主张安排日，即使日期相同也跳过 AI 撤回；后续人工编辑仍抬新版本出箱', t => {
     const h = use(t, v2Harness())
     const id = h.seed({ myDayDate: '2026-02-03' })
     h.rpc.dispatch('items.setPlanDate', { id, date: '2026-02-09', __ai: ai })
@@ -297,7 +297,12 @@ describe('P2 写库走同步 v2', () => {
     phone(h, id, { my_day_date: '2026-02-09', my_day_updated_at_ms: written + 10_000, my_day_updated_by: 'sj' }, 'snap-same')
     assert.equal(h.svc.get(id).myDayDate, '2026-02-09')
     h.clock.tick(9000)
-    assert.deepEqual(undo(h), { undone: 1, skipped: [] })
+    const before = events(h).length
+    assert.deepEqual(undo(h), { undone: 0, skipped: [{ itemId: id, field: 'myDayDate', reason: 'value_changed' }] })
+    assert.equal(h.svc.get(id).myDayDate, '2026-02-09')
+    assert.equal(h.svc.get(id).myDayUpdatedAtMs, written + 10_000)
+    assert.equal(events(h).length, before)
+    h.svc.setPlanDate(id, '2026-02-03')
     const item = h.svc.get(id)
     assert.equal(item.myDayDate, '2026-02-03')
     assert.ok(item.myDayUpdatedAtMs! > written + 10_000)

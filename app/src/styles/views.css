@@ -207,6 +207,7 @@
 .set-dlg[data-section="remind"] #set-remind,
 .set-dlg[data-section="sync"] #set-sync,
 .set-dlg[data-section="remote"] #set-remote,
+.set-dlg[data-section="agent-access"] #set-agent-access,
 .set-dlg[data-section="backup"] #set-backup,
 .set-dlg[data-section="templates"] #set-templates,
 .set-dlg[data-section="status"] #set-status,

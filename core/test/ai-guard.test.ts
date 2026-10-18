@@ -729,7 +729,7 @@ describe('返工 r1：列表故障隔离与全部跳过', () => {
     }
   })
 
-  test('m6 全部字段跳过不写完成标记，值恢复后同一 opId 可再撤', t => {
+  test('m6 全部字段跳过不写完成标记；人工改回 AI 值仍保留人工决定', t => {
     const h = harness(t)
     const id = h.seed({ myDayDate: '2026-02-01' })
     h.rpc.dispatch('items.setPlanDate', { id, date: '2026-02-02', ...envelope })
@@ -743,10 +743,10 @@ describe('返工 r1：列表故障隔离与全部跳过', () => {
     assert.deepEqual(h.broadcasts, broadcasts)
     assert.equal(ops(h)[0]!.status, 'blocked')
     h.svc.setPlanDate(id, '2026-02-02')
-    assert.equal(ops(h)[0]!.status, 'available')
-    assert.deepEqual(undo(h), { undone: 1, skipped: [] })
-    assert.equal(h.svc.get(id).myDayDate, '2026-02-01')
-    assert.equal(ops(h)[0]!.status, 'undone')
+    assert.equal(ops(h)[0]!.status, 'blocked')
+    assert.deepEqual(undo(h), { undone: 0, skipped: [{ itemId: id, field: 'myDayDate', reason: 'value_changed' }] })
+    assert.equal(h.svc.get(id).myDayDate, '2026-02-02')
+    assert.equal(ops(h)[0]!.status, 'blocked')
   })
 
   test('m6 同步改过的新建全部跳过不写标记，手机恢复初值后仍可撤回', t => {

@@ -1,6 +1,6 @@
 /* 1.4.4 B5b：设置页重排 + 开机自启 / 关闭方式 / 不透明度的界面
  *
- *   · 8 个分类的顺序；对照表里每个旧设置项都能在新分类里找到（逐项断言）
+ *   · 分类的顺序；对照表里每个旧设置项都能在新分类里找到（逐项断言）
  *   · 常规 › 启动：四种状态的显示、以回读为准、set 失败回滚、每次打开现查
  *   · 常规 › 关闭：切换后写入偏好（app.setUiState），失败回滚
  *   · 桌面组件 › 外观：不透明度夹取 40–100、拖动节流生效、方向键调节、恢复不透明勾选
@@ -193,13 +193,13 @@ describe('分类与对照表', () => {
   }
   const nav = () => screen.getByRole('navigation', { name: '设置分组' })
 
-  test('8 个分类，顺序照稿，导航只有文字', () => {
+  test('9 个分类，AI 工具接入紧随远程访问，导航只有文字', () => {
     render(<Host settings={baseProps()} />)
     const buttons = within(nav()).getAllByRole('button')
-    expect(buttons.map(b => b.textContent)).toEqual(['常规', '桌面组件', '提醒', '同步', '备份与数据', '远程访问', '运行状态', '高级'])
+    expect(buttons.map(b => b.textContent)).toEqual(['常规', '桌面组件', '提醒', '同步', '备份与数据', '远程访问', 'AI 工具接入', '运行状态', '高级'])
     expect(nav().querySelectorAll('svg')).toHaveLength(0)
     /* 每个分类恰好对应一个分组，点哪个只显示哪个 */
-    const ids = ['general', 'widget', 'remind', 'sync', 'backup', 'remote', 'status', 'advanced']
+    const ids = ['general', 'widget', 'remind', 'sync', 'backup', 'remote', 'agent-access', 'status', 'advanced']
     expect([...document.querySelectorAll('.set-group')].map(g => g.id).sort()).toEqual(ids.map(id => `set-${id}`).sort())
     buttons.forEach((button, i) => {
       fireEvent.click(button)
@@ -247,8 +247,8 @@ describe('分类与对照表', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
     expect(buttons[0]).toHaveFocus()
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })
-    expect(buttons[7]).toHaveFocus()
-    expect(buttons[7]).toHaveTextContent('高级')
+    expect(buttons.at(-1)).toHaveFocus()
+    expect(buttons.at(-1)).toHaveTextContent('高级')
     fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
     fireEvent.click(document.activeElement!)
     expect(screen.getByRole('dialog')).toHaveAttribute('data-section', 'advanced')

@@ -21,11 +21,18 @@ test.each(['throw', 'backup_failed'])('真实 openDatabase 装配：修复 %s �
     return { outcome: 'backup_failed', repaired: 0, error: '注入备份失败' }
   })
   class Service {
+    revision = 7
     readonly deps: unknown
     constructor(deps: unknown) { this.deps = deps }
   }
+  const prefs = { state: { prefs: {} } }
+  const notifyChange = vi.fn()
+  const agentOptions: { uiState: unknown; onChange(): void }[] = []
+  class Agent extends Service {
+    constructor(deps: unknown) { super(deps); agentOptions.push(deps as typeof agentOptions[number]) }
+  }
   class Remote { sync() { return Promise.resolve() } }
-  const openDatabase = runInNewContext(`let remote = null; ${code}; openDatabase`, {
+  const openDatabase = runInNewContext(`let remote = null; let agentAccess = null; ${code}; openDatabase`, {
     startupTiming: { mark: vi.fn() },
     join, __dirname: 'synthetic-main', app: { getPath: () => 'synthetic-temp-user-data' },
     readStartupDatabaseUpgradeBlock: () => null,
@@ -33,7 +40,8 @@ test.each(['throw', 'backup_failed'])('真实 openDatabase 装配：修复 %s �
     openAppDb: () => ({ db: h.db, fresh: false }),
     ItemService: Service, FilterService: Service, TemplateService: Service,
     SyncScheduler: Service, BackupService: Service, PhotoCacheService: Service,
-    RemoteServer: Remote, Rpc: Service, clearRetiredAiSettings, autostart: {},
+    RemoteServer: Remote, AgentAccess: Agent, Rpc: Service, clearRetiredAiSettings, autostart: {},
+    uiState: prefs, notifyChange,
     repairSharedStamps: repair, console: { error }, todayKey: () => '2026-02-02',
     describeOpenFailure: () => ({}),
   }) as () => Promise<{ ok: boolean; boot?: { db: unknown; rpc: unknown } }>
@@ -46,5 +54,8 @@ test.each(['throw', 'backup_failed'])('真实 openDatabase 装配：修复 %s �
     expect(repair).toHaveBeenCalledOnce()
     expect(error).toHaveBeenCalledOnce()
     expect(String(error.mock.calls[0]![0])).toContain('历史共享戳修复')
+    expect(agentOptions[0]!.uiState).toBe(prefs)
+    agentOptions[0]!.onChange()
+    expect(notifyChange).toHaveBeenCalledWith(7)
   } finally { h.db.close() }
 })

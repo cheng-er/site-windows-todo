@@ -7,6 +7,23 @@ const TODAY = '2026-10-02'
 const YESTERDAY = '2026-10-01'
 const TOMORROW = '2026-10-03'
 const row = (patch: Partial<DayItem> = {}): DayItem => ({ type: 'WORK_TASK', status: 'OPEN', ...patch })
+test('今天新记只含当天业务日、未安排且未到期的可闭环事项', () => {
+  const fresh = row({ businessDate: TODAY })
+  assert.ok(inDayFresh(fresh, TODAY))
+  assert.ok(inDayFresh({ ...fresh, type: 'SITE_ISSUE', dueAt: '2026-10-03' }, TODAY))
+  for (const patch of [{ type: 'WORK_NOTE' }, { status: 'DONE' }, { myDayDate: TODAY }, { myDayDate: '2026-10-01' }, { dueAt: TODAY }, { dueAt: '2026-10-01' }, { businessDate: '2026-10-01' }]) assert.equal(inDayFresh({ ...fresh, ...patch }, TODAY), false)
+})
+test('当天完成沿用安排日或到期且状态变更在当天的语义', () => {
+  const done = row({ status: 'DONE', statusUpdatedAtMs: Date.parse(`${TODAY}T12:00:00+08:00`) })
+  assert.ok(inDayDone({ ...done, dueAt: TODAY }, TODAY))
+  assert.ok(inDayDone({ ...done, myDayDate: TODAY, statusUpdatedAtMs: 0 }, TODAY))
+  for (const patch of [{}, { type: 'WORK_NOTE', myDayDate: TODAY }, { status: 'OPEN', myDayDate: TODAY }, { dueAt: '2026-10-03' }, { dueAt: TODAY, statusUpdatedAtMs: 0 }]) assert.equal(inDayDone({ ...done, ...patch }, TODAY), false)
+})
+test('完成业务日允许显式时区，主进程缺省仍使用 TZ', () => {
+  const item = row({ status: 'DONE', dueAt: '2026-02-01', statusUpdatedAtMs: Date.parse('2026-02-02T04:00:00Z') })
+  assert.ok(inDayDone(item, '2026-02-01', 'America/Los_Angeles'))
+  assert.equal(inDayDone(item, '2026-02-01', 'Asia/Shanghai'), false)
+})
 test('1 今天要做：计划今天或截止≤今天；排除记录、已完成、仅旧计划和未来截止', () => {
   for (const patch of [{ myDayDate: TODAY }, { dueAt: TODAY }, { dueAt: '2026-10-01', myDayDate: '2026-10-05' }, { type: 'SITE_ISSUE', status: 'FOLLOW_UP', dueAt: TODAY }]) {
     assert.equal(inDayTodo(row(patch), TODAY, TODAY), true)
