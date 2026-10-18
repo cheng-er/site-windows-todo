@@ -90,7 +90,7 @@ export class AgentMemory {
   readonly #changed: () => void
   readonly #cache = new Map<string, { stamp: string; value?: Stored; error?: string }>()
   readonly #used = new Map<string, string>()
-  #logCache: { stamp: string; entries: Entry[] } | undefined
+  #logCache: { stamp: string; entries: Entry[]; bad: number[] } | undefined
   #queue: Promise<unknown> = Promise.resolve()
   constructor(dataDir: string, now: () => number = Date.now, changed: () => void = () => {}) {
     this.#dataDir = resolve(dataDir); this.root = join(this.#dataDir, '记忆'); this.#now = now; this.#changed = changed
@@ -105,7 +105,7 @@ export class AgentMemory {
   }
   recent(): Promise<MemoryRecent> {
     return this.#enqueue(() => {
-      const state = this.#scan(), log = this.#journal()
+      const state = this.#scan(), log = this.#journalState().entries
       const undone = new Set(log.filter(e => e.phase === 'prepare' && e.undoOf).map(e => e.undoOf))
       const committed = new Set(log.filter(e => e.phase === 'commit').map(e => e.opId))
       return { ...this.#index(state), changes: log.filter(e => e.phase === 'prepare' && committed.has(e.opId)).slice(-20).toReversed().map(e => ({
@@ -272,8 +272,8 @@ export class AgentMemory {
   #append(entry: Entry): void {
     const name = '变更记录.jsonl', path = this.#path(name)
     const line = JSON.stringify(entry) + '\n'
-    if (!existsSync(path)) { this.#atomic(name, line); this.#logCache = { stamp: this.#stamp(path), entries: [entry] }; return }
-    const cached = this.#logCache?.stamp === this.#stamp(path) ? this.#logCache.entries : undefined
+    if (!existsSync(path)) { this.#atomic(name, line); this.#logCache = { stamp: this.#stamp(path), entries: [entry], bad: [] }; return }
+    const cached = this.#logCache?.stamp === this.#stamp(path) ? this.#logCache : undefined
     // 日志是唯一的追加文件；不重写既有行。记忆正文和目录全部临时写入、原子改名。
     const stat = lstatSync(path), fd = openSync(path, constants.O_APPEND | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0))
     try {
@@ -282,48 +282,58 @@ export class AgentMemory {
       if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev || opened.nlink > 1) throw new RpcError('FORBIDDEN', '变更记录在写入期间被替换')
       writeFileSync(fd, line, 'utf8'); fsyncSync(fd)
     } finally { closeSync(fd) }
-    this.#logCache = cached ? { stamp: this.#stamp(path), entries: [...cached, entry] } : undefined
+    this.#logCache = cached ? { stamp: this.#stamp(path), entries: [...cached.entries, entry], bad: cached.bad } : undefined
   }
   #stamp(path: string): string {
     const s = lstatSync(path, { bigint: true })
     return `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`
   }
-  #journal(): Entry[] {
-    if (!existsSync(this.#path('变更记录.jsonl'))) return []
+  /** 读路径用：坏行跳过并记下行号，不让一行手改坏了整个记忆功能（1.6 打包前复核 I3）。 */
+  #journalState(): { entries: Entry[]; bad: number[] } {
+    if (!existsSync(this.#path('变更记录.jsonl'))) return { entries: [], bad: [] }
     const stamp = this.#stamp(join(this.root, '变更记录.jsonl'))
-    if (this.#logCache?.stamp === stamp) return this.#logCache.entries
-    try {
-      const entries = this.#read('变更记录.jsonl').split('\n').filter(Boolean).map(line => {
-        const e = JSON.parse(line) as Entry
-        idCheck(e.opId)
-        if (!['prepare', 'commit', 'use'].includes(e.phase) || typeof e.at !== 'string' || !e.actor || typeof e.actor.client !== 'string' || !Array.isArray(e.changes)) throw new Error()
-        for (const c of e.changes) {
-          if (typeof c.path !== 'string' || /[\\:]/.test(c.path) || hasControl(c.path) || c.path.split('/').some(s => !s || s === '.' || s === '..')
-            || !MEMORY_TYPES.some(type => c.path.startsWith(type + '/')) || c.path.split('/').length !== 2 || !c.path.endsWith('.md')
-            || parseMemory(c.after).id !== c.id || (c.before !== null && parseMemory(c.before).id !== c.id)) throw new Error()
-        }
-        return e
-      })
-      this.#logCache = { stamp, entries }
-      return entries
-    } catch (e) { if (e instanceof RpcError && e.code === 'FORBIDDEN') throw e; throw new RpcError('INTERNAL', '变更记录.jsonl 格式错误，未写入任何新改动，请检查该文件') }
+    if (this.#logCache?.stamp === stamp) return this.#logCache
+    let raw: string
+    try { raw = this.#read('变更记录.jsonl') }
+    catch (e) { if (e instanceof RpcError) throw e; throw new RpcError('INTERNAL', '变更记录.jsonl 无法读取，请检查该文件') }
+    const entries: Entry[] = [], bad: number[] = []
+    raw.split('\n').forEach((line, n) => {
+      if (!line.trim()) return
+      try { entries.push(parseEntry(line)) } catch { bad.push(n + 1) }
+    })
+    this.#logCache = { stamp, entries, bad }
+    return this.#logCache
+  }
+  /** 写路径用：变更记录有坏行时一律不写，免得在说不清的历史上再叠改动。 */
+  #journal(): Entry[] {
+    const { entries, bad } = this.#journalState()
+    if (bad.length) throw new RpcError('INTERNAL', `变更记录.jsonl ${badLines(bad)}格式错误，未写入任何新改动，请检查该文件`)
+    return entries
   }
   #scan(): { items: Map<string, Stored>; errors: MemoryIndex['errors'] } {
     this.#path('')
     const items = new Map<string, Stored>(), errors: MemoryIndex['errors'] = [], duplicates = new Set<string>()
     if (!existsSync(this.root)) return { items, errors }
-    const log = this.#journal(), committed = new Set(log.filter(e => e.phase === 'commit').map(e => e.opId))
+    const journal = this.#journalState(), log = journal.entries, committed = new Set(log.filter(e => e.phase === 'commit').map(e => e.opId))
+    if (journal.bad.length) errors.push({ file: '变更记录.jsonl', reason: `${badLines(journal.bad)}格式错误，已跳过；修好之前不能写入新记忆` })
     for (const e of log) {
-      if (e.phase === 'prepare' && !committed.has(e.opId)) this.#apply(e)
+      // 有坏行时可能正是那条「完成」丢了，不补做未完成的操作，等发起人修好文件。
+      if (!journal.bad.length && e.phase === 'prepare' && !committed.has(e.opId)) this.#apply(e)
       if (e.phase === 'use' && e.memoryId) this.#used.set(e.memoryId, e.at)
     }
     const seen = new Set<string>()
+    // 根目录本身是链接时上面的 #path('') 已整体拒绝；分类文件夹和条目里的链接只当坏条目跳过并提示。
+    const linked = (file: string, check: () => unknown): boolean => {
+      try { check(); return false }
+      catch (e) { if (!(e instanceof RpcError && e.code === 'FORBIDDEN')) throw e; errors.push({ file, reason: `${e.message}，已跳过` }); return true }
+    }
     for (const type of MEMORY_TYPES) {
+      if (linked(type, () => this.#path(type))) continue
       const folder = this.#path(type)
       if (!existsSync(folder)) continue
       for (const name of readdirSync(folder)) {
         const path = `${type}/${name}`
-        this.#path(path)
+        if (linked(path, () => this.#path(path))) continue
         if (!name.endsWith('.md')) continue
         seen.add(path)
         const stat = lstatSync(join(this.root, path), { bigint: true })
@@ -335,7 +345,7 @@ export class AgentMemory {
             if (memory.type !== type) throw new Error('类型与文件夹不同')
             cached = { stamp, value: { memory, raw, path } }
           } catch (e) {
-            if (e instanceof RpcError && e.code === 'FORBIDDEN') throw e
+            if (e instanceof RpcError && e.code === 'FORBIDDEN') { errors.push({ file: path, reason: `${e.message}，已跳过` }); this.#cache.delete(path); continue }
             cached = { stamp, error: '文件头或正文格式错误，已跳过' }
           }
           this.#cache.set(path, cached)
@@ -365,6 +375,20 @@ export class AgentMemory {
     return { lines, errors: state.errors }
   }
 }
+
+/** 变更记录的一行；任何一处不合格都整行作废。 */
+function parseEntry(line: string): Entry {
+  const e = JSON.parse(line) as Entry
+  idCheck(e.opId)
+  if (!['prepare', 'commit', 'use'].includes(e.phase) || typeof e.at !== 'string' || !e.actor || typeof e.actor.client !== 'string' || !Array.isArray(e.changes)) throw new Error()
+  for (const c of e.changes) {
+    if (typeof c.path !== 'string' || /[\\:]/.test(c.path) || hasControl(c.path) || c.path.split('/').some(s => !s || s === '.' || s === '..')
+      || !MEMORY_TYPES.some(type => c.path.startsWith(type + '/')) || c.path.split('/').length !== 2 || !c.path.endsWith('.md')
+      || parseMemory(c.after).id !== c.id || (c.before !== null && parseMemory(c.before).id !== c.id)) throw new Error()
+  }
+  return e
+}
+const badLines = (bad: number[]) => `第 ${bad.slice(0, 5).join('、')}${bad.length > 5 ? ` 等 ${bad.length}` : ''} 行`
 
 /** 字符二元组相似度；只在同类型、同范围有效条目内比较，agent 仍须先搜索查重。 */
 const grams = (s: string) => new Set(Array.from({ length: Math.max(0, s.length - 1) }, (_, n) => s.slice(n, n + 2)))

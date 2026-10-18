@@ -103,7 +103,7 @@ export function BackupSection({
           )}
           {dataClient && (
             <>
-              <Row label="完整数据包" hint="整库快照、照片与数据字典打成一个 .zip，可用于整包迁移或存档">
+              <Row label="完整数据包" hint="整库快照、照片、AI 记忆与数据字典打成一个 .zip，可用于整包迁移或存档">
                 <button className="btn" disabled={pkg.busy} onClick={runPackage}>
                   {pkg.busy ? '正在导出…' : '导出完整数据包…'}
                 </button>
@@ -152,7 +152,7 @@ export function BackupSection({
               <Fold summary="怎样从备份恢复">
                 <div className="set-callout">
                   从托盘退出程序，把当前 data.db 和同名 -wal、-shm 一起移走保留。<br />
-                  把备份库复制为 data.db，并恢复照片；完整数据包可解出 data.db 和「照片」目录。<br />
+                  把备份库复制为 data.db，并恢复照片和记忆；完整数据包可解出 data.db、「照片」和「记忆」目录。<br />
                   启动后先关闭同步，核对数据无误再打开；首次核对可临时断网。<br />
                   v3 不能就地降回 v2，恢复点之后的修改不会保留。<br />
                   跨 Windows 用户要重新填同步凭据。

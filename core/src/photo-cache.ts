@@ -16,6 +16,7 @@ import type { BinaryWebdavResponse } from './sync/webdav.ts'
 
 export const MAX_PHOTO_BYTES = 50 * 1024 * 1024
 export const MAX_PHOTO_DOWNLOADS = 3
+const MAX_OBSERVED = 1000
 
 export type PhotoCacheStatus =
   | 'ready'
@@ -116,8 +117,16 @@ export class PhotoCacheService {
   /** 确保照片可读；同引用合并，跨引用最多三条下载。 */
   ensure(ref: string): Promise<PhotoCacheResult> {
     const task = this.#ensure(ref)
-    void task.then(result => this.#observed.set(ref, result.status), () => {})
+    void task.then(result => this.#observe(ref, result.status), () => {})
     return task
+  }
+
+  /** 只记 status() 用得上的两种结果；按最近观察保留 1000 条，长期运行不无限增长（1.6 打包前复核 M7）。 */
+  #observe(ref: string, status: PhotoCacheStatus): void {
+    this.#observed.delete(ref)
+    if (status !== 'missing' && status !== 'unsupported') return
+    this.#observed.set(ref, status)
+    if (this.#observed.size > MAX_OBSERVED) this.#observed.delete(this.#observed.keys().next().value!)
   }
 
   #ensure(ref: string): Promise<PhotoCacheResult> {

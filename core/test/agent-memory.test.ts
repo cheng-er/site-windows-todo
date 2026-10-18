@@ -79,6 +79,10 @@ test('路径穿越、额外路径字段、根目录和子目录 junction、日�
   rmSync(h.root)
   mkdirSync(h.root); symlinkSync(outside, join(h.root, '偏好'), 'junction')
   await assert.rejects(h.call('memory.write', input), (e: any) => e.code === 'FORBIDDEN')
+  // 分类文件夹是链接时读路径只跳过它并提示，不让整个记忆失败（1.6 打包前复核 I3）。
+  const index = await h.call('memory.index')
+  assert.deepEqual(index.lines, []); assert.ok(index.errors.some((e: any) => e.file === '偏好' && e.reason.includes('已跳过')))
+  assert.deepEqual(await h.call('memory.search', { q: '结论' }), [])
   assert.deepEqual(readdirSync(outside), [])
 })
 
@@ -95,7 +99,13 @@ test('日志或正文硬链接到外部文件时拒绝读写；日志的已存�
   rmSync(journal)
   const path = join(h.root, '偏好', readdirSync(join(h.root, '偏好'))[0]!)
   rmSync(path); linkSync(outside, path)
-  await assert.rejects(h.call('memory.index'), (e: any) => e.code === 'FORBIDDEN')
+  // 条目硬链接到外部：只跳过这一条并提示，外部内容不读出（1.6 打包前复核 I3）。
+  const index = await h.call('memory.index')
+  const file = `偏好/${readdirSync(join(h.root, '偏好'))[0]}`
+  assert.deepEqual(index.lines, []); assert.ok(index.errors.some((e: any) => e.file === file && e.reason.includes('硬链接')))
+  assert.ok(!JSON.stringify(index).includes('外部内容'))
+  await assert.rejects(h.call('memory.get', { id: created.memory.id }), (e: any) => e.code === 'NOT_FOUND')
+  assert.equal(readFileSync(outside, 'utf8'), '外部内容')
 })
 
 test('重启后最近使用排序和撤销仍有效，手改超大文件只跳过，重复撤销不会再次改动', async t => {
@@ -144,6 +154,17 @@ test('手写 YAML 引号、来源列表、绝对日期可读取；坏日期、�
   const journal = join(h.root, '变更记录.jsonl'), original = readFileSync(journal, 'utf8')
   const entry = JSON.parse(original.split('\n')[0]!); entry.opId = 'unsafe'; entry.changes[0].path = '../outside.md'
   writeFileSync(journal, original + JSON.stringify(entry) + '\n')
-  await assert.rejects(h.call('memory.index'), (e: any) => e.code === 'INTERNAL')
+  // 坏行只读跳过并报告行号；修好之前拒绝写入（1.6 打包前复核 I3）。
+  const bad = original.split('\n').filter(Boolean).length + 1
+  const index = await h.call('memory.index')
+  assert.equal(index.lines.length, 1)
+  assert.deepEqual(index.errors, [{ file: '变更记录.jsonl', reason: `第 ${bad} 行格式错误，已跳过；修好之前不能写入新记忆` }])
+  assert.equal((await h.call('memory.get', { id: created.memory.id })).text, input.text)
+  const another = { ...input, type: '背景', text: '甲方现场代表姓王。' }
+  await assert.rejects(h.call('memory.write', another), (e: any) => e.code === 'INTERNAL' && e.message.includes(`第 ${bad} 行`))
+  await assert.rejects(h.call('memory.undo', { opId: created.opId }), (e: any) => e.code === 'INTERNAL')
   assert.equal(existsSync(join(h.dir, 'outside.md')), false)
+  writeFileSync(journal, readFileSync(journal, 'utf8').split('\n').filter((_, n) => n !== bad - 1).join('\n'))
+  assert.deepEqual((await h.call('memory.index')).errors, [])
+  assert.equal((await h.call('memory.write', another)).action, 'created')
 })

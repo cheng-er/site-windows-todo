@@ -56,6 +56,31 @@ test('主进程真回环接口：写入、overview 目录和坏文件提示、�
   t.diagnostic(JSON.stringify({ memoryId: written.value.memory.id, opId: written.value.opId, indexed: 1, undone: true, finalLines: 0, errors: ['纠正/坏文件.md'], databaseUnchanged: true, remoteDenied: 4, folder: '记忆' }))
 })
 
+test('记忆文件夹整体不可用时 overview 照常返回事项，记忆降级成一条提示（1.6 打包前复核 I3）', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'memory-main-')), h = makeHarness()
+  const controller = new AgentAccess({ db: h.db, items: h.svc, clock: h.clock, stateDir: dir, onStatus() {}, openFolder: async () => ({ opened: true }) })
+  t.after(async () => { await controller.stop(); h.db.close(); rmSync(dir, { recursive: true, force: true }) })
+  h.svc.create({ type: 'WORK_TASK', text: '核对钢筋进场', dueAt: h.clock.today() })
+  const outside = join(dir, 'outside'); mkdirSync(outside); symlinkSync(outside, join(dir, '记忆'), 'junction')
+  await controller.configure({ enabled: true })
+  const connection = JSON.parse(readFileSync(join(dir, 'agent-access.json'), 'utf8'))
+  const call = async (method: string, params = {}) => {
+    const r = await fetch(`http://127.0.0.1:${connection.port}/rpc`, { method: 'POST', headers: { Authorization: `Bearer ${connection.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ method, params, actor: { client: '集成测试', opId: crypto.randomUUID() } }) })
+    return r.json() as Promise<any>
+  }
+  const overview = await call('overview')
+  assert.equal(overview.ok, true)
+  assert.equal(overview.value.today, 1)
+  assert.equal(overview.value.counts.reduce((n: number, c: any) => n + c.count, 0), 1)
+  assert.deepEqual(overview.value.memory.lines, [])
+  assert.equal(overview.value.memory.errorCount, 1)
+  assert.equal(overview.value.memory.errors[0].file, '记忆')
+  assert.match(overview.value.memory.errors[0].reason, /事项功能不受影响/)
+  assert.equal((await call('memory.index')).code, 'FORBIDDEN')
+  assert.deepEqual(readdirSync(outside), [])
+})
+
 test('完整数据包独立解包含目录、记忆正文、追加日志；拒绝根外 junction 及根目录链接', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'memory-package-'))
   const db = openDb(join(dir, 'data.db'))

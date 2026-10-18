@@ -3,13 +3,14 @@ import assert from 'node:assert/strict'
 import { makeHarness } from './helpers.ts'
 import { AgentReader, READ_METHODS } from '../src/agent/reader.ts'
 import { RpcError } from '../src/errors.ts'
-import { todayKey } from '../src/domain/date.ts'
+import { todayKey, localInstant } from '../src/domain/date.ts'
 
 function fixture() {
   const h = makeHarness()
   const today = '2026-02-02'
   h.clock.setDay(today)
-  const atMs = Date.parse(`${today}T12:00:00+08:00`)
+  // 取进程时区的当天中午，不写死 +08:00：别的 TZ 下跑也成立（1.6 打包前复核 M6）。
+  const atMs = localInstant(today, 12, 0)
   const rows = [
     { id: 'carried', myDayDate: '2026-02-01', dueAt: '2026-02-03' },
     { id: 'today', myDayDate: today },

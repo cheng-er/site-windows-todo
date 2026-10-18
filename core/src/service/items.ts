@@ -401,6 +401,22 @@ export class ItemService {
     return this.#apply(id, (item, env) => delay(item, args, env), this.#aiAudit(ai))
   }
 
+  /** 本机接口把事项设为完成时，和界面勾选同一语义：带重复的待办推进到下一次，不闭环。
+   *  否则 agent 一句「完成这件」就会让每周巡检这类重复事项从此不再出现（1.6 打包前复核 I2）。
+   *  推进写的是 dueAt，照常进 AI 审计，可以按 opId 撤回。 */
+  #statusForAgent(item: Item, to: CanonicalStatus, env: Env): ItemChange {
+    if (to === 'DONE' && item.status !== 'DONE' && item.type === 'WORK_TASK' && item.repeat) {
+      const change = toggleDone(item, env)
+      // 没有勾过的步骤时，步骤重置是空改动；留在审计里会让按 opId 撤回时报「没有变化」。
+      if (!item.steps?.some(s => s.done)) {
+        const { steps: _, ...patch } = change.patch
+        return { ...change, patch }
+      }
+      return change
+    }
+    return setStatus(item, to, env)
+  }
+
   /** 本机接口的批量设置整体原子；无变化的项不计数，其他错误整批回滚。 */
   setMany(ids: string[], target: { status: CanonicalStatus } | { date: string | null } | { domain: ItemDomain }, ai: AiOrigin):
     { items: Item[]; updated: number } {
@@ -410,7 +426,7 @@ export class ItemService {
       let updated = 0
       const items = [...new Set(ids)].map(id => {
         try {
-          this.#applyIn(id, (item, e) => 'status' in target ? setStatus(item, target.status, e)
+          this.#applyIn(id, (item, e) => 'status' in target ? this.#statusForAgent(item, target.status, e)
             : 'domain' in target ? setDomain(item, target.domain, e) : this.#planChange(item, target.date, e, audit), env, audit)
           updated++
         } catch (error) {

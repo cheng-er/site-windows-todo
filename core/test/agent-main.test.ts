@@ -40,7 +40,12 @@ function call(c: Connection, options: { body?: string; headers?: Record<string, 
   })
 }
 
-function events(c: Connection): Promise<{ req: ClientRequest; res: IncomingMessage; first: string }> {
+/** 连接被对方重置也算「请求被拒」，只用在服务端会提前断开的定长超限请求上。 */
+function resetAsRejected(error: NodeJS.ErrnoException) {
+  return ['ECONNRESET', 'EPIPE'].includes(error.code ?? '') ? { value: { code: 'BAD_PARAMS' } } : Promise.reject(error)
+}
+
+function events(c: Connection):Promise<{ req: ClientRequest; res: IncomingMessage; first: string }> {
   return new Promise((resolve, reject) => {
     const req = request({ hostname: '127.0.0.1', port: c.port, path: '/events', method: 'GET', agent: false, headers: { Authorization: `Bearer ${c.token}` } }, res => {
       res.setEncoding('utf8')
@@ -118,7 +123,10 @@ test('HTTP 请求体只收 JSON、拒绝畸形数据，定长和分块均限制 
   const c = await connection()
   for (const options of [{ headers: { 'Content-Type': 'text/plain' } }, { body: '{broken' }, { body: '[]' }, { body: 'null' }, { body: '"method"' }]) assert.equal((await call(c, options)).value.code, 'BAD_PARAMS')
   const large = JSON.stringify({ method: 'meta.revision', params: {}, padding: 'x'.repeat(MAX_BODY) })
-  for (const chunked of [false, true]) assert.equal((await call(c, { body: large, chunked })).value.code, 'BAD_PARAMS')
+  // 定长超限时服务端不读请求体就回 400 并断开；Windows 上客户端还在写，偶尔先收到 RST 而读不到这个 400。
+  // 两种结果都说明被拒绝了（1.6 打包前复核 M1）。分块要边读边数，总能读到 400。
+  assert.equal((await call(c, { body: large }).catch(resetAsRejected)).value.code, 'BAD_PARAMS')
+  assert.equal((await call(c, { body: large, chunked: true })).value.code, 'BAD_PARAMS')
   const prefix = '{"method":"meta.revision","params":{},"padding":"'
   const body = `${prefix}${'x'.repeat(MAX_BODY - Buffer.byteLength(prefix) - 2)}"}`
   assert.equal(Buffer.byteLength(body), MAX_BODY)

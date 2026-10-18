@@ -16,7 +16,7 @@ function mockClient() {
   const unsubscribe = vi.fn()
   const request = vi.fn(async (method: string, params?: unknown) => {
     if (method === 'agentAccess.memoryRecent') return { lines: [], errors: [], changes: [] }
-    if (method === 'agentAccess.connectionConfig') return { claudeCode: 'claude mcp add --scope user --env ELECTRON_RUN_AS_NODE=1 --transport stdio shanji -- electron.exe shanji-mcp.mjs --dev', codex: '[mcp_servers.shanji]\ncommand = "electron.exe"\nargs = ["shanji-mcp.mjs", "--dev"]\nenv = { ELECTRON_RUN_AS_NODE = "1" }' }
+    if (method === 'agentAccess.connectionConfig') return { claudeCode: "claude mcp add --scope user --env ELECTRON_RUN_AS_NODE=1 --transport stdio shanji '--' electron.exe shanji-mcp.mjs --dev", codex: '[mcp_servers.shanji]\ncommand = "electron.exe"\nargs = ["shanji-mcp.mjs", "--dev"]\nenv = { ELECTRON_RUN_AS_NODE = "1" }' }
     if (method === 'agentAccess.configure') state = { ...state, enabled: (params as { enabled: boolean }).enabled, running: (params as { enabled: boolean }).enabled, port: 3210 }
     return { ...state }
   })

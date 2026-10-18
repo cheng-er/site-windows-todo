@@ -309,3 +309,29 @@ test('L2b 标题、备注、步骤、标签、分类、严重度均可按 AI 批
     assert.deepEqual(after[field], before[field], field)
   }
 })
+
+test('I2 重复待办经接口设为完成：和界面勾选一样推进到下一次，不闭环；可按 opId 撤回', t => {
+  const h = setup(t)
+  const today = h.clock.today()
+  const { item } = h.svc.create({ type: 'WORK_TASK', text: '每周安全巡检', dueAt: today })
+  h.svc.patch(item.id, { repeat: { kind: 'weekly' } })
+  const result = h.call('items.setStatus', { ids: [item.id], status: 'done' }, { ...actor, opId: 'repeat-done' })
+  assert.equal(result.updated, 1)
+  const after = h.svc.get(item.id)
+  assert.equal(after.status, 'OPEN', '重复待办不应闭环')
+  assert.notEqual(after.dueAt, today, '截止日应推进到下一次')
+  assert.deepEqual(after.repeat, { kind: 'weekly' })
+  const undo = h.call('ai.undo', { opId: 'repeat-done' })
+  assert.ok(undo.undone >= 1)
+  assert.equal(h.svc.get(item.id).dueAt, today, '撤回后截止日恢复')
+  assert.equal(h.svc.get(item.id).status, 'OPEN')
+})
+
+test('I2 非重复待办和问题设为完成仍照常闭环', t => {
+  const h = setup(t)
+  const task = h.svc.create({ type: 'WORK_TASK', text: '一次性待办' }).item
+  const issue = h.svc.create({ type: 'SITE_ISSUE', text: '临边防护缺失' }).item
+  h.call('items.setStatus', { ids: [task.id, issue.id], status: 'done' })
+  assert.equal(h.svc.get(task.id).status, 'DONE')
+  assert.equal(h.svc.get(issue.id).status, 'DONE')
+})

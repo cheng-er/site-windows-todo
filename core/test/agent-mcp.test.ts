@@ -149,7 +149,9 @@ for (const development of [true, false]) test(`Electron 内置 Node 启动 MCP�
 })
 
 test('MCP 按客户端版本握手；坏 JSON、无效请求和握手前工具调用均明确拒绝', () => {
-  for (const protocolVersion of ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']) {
+  // 不认识的版本（例如将来的新版）回自己实现到的最新版，不原样回显（1.6 打包前复核 M4）。
+  const expected: Record<string, string> = { '2099-01-01': '2025-11-25' }
+  for (const protocolVersion of ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25', '2099-01-01']) {
     const messages = [
       '{', '[]', JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'tools/list' }),
       JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion, capabilities: {}, clientInfo: { name: 'Codex', version: '1' } } }),
@@ -163,7 +165,7 @@ test('MCP 按客户端版本握手；坏 JSON、无效请求和握手前工具�
     const replies = child.stdout.trim().split('\n').map(line => JSON.parse(line))
     assert.equal(replies.length, 5)
     assert.equal(replies[0].error.code, -32700); assert.equal(replies[1].error.code, -32600)
-    assert.equal(replies[2].error.code, -32600); assert.equal(replies[3].result.protocolVersion, protocolVersion)
+    assert.equal(replies[2].error.code, -32600); assert.equal(replies[3].result.protocolVersion, expected[protocolVersion] ?? protocolVersion)
     assert.deepEqual(replies[4].result, {})
   }
 })

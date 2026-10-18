@@ -14,7 +14,8 @@ test('今天新记只含当天业务日、未安排且未到期的可闭环事�
   for (const patch of [{ type: 'WORK_NOTE' }, { status: 'DONE' }, { myDayDate: TODAY }, { myDayDate: '2026-10-01' }, { dueAt: TODAY }, { dueAt: '2026-10-01' }, { businessDate: '2026-10-01' }]) assert.equal(inDayFresh({ ...fresh, ...patch }, TODAY), false)
 })
 test('当天完成沿用安排日或到期且状态变更在当天的语义', () => {
-  const done = row({ status: 'DONE', statusUpdatedAtMs: Date.parse(`${TODAY}T12:00:00+08:00`) })
+  // 进程时区的当天中午，不写死 +08:00（1.6 打包前复核 M6）。
+  const done = row({ status: 'DONE', statusUpdatedAtMs: localInstant(TODAY, 12, 0) })
   assert.ok(inDayDone({ ...done, dueAt: TODAY }, TODAY))
   assert.ok(inDayDone({ ...done, myDayDate: TODAY, statusUpdatedAtMs: 0 }, TODAY))
   for (const patch of [{}, { type: 'WORK_NOTE', myDayDate: TODAY }, { status: 'OPEN', myDayDate: TODAY }, { dueAt: '2026-10-03' }, { dueAt: TODAY, statusUpdatedAtMs: 0 }]) assert.equal(inDayDone({ ...done, ...patch }, TODAY), false)

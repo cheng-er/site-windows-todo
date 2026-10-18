@@ -8,6 +8,7 @@ import { AgentPhotos, type Thumbnail } from '../../core/src/agent/photos.ts'
 import type { PhotoCacheService } from '../../core/src/photo-cache.ts'
 import { UiStateStore } from './ui-state.ts'
 import { AgentServer } from '../../core/src/agent/server.ts'
+import { RpcError } from '../../core/src/errors.ts'
 import type { AgentAccessLog, AgentAccessStatus, AgentConnectionConfig } from '../../core/src/agent/types.ts'
 
 const KEY = 'agent_access_enabled'
@@ -50,7 +51,10 @@ export class AgentAccess {
       if (typeof m === 'string' && (MEMORY_METHODS as readonly string[]).includes(m)) return this.#memory.dispatch(m, p, a)
       if (m === 'overview') {
         const overview = reader.dispatch(m, p) as object
-        const memory = await this.#memory.dispatch('memory.index', {}) as import('../../core/src/agent/memory-types.ts').MemoryIndex
+        // 开工第一步不能被记忆文件夹拖垮（1.6 打包前复核 I3）：事项照常返回，记忆降级成一条提示。
+        const memory = await this.#memory.dispatch('memory.index', {}).then(
+          value => value as import('../../core/src/agent/memory-types.ts').MemoryIndex,
+          (e: unknown) => ({ lines: [], errors: [{ file: '记忆', reason: `${e instanceof RpcError ? e.message : '记忆读取失败'}；事项功能不受影响` }] }))
         return { ...overview, memory: { ...memory, errorCount: memory.errors.length } }
       }
       return m === 'photos.get' ? photos.get(p) : typeof m === 'string' && (READ_METHODS as readonly string[]).includes(m) ? reader.dispatch(m, p) : writer.dispatch(m, p, a)

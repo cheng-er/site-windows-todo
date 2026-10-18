@@ -12,7 +12,7 @@ import { RpcError } from '../src/errors.ts'
 test('开发态使用 Electron 可执行文件及仓库脚本，正式态使用资源脚本；配置无需系统 Node 和口令', () => {
   for (const packaged of [false, true]) {
     const config = makeMcpConfig({ packaged, execPath: 'C:\\闪记 空间\\工程记录.exe', resourcesPath: 'C:\\闪记 空间\\resources', appPath: 'D:\\仓库 空间' })
-    assert.match(config.claudeCode, /^claude mcp add --scope user --env ELECTRON_RUN_AS_NODE=1 --transport stdio shanji -- /)
+    assert.match(config.claudeCode, /^claude mcp add --scope user --env ELECTRON_RUN_AS_NODE=1 --transport stdio shanji '--' /)
     assert.match(config.codex, /\[mcp_servers.shanji\]/)
     assert.match(config.codex, /ELECTRON_RUN_AS_NODE = "1"/)
     assert.ok(config.codex.includes(JSON.stringify('C:\\闪记 空间\\工程记录.exe')))
