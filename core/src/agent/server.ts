@@ -9,6 +9,7 @@ import { isLoopback, hostAllowed, originAbsent, tokenMatches } from './guards.ts
 import { READ_METHODS } from './reader.ts'
 import { PHOTO_METHODS } from './photos.ts'
 import { WRITE_METHODS } from './writer.ts'
+import { MEMORY_METHODS } from './memory.ts'
 import type { AgentAccessLog } from './types.ts'
 
 export const MAX_BODY = 1024 * 1024
@@ -138,7 +139,7 @@ export class AgentServer {
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new RpcError('BAD_PARAMS', '请求要求对象')
       const p = parsed as Record<string, unknown>
       // 未知方法内容也可能是事项文本；日志只保存已知方法名，其他统一记 unknown。
-      method = typeof p.method === 'string' && ([...READ_METHODS, ...PHOTO_METHODS, ...WRITE_METHODS] as readonly string[]).includes(p.method) ? p.method : 'unknown'
+      method = typeof p.method === 'string' && ([...READ_METHODS, ...PHOTO_METHODS, ...WRITE_METHODS, ...MEMORY_METHODS] as readonly string[]).includes(p.method) ? p.method : 'unknown'
       // actor 仅作为调用方声明记录，不当作身份或权限依据，也不拒绝其内容。
       if (p.actor && typeof p.actor === 'object' && !Array.isArray(p.actor)) {
         const a = p.actor as Record<string, unknown>

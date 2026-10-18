@@ -686,6 +686,7 @@ async function openDatabase(): Promise<BootResult> {
     })
 
     agentAccess = new AgentAccess({ db, items: svc, clock, stateDir: app.getPath('userData'),
+      openFolder: path => openPath(path),
       photoCache, thumbnail: (path, edge) => agentThumbnail(photoDir, path, edge, bytes => nativeImage.createFromBuffer(bytes)),
       connectionConfig: () => makeMcpConfig({ packaged: app.isPackaged, execPath: process.execPath,
         resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),

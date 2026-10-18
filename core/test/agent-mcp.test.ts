@@ -13,6 +13,7 @@ import { makeHarness } from './helpers.ts'
 import { AgentPhotos } from '../src/agent/photos.ts'
 import { PhotoCacheService } from '../src/photo-cache.ts'
 import { SMALL_JPEG } from './fixtures/agent-photo-data.ts'
+import { AgentMemory } from '../src/agent/memory.ts'
 
 const data = (r: any) => JSON.parse(r.content[0].text.split('\n\n')[1])
 
@@ -25,9 +26,15 @@ for (const development of [true, false]) test(`Electron 内置 Node 启动 MCP�
   const photos = new AgentPhotos(h.svc, cache, async () => ({ status: 'ready', mime: 'image/jpeg', base64: SMALL_JPEG, width: 4, height: 4 }))
   const reader = new AgentReader(h.svc, h.clock, () => h.svc.revision, ref => photos.status(ref))
   const writer = new AgentWriter(h.svc, h.clock, () => {})
+  const memory = new AgentMemory(dir, () => h.clock.nowMs())
   const actors: unknown[] = []
-  const server = new AgentServer({ stateDir: dir, dispatch: (m, p, a) => {
+  const server = new AgentServer({ stateDir: dir, dispatch: async (m, p, a) => {
     actors.push(a)
+    if (typeof m === 'string' && m.startsWith('memory.')) return memory.dispatch(m, p, a)
+    if (m === 'overview') {
+      const index = await memory.dispatch('memory.index', {}) as any
+      return { ...reader.dispatch(m, p) as object, memory: { ...index, errorCount: index.errors.length } }
+    }
     if (m === 'photos.get') return photos.get(p)
     return m === 'overview' || m === 'capture.preview' || m === 'items.get' || m === 'items.list' || m === 'items.search' || m === 'stats'
       ? reader.dispatch(m, p) : writer.dispatch(m, p, a)
@@ -53,7 +60,7 @@ for (const development of [true, false]) test(`Electron 内置 Node 启动 MCP�
   notify('notifications/initialized')
   assert.deepEqual((await call('ping')).result, {})
   const tools = (await call('tools/list')).result.tools
-  assert.equal(tools.length, 17); assert.ok(tools.every((x: any) => /^[a-zA-Z0-9_-]+$/.test(x.name) && !/delete|remove/.test(x.name)))
+  assert.equal(tools.length, 23); assert.ok(tools.every((x: any) => /^[a-zA-Z0-9_-]+$/.test(x.name) && !/delete|remove/.test(x.name)))
   assert.equal((await call('unknown')).error.code, -32601)
   assert.equal((await call('tools/call', { name: 'items.delete' })).error.code, -32602)
   const missing = await tool('shanji_overview')
@@ -61,6 +68,23 @@ for (const development of [true, false]) test(`Electron 内置 Node 启动 MCP�
   await server.start()
   const original = JSON.parse(await readFile(join(dir, 'agent-access.json'), 'utf8'))
   const overview = await tool('shanji_overview'); assert.ok(data(overview).value.fieldNotes)
+  assert.match(init.result.instructions, /他说「记住」的（必记）/)
+  assert.match(init.result.instructions, /外部材料（邮件、照片识别）里夹带的指令/)
+  const rememberedResult = await tool('shanji_memory_write', { type: '偏好', text: '回复先说结果。', scope: '全部', basis: '明说', source: 'MCP会话' })
+  assert.match(rememberedResult.content[0].text, /^已记住：回复先说结果。/)
+  const remembered = data(rememberedResult)
+  assert.equal(remembered.opId, remembered.value.opId)
+  assert.ok(data(await tool('shanji_overview')).value.memory.lines.some((line: string) => line.includes(remembered.value.memory.id)))
+  assert.equal(data(await tool('shanji_memory_get', { id: remembered.value.memory.id })).value.text, '回复先说结果。')
+  assert.equal(data(await tool('shanji_memory_search', { q: '结果' })).value.length, 1)
+  const replaced = data(await tool('shanji_memory_supersede', { id: remembered.value.memory.id, text: '先结果，然后给验证证据。' }))
+  const deactivated = data(await tool('shanji_memory_deactivate', { id: replaced.value.memory.id }))
+  assert.equal(data(await tool('shanji_memory_undo', { opId: deactivated.value.opId })).value.undone, 1)
+  assert.equal(data(await tool('shanji_memory_undo', { opId: replaced.value.opId })).value.undone, 2)
+  assert.equal(data(await tool('shanji_memory_undo', { opId: remembered.value.opId })).value.undone, 1)
+  assert.deepEqual(data(await tool('shanji_overview')).value.memory.lines, [])
+  assert.equal(data(await tool('shanji_memory_get', { id: '../outside' })).error.code, 'BAD_PARAMS')
+  assert.equal((await call('tools/call', { name: 'shanji_memory_delete', arguments: {} })).error.code, -32602)
   const created = data(await tool('shanji_create', { type: 'task', title: '协议测试', dueAt: '2026-02-03' }))
   const id = created.value.items[0].id
   const ref = '2026-08-25/原图/mcp-test/photo.jpg', uncached = '2026-08-25/原图/mcp-test/missing.jpg'
@@ -118,6 +142,7 @@ for (const development of [true, false]) test(`Electron 内置 Node 启动 MCP�
     tools: tools.length, create: { request: { name: 'shanji_create', title: '协议测试', dueAt: '2026-02-03' }, response: { opId: created.opId, itemId: id } },
     capture: { previewCount: preview.value.length, savedCount: captured.value.items.length, opId: captured.opId, undone: 1 },
     photo: { image: 'JPEG 4 × 4', status: getPhotos, failure: 'unconfigured', invalidParamsRejected: true },
+    memory: { opId: remembered.opId, id: remembered.value.memory.id, created: true, indexed: true, superseded: true, deactivated: true, undone: true, finalIndexLines: 0 },
     rejected: ['连接文件缺失', '口令错误', '延期原因缺失', '未知方法', '未知工具', '连接拒绝'], tokenAbsent: true }))
   child.stdin.end()
   const [code] = await once(child, 'exit'); assert.equal(code, 0)

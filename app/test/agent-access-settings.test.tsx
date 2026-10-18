@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, test, vi } from 'vitest'
 import type { AppClient } from '@core/client.ts'
 import type { AgentAccessStatus } from '@core/agent/types.ts'
+import type { MemoryRecent } from '@core/agent/memory-types.ts'
 import { AgentAccessSection } from '../src/components/settings/AgentAccessSection'
 import { inDayDone } from '../src/lib/item'
 import type { Item } from '../src/types'
@@ -14,6 +15,7 @@ function mockClient() {
   let subscriber: (() => void) | undefined
   const unsubscribe = vi.fn()
   const request = vi.fn(async (method: string, params?: unknown) => {
+    if (method === 'agentAccess.memoryRecent') return { lines: [], errors: [], changes: [] }
     if (method === 'agentAccess.connectionConfig') return { claudeCode: 'claude mcp add --scope user --env ELECTRON_RUN_AS_NODE=1 --transport stdio shanji -- electron.exe shanji-mcp.mjs --dev', codex: '[mcp_servers.shanji]\ncommand = "electron.exe"\nargs = ["shanji-mcp.mjs", "--dev"]\nenv = { ELECTRON_RUN_AS_NODE = "1" }' }
     if (method === 'agentAccess.configure') state = { ...state, enabled: (params as { enabled: boolean }).enabled, running: (params as { enabled: boolean }).enabled, port: 3210 }
     return { ...state }
@@ -67,7 +69,8 @@ test('远程页禁用开关；订阅卸载清理，读取失败明确提示', as
   view.unmount(); expect(h.unsubscribe).toHaveBeenCalledOnce()
   const broken = { ...h.client, request: vi.fn().mockRejectedValue(new Error('unavailable')) }
   render(<AgentAccessSection client={broken} />)
-  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('未能读取接入状态'))
+  await screen.findByText('未能读取接入状态，请重试。')
+  expect(screen.getByText('未能读取记忆，请检查记忆文件夹后重试。')).toBeInTheDocument()
 })
 
 test('开关失败保留已确认状态，显示错误；主进程启动失败显示 lastError', async () => {
@@ -88,4 +91,50 @@ test('完成池使用设置时区，不能随 renderer 系统时区改变', () =
   const item = { type: 'WORK_TASK', status: 'DONE', dueAt: '2026-02-01', statusUpdatedAtMs: Date.parse('2026-02-02T04:00:00Z') } as Item
   expect(inDayDone(item, '2026-02-01')).toBe(true)
   expect(inDayDone(item, '2026-02-02')).toBe(false)
+})
+
+test('最近二十次记忆显示时间、调用方、内容和错误文件；可撤销、停用与打开文件夹', async () => {
+  const state: MemoryRecent = { lines: [], errors: [{ file: '偏好/坏文件.md', reason: '文件头格式错误，已跳过' }], changes: [{
+    at: '2026-10-18T16:30:00+08:00', opId: 'memory-op', actor: { client: 'Codex' }, action: '记住', undone: false,
+    memories: [{ id: 'memory-id', type: '偏好', text: '先说结论。', scope: '全部', basis: '明说', source: '会话',
+      created: '2026-10-18T16:30:00+08:00', updated: '2026-10-18T16:30:00+08:00', status: '有效', supersededBy: null }],
+  }] }
+  const h = mockClient()
+  h.request.mockImplementation(async (method: string) => {
+    if (method === 'agentAccess.memoryRecent') return structuredClone(state) as never
+    if (method === 'agentAccess.memoryDeactivate') { state.changes[0]!.memories[0]!.status = '已停用'; return {} as never }
+    if (method === 'agentAccess.memoryUndo') { state.changes[0]!.undone = true; return { undone: 1, skipped: [] } as never }
+    if (method === 'agentAccess.memoryOpenFolder') return { opened: true } as never
+    return off
+  })
+  render(<AgentAccessSection client={h.client} />)
+  await screen.findByText(/偏好\/坏文件.md/)
+  expect(screen.getByText(/Codex/)).toHaveTextContent('2026-10-18T16:30:00+08:00')
+  fireEvent.click(screen.getByRole('button', { name: '停用：先说结论。' }))
+  await screen.findByText('已停用，文件仍然保留。')
+  expect(h.request).toHaveBeenCalledWith('agentAccess.memoryDeactivate', { id: 'memory-id' })
+  expect(screen.queryByRole('button', { name: '停用：先说结论。' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '撤销：memory-op' }))
+  await screen.findByText('已撤销 1 条改动。')
+  expect(h.request).toHaveBeenCalledWith('agentAccess.memoryUndo', { opId: 'memory-op' })
+  expect(screen.getByRole('button', { name: '撤销：memory-op' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: '打开记忆文件夹' }))
+  await screen.findByText('已打开记忆文件夹。')
+  expect(h.request).toHaveBeenCalledWith('agentAccess.memoryOpenFolder', {})
+})
+
+test('记忆撤销冲突和操作失败明确提示，保留当前内容；远程没有打开文件夹入口权限', async () => {
+  const h = mockClient()
+  const state = { lines: [], errors: [], changes: [{ at: '2026-10-18T16:30:00+08:00', opId: 'conflict', actor: { client: '测试' }, action: '记住', undone: false, memories: [] }] }
+  h.request.mockImplementation(async (method: string) => {
+    if (method === 'agentAccess.memoryRecent') return state as never
+    if (method === 'agentAccess.memoryUndo') return { undone: 0, skipped: [{ reason: '之后又被修改，已跳过' }] } as never
+    if (method === 'agentAccess.memoryOpenFolder') throw new Error('拒绝')
+    return off
+  })
+  render(<AgentAccessSection client={h.client} />)
+  fireEvent.click(await screen.findByRole('button', { name: '撤销：conflict' }))
+  await screen.findByText(/已撤销 0 条改动。之后又被修改/)
+  fireEvent.click(screen.getByRole('button', { name: '打开记忆文件夹' }))
+  await screen.findByText(/记忆操作没有完成/)
 })
