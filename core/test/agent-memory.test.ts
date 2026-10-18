@@ -143,6 +143,19 @@ test('未完成的写入意图在下次请求恢复；遇到手改冲突拒绝�
   assert.equal(readFileSync(path, 'utf8'), manual)
 })
 
+test('手改把变更记录末尾换行删掉后，下一次追加先补换行，不会粘成坏行（1.6 复验 N2）', async t => {
+  const h = setup(t)
+  const created = await h.call('memory.write', input)
+  const journal = join(h.root, '变更记录.jsonl')
+  writeFileSync(journal, readFileSync(journal, 'utf8').trimEnd())
+  await h.call('memory.get', { id: created.memory.id })
+  await h.call('memory.deactivate', { id: created.memory.id })
+  // 换一个实例重读，绕开进程内缓存
+  const fresh = new AgentMemory(h.dir, () => Date.parse('2026-10-18T08:30:00Z'))
+  assert.deepEqual(((await fresh.dispatch('memory.index', {})) as any).errors, [])
+  assert.ok(readFileSync(journal, 'utf8').split('\n').filter(Boolean).every(line => JSON.parse(line).opId))
+})
+
 test('手写 YAML 引号、来源列表、绝对日期可读取；坏日期、字段、换行和越界日志路径拒绝', async t => {
   const h = setup(t)
   const created = await h.call('memory.write', input)
@@ -159,7 +172,9 @@ test('手写 YAML 引号、来源列表、绝对日期可读取；坏日期、�
   const index = await h.call('memory.index')
   assert.equal(index.lines.length, 1)
   assert.deepEqual(index.errors, [{ file: '变更记录.jsonl', reason: `第 ${bad} 行格式错误，已跳过；修好之前不能写入新记忆` }])
+  const lines = readFileSync(journal, 'utf8')
   assert.equal((await h.call('memory.get', { id: created.memory.id })).text, input.text)
+  assert.equal(readFileSync(journal, 'utf8'), lines, '有坏行时读详情不往日志追加（1.6 复验 N2）')
   const another = { ...input, type: '背景', text: '甲方现场代表姓王。' }
   await assert.rejects(h.call('memory.write', another), (e: any) => e.code === 'INTERNAL' && e.message.includes(`第 ${bad} 行`))
   await assert.rejects(h.call('memory.undo', { opId: created.opId }), (e: any) => e.code === 'INTERNAL')

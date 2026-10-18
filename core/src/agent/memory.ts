@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { constants, existsSync, lstatSync, realpathSync, readdirSync, openSync, closeSync, fstatSync,
-  readFileSync, writeFileSync, fsyncSync, renameSync, unlinkSync, mkdirSync } from 'node:fs'
+  readFileSync, readSync, writeFileSync, fsyncSync, renameSync, unlinkSync, mkdirSync } from 'node:fs'
 import { join, resolve, relative, sep } from 'node:path'
 import { RpcError } from '../errors.ts'
 import { object, str, oneOf, optional, ValidationError } from '../validate.ts'
@@ -141,7 +141,8 @@ export class AgentMemory {
     if (method === 'memory.get') {
       const m = this.#get(state.items, v.id).memory
       const at = this.#at()
-      this.#append({ at, opId: randomUUID(), actor: this.#actor(actor), action: '使用', phase: 'use', memoryId: m.id, changes: [] })
+      // 变更记录有坏行时只读：最近使用只记在内存里，不往说不清的日志上追加（1.6 复验 N2）。
+      if (!this.#journalState().bad.length) this.#append({ at, opId: randomUUID(), actor: this.#actor(actor), action: '使用', phase: 'use', memoryId: m.id, changes: [] })
       this.#used.set(m.id, at); this.#index(state)
       return m
     }
@@ -275,12 +276,15 @@ export class AgentMemory {
     if (!existsSync(path)) { this.#atomic(name, line); this.#logCache = { stamp: this.#stamp(path), entries: [entry], bad: [] }; return }
     const cached = this.#logCache?.stamp === this.#stamp(path) ? this.#logCache : undefined
     // 日志是唯一的追加文件；不重写既有行。记忆正文和目录全部临时写入、原子改名。
-    const stat = lstatSync(path), fd = openSync(path, constants.O_APPEND | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0))
+    const stat = lstatSync(path), fd = openSync(path, constants.O_APPEND | constants.O_RDWR | (constants.O_NOFOLLOW ?? 0))
     try {
       this.#path(name)
       const opened = fstatSync(fd)
       if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev || opened.nlink > 1) throw new RpcError('FORBIDDEN', '变更记录在写入期间被替换')
-      writeFileSync(fd, line, 'utf8'); fsyncSync(fd)
+      // 手改后末尾可能没有换行：先补一个，免得新记录和最后一行粘成一行坏行（1.6 复验 N2）。
+      const tail = Buffer.alloc(1)
+      const lead = opened.size > 0 && readSync(fd, tail, 0, 1, opened.size - 1) === 1 && tail[0] !== 0x0a ? '\n' : ''
+      writeFileSync(fd, lead + line, 'utf8'); fsyncSync(fd)
     } finally { closeSync(fd) }
     this.#logCache = cached ? { stamp: this.#stamp(path), entries: [...cached.entries, entry], bad: cached.bad } : undefined
   }
@@ -323,12 +327,13 @@ export class AgentMemory {
     }
     const seen = new Set<string>()
     // 根目录本身是链接时上面的 #path('') 已整体拒绝；分类文件夹和条目里的链接只当坏条目跳过并提示。
-    const linked = (file: string, check: () => unknown): boolean => {
+    const linked = (file: string, check: () => unknown, after = '已跳过'): boolean => {
       try { check(); return false }
-      catch (e) { if (!(e instanceof RpcError && e.code === 'FORBIDDEN')) throw e; errors.push({ file, reason: `${e.message}，已跳过` }); return true }
+      catch (e) { if (!(e instanceof RpcError && e.code === 'FORBIDDEN')) throw e; errors.push({ file, reason: `${e.message}，${after}` }); return true }
     }
     for (const type of MEMORY_TYPES) {
-      if (linked(type, () => this.#path(type))) continue
+      // 写入前会检查全部分类文件夹，所以这里要说清：不只是跳过，写入也停了（1.6 复验 N1）。
+      if (linked(type, () => this.#path(type), '已跳过；换成普通文件夹之前不能写入、撤销或打开记忆文件夹')) continue
       const folder = this.#path(type)
       if (!existsSync(folder)) continue
       for (const name of readdirSync(folder)) {
