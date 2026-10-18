@@ -17,7 +17,6 @@ const cases = [
   ['A', 'main/src/db-upgrade.ts', '      lifecycle.relaunch()', '', service],
   ['B2', 'main/src/db-upgrade-exit-guard.ts', 'now() - startedAt > UPGRADE_FORCE_EXIT_MS', 'true', wiring],
   ['B3', 'main/src/db-upgrade.ts', '本次升级已提交，但后续处理出现异常', '上次升级已提交但未通过核验', service],
-  ['E2', 'app/src/lib/assist.ts', 'order: ids ?? []', 'order: []', renderer('app/test/assist-order-sync.test.ts')],
   ['F', 'core/test/temp-dirs.ts', 'rmSync(path, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })', 'void path', 'node --test core/test/temp-dirs.test.ts'],
   ['R7', 'main/src/db-upgrade.ts', "if (result.schemaVersion !== 2) throw new Error('第 1→2 步返回后版本复查不符，请查看迁移报告。')", '', service],
   ['V4', 'main/src/db-upgrade.ts', 'v1VerifyFailed || (result.completedVersion !== null && result.schemaVersion !== null && result.completedVersion < result.schemaVersion)', 'v1VerifyFailed', service],

@@ -1,13 +1,10 @@
 import { showDangerSettings } from '../../lib/dev-flags'
 import { Row, Toggle } from '../settings-ui'
-import type { AppClient } from '@core/client.ts'
-import { AiSection } from '../AiSettings'
 import { Fold } from './Fold'
 import type { SyncSettingsView, SyncStatusView } from './shared'
 
-/** 高级（1.4.4 B5b）：AI、同步协议细节，开发期另有危险操作（从 SettingsView 原样搬出）。 */
-export function AdvancedSection({ aiClient, sync, syncStatus, onSyncConfigure }: {
-  aiClient?: AppClient | null
+/** 高级（1.4.4 B5b）：同步协议细节，开发期另有危险操作（从 SettingsView 原样搬出）。 */
+export function AdvancedSection({ sync, syncStatus, onSyncConfigure }: {
   sync: SyncSettingsView | null
   syncStatus: SyncStatusView | null
   onSyncConfigure: (patch: Record<string, unknown>) => void
@@ -16,7 +13,6 @@ export function AdvancedSection({ aiClient, sync, syncStatus, onSyncConfigure }:
         <section className="set-group" id="set-advanced">
           <h2>高级</h2>
           <div className="set-card">
-          <AiSection client={aiClient ?? null} />
           <div className="set-part" id="set-protocol">
           <h3 className="set-sub">同步协议</h3>
           {/* T7：协议开关和状态单独收进「了解更多」，默认收起；

@@ -11,7 +11,7 @@ import type { AppClient } from '@core/client.ts'
 import { ClientError } from '@core/client.ts'
 import { rpcErrorText } from './errors'
 import { syncStatusText } from '@core/sync/status-text.ts'
-import type { ToastFn } from './assist'
+import type { ToastFn } from './toast'
 import type { SyncSettingsView, SyncStatusView } from '../components/SettingsView'
 export function syncRejectionReason(reason: string): string {
   const labels: Record<string,string> = { ISSUE_MUST_BE_WORK: '问题只能归工程', VERSION_COLLISION: '同一版本出现了不同值',

@@ -6,21 +6,19 @@
 
 ## 主要功能
 
-- 工程 / 日常归属切换，我的一天、安排日、截止日与延期说明。
-- 四象限、全文搜索、筛选清单、步骤、重复待办和照片查看。
-- 随手记小窗与中文日期规则识别，确认草稿后写入。
+- 全部事项：待办表格、全部、问题、记录；支持工程 / 日常归属切换、安排日、截止日与延期说明。
+- 全文搜索、通用筛选、步骤、重复待办和照片查看。
 - 提醒卡片、稍后提醒、启动补提醒；系统通知作为附加提示。日期默认北京时间，可在常规设置中改为跟随本机。
-- 本地 SQLite、自动 / 手动备份、旧库归档导入、同步写闸和局域网远程访问。
+- 桌面组件、托盘、快捷键、同步、备份与数据包、局域网远程访问；设置中的高级页保留同步协议等内容。
+- 本地 SQLite 与旧库归档导入；保留历史数据、AI 改动记录及撤销。
+
+1.6 起已移除随手记小窗及其全局快捷键、截图读文字、问答、整理/查重，我的一天（列表、便签、先做这 3 件、开始使用卡片）、主窗口四象限（含 AI 体检及手动紧急入口）、日历、统计、有截止视图、清单/保存筛选和模板界面，以及高级页中的内置 AI 设置与模型服务；首次启动会清理旧 AI 配置和密钥，其他数据和数据库结构保留。
 
 ## 截图
 
 以下全部为合成演示数据，来源及原图指纹见[截图说明](docs/assets/screenshots/README.md)。
 
-![我的一天，纸色主题](docs/assets/screenshots/my-day-light.png)
-
 ![问题详情与合成照片](docs/assets/screenshots/item-detail-light.png)
-
-![随手记小窗](docs/assets/screenshots/capture-light.png)
 
 ## 安装
 
@@ -59,7 +57,7 @@
 | `npm run typecheck` | 架构边界与 core / main / app 类型检查 |
 | `npm test` | Node core 测试及 Vitest app / main 测试 |
 | `npm run build` | 类型检查 → 全部测试 → main/preload 与 renderer 编译 |
-| `npm run lint` | oxlint；警告上限 72，由 package.json 的 --max-warnings 强制，只许降不许升 |
+| `npm run lint` | oxlint；警告上限 68，由 package.json 的 --max-warnings 强制，只许降不许升 |
 | `npm run docs:check` | Markdown 相对文件链接扫描 |
 | `npm run pack` | 生成 `release/win-unpacked/` 验证目录 |
 | `npm run dist` | 构建并生成 NSIS 与 ZIP |

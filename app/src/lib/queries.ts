@@ -22,7 +22,7 @@ import { applyOptimistic, reconcile, rollback } from '@core/optimistic.ts'
 import { batchFailureText, rpcErrorText } from './errors'
 import { delayPatch, doneWord, planDatePatch, type DelayInput } from './item'
 import { isRemotePage } from './http-transport'
-import type { ToastTone } from './assist'
+import type { ToastTone } from './toast'
 import { downloadRemotePhotos } from './photo-download'
 
 export const ITEMS_KEY = ['items'] as const

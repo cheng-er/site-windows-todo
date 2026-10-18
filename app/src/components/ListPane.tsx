@@ -157,7 +157,6 @@ export function ListPane({
   flashId?: string | null
   /** 「提醒没回应」标记集（批次 6）。App 拉一次透下来，行上挂琥珀小标。 */
   unansweredIds?: Set<string>
-  /** AI 旁注采纳的顺序号（P2 线 D1）：id → 1/2/3，行上画紫色小号码 */
   onSelect: (id: string) => void
   /** 键盘路径的幂等选中：方向键/Enter/Space 不会把已选行反手关掉 */
   onNavigate: (id: string) => void

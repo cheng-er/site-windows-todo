@@ -48,7 +48,7 @@ import { canEnable, loadRemote, saveRemote, setRemotePassword } from '@core/remo
 import { installPhotoProtocol, registerPhotoScheme } from './photo-protocol.ts'
 import { writeGateLock } from '@core/sync/write-gate.ts'
 import { assertProtocolSwitchAllowed, hasPasswordCipher, isConfigured, loadSettings, saveSettings, toView, type SyncSettings } from './sync-settings.ts'
-import { createAiFacade } from './ai-settings.ts'
+import { clearRetiredAiSettings } from '@core/service/retired-ai.ts'
 import { APP_USER_MODEL_ID, configureUserData } from './user-data.ts'
 import { describeOpenFailure, type StartupMigrationView } from './startup-failure.ts'
 import { canUpgradeDatabase } from './db-upgrade.ts'
@@ -580,6 +580,7 @@ async function openDatabase(): Promise<BootResult> {
   try {
     startupTiming.mark('main.openAppDb-start')
     const { db, fresh } = openWithUpgradeBlock(upgradeBlocked, () => openAppDb(dbPath))
+    clearRetiredAiSettings(db)
     startupTiming.mark('main.openAppDb-end')
     startupTiming.mark('main.services-start')
 
@@ -813,9 +814,6 @@ async function openDatabase(): Promise<BootResult> {
           return { ok: true }
         },
       },
-      /* AI 门面（P2 线 A）。key 加解密、AiConfig 组装都在 ai-settings 里现做现弃；
-       * 设置三条 local-only 方法和 C/D 线的调用通道共用这一个门面。 */
-      ai: createAiFacade(db, { log: line => console.log(line) }),
       /* 桌面组件（P4）。服务在 whenReady 里才起，这里挂懒引用；
        * 拒开态（库打不开）服务根本不会建，rpc 也拿不到这个对象。 */
       widget: {

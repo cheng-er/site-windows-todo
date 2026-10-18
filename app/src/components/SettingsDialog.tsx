@@ -4,8 +4,8 @@ import { Icon } from './icons'
 import { pushEscape } from '../lib/esc-stack'
 import { useModalFocus } from '../lib/modal-focus'
 
-/* 1.4.4 B5b：9 个分类，顺序与名称照方向稿 N02 / N03（main.html 设置部分）。
- * 原「AI」并入「高级」，开发期的「危险操作」也收进「高级」里（仍只在开发且显式开关时渲染）。
+/* 1.4.4 B5b：8 个分类，顺序与名称照方向稿 N02 / N03（main.html 设置部分）。
+ * 开发期的「危险操作」也收进「高级」里（仍只在开发且显式开关时渲染）。
  * 导航不再带图标，分类名只用文字。 */
 export type SettingsSection = 'general' | 'widget' | 'remind' | 'sync' | 'backup' | 'remote' | 'status' | 'advanced'
 

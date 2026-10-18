@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { AppClient } from '@core/client.ts'
 import { rpcErrorText } from './errors'
-import type { ToastFn } from './assist'
+import type { ToastFn } from './toast'
 
 export interface RemoteStatusView {
   running: boolean

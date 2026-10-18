@@ -51,7 +51,7 @@ export function SettingsView({
   remote, onRemoteConfigure,
   backup, onBackup, onOpenBackupDirectory, onAbandonPendingDelivery,
   reminder, onReminderConfigure,
-  widgetClient, aiClient, systemClient,
+  widgetClient, systemClient,
   dataClient, backupSectionOpen, onBackupStatusChanged, onNotice,
 }: {
   sync: SyncSettingsView | null
@@ -73,8 +73,6 @@ export function SettingsView({
   onReminderConfigure?: (patch: Record<string, unknown>) => void
   /** 桌面组件设置走的本机通道。null/不传 = 远程页，整节只读说明。 */
   widgetClient?: AppClient | null
-  /** AI 设置（P2 线 A）走的本机通道。null/不传 = 远程页，整节只读说明。 */
-  aiClient?: AppClient | null
   /** 1.4.4 B5b：开机自启、关闭方式走的本机通道（app.autostart.* / app.getUiState / app.setUiState）。
    *  null/不传 = 远程页，「常规」只显示「只在这台电脑上可调」。 */
   systemClient?: AppClient | null
@@ -137,8 +135,8 @@ export function SettingsView({
         {/* ── 运行状态与诊断：v4 最上方放版本，诊断默认展开 ───── */}
         <StatusSection syncStatus={syncStatus} backup={backup} dataClient={dataClient} />
 
-        {/* ── 高级（1.4.4 B5b）：AI、同步协议细节，开发期另有危险操作 ── */}
-        <AdvancedSection aiClient={aiClient} sync={sync} syncStatus={syncStatus} onSyncConfigure={onSyncConfigure} />
+        {/* ── 高级（1.4.4 B5b）：同步协议细节，开发期另有危险操作 ── */}
+        <AdvancedSection sync={sync} syncStatus={syncStatus} onSyncConfigure={onSyncConfigure} />
 
         <WidgetSection client={widgetClient ?? null} onNotice={onNotice} />
     </>

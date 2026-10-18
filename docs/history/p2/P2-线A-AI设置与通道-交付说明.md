@@ -1,5 +1,7 @@
 # P2 · 线 A · AI 设置与调用通道 · 交付说明
 
+> 1.6 起已移除电脑端随手记、我的一天、主窗口四象限/日历/统计、有截止视图、清单与模板界面及内置 AI；本文相关内容仅为旧版本记录，桌面组件、历史数据及 AI 改动记录/撤销继续保留。
+
 - 副本：`D:\CCSwitch\claude\site-windows-todo-p2a`，分支 `codex/p2-ai-settings`，基线 `64648c8`
 - 任务单：`D:\CCSwitch\claude\devin-jobs\p2a.md`
 - 完成时间：2026-10-04

@@ -29,7 +29,7 @@ import { useSyncUi } from './lib/sync-ui'
 import { useRemoteUi } from './lib/remote-ui'
 import { checkSession, isRemotePage } from './lib/http-transport'
 import { rpcErrorText } from './lib/errors'
-import { restoreAssistPrefs, type ToastFn, type ToastTone } from './lib/assist'
+import type { ToastFn, ToastTone } from './lib/toast'
 import { loadUiPrefs, saveUiPrefs, type UiPrefsSnapshot } from './lib/ui-prefs'
 import { startupMark, observeFirstContent, reportStartup, perfRequest } from './lib/perf'
 import { RemoteLogin } from './components/RemoteLogin'
@@ -213,7 +213,6 @@ function StartupGate() {
         })
         return
       }
-      restoreAssistPrefs(uiSnap.prefs.assist)
       setUi(uiSnap)
       setStatus(env.value as StartupStatus)
     })
@@ -1524,7 +1523,6 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onBackupStatusChanged={() => { void qc.invalidateQueries({ queryKey: ['backup-status'] }) }}
         reminder={reminderSettingsQ.data ?? null} onReminderConfigure={onReminderConfigure}
         widgetClient={backend.kind === 'ipc' ? backend.client : null}
-        aiClient={backend.kind === 'ipc' ? backend.client : null}
         /* 1.4.4 B5b：开机自启、关闭方式只在本机窗口可调 */
         systemClient={backend.kind === 'ipc' ? backend.client : null}
         /* 设置关掉后才落定的失败（如补发的不透明度尾值）走全局提示 */

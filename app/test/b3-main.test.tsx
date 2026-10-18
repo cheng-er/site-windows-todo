@@ -526,13 +526,11 @@ describe('行与状态的样式（注入真实 CSS）', () => {
     expect(cs(ct).fontSize).toBe('var(--fs-xs)')
   })
 
-  test('AI 链接改墨色：今日摘要的链接、链接按钮都是 ink；焦点圈 2px --ring、offset 2', () => {
+  test('链接按钮使用 ink；焦点圈 2px --ring、offset 2', () => {
     const css = cssSource('v3.css')
-    expect(css).toMatch(/\.gloss \.ga \.lk \{ color: var\(--ink\); \}/)
     expect(css).toMatch(/button\.lk \{[^}]*color: var\(--ink\);/)
     expect(css).toMatch(/button\.lk:focus-visible \{ outline: 2px solid var\(--ring\); outline-offset: 2px;/)
-    expect(css).toMatch(/\.gloss \.sgn \.gt:focus-visible \{ outline: 2px solid var\(--ring\); outline-offset: 2px;/)
-    /* 主窗口样式里不再用 --ai（设置页的两处归 B5b，不在 v3.css） */
+    /* 主窗口样式里不再使用内置 AI 颜色。 */
     expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/var\(--ai\)/)
   })
 })

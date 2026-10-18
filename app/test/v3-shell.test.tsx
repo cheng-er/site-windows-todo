@@ -217,10 +217,11 @@ describe('设置对话框（v4 批次 3）', () => {
     expect(document.querySelector('.side-ctx')).toBeTruthy()
     expect(screen.getByRole('navigation', { name: '设置分组' })).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: '常规' })).toBeInTheDocument()
-    for (const id of ['set-general', 'set-widget', 'set-remind', 'set-sync', 'set-backup', 'set-remote', 'set-status', 'set-advanced', 'set-ai']) {
+    for (const id of ['set-general', 'set-widget', 'set-remind', 'set-sync', 'set-backup', 'set-remote', 'set-status', 'set-advanced']) {
       expect(document.getElementById(id), `#${id}`).toBeTruthy()
     }
     expect(document.getElementById('set-danger')).toBeNull()
+    expect(document.getElementById('set-ai')).toBeNull()
     /* 1.4.4：主题开关删掉；B5b 起「常规」是启动 / 关闭两组 */
     const general = document.getElementById('set-general')!.closest('section')!
     expect(within(general).queryByRole('group', { name: '主题' })).toBeNull()

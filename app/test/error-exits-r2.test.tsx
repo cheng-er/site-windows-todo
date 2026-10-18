@@ -2,7 +2,6 @@ import {render,renderHook,screen,fireEvent,waitFor,act,cleanup} from '@testing-l
 import {test,expect,afterEach,vi} from 'vitest';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import App from '../src/App';
-import {AiSection} from '../src/components/AiSettings';
 import {ClientError} from '../../core/src/client.ts';
 import {useSyncUi} from '../src/lib/sync-ui';
 import {useActions} from '../src/lib/queries';
@@ -14,14 +13,9 @@ import { Sidebar } from '../src/components/Sidebar';
 const RAW='INTERNAL ENGLISH RAW SQLITE_DIAGNOSTIC_143B';
 afterEach(()=>{cleanup();delete window.api;vi.restoreAllMocks();vi.unstubAllGlobals()});
 const api=(f:(method:string, params?:unknown)=>Promise<unknown>)=>({request:f,subscribe:()=>()=>{},onFocusItem:()=>()=>{},onQuickAdd:()=>()=>{}});
-const aiView={enabled:false,encryptionAvailable:true,providers:[],routes:{fast:null,deep:null,vision:null},content:{title:true,steps:true,note:true,timeline:true}};
 test.each(['outside','directory','extension','missing'])('I2 %s 未核验报告按钮隐藏',async name=>{
  window.api=api(async(method)=>method==='app.startupStatus'?{ok:true,value:{ok:false,code:'DB_OPEN_FAILED',summary:'',dbPath:'D:/fixture/data.db',reportPath:'D:/fixture/check.json',upgradeBlocked:{message:'已停止',schemaVersion:2,backupPaths:[],reportPath:`D:/fixture/${name}.log`}}}:{ok:true,value:{prefs:{},warning:null}}) as never;
  render(<App/>);await screen.findByText('升级已停止');console.log('I2 UI',name,'button=',!!screen.queryByRole('button',{name:'打开升级报告'}));expect(screen.queryByRole('button',{name:'打开升级报告'})).toBeNull();
-});
-test('I5 AI设置 INTERNAL 原文不显示',async()=>{
- const client={request:async()=>aiView,mutate:async()=>{throw new ClientError('INTERNAL',RAW)},subscribe:()=>()=>{},invalidate:()=>{}};
- render(<AiSection client={client as never}/>);fireEvent.click(await screen.findByRole('switch',{name:'用 AI'}));const alert=await screen.findByRole('alert');console.log('AI alert',alert.textContent);expect(alert.textContent).toBe('操作没有完成，请重试。');expect(document.body.textContent).not.toContain(RAW);
 });
 
 test('I5 同步catch INTERNAL 原文不显示',async()=>{
@@ -43,11 +37,6 @@ test('I5 拒开页升级RPC INTERNAL 原文不显示',async()=>{
 test('I5 同步resolve失败摘要 INTERNAL 原文不显示',async()=>{
  const toast=vi.fn();const client={request:async()=>({}),mutate:async()=>({lastOutcome:'FAILURE',lastSummary:`同步出错：${RAW}`}),subscribe:()=>()=>{},invalidate:()=>{}};
  const {result}=renderHook(()=>useSyncUi(client as never,toast));act(()=>result.current.runNow(true));await waitFor(()=>expect(toast).toHaveBeenCalled());console.log('sync resolved failure',toast.mock.calls);expect(toast.mock.calls.flat().join('')).not.toContain(RAW);
-});
-test('I5 AI能力正常返回的失败原文不显示',async()=>{
- const view={...aiView,enabled:true,providers:[{id:'fixture',name:'测试服务',format:'openai',baseUrl:'http://fixture.invalid',models:['fixture-model'],hasKey:false,capabilities:{'fixture-model':{ok:false,error:RAW,latencyMs:null,structured:false,vision:false,stream:false,checkedAt:''}}}]};
- const client={request:async()=>view,mutate:async()=>view,subscribe:()=>()=>{},invalidate:()=>{}};
- render(<AiSection client={client as never}/>);await screen.findByText('fixture-model');console.log('AI raw',document.body.textContent);expect(document.body.textContent).not.toContain(RAW);
 });
 test('I6 了解更多默认收起且协议写入/同步中禁用保留',async()=>{
  const configure=vi.fn();const props={sync:{enabled:true,forceLegacy11:false},syncStatus:{running:false,syncConfigured:true,protocol:{protocolState:'ACTIVE',pausedCount:0,rejections:[],conflicts:[]}},onSyncConfigure:configure,onSyncNow:()=>{},onExport:()=>{},templates:[],onTemplateApply:()=>{},onTemplateDelete:()=>{},remote:null,onRemoteConfigure:()=>{}};

@@ -14,8 +14,6 @@ import { ItemService } from '../src/service/items.ts'
 import { FakeClock, SeqIds } from './helpers.ts'
 import { v2Harness, snapshot as v2Snapshot } from './v2-harness.ts'
 import { ingestV2 } from '../src/sync/v2-ingest.ts'
-import { assistQuadCheckup } from '../src/service/assist.ts'
-import type { AiGateway } from '../src/service/ai-gateway.ts'
 
 const caps = parseCapabilities({ canonical_three_types: true, canonical_three_statuses: true,
   field_presence: true, tombstones: true, downlink_ack_v1: true })
@@ -243,29 +241,4 @@ test('纯本地修改关闭临时文件库后重开仍保存，撤销清空也�
   assert.equal(svc.get(before.id).repeat, undefined)
   assert.equal(svc.get(before.id).updatedAtMs, before.updatedAtMs)
   assert.equal(countRows(db, 'sync_outbox'), outbox)
-})
-
-test('AI 最近更新截量与几天没动使用本地审计时间，备注不进入 AI 载荷', async t => {
-  const h = makeHarness()
-  t.after(() => h.db.close())
-  const ids = Array.from({ length: 61 }, () => h.seed())
-  const id = ids.at(-1)!
-  h.svc.patch(id, { note: '仅本地的敏感备注' })
-  let payload: { items: { id: string; idleDays: number }[] } | undefined
-  const ai: AiGateway = {
-    available: () => true,
-    contentScope: () => ({ title: false, steps: false, note: false, timeline: false }),
-    complete: async (_purpose, req) => {
-      const raw = req.messages[0]!.content
-      assert.ok(!raw.includes('敏感备注'))
-      payload = JSON.parse(raw)
-      return { ok: true, provider: 'test', providerId: 'test', model: 'test', ms: 0, json: { suggestions: [] } }
-    },
-  }
-  const result = await assistQuadCheckup({ items: h.svc, ai }, { day: h.clock.today(), domain: 'all' })
-  assert.ok(result.ok)
-  assert.equal(payload!.items.length, 60)
-  assert.equal(payload!.items[0]!.id, id)
-  assert.equal(payload!.items[0]!.idleDays, 0)
-  assert.equal(h.svc.get(id).updatedAtMs, 1000)
 })

@@ -21,8 +21,6 @@ import {
 import { RpcError, type RpcErrorCode } from './errors.ts'
 import type { SyncAcknowledge } from './sync/v2-storage.ts'
 import { buildExport, type ExportFormat } from './service/export-file.ts'
-import { AI_METHODS, type AiFacade } from './rpc-ai-settings.ts'
-import { ASSIST_METHODS } from './rpc-assist.ts'
 import { todayKey } from './domain/date.ts'
 import { normalizeReminderInstant } from './domain/date.ts'
 import type { TemplateService } from './service/templates.ts'
@@ -77,11 +75,6 @@ export interface Services {
    * 几何记忆都是 Electron/屏幕的事；偏好存 meta，只在本机。
    */
   widget?: WidgetFacade | null
-  /**
-   * AI 门面（P2 线 A）。**由 main 注入**——key 由 safeStorage 管、AiConfig 在 main 组装，
-   * core 碰不到。设置三条 local-only 方法走它；C、D 线的功能方法也共用 `svc.ai`。
-   */
-  ai?: AiFacade | null
 }
 
 /** 桌面组件与设置的门面。**全是 local-only**：窗口、快捷键、几何都只属这台电脑。 */
@@ -890,17 +883,6 @@ export const METHODS: Record<string, MethodDef> = {
       return svc.widget.record(p)
     },
   },
-
-  /* ── AI 设置与通道（P2 线 A）────────────────────────────────────
-   * 三条全是 local-only（key 是本机凭据）。方法体在 rpc-ai-settings.ts，
-   * 这里只展开，方便 B 线合并不撞车。 */
-  ...AI_METHODS,
-
-  /* ── 页边 AI 助手（P2 线 D1）────────────────────────────────
-   * 两条都是 local-only + read、不带 AI 标记：
-   * 它们是「界面替 AI 要建议」，不是「AI 能调用的方法」。
-   * 方法体在 rpc-assist.ts，这里只展开（同 AI_METHODS 的放法）。 */
-  ...ASSIST_METHODS,
 
   'ai.undo': {
     permission: 'local-only',

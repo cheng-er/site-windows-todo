@@ -1,5 +1,7 @@
 # P2 · 线 B · AI 权限与撤回 · 终验报告
 
+> 1.6 起已移除电脑端随手记、我的一天、主窗口四象限/日历/统计、有截止视图、清单与模板界面及内置 AI；本文相关内容仅为旧版本记录，桌面组件、历史数据及 AI 改动记录/撤销继续保留。
+
 - 评审对象：`D:\CCSwitch\claude\site-windows-todo-p2b`，分支 `codex/p2-ai-guard`，基线 `64648c8`，工作区未提交改动（`core/src/rpc.ts`、`core/src/service/items.ts`、`core/test/rpc.test.ts`，新增 `core/test/ai-guard.test.ts` 和交付说明）。
 - 依据：任务单 `D:\CCSwitch\claude\devin-jobs\p2b.md` 中「设计方已定的规则」1～8；规划 `docs/history/p1/03-日常与AI助手-实施规划.md` 第四节 P2 第 2、6 条。
 - 评审方：独立终验（Opus），只读源码、自己跑命令，不采信交付说明的汇总。日期 2026-10-03。

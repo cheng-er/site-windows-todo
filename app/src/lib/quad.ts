@@ -1,12 +1,4 @@
-/* 四象限页的体检与小状态（P1 批次 5，P2 线 D1 起有 AI）。
- *
- * 体检分两块：这里是**规则**（逾期没排进今天、重要不紧急快到期没排日子、
- * 重要且紧急超 5 件）；AI 建议由 `assist.quadCheckup` 产、
- * `lib/assist.ts` 缓存与过滤，界面在 QuadView 里合成。
- * 两块的「不用」共用本文件这份按天失效的偏好
- * （AI 建议的键是 `ai:{kind}:{id}`），「今天不再显示」整盒一起收。
- *
- * 「不用」和「今天不再显示」存本机界面偏好，按业务日失效。 */
+/* 四象限共享规则与旧界面偏好；保留列表量宽、领域规则及历史偏好兼容。 */
 
 import type { CheckupPrefs } from '@core/domain/checkup-prefs.ts'
 import { saveUiPrefs } from './ui-prefs'

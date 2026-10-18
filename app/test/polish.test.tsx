@@ -656,8 +656,6 @@ describe('r2 全站输入框清点：每一个输入框 / 文本域都归到一�
     'components/settings/RemindSection.tsx': Array(5).fill('带框：.set-input'),
     'components/settings/RemoteSection.tsx': Array(2).fill('带框：.set-input'),
     'components/SettingsView.tsx': [],
-    /* P2 线 A：AI 一节的输入框都在这个新文件里（添加/编辑两副表单各 4 个） */
-    'components/AiSettings.tsx': Array(8).fill('带框：.set-input'),
     /* 1.4.4 B5b：桌面组件 › 外观的不透明度滑杆和「鼠标移上去时恢复不透明」勾选（原生控件，走全局 :focus-visible 圈） */
     'components/SettingsSystem.tsx': ['原生滑杆：.set-range input[type=range]', '原生勾选：.set-check input[type=checkbox]'],
   }

@@ -4,7 +4,9 @@ A Windows desktop organizer for issues, tasks and notes, with WebDAV synchroniza
 
 [完整中文说明](README.md)
 
-Features include work / daily scopes, My Day, quadrants, search, capture drafts, reminder cards, photo viewing, local backups and guarded synchronization. All screenshots in the Chinese README use synthetic data.
+Features include All Items (task table, all, issues and notes), work / daily scopes, search, plan and due dates, reminder cards, desktop widgets, photo viewing, backups, data packages, guarded synchronization and LAN remote access. Date calculations default to Beijing time and can follow local time in General settings. All screenshots in the Chinese README use synthetic data.
+
+Removed since 1.6 (1.6 起已移除): capture and its global shortcut, screenshot OCR and built-in AI assistance / Q&A, My Day, the main-window quadrants / calendar / statistics, Due view, saved-filter lists and template UI, and AI settings / model services; startup clears only `ai_settings` and `ai_key_enc:<providerId>`, preserving other data, database structure, AI audit and undo.
 
 ## Install and data
 
@@ -23,7 +25,7 @@ Use Windows x64, Node 24.15.0 or later in Node 24, npm and Git. Dependency versi
 | Command | Purpose |
 | --- | --- |
 | `npm run build` | Boundaries, type checks, all tests and compilation |
-| `npm run lint` | Static checks; warning cap 71 enforced by --max-warnings in package.json |
+| `npm run lint` | Static checks; warning cap 68 enforced by --max-warnings in package.json |
 | `npm run docs:check` | Check local Markdown file links |
 | `npm run pack` | Unpacked Windows application |
 | `npm run release` | NSIS + ZIP + SHA-256 + release notes |

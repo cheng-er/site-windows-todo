@@ -1,7 +1,4 @@
-/* 设置页共用的最小行件（P2 线 A 返工 r2 · m-13）
- *
- * Row / Toggle 原在 SettingsView.tsx 里定义又导出给 AiSettings 用，
- * 两个文件互相 import。挪到这里：谁用谁 import，不再有环。 */
+/* 设置页共用的最小行件，集中定义以避免各分节之间互相依赖。 */
 
 import type { ReactNode, Ref } from 'react'
 

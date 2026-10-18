@@ -28,7 +28,7 @@ const showsTypeTag = (v: RowView) =>
  * 带照片的行在标题下面多一排缩略图——点缩略图直接开照片查看器。 */
 export const ItemRow = memo(function ItemRow({
   item, view, group, dateGrouped = false, selected, pending, selecting, checked,
-  focusable, flashed, unanswered = false, actionLabel, onAction, viewDay, aiOrder,
+  focusable, flashed, unanswered = false, actionLabel, onAction, viewDay,
   onSelect, onNavigate, onToggle, onCheck, onCheckRange, onEnterMulti, onMenu, onFocusRow, onOpenPhoto,
 }: {
   item: Item
@@ -41,8 +41,6 @@ export const ItemRow = memo(function ItemRow({
   pending: boolean
   selecting: boolean
   checked: boolean
-  /** AI 旁注「先做这 N 件」的采纳顺序号（P2 线 D1）：紫色小号码，只标记不改数据 */
-  aiOrder?: number
   /** 游走 tabindex：整个列表只有一个 tab 停靠点 */
   focusable: boolean
   /** 通知定位过来的行闪一下——让用户知道「跳过来的就是这条」 */
@@ -159,7 +157,6 @@ export const ItemRow = memo(function ItemRow({
           <span className="idot hi" role="img"
             aria-label={issueDotLabel(item)} title={issueDotLabel(item)} />
         )}
-        {aiOrder !== undefined && !done && <span className="aino" title={`AI 建议第 ${aiOrder} 个做`}>{aiOrder}</span>}
         <div className="row-title" title={item.text}>{item.text}</div>
         <RowMeta segs={segs} rowContent={rowSig} />
         {/* 触控板没有右键——⋯ 是同一菜单的可见入口。1.4.4 B3 返工 r1：⋯ 和「加到今天」同一套焦点策略——

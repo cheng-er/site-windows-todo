@@ -2,7 +2,7 @@
  * 编号对照：I1 换页滚动归零 / I4 找回搜索输入色 / I5 对比度与控件边框 /
  * m3 添加待办 sticky / m6 批量条留白 / m10 版本号一处 / m13 空分组不渲染标题。
  * 弹层定位（I2）在 popover-place.test.ts；桌面组件（I3）在 widget.test.tsx + widget-shot；
- * AI 总开关置灰（m12）在 ai-settings-ui.test.tsx。 */
+ */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import App from '../src/App'

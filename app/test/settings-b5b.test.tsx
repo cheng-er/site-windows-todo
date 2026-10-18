@@ -69,10 +69,6 @@ const client: AppClient = {
       if (holdWidgetReads) return new Promise<T>(resolve => { heldWidgetReads.push(() => resolve(snap as T)) })
       return snap as T
     }
-    if (method === 'ai.settings') {
-      return { enabled: false, encryptionAvailable: true, providers: [], routes: { fast: null, deep: null, vision: null },
-        content: { title: true, steps: true, note: true, timeline: true } } as T
-    }
     if (method === 'backup.latestChecked') return null as T
     throw new Error(`未处理的 request：${method}`)
   },
@@ -156,7 +152,7 @@ const fullProps = (): ComponentProps<typeof SettingsView> => ({
   reminder: { renotifyEveryMin: 5, renotifyMax: 3, snooze: [{ kind: 'minutes', minutes: 10 }], snoozeLabels: ['10 分钟'],
     morningOn: true, morningAt: '09:00', osNotify: true },
   onReminderConfigure: vi.fn(),
-  widgetClient: client, aiClient: client, systemClient: client, dataClient: client, backupSectionOpen: true,
+  widgetClient: client, systemClient: client, dataClient: client, backupSectionOpen: true,
 })
 
 /* ── 对照表：旧位置 → 新位置（交付说明里同一张表） ───────────── */
@@ -180,8 +176,8 @@ const MAP: [string, string[]][] = [
   // 旧「运行状态」：版本块和「出问题时看这里」原样（「了解更多」挪去高级）
   ['set-status', ['出问题时看这里', '上次同步', '数据存在哪', '本地数据', '上次自动备份', '上次手动备份', '最近备份错误',
     '上次备份尝试', '备份提醒', '备份历史', '检查数据']],
-  // 旧「AI」整节 + 旧「运行状态 › 了解更多」→ 高级
-  ['set-advanced', ['用 AI', '了解更多', '手机端连接', '兼容旧版手机端']],
+  // 同步协议详情 → 高级
+  ['set-advanced', ['了解更多', '手机端连接', '兼容旧版手机端']],
 ]
 
 /** 所有标签 / 折叠标题里，文字以 label 开头的元素各自落在哪个分类。 */
@@ -224,9 +220,10 @@ describe('分类与对照表', () => {
     }
     /* 运行状态最上方的版本块仍在运行状态 */
     expect(document.querySelector('#set-status > .about-id')).toHaveTextContent('版本')
-    /* AI 整节仍在「高级」里，留给 A2c 移除 */
-    expect(document.getElementById('set-ai')!.closest('section')!.id).toBe('set-advanced')
-    expect(within(document.getElementById('set-ai')!).getByRole('heading', { name: 'AI' })).toBeInTheDocument()
+    /* 1.6 移除内置 AI，高级页的其余设置继续保留。 */
+    expect(document.getElementById('set-ai')).toBeNull()
+    expect(screen.queryByRole('switch', { name: '用 AI' })).toBeNull()
+    expect(callsOf('ai.settings')).toHaveLength(0)
   })
 
   test('开发期的危险操作也收在「高级」里；正式模式不出现', () => {

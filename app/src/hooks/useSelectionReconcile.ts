@@ -1,6 +1,6 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import { showsDetail, type Page } from '../lib/nav'
-import type { ToastFn } from '../lib/assist'
+import type { ToastFn } from '../lib/toast'
 
 export interface SelectionReconcileInput {
   selectedId: string | null
