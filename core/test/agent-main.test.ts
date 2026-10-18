@@ -276,6 +276,21 @@ test('L2b 写方法继承 HTTP 全部守卫；失败不写库，日志不带写�
   assert.equal(rejected.status, 400); assert.equal(rejected.value.code, 'DELAY_REASON_REQUIRED')
 })
 
+test('L2c main 接线允许随手记预览、批量保存和撤回；接入配置仅本机读取', async t => {
+  const { h, connection, controller } = await setup(t)
+  const c = await connection()
+  const rpcCall = async (method: string, params: unknown, opId = 'l2c-main') => (await call(c, { body: JSON.stringify({ method, params, actor: { client: '测试', model: 'unknown', opId } }) })).value
+  const input = { text: '明天下午三点交资料\n后天前买菜' }
+  const preview = await rpcCall('capture.preview', input)
+  assert.equal(preview.ok, true); assert.equal(preview.value.length, 2); assert.equal(h.svc.list().length, 0)
+  const saved = await rpcCall('items.capture', input)
+  assert.equal(saved.ok, true); assert.equal(saved.value.items.length, 2)
+  assert.equal((await rpcCall('ai.undo', { opId: saved.value.opId })).value.undone, 2)
+  assert.equal((await rpcCall('agentAccess.connectionConfig', {})).code, 'UNKNOWN_METHOD')
+  assert.equal(METHODS['agentAccess.connectionConfig']!.permission, 'local-only')
+  await controller.stop()
+})
+
 test('L2b 开关偏好从旧 meta 迁移一次，ui-state 优先；新库和导入不改变本机选择', async t => {
   const { h, dir, controller } = await setup(t, false)
   await controller.stop()

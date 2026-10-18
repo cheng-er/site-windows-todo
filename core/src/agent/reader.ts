@@ -6,8 +6,9 @@ import { addDays, businessDateTimeParts, isDateKey, parseReminderInstant } from 
 import { inDayCarried, inDayTodo, inDayFresh, inDayDone } from '../domain/day-pools.ts'
 import { RpcError } from '../errors.ts'
 import { object, str, oneOf, optional, int, ValidationError } from '../validate.ts'
+import { previewCapture } from './capture.ts'
 
-export const READ_METHODS = ['meta.revision', 'overview', 'items.list', 'items.get', 'items.search', 'stats'] as const
+export const READ_METHODS = ['meta.revision', 'overview', 'items.list', 'items.get', 'items.search', 'stats', 'capture.preview'] as const
 const typeMap = { WORK_TASK: 'task', SITE_ISSUE: 'issue', WORK_NOTE: 'record' } as const
 const statusMap = { OPEN: 'open', FOLLOW_UP: 'follow', DONE: 'done' } as const
 const date = (raw: unknown): string => {
@@ -76,6 +77,7 @@ export class AgentReader {
     try {
       const today = this.#clock.today()
       switch (method) {
+        case 'capture.preview': return previewCapture(rawParams, this.#clock)
         case 'meta.revision': object({})(rawParams); return { revision: this.#revision() }
         case 'overview': object({})(rawParams); return this.#overview(today)
         case 'items.get': {

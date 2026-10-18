@@ -35,7 +35,7 @@ export type Caller = 'local' | 'remote'
 export type Permission = 'local-only' | 'remote-allowed'
 
 export interface Services {
-  agentAccess?: { status(): unknown; configure(patch: { enabled: boolean }): Promise<unknown> } | null
+  agentAccess?: { status(): unknown; configure(patch: { enabled: boolean }): Promise<unknown>; connectionConfig?(): unknown } | null
   autostart?: {
     get(): Promise<AutostartView>
     set(input: { on: boolean }): Promise<AutostartView>
@@ -519,6 +519,13 @@ export const METHODS: Record<string, MethodDef> = {
     run: svc => {
       if (!svc.agentAccess) throw new RpcError('INTERNAL', 'AI 工具接入未就绪')
       return svc.agentAccess.status()
+    },
+  },
+  'agentAccess.connectionConfig': {
+    permission: 'local-only', kind: 'read', parse: object({}),
+    run: svc => {
+      if (!svc.agentAccess?.connectionConfig) throw new RpcError('INTERNAL', 'AI 工具接入配置未就绪')
+      return svc.agentAccess.connectionConfig()
     },
   },
   'agentAccess.configure': {

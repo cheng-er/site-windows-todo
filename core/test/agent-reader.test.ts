@@ -30,10 +30,10 @@ function fixture() {
 }
 const bad = (run: () => unknown, code = 'BAD_PARAMS') => assert.throws(run, (e: unknown) => e instanceof RpcError && e.code === code)
 
-test('六个只读方法白名单；写、照片、文件及原型名称全部拒绝', () => {
+test('七个只读方法白名单；写、照片、文件及原型名称全部拒绝', () => {
   const { h, reader } = fixture()
   try {
-    assert.equal(READ_METHODS.length, 6)
+    assert.equal(READ_METHODS.length, 7)
     for (const method of ['items.create', 'items.patch', 'items.setStatus', 'ai.undo', 'photos.get', 'export.save', 'memory.get', 'constructor', '__proto__', 3, null]) bad(() => reader.dispatch(method, {}), 'UNKNOWN_METHOD')
     assert.deepEqual(reader.dispatch('meta.revision'), { revision: 7 })
     assert.equal(h.svc.revision, 0)

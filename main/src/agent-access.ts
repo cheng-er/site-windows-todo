@@ -5,7 +5,7 @@ import { AgentReader, READ_METHODS } from '../../core/src/agent/reader.ts'
 import { AgentWriter } from '../../core/src/agent/writer.ts'
 import { UiStateStore } from './ui-state.ts'
 import { AgentServer } from '../../core/src/agent/server.ts'
-import type { AgentAccessLog, AgentAccessStatus } from '../../core/src/agent/types.ts'
+import type { AgentAccessLog, AgentAccessStatus, AgentConnectionConfig } from '../../core/src/agent/types.ts'
 
 const KEY = 'agent_access_enabled'
 
@@ -15,6 +15,7 @@ export class AgentAccess {
   readonly #clock: Clock
   readonly #server: AgentServer
   readonly #onStatus: () => void
+  readonly #connectionConfig?: () => AgentConnectionConfig
   readonly #logs: AgentAccessLog[] = []
   #enabled: boolean
   #revision = 0
@@ -24,8 +25,9 @@ export class AgentAccess {
   #todayCalls = 0
   #shutdown = false
 
-  constructor(opts: { db: Db; items: ItemService; clock: Clock; stateDir: string; uiState?: UiStateStore; onStatus(): void; onChange?(): void }) {
+  constructor(opts: { db: Db; items: ItemService; clock: Clock; stateDir: string; uiState?: UiStateStore; onStatus(): void; onChange?(): void; connectionConfig?(): AgentConnectionConfig }) {
     this.#clock = opts.clock; this.#onStatus = opts.onStatus
+    this.#connectionConfig = opts.connectionConfig
     this.#prefs = opts.uiState ?? new UiStateStore(opts.stateDir)
     const old = opts.db.get<{ v: string }>('SELECT v FROM meta WHERE k = ?', KEY)
     // 本机偏好优先；先可靠落盘再删旧行，迁移失败不得丢失旧设置。
@@ -46,6 +48,11 @@ export class AgentAccess {
     return { enabled: this.#enabled, running: this.#server.port > 0, port: this.#server.port || null,
       lastError: this.#error, lastAccess: this.#logs.at(-1) ?? null, todayCalls: this.#todayCalls,
       logs: this.#logs.map(log => ({ ...log, actor: { ...log.actor } })) }
+  }
+
+  connectionConfig(): AgentConnectionConfig {
+    if (!this.#connectionConfig) throw new Error('接入配置未就绪')
+    return this.#connectionConfig()
   }
 
   sync(): Promise<AgentAccessStatus> { return this.#enqueue(() => this.#sync()) }

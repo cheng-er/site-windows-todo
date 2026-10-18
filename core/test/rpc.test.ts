@@ -227,7 +227,7 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
    * 两张清单都钉，registry 的进和出就都落在 diff 里。 */
   test('local-only 集合等于显式清单', () => {
     const LOCAL_ONLY = [
-      'agentAccess.configure', 'agentAccess.status',
+      'agentAccess.configure', 'agentAccess.connectionConfig', 'agentAccess.status',
       /* AI（P2 线 A）整套 local-only：key 是本机凭据，远程连「有没有 key」
        * 都不该看见；probe 会拿 key 真发请求，更不能由远程发起。
        * 撤回与操作列表（P2 线 B）同样只给本机。 */

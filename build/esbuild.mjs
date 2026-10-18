@@ -14,6 +14,7 @@
 import { context } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
+import { mkdir, copyFile } from 'node:fs/promises'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const direct = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
@@ -58,6 +59,8 @@ export const targets = [
 
 /** 编一次就走。 */
 export async function buildOnce() {
+  await mkdir(resolve(ROOT, 'dist/mcp'), { recursive: true })
+  await copyFile(resolve(ROOT, 'mcp/shanji-mcp.mjs'), resolve(ROOT, 'dist/mcp/shanji-mcp.mjs'))
   const ctxs = await Promise.all(targets.map(t => context(t)))
   await Promise.all(ctxs.map(c => c.rebuild()))
   await Promise.all(ctxs.map(c => c.dispose()))

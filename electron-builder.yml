@@ -18,6 +18,7 @@ files:
   # （`npm run remote:shot` 把产物落在 dist/，正好被 `dist/**/*` 捞进来。
   #  这类「顺手落在产物目录里的开发件」已经漏过一次：DevPanel。）
   - '!dist/remote-shot.cjs'
+  - '!dist/mcp/**'
   - package.json
 
 # 直接用 node_modules 里已经解压好的 Electron，不让 electron-builder 再下一遍。
@@ -35,6 +36,8 @@ npmRebuild: false
 
 # 完整数据包导出的字典副本：落到 resources/ 下，main 在打包态从 process.resourcesPath 读。
 extraResources:
+  - from: dist/mcp/shanji-mcp.mjs
+    to: mcp/shanji-mcp.mjs
   - from: docs/data/数据字典-v3.md
     to: 数据字典-v3.md
 

@@ -14,6 +14,7 @@ function mockClient() {
   let subscriber: (() => void) | undefined
   const unsubscribe = vi.fn()
   const request = vi.fn(async (method: string, params?: unknown) => {
+    if (method === 'agentAccess.connectionConfig') return { claudeCode: 'claude mcp add --scope user --env ELECTRON_RUN_AS_NODE=1 --transport stdio shanji -- electron.exe shanji-mcp.mjs --dev', codex: '[mcp_servers.shanji]\ncommand = "electron.exe"\nargs = ["shanji-mcp.mjs", "--dev"]\nenv = { ELECTRON_RUN_AS_NODE = "1" }' }
     if (method === 'agentAccess.configure') state = { ...state, enabled: (params as { enabled: boolean }).enabled, running: (params as { enabled: boolean }).enabled, port: 3210 }
     return { ...state }
   })
@@ -21,14 +22,14 @@ function mockClient() {
   return { client, request, unsubscribe, push: (patch: Partial<AgentAccessStatus>) => { state = { ...state, ...patch }; subscriber?.() } }
 }
 
-test('默认关闭，配置按钮置灰，说明含轮换和即时断开；开启后按主进程状态显示', async () => {
+test('默认关闭，可复制配置，说明含轮换和即时断开；开启后按主进程状态显示', async () => {
   const h = mockClient()
   render(<AgentAccessSection client={h.client} />)
   const toggle = screen.getByRole('switch', { name: '允许本机 AI 工具读写闪记' })
   await waitFor(() => expect(toggle).toBeEnabled())
   expect(toggle).toHaveAttribute('aria-checked', 'false')
   expect(screen.getByText('默认关闭。可读写，不能删除。')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '复制接入配置' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '复制接入配置' })).toBeEnabled()
   expect(screen.getByText(/每次打开开关或重启闪记都会换新口令/)).toBeInTheDocument()
   fireEvent.click(toggle)
   await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'))
@@ -39,6 +40,22 @@ test('默认关闭，配置按钮置灰，说明含轮换和即时断开；开�
   expect(screen.getByText('8')).toBeInTheDocument()
   fireEvent.click(toggle)
   await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'))
+})
+
+test('接入配置展示主进程生成的两段文本，支持分别复制且不修改客户端配置', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  const h = mockClient(); render(<AgentAccessSection client={h.client} />)
+  fireEvent.click(screen.getByRole('button', { name: '复制接入配置' }))
+  await waitFor(() => expect((screen.getByLabelText('Codex 配置') as HTMLTextAreaElement).value).toContain('[mcp_servers.shanji]'))
+  expect((screen.getByLabelText('Claude Code 命令') as HTMLTextAreaElement).value).toContain('ELECTRON_RUN_AS_NODE=1')
+  expect(screen.getByText('复制后粘贴到对应工具里；闪记不会自动改它们的配置。')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '复制 Codex 配置' }))
+  await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('[mcp_servers.shanji]')))
+  expect(h.request).toHaveBeenCalledWith('agentAccess.connectionConfig')
+  writeText.mockRejectedValueOnce(new Error('拒绝'))
+  fireEvent.click(screen.getByRole('button', { name: '复制 Claude Code 命令' }))
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('未能复制'))
 })
 
 test('远程页禁用开关；订阅卸载清理，读取失败明确提示', async () => {

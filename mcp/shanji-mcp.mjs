@@ -1,0 +1,179 @@
+// 闪记 MCP 最小 stdio 服务：只读取连接文件，业务全部经过本机接口。
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { request } from 'node:http'
+import { createInterface } from 'node:readline'
+
+const VERSION = '0.1.0'
+const INSTRUCTIONS = '开始任何闪记相关工作前先调用 shanji_overview。查询使用列表、搜索和详情。写入不能删除；截止往后挪或清空必须带延期原因，其他原因还须说明。所有写入可以用 shanji_undo 按 opId 整批撤销；有人工后续修改的字段会跳过并返回原因。不要直接读写闪记的数据库文件。随手记可先预览，遇到拿不准的标记应先向用户核对。'
+const OFFLINE = '闪记没在运行，或者没在设置里打开『允许本机 AI 工具读写闪记』'
+const s = (description, maxLength = 200) => ({ type: 'string', description, maxLength })
+const choice = (description, values) => ({ ...s(description), enum: values })
+const day = { ...s('业务日，格式为 YYYY-MM-DD', 10), pattern: '^\\d{4}-\\d{2}-\\d{2}$' }
+const nullable = schema => ({ anyOf: [schema, { type: 'null' }], description: `${schema.description}；空值表示清除` })
+const id = { ...s('事项编号，从列表、搜索或详情取得', 128), minLength: 1 }
+const ids = { type: 'array', description: '事项编号数组，一次最多 50 条', items: id, maxItems: 50 }
+const domain = choice('归属：work 为工程，daily 为日常；问题只能归工程', ['work', 'daily'])
+const category = choice('问题分类；仅问题支持', ['安全', '质量', '进度', '协调'])
+const severity = choice('问题严重度：high 高、mid 中、low 低', ['high', 'mid', 'low'])
+const reminder = s('按闪记设置的时区填写提醒时间，格式 YYYY-MM-DD HH:mm', 16)
+const limit = { type: 'integer', description: '返回数量，默认 100，范围 1 到 100', minimum: 1, maximum: 100 }
+const text = { ...s('随手记原话，支持多行或编号拆条及中文日期规则，一次最多 50 条', 5000), minLength: 1 }
+const title = { ...s('事项标题，最多 5000 字', 5000), minLength: 1 }
+const details = {
+  note: s('事项备注，最多 20000 字', 20000),
+  steps: { type: 'array', description: '步骤列表，最多 200 条；传空数组清空', maxItems: 200,
+    items: { type: 'object', properties: { text: s('步骤文字', 500), done: { type: 'boolean', description: '是否已完成' } }, required: ['text', 'done'], additionalProperties: false } },
+  tags: { type: 'array', description: '标签列表，最多 50 个；传空数组清空', maxItems: 50, items: { ...s('标签文字', 40), minLength: 1 } },
+}
+const filters = {
+  domain: choice('归属：work 工程、daily 日常、all 全部', ['work', 'daily', 'all']),
+  status: choice('状态：open 未处理、follow 跟进中、done 完成或闭环', ['open', 'follow', 'done']),
+  dueFrom: day, dueTo: day, tag: s('按标签筛选'), category, severity, q: s('搜索文字'), limit,
+  cursor: s('上一页返回的游标；今天分组不支持游标', 2048),
+}
+function defineTool(name, method, description, properties = {}, required = [], readOnly = false) {
+  return { name: `shanji_${name}`, method, description,
+    inputSchema: { type: 'object', properties, required, additionalProperties: false },
+    annotations: { readOnlyHint: readOnly, destructiveHint: !readOnly, openWorldHint: false } }
+}
+const TOOLS = [
+  defineTool('overview', 'overview', '开始任何闪记相关工作前先调用。无参数；返回事项目录、数量、近期变化、字段解释和写入规则，不返回文件内容。', {}, [], true),
+  defineTool('today', 'items.list', '读取今天事项，返回旧安排、今天、当天新记、当天完成四组；可按归属筛选，不使用游标。', { domain: filters.domain }, [], true),
+  defineTool('list', 'items.list', '按视图、归属、状态、截止范围、标签等列事项，返回摘要和下一页游标；每页最多 100 条。详情请用 shanji_get。', { view: choice('视图：today 今天、tasks 待办、issues 问题、records 记录、all 全部', ['today', 'tasks', 'issues', 'records', 'all']), ...filters }, ['view'], true),
+  defineTool('get', 'items.get', '按事项编号取完整详情，返回备注、步骤与时间线；照片仅返回数量，不提供路径。', { id }, ['id'], true),
+  defineTool('search', 'items.search', '按关键词搜索，返回最多 100 条事项摘要。需要完整正文时再取详情。', { q: { ...s('搜索关键词'), minLength: 1 }, limit }, ['q'], true),
+  defineTool('stats', 'stats', '按状态、分类、归属或业务周统计；可按事项归属业务日起止范围筛选，返回分组计数。', { groupBy: choice('分组：status 状态、category 分类、domain 归属、week 业务周', ['status', 'category', 'domain', 'week']), from: day, to: day }, ['groupBy'], true),
+  defineTool('create', 'items.create', '新建事项，返回 opId 与事项摘要；记录不能设截止，问题只能归工程，分类仅用于问题。可按 opId 撤销。', { type: choice('类型：task 待办、issue 问题、record 记录', ['task', 'issue', 'record']), title, dueAt: day, planDate: day, domain, category, severity, remindAt: reminder, ...details }, ['type', 'title']),
+  defineTool('update', 'items.patch', '按编号修改标题、备注、优先级、步骤、标签、提醒、问题分类与严重度，返回 opId 与摘要；截止、安排日、状态和归属请用各自工具。', { id, title: s('新标题', 5000), ...details, priority: choice('优先级：high 高、normal 普通', ['high', 'normal']), remindAt: nullable(reminder), category, severity }, ['id']),
+  defineTool('set_due', 'items.setDue', '修改或清空截止业务日，返回 opId 与摘要；原截止往后挪或清空必须带延期原因，其他原因必须补充说明。记录不支持截止。', { id, dueAt: nullable(day), delayReason: choice('延期原因，往后挪或清空原截止时必填', ['等材料', '等别人回复', '天气', '图纸变更', '插了急事', '其他']), delayNote: s('延期说明，选择其他时必填', 2000) }, ['id', 'dueAt']),
+  defineTool('plan', 'items.setPlanDate', '批量设置或清空安排日（哪天做），最多 50 条；返回 opId、更新数及事项摘要，可整批撤销。', { ids, date: nullable(day) }, ['ids', 'date']),
+  defineTool('set_status', 'items.setStatus', '批量设置状态，最多 50 条；返回 opId、更新数及摘要。记录不能完成或闭环；任一条违规整批失败。', { ids, status: filters.status }, ['ids', 'status']),
+  defineTool('set_domain', 'items.setDomain', '批量设置归属，最多 50 条；返回 opId、更新数及摘要。问题不能归日常；任一条违规整批失败。', { ids, domain }, ['ids', 'domain']),
+  defineTool('add_record', 'records.add', '追加一条记录，可指定归属业务日；返回 opId 与摘要，记录不参与完成和今天分组。', { text: { ...s('记录正文', 5000), minLength: 1 }, date: day }, ['text']),
+  defineTool('quick_capture', 'items.capture', '中文规则随手记：默认按原话批量新建并返回 opId 与摘要，可整批撤销。preview 为真只返回草稿（类型、标题、日期、提醒、归属、分类及拿不准标记），不写入；不确定时先预览核对。', { text, domain, preview: { type: 'boolean', description: '是否只预览草稿，默认否' } }, ['text']),
+  defineTool('ai_ops', 'ai.ops', '读取近期 AI 操作批次与撤销状态，返回 opId、来源、时间和改动数；最多 100 批，0 返回空列表。', { limit: { ...limit, minimum: 0 } }, [], true),
+  defineTool('undo', 'ai.undo', '按原写入 opId 整批撤销 AI 改动，返回撤销数和跳过原因。人工后续修改会保留；重复撤销不会再次改动。', { opId: { ...id, description: '要撤销的原操作批次号，从工具结果或 AI 操作列表取得' } }, ['opId']),
+]
+const errors = {
+  UNAUTHORIZED: '连接口令已失效，请重新打开闪记里的 AI 工具接入开关后重试。',
+  DELAY_REASON_REQUIRED: '请填写延期原因：等材料、等别人回复、天气、图纸变更、插了急事、其他；选择其他须补充延期说明。',
+  BAD_PARAMS: '参数不合法，请按工具参数说明填写。', BAD_FIELD: '字段不符合事项规则，请检查类型、日期、分类与归属。',
+  NOT_FOUND: '事项或操作批次不存在。', NOT_CLOSABLE: '记录不能完成或闭环。', NO_CHANGE: '没有需要保存的变化。',
+  FORBIDDEN: '这次操作不允许。', RATE_LIMITED: '调用过于频繁，请稍后重试。', DISABLED: OFFLINE,
+  INTERNAL: '闪记处理失败，请检查运行状态后重试；写入结果未确认时，请先查 AI 操作列表，避免重复写入。',
+}
+
+// 只校验本工具声明的 JSON Schema 子集；业务约束仍由本机接口权威校验。
+function valid(value, schema) {
+  if (schema.anyOf) return schema.anyOf.some(candidate => valid(value, candidate))
+  if (schema.enum && !schema.enum.includes(value)) return false
+  switch (schema.type) {
+    case 'null': return value === null
+    case 'boolean': return typeof value === 'boolean'
+    case 'integer': return Number.isSafeInteger(value) && value >= schema.minimum && value <= schema.maximum
+    case 'string': return typeof value === 'string' && value.length >= (schema.minLength ?? 0) && value.length <= schema.maxLength && (!schema.pattern || new RegExp(schema.pattern).test(value))
+    case 'array': return Array.isArray(value) && value.length <= schema.maxItems && value.every(v => valid(v, schema.items))
+    case 'object': return value !== null && typeof value === 'object' && !Array.isArray(value)
+      && schema.required.every(k => Object.hasOwn(value, k))
+      && Object.keys(value).every(k => Object.hasOwn(schema.properties, k) && valid(value[k], schema.properties[k]))
+    default: return false
+  }
+}
+
+function rpc(port, token, body) {
+  return new Promise((resolve, reject) => {
+    const req = request({ hostname: '127.0.0.1', port, path: '/rpc', method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } }, res => {
+      const chunks = []; let size = 0
+      res.on('data', chunk => {
+        size += chunk.length
+        if (size > 16 * 1024 * 1024) { res.destroy(); reject(new Error()) } else chunks.push(chunk)
+      })
+      res.on('error', reject)
+      res.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) } catch { reject(new Error()) } })
+    })
+    const timer = setTimeout(() => { req.destroy(new Error()) }, 20000)
+    req.on('close', () => clearTimeout(timer)); req.on('error', reject)
+    req.end(JSON.stringify(body))
+  })
+}
+
+function result(opId, summary, value, isError = false, token = '') {
+  const json = JSON.stringify({ opId, ...(isError ? { error: value } : { value }) })
+  const outputText = `${summary} 操作批次：${opId}\n\n${json}`
+  return { content: [{ type: 'text', text: token ? outputText.replaceAll(token, '【已隐去连接口令】') : outputText }], ...(isError ? { isError: true } : {}) }
+}
+async function invoke(tool, args, client, opId) {
+  let token = ''
+  try {
+    // 每次现读，开关轮换、应用重启和端口改变都无需重启 MCP。
+    if (!process.env.APPDATA) throw new Error()
+    const dir = process.argv.includes('--dev') ? '工程记录-dev' : '工程记录'
+    const info = JSON.parse(await readFile(join(process.env.APPDATA, dir, 'agent-access.json'), 'utf8'))
+    if (!Number.isInteger(info.port) || info.port < 1 || info.port > 65535 || typeof info.token !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(info.token)) throw new Error()
+    token = info.token
+    let method = tool.method, params = args
+    if (tool.name === 'shanji_today') params = { ...args, view: 'today' }
+    if (tool.name === 'shanji_quick_capture') {
+      const { preview, ...rest } = args; params = rest
+      if (preview) method = 'capture.preview'
+    }
+    const response = await rpc(info.port, token, { method, params, actor: { client, model: 'unknown', opId } })
+    if (response?.ok !== true) {
+      const code = Object.hasOwn(errors, response?.code) ? response.code : 'INTERNAL'
+      return result(opId, errors[code], { code }, true, token)
+    }
+    const value = response.value
+    const summary = Array.isArray(value) ? `已读取 ${value.length} 条结果。`
+      : value?.items ? `已处理 ${value.items.length} 条事项。`
+        : method === 'ai.undo' ? `已撤销 ${value.undone} 处改动，跳过 ${value.skipped?.length ?? 0} 处；详情见返回数据。`
+          : '闪记调用成功，返回数据见下方。'
+    return result(opId, summary, value, false, token)
+  } catch {
+    return result(opId, `${OFFLINE}。若刚才执行写入，请先查询 AI 操作列表确认是否已保存，再决定是否重试。`, { code: 'CONNECTION_FAILED' }, true, token)
+  }
+}
+
+let client = 'unknown', initialized = false, ready = false
+const send = value => process.stdout.write(JSON.stringify(value) + '\n')
+const error = (requestId, code, message) => send({ jsonrpc: '2.0', id: requestId, error: { code, message } })
+const lines = createInterface({ input: process.stdin, crlfDelay: Infinity })
+// 顺序处理保证握手先于后续调用，也避免并行写入顺序与用户预期不一致。
+for await (const line of lines) {
+  let msg
+  try { if (Buffer.byteLength(line) > 1024 * 1024) throw new Error(); msg = JSON.parse(line) }
+  catch { error(null, -32700, '消息不是有效 JSON，或超过 1 MB'); continue }
+  if (!msg || Array.isArray(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string'
+      || (Object.hasOwn(msg, 'id') && !(typeof msg.id === 'string' || Number.isSafeInteger(msg.id)))) {
+    error(null, -32600, '请求格式不正确'); continue
+  }
+  if (!Object.hasOwn(msg, 'id')) {
+    if (msg.method === 'notifications/initialized' && initialized) ready = true
+    continue
+  }
+  const { id: requestId, method, params = {} } = msg
+  if (method === 'ping') { send({ jsonrpc: '2.0', id: requestId, result: {} }); continue }
+  if (method === 'initialize') {
+    if (initialized || !params || typeof params.protocolVersion !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(params.protocolVersion)
+        || typeof params.clientInfo?.name !== 'string' || !params.clientInfo.name.trim() || params.clientInfo.name.length > 128) {
+      error(requestId, -32602, '握手参数不合法，或已经完成握手'); continue
+    }
+    client = params.clientInfo.name; initialized = true
+    send({ jsonrpc: '2.0', id: requestId, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'shanji', version: VERSION }, instructions: INSTRUCTIONS } }); continue
+  }
+  if (!['tools/list', 'tools/call'].includes(method)) { error(requestId, -32601, '未知方法'); continue }
+  if (!ready) { error(requestId, -32600, '请先完成握手并发送初始化完成通知'); continue }
+  if (method === 'tools/list') {
+    send({ jsonrpc: '2.0', id: requestId, result: { tools: TOOLS.map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, annotations })) } }); continue
+  }
+  const opId = randomUUID()
+  const tool = TOOLS.find(t => t.name === params?.name)
+  if (!tool) { error(requestId, -32602, '工具不存在'); continue }
+  const args = params.arguments ?? {}
+  if (!valid(args, tool.inputSchema)) {
+    send({ jsonrpc: '2.0', id: requestId, result: result(opId, errors.BAD_PARAMS, { code: 'BAD_PARAMS' }, true) }); continue
+  }
+  send({ jsonrpc: '2.0', id: requestId, result: await invoke(tool, args, client, opId) })
+}

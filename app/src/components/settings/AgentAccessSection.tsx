@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AppClient } from '@core/client.ts'
-import type { AgentAccessStatus } from '@core/agent/types.ts'
+import type { AgentAccessStatus, AgentConnectionConfig } from '@core/agent/types.ts'
 import { Row, Toggle } from '../settings-ui'
 import { sinceText } from './shared'
 
@@ -8,6 +8,8 @@ export function AgentAccessSection({ client }: { client: AppClient | null }) {
   const [status, setStatus] = useState<AgentAccessStatus | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [config, setConfig] = useState<AgentConnectionConfig | null>(null)
+  const [copied, setCopied] = useState('')
   const sequence = useRef(0)
   const alive = useRef(true)
   useEffect(() => {
@@ -34,6 +36,20 @@ export function AgentAccessSection({ client }: { client: AppClient | null }) {
     finally { if (alive.current) setBusy(false) }
   }
 
+  const copy = async (text: string, label: string) => {
+    try { await navigator.clipboard.writeText(text); if (alive.current) { setCopied(`已复制${label}`); setError('') } }
+    catch { if (alive.current) setError('未能复制，请手动选择下方文本复制。') }
+  }
+  const showConfig = async () => {
+    if (!client) return
+    try {
+      const value = await client.request<AgentConnectionConfig>('agentAccess.connectionConfig')
+      if (!alive.current) return
+      setConfig(value)
+      await copy(`Claude Code（PowerShell）：\n${value.claudeCode}\n\nCodex（config.toml）：\n${value.codex}`, '接入配置')
+    } catch { if (alive.current) setError('未能生成接入配置，请重试。') }
+  }
+
   return <section className="set-group" id="set-agent-access">
     <h2>AI 工具接入</h2>
     <div className="set-card">
@@ -52,7 +68,15 @@ export function AgentAccessSection({ client }: { client: AppClient | null }) {
           ? `${sinceText(status.lastAccess.atMs)} · ${status.lastAccess.actor.client || '未声明调用方'}` : '还没有过'}</span></Row>
         <Row label="今天的调用次数"><span className="set-value">{status.todayCalls}</span></Row>
       </>}
-      <Row label="复制接入配置" hint="下一版提供"><button type="button" className="btn" disabled title="下一版提供">复制接入配置</button></Row>
+      <Row label="复制接入配置" hint="无需另装 Node"><button type="button" className="btn" disabled={!client} onClick={() => { void showConfig() }}>复制接入配置</button></Row>
+      <p className="set-muted">复制后粘贴到对应工具里；闪记不会自动改它们的配置。</p>
+      {config && <>
+        <Row label="Claude Code（PowerShell）"><button type="button" className="btn" onClick={() => { void copy(config.claudeCode, ' Claude Code 命令') }}>复制 Claude Code 命令</button></Row>
+        <textarea aria-label="Claude Code 命令" readOnly rows={4} value={config.claudeCode} style={{ width: '100%', boxSizing: 'border-box' }} />
+        <Row label="Codex（config.toml）"><button type="button" className="btn" onClick={() => { void copy(config.codex, ' Codex 配置') }}>复制 Codex 配置</button></Row>
+        <textarea aria-label="Codex 配置" readOnly rows={6} value={config.codex} style={{ width: '100%', boxSizing: 'border-box' }} />
+      </>}
+      {copied && <p role="status" className="set-muted">{copied}</p>}
     </div>
   </section>
 }

@@ -45,6 +45,7 @@ import { DayClock, detectSystemZone, resolveBusinessZone, type DayChange } from 
 import { handleMainClose } from './main-close.ts'
 import { RemoteServer } from '@core/remote/server.ts'
 import { AgentAccess } from './agent-access.ts'
+import { makeMcpConfig } from './agent-config.ts'
 import { canEnable, loadRemote, saveRemote, setRemotePassword } from '@core/remote/settings.ts'
 import { installPhotoProtocol, registerPhotoScheme } from './photo-protocol.ts'
 import { writeGateLock } from '@core/sync/write-gate.ts'
@@ -684,6 +685,8 @@ async function openDatabase(): Promise<BootResult> {
     })
 
     agentAccess = new AgentAccess({ db, items: svc, clock, stateDir: app.getPath('userData'),
+      connectionConfig: () => makeMcpConfig({ packaged: app.isPackaged, execPath: process.execPath,
+        resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
       uiState: uiState!, onChange: () => notifyChange(svc.revision),
       // 接口状态不修改业务数据；独立推送本机窗口，不能触发自身 SSE 或访问日志循环。
       onStatus: () => broadcastChange(BrowserWindow.getAllWindows(), svc.revision),

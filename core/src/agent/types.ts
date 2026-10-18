@@ -16,3 +16,8 @@ export interface AgentAccessStatus {
   todayCalls: number
   logs: AgentAccessLog[]
 }
+
+export interface AgentConnectionConfig {
+  claudeCode: string
+  codex: string
+}
