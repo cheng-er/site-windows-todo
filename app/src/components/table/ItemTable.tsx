@@ -13,7 +13,7 @@
  */
 
 import {
-  Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from 'react'
 import type { CanonicalStatus, Item, Severity } from '../../types'
 import { SEVERITY_LABEL } from '../../types'
@@ -28,11 +28,12 @@ import type { TableColumnKey, TableGroup, TableSort, TableViewPrefs } from '../.
 import {
   clampTableWidth, TABLE_HIDABLE_COLUMNS, tableViewPrefsOrDefault,
 } from '../../lib/table-prefs'
-import type { TableWidthColumn } from '../../lib/table-model'
+import type { TableBodyEntry, TableWidthColumn } from '../../lib/table-model'
 import {
   DEFAULT_CLOSED_GROUPS, groupTableItems, groupTodayItems, resolveTableWidths,
-  tableSortLabel, todayPools, todayProgress, todayQuickCounts, todayLive,
-  filterTodayPools, TODAY_QUICK_LABEL, TODAY_QUICK_ORDER,
+  tableBodyEntries, tableEntryOffsets, tableSortLabel, tableWindow,
+  todayPools, todayProgress, todayQuickCounts, todayLive,
+  filterTodayPools, TABLE_ROW_HEIGHT, TODAY_QUICK_LABEL, TODAY_QUICK_ORDER,
   type TodayPools, type TodayQuick,
 } from '../../lib/table-model'
 import {
@@ -141,6 +142,14 @@ export function ItemTable({
   const [dragWidth, setDragWidth] = useState<{ key: TableColumnKey; width: number } | null>(null)
   const [avail, setAvail] = useState(0)
 
+  /* 行虚拟化（1.6 · 段 3）：1500 条时整表渲染要 800ms 上下、DOM 里同时躺着 1500 行，
+   * 超过任务单的 300ms / 300 行两条线。改成只渲染「可视区 + 上下各 8 行」，
+   * 上方和下方用一行占位 <tr> 把总高度撑住——表头 sticky、前两列 sticky、
+   * 组头和合计行都还是原生表格布局，不额外套滚动容器（会和 sticky 打架）。 */
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(0)
+  const scrollElRef = useRef<HTMLElement | null>(null)
+
   const tableRef = useRef<HTMLTableElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const newInputRef = useRef<HTMLInputElement>(null)
@@ -208,11 +217,147 @@ export function ItemTable({
   const live = useMemo(
     () => (pools ? todayLive(pools) : items.filter(it => it.status !== 'DONE')),
     [pools, items])
-  const doneCount = pools ? pools.done.length : items.filter(it => it.status === 'DONE').length
+  const doneCount = useMemo(
+    () => (pools ? pools.done.length : items.filter(it => it.status === 'DONE').length),
+    [pools, items])
+
+  /* 合计行的数字一次算好：滚动时每帧都会重渲染表格，不能每帧再扫 1500 条。 */
+  const summaryStats = useMemo(() => {
+    let issue = 0, task = 0, follow = 0, over = 0, todayDue = 0
+    let highFlag = 0, highPriority = 0, remind = 0, stepsDone = 0, stepsAll = 0
+    for (const it of live) {
+      if (it.type === 'SITE_ISSUE') issue++
+      else if (it.type === 'WORK_TASK') task++
+      if (it.status === 'FOLLOW_UP') follow++
+      if (it.dueAt && it.dueAt < t) over++
+      if (it.dueAt === t) todayDue++
+      if (it.priority === 'high' || it.severity === 'high') highFlag++
+      if (it.priority === 'high') highPriority++
+      if (it.remindAt) remind++
+      for (const step of it.steps ?? []) {
+        stepsAll++
+        if (step.done) stepsDone++
+      }
+    }
+    return { issue, task, follow, over, todayDue, highFlag, highPriority, remind, stepsDone, stepsAll }
+  }, [live, t])
   const progress = useMemo(() => (pools ? todayProgress(pools) : null), [pools])
   /** 「今天」视图里有没有东西，看池子而不是看全库（以后的事不进这一页）。 */
   const totalRows = progress ? progress.total : items.length
   const shownRows = shownPools ? todayLive(shownPools).length + shownPools.done.length : items.length
+
+  /* 表体摊平 + 窗口裁剪。bodyEntries 的顺序就是屏幕顺序：提示行 → 组头 → 可见行。
+   * 折叠状态变化、排序、筛选都会重建 bodyEntries，窗口跟着重新算。 */
+  const notes = useMemo(() => {
+    const out: string[] = []
+    if (totalRows > 0 && shownRows === 0) out.push('quick-empty')
+    if (totalRows > 0 && live.length === 0 && doneCount > 0) out.push('all-done')
+    return out
+  }, [totalRows, shownRows, live.length, doneCount])
+  const bodyEntries = useMemo<TableBodyEntry[]>(
+    () => tableBodyEntries(groups, closed, notes), [groups, closed, notes])
+  const offsets = useMemo(() => tableEntryOffsets(bodyEntries), [bodyEntries])
+  const rowEntry = useMemo(() => {
+    const map = new Map<string, number>()
+    bodyEntries.forEach((entry, i) => { if (entry.kind === 'row') map.set(entry.item.id, i) })
+    return map
+  }, [bodyEntries])
+  const win = useMemo(
+    () => tableWindow(bodyEntries, offsets, scrollTop, viewportHeight),
+    [bodyEntries, offsets, scrollTop, viewportHeight])
+  const visibleEntries = bodyEntries.slice(win.start, win.end)
+
+  /* 表格自己的纵向滚动交给 App 的 .mainwrap（本视图没改它的 overflow）。
+   * 直接挂 ItemTable 的测试没有这个容器，退回文档滚动；两种情况都只读位置，不接管滚动。 */
+  const bodyShown = !loading && !(loadError && items.length === 0)
+  useLayoutEffect(() => {
+    if (!bodyShown) return
+    const el = wrapRef.current?.closest<HTMLElement>('.mainwrap') ?? null
+    scrollElRef.current = el
+    const fallbackHeight = (): number =>
+      typeof window === 'undefined' ? 900 : window.innerHeight || 900
+    const sync = (): void => {
+      setScrollTop(el ? el.scrollTop : (typeof window === 'undefined' ? 0 : window.scrollY))
+      setViewportHeight(el ? el.clientHeight || fallbackHeight() : fallbackHeight())
+    }
+    sync()
+    let frame = 0
+    const onScroll = (): void => {
+      if (frame) return
+      frame = requestAnimationFrame(() => { frame = 0; sync() })
+    }
+    const target: HTMLElement | Window = el ?? window
+    target.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sync)
+    if (el) ro?.observe(el)
+    return () => {
+      if (frame) cancelAnimationFrame(frame)
+      target.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+      ro?.disconnect()
+    }
+  }, [bodyShown])
+
+  /* 折叠 / 排序 / 筛选让表体变短时，浏览器会把 scrollTop 夹回来；
+   * 把夹过的真实位置同步进 state，窗口才不会停在一个不存在的区间。 */
+  useLayoutEffect(() => {
+    const el = scrollElRef.current
+    if (el) setScrollTop(el.scrollTop)
+  }, [bodyEntries])
+
+  /** 把某一行滚进可视区（上下留 3 行余量）。行没渲染也能算：位置来自纯几何 offsets。 */
+  const ensureRowVisible = useCallback((id: string) => {
+    const index = rowEntry.get(id)
+    if (index === undefined) return
+    const top = offsets[index]!
+    const height = bodyEntries[index]!.height
+    const el = scrollElRef.current
+    const viewH = el ? el.clientHeight || window.innerHeight || 900 : window.innerHeight || 900
+    const current = el ? el.scrollTop : window.scrollY || 0
+    /* 表体顶端在滚动内容里的位置（上面还有表头、页头和今天视图的筛选条）。
+     * jsdom 没有布局，拿不到高度时按 0 算——测试只关心窗口和 state。 */
+    const body = tableRef.current?.tBodies[0]
+    const bodyRect = body?.getBoundingClientRect()
+    const hostRect = el?.getBoundingClientRect()
+    const layoutKnown = !!bodyRect && (bodyRect.height > 0 || (hostRect?.height ?? 0) > 0)
+    const bodyTop = bodyRect && layoutKnown
+      ? (el && hostRect
+          ? bodyRect.top - hostRect.top + el.scrollTop
+          : bodyRect.top + (window.scrollY || 0))
+      : 0
+    const margin = TABLE_ROW_HEIGHT * 3
+    let next = current
+    if (top < current + margin - bodyTop) next = Math.max(0, bodyTop + top - margin)
+    else if (top + height > current + viewH - margin - bodyTop) {
+      next = bodyTop + top + height - viewH + margin
+    }
+    if (Math.abs(next - current) < 1) return
+    if (el) el.scrollTop = next
+    else {
+      document.documentElement.scrollTop = next
+      document.body.scrollTop = next
+    }
+    setScrollTop(next)
+  }, [rowEntry, offsets, bodyEntries])
+
+  /* 通知定位（flashId）：目标行可能因为虚拟化没渲染，也可能在默认收起的组里。
+   * 先展开组，再把行滚进可视区——App 里的 scrollIntoView 只对已渲染的行有效。 */
+  const flashScrolledRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!flashId) { flashScrolledRef.current = null; return }
+    const owner = groups.find(g => g.rows.some(r => r.id === flashId))
+    if (owner && closed.has(owner.key)) {
+      const key = owner.key
+      // 只有通知定位这一种外部事件会把收起的组撑开，没有更早的入口能接住它。
+      // oxlint-disable-next-line react/set-state-in-effect
+      setClosed(prev => new Set([...prev].filter(k => k !== key)))
+      return
+    }
+    if (flashScrolledRef.current === flashId || !rowEntry.has(flashId)) return
+    flashScrolledRef.current = flashId
+    ensureRowVisible(flashId)
+  }, [flashId, groups, closed, rowEntry, ensureRowVisible])
 
   /* 焦点/区间选择用的屏幕顺序（和 body 产出同一个顺序）。 */
   const latest = useRef({ rows, visibleColumns, checkedIds, selecting, selectedId })
@@ -351,6 +496,8 @@ export function ItemTable({
     const nc = Math.min(cols.length - 1, Math.max(0, c + dc))
     const next = { id: ids[nr]!, key: cols[nc]! }
     setFocus(next)
+    // 目标行可能还没渲染：先把滚动位置挪过去，下一帧再按格子精确定位。
+    ensureRowVisible(next.id)
     requestAnimationFrame(() => {
       cellElement(next.id, next.key)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     })
@@ -440,22 +587,18 @@ export function ItemTable({
 
   /* ── 合计行 ───────────────────────────────────────────── */
   const summary = (key: TableColumnKey): React.ReactNode => {
+    const s = summaryStats
     switch (key) {
       case 'title': return <><b className="num">{live.length}</b> 条未完成</>
-      case 'type': return <>问题 <b className="num">{live.filter(i => i.type === 'SITE_ISSUE').length}</b> · 待办 <b className="num">{live.filter(i => i.type === 'WORK_TASK').length}</b></>
-      case 'status': return <>跟进中 <b className="num">{live.filter(i => i.status === 'FOLLOW_UP').length}</b></>
-      case 'due': {
-        const over = live.filter(i => i.dueAt && i.dueAt < t).length
-        const todayDue = live.filter(i => i.dueAt === t).length
-        return <>逾期 <b className={`num${over ? ' over-r' : ''}`}>{over}</b> · 今天截止 <b className="num">{todayDue}</b></>
-      }
-      case 'level': return <>高 <b className="num">{live.filter(i => i.priority === 'high' || i.severity === 'high').length}</b></>
-      case 'priority': return <>高优先 <b className="num">{live.filter(i => i.priority === 'high').length}</b></>
-      case 'steps': {
-        const all = live.flatMap(i => i.steps ?? [])
-        return all.length ? <><b className="num">{all.filter(s => s.done).length}/{all.length}</b></> : null
-      }
-      case 'remind': return <><b className="num">{live.filter(i => i.remindAt).length}</b> 条有提醒</>
+      case 'type': return <>问题 <b className="num">{s.issue}</b> · 待办 <b className="num">{s.task}</b></>
+      case 'status': return <>跟进中 <b className="num">{s.follow}</b></>
+      case 'due': return <>逾期 <b className={`num${s.over ? ' over-r' : ''}`}>{s.over}</b> · 今天截止 <b className="num">{s.todayDue}</b></>
+      case 'level': return <>高 <b className="num">{s.highFlag}</b></>
+      case 'priority': return <>高优先 <b className="num">{s.highPriority}</b></>
+      case 'steps': return s.stepsAll
+        ? <><b className="num">{s.stepsDone}/{s.stepsAll}</b></>
+        : null
+      case 'remind': return <><b className="num">{s.remind}</b> 条有提醒</>
       default: return null
     }
   }
@@ -514,7 +657,8 @@ export function ItemTable({
   }
 
   const checkedCount = checkedIds.size
-  const checkedItems = items.filter(i => checkedIds.has(i.id))
+  const checkedItems = useMemo(
+    () => items.filter(i => checkedIds.has(i.id)), [items, checkedIds])
   const checkedTasks = checkedItems.filter(i => i.type !== 'WORK_NOTE')
   const allDone = checkedTasks.length > 0 && checkedTasks.every(i => i.status === 'DONE')
   const checkedKinds = {
@@ -628,101 +772,111 @@ export function ItemTable({
                 </td>
               </tr>
             )}
-            {totalRows > 0 && shownRows === 0 && (
-              <tr className="it-note-row" role="row">
-                <td colSpan={visibleColumns.length}>
-                  <strong>没有符合这个快捷筛选的事项</strong>
-                  <button type="button" className="linkish" onClick={() => setQuick('all')}>看全部</button>
-                </td>
+            {totalRows > 0 && win.before > 0 && (
+              <tr className="it-spacer" aria-hidden="true">
+                <td colSpan={visibleColumns.length} style={{ height: win.before }} />
               </tr>
             )}
-            {totalRows > 0 && live.length === 0 && doneCount > 0 && (
-              <tr className="it-note-row" role="row">
-                <td colSpan={visibleColumns.length}>
-                  <strong>没有未完成的事项</strong><span>已完成的在下方。</span>
-                </td>
-              </tr>
-            )}
-            {totalRows > 0 && groups.map(g => {
-              const isClosed = closed.has(g.key)
-              // 没有已完成行时不摆一个空组头。
-              if (g.done && g.rows.length === 0) return null
+            {totalRows > 0 && visibleEntries.map(entry => {
+              if (entry.kind === 'note') {
+                return (
+                  <tr className="it-note-row" role="row" key={entry.key}>
+                    <td colSpan={visibleColumns.length}>
+                      {entry.key === 'quick-empty' ? (
+                        <>
+                          <strong>没有符合这个快捷筛选的事项</strong>
+                          <button type="button" className="linkish" onClick={() => setQuick('all')}>看全部</button>
+                        </>
+                      ) : (
+                        <>
+                          <strong>没有未完成的事项</strong><span>已完成的在下方。</span>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                )
+              }
+              if (entry.kind === 'group') {
+                const g = entry.group
+                const isClosed = closed.has(g.key)
+                return (
+                  <tr className={`it-grp${entry.first ? ' it-grp-first' : ''}${isClosed ? ' closed' : ''}`}
+                    role="row" data-group={g.key} key={entry.key}
+                    onClick={() => setClosed(prev => {
+                      const next = new Set(prev)
+                      if (next.has(g.key)) next.delete(g.key)
+                      else next.add(g.key)
+                      return next
+                    })}>
+                    <td colSpan={visibleColumns.length}>
+                      <div className="it-gline">
+                        <button type="button" className="it-gbtn" tabIndex={-1} aria-expanded={!isClosed}>
+                          <span className="it-chev"><Icon name="chevD" size="xs" /></span>
+                          {g.label}<small className="num">{g.rows.length}</small>
+                        </button>
+                        {g.action && g.rows.length > 0 && (
+                          <button type="button" className="it-gact"
+                            onClick={e => {
+                              e.stopPropagation()
+                              void onPlanAll?.(g.rows.map(r => r.id), t)
+                            }}>{g.action}</button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              }
+              const item = entry.item
+              const isSelected = selectedId === item.id
               return (
-                <Fragment key={g.key || 'all'}>
-                  {g.label !== null && (
-                    <tr className={`it-grp${isClosed ? ' closed' : ''}`} role="row" data-group={g.key}
-                      onClick={() => setClosed(prev => {
-                        const next = new Set(prev)
-                        if (next.has(g.key)) next.delete(g.key)
-                        else next.add(g.key)
-                        return next
-                      })}>
-                      <td colSpan={visibleColumns.length}>
-                        <div className="it-gline">
-                          <button type="button" className="it-gbtn" tabIndex={-1} aria-expanded={!isClosed}>
-                            <span className="it-chev"><Icon name="chevD" size="xs" /></span>
-                            {g.label}<small className="num">{g.rows.length}</small>
-                          </button>
-                          {g.action && g.rows.length > 0 && (
-                            <button type="button" className="it-gact"
-                              onClick={e => {
-                                e.stopPropagation()
-                                void onPlanAll?.(g.rows.map(r => r.id), t)
-                              }}>{g.action}</button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                  {!isClosed && g.rows.map(item => {
-                    const isSelected = selectedId === item.id
+                <tr key={entry.key} data-item-id={item.id} role="row"
+                  className={`it-row${item.status === 'DONE' ? ' done' : ''}${isSelected ? ' sel' : ''}${flashId === item.id ? ' notice-flash' : ''}${checkedIds.has(item.id) ? ' checked' : ''}${pendingIds.has(item.id) ? ' pending' : ''}`}
+                  aria-selected={selecting ? checkedIds.has(item.id) : isSelected}
+                  onClick={e => onRowClick(e, item)}
+                  onMouseDown={e => { if (e.shiftKey) e.preventDefault() }}
+                  onContextMenu={e => { e.preventDefault(); menuAt(e, item) }}>
+                  {visibleColumns.map(k => {
+                    const editable = isCellEditable(item, k)
+                    const fc = focus?.id === item.id && focus.key === k
+                    const sticky = k === 'check' || k === 'title'
                     return (
-                      <tr key={item.id} data-item-id={item.id} role="row"
-                        className={`it-row${item.status === 'DONE' ? ' done' : ''}${isSelected ? ' sel' : ''}${flashId === item.id ? ' notice-flash' : ''}${checkedIds.has(item.id) ? ' checked' : ''}${pendingIds.has(item.id) ? ' pending' : ''}`}
-                        aria-selected={selecting ? checkedIds.has(item.id) : isSelected}
-                        onClick={e => onRowClick(e, item)}
-                        onMouseDown={e => { if (e.shiftKey) e.preventDefault() }}
-                        onContextMenu={e => { e.preventDefault(); menuAt(e, item) }}>
-                        {visibleColumns.map(k => {
-                          const editable = isCellEditable(item, k)
-                          const fc = focus?.id === item.id && focus.key === k
-                          const sticky = k === 'check' || k === 'title'
-                          return (
-                            <td key={k} role="gridcell" data-id={item.id} data-k={k}
-                              aria-label={cellAriaLabel(item, k)}
-                              className={`it-cell${sticky ? ' it-sticky' : ''}${k === 'check' ? ' it-check-col' : ''}${k === 'title' ? ' it-title-col' : ''}${editable ? ' it-ed' : ''}${isCellEmpty(item, k) && editable ? ' empty' : ''}${fc ? ' fc' : ''}`}
-                              style={sticky ? { left: k === 'check' ? 0 : widths['check'] } : undefined}>
-                              {k === 'check'
-                                ? (selecting
-                                    ? <span className={`it-pk${checkedIds.has(item.id) ? ' on' : ''}`} aria-hidden="true"><IconCheck /></span>
-                                    : renderTableCell(item, k, { onOpen: () => onNavigate(item.id), onPhoto: i => onOpenPhoto(item, i), unanswered: unansweredIds?.has(item.id) }))
-                                : k === 'title' && editingTitle?.id === item.id
-                                  ? <input className="it-title-input" value={editingTitle.text} autoFocus
-                                      aria-label="标题"
-                                      onChange={e => {
-                                        const next = { id: item.id, text: e.target.value }
-                                        titleEditRef.current = next
-                                        setEditingTitle(next)
-                                      }}
-                                      onBlur={() => commitTitle(false)}
-                                      onKeyDown={e => {
-                                        if (e.key === 'Enter' && !isComposing(e)) { e.preventDefault(); commitTitle(false) }
-                                        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); commitTitle(true) }
-                                      }} />
-                                  : renderTableCell(item, k, {
-                                    onOpen: () => onNavigate(item.id),
-                                    onPhoto: i => onOpenPhoto(item, i),
-                                    unanswered: unansweredIds?.has(item.id),
-                                  })}
-                            </td>
-                          )
-                        })}
-                      </tr>
+                      <td key={k} role="gridcell" data-id={item.id} data-k={k}
+                        aria-label={cellAriaLabel(item, k)}
+                        className={`it-cell${sticky ? ' it-sticky' : ''}${k === 'check' ? ' it-check-col' : ''}${k === 'title' ? ' it-title-col' : ''}${editable ? ' it-ed' : ''}${isCellEmpty(item, k) && editable ? ' empty' : ''}${fc ? ' fc' : ''}`}
+                        style={sticky ? { left: k === 'check' ? 0 : widths['check'] } : undefined}>
+                        {k === 'check'
+                          ? (selecting
+                              ? <span className={`it-pk${checkedIds.has(item.id) ? ' on' : ''}`} aria-hidden="true"><IconCheck /></span>
+                              : renderTableCell(item, k, { onOpen: () => onNavigate(item.id), onPhoto: i => onOpenPhoto(item, i), unanswered: unansweredIds?.has(item.id) }))
+                          : k === 'title' && editingTitle?.id === item.id
+                            ? <input className="it-title-input" value={editingTitle.text} autoFocus
+                                aria-label="标题"
+                                onChange={e => {
+                                  const next = { id: item.id, text: e.target.value }
+                                  titleEditRef.current = next
+                                  setEditingTitle(next)
+                                }}
+                                onBlur={() => commitTitle(false)}
+                                onKeyDown={e => {
+                                  if (e.key === 'Enter' && !isComposing(e)) { e.preventDefault(); commitTitle(false) }
+                                  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); commitTitle(true) }
+                                }} />
+                            : renderTableCell(item, k, {
+                              onOpen: () => onNavigate(item.id),
+                              onPhoto: i => onOpenPhoto(item, i),
+                              unanswered: unansweredIds?.has(item.id),
+                            })}
+                      </td>
                     )
                   })}
-                </Fragment>
+                </tr>
               )
             })}
+            {totalRows > 0 && win.after > 0 && (
+              <tr className="it-spacer" aria-hidden="true">
+                <td colSpan={visibleColumns.length} style={{ height: win.after }} />
+              </tr>
+            )}
             <tr className="it-add" role="row">
               <td colSpan={visibleColumns.length}>
                 {newOpen ? (

@@ -6,6 +6,7 @@ import {
   compareTableItems, dueBucketOf, groupTableItems, resolveTableWidths,
   sortTableItems, tableSortLabel, remindText, DEFAULT_CLOSED_GROUPS,
   todayPools, todayQuickCounts, filterTodayPools, groupTodayItems, todayProgress,
+  tableBodyEntries, tableEntryOffsets, tableWindow, TABLE_OVERSCAN_ROWS, TABLE_ROW_HEIGHT,
 } from '../src/lib/table-model'
 import {
   DEFAULT_TABLE_SORT, TABLE_COLUMN_KEYS, defaultTableViewPrefs, parseTablePrefs,
@@ -283,4 +284,92 @@ test('提醒文案：今天 16:00 / M/D HH:mm', () => {
   expect(remindText(`${DAY}T16:00:00+08:00`, DAY)).toBe('今天 16:00')
   expect(remindText('2026-10-20T09:05:00+08:00', DAY)).toBe('10/20 09:05')
   expect(remindText(undefined, DAY)).toBe('')
+})
+
+/* ── 1.6 段 3：1500 条下的排序 / 分组 / 窗口裁剪 ─────────────── */
+
+describe('1500 条：排序、分组、合计口径与虚拟窗口', () => {
+  /* 1500 条，每 5 条轮一遍截止桶；其中末尾数字为 9 的 150 条已完成。
+   * 剩余 1350 条：逾期 / 今天 / 7 天内 / 以后各 300，没有截止日 150。 */
+  const bulk = (): Item[] => Array.from({ length: 1500 }, (_, i) => {
+    const bucket = i % 5
+    const due = bucket === 0 ? '2026-10-15' : bucket === 1 ? DAY
+      : bucket === 2 ? '2026-10-20' : bucket === 3 ? '2026-11-01' : undefined
+    return item({
+      id: `bulk-${i}`, text: `第 ${i} 条`, dueAt: due, createdAtMs: i + 1,
+      status: i % 10 === 9 ? 'DONE' : 'OPEN',
+    })
+  })
+
+  test('排序：1350 条按截止升序，空值最后；已完成的 150 条按同一排序进最后一组', () => {
+    const all = bulk()
+    const sorted = sortTableItems(all, { key: 'due', dir: 1 })
+    expect(sorted).toHaveLength(1500)
+    expect(sorted[0]!.dueAt).toBe('2026-10-15')
+    expect(sorted.at(-1)!.dueAt).toBeUndefined()
+    // 同一截止日保持原顺序（稳定）
+    expect(sorted.slice(0, 3).map(i => i.id)).toEqual(['bulk-0', 'bulk-5', 'bulk-10'])
+    // 只有最后 150 个位置是空截止（逾期 300 + 今天 300 + 7 天内 300 + 以后 300）
+    expect(sorted.slice(0, 1200).every(i => i.dueAt !== undefined)).toBe(true)
+    expect(sorted.slice(1200).every(i => i.dueAt === undefined)).toBe(true)
+  })
+
+  test('按截止分组：六个组头、数量与 1500 条总数对得上', () => {
+    const groups = groupTableItems(bulk(), 'due', { key: 'due', dir: 1 }, DAY)
+    expect(groups.map(g => g.label)).toEqual(['逾期', '今天截止', '7 天内', '以后', '没有截止日', '已完成'])
+    expect(groups.map(g => g.rows.length)).toEqual([300, 300, 300, 300, 150, 150])
+    expect(groups.reduce((sum, g) => sum + g.rows.length, 0)).toBe(1500)
+    expect(groups.at(-1)!.done).toBe(true)
+    // 本数据集里已完成的 150 条恰好都是「没有截止日」，组内顺序照旧
+    const doneRows = groups.at(-1)!.rows
+    expect(doneRows).toHaveLength(150)
+    expect(doneRows.every(i => i.dueAt === undefined)).toBe(true)
+  })
+
+  test('「今天」视图：1500 条全安排在今天时，1350 条今天 + 150 条今天做完的', () => {
+    const all = bulk().map(it => ({ ...it, myDayDate: DAY }))
+    const pools = todayPools(all, DAY)
+    expect(pools.today).toHaveLength(1350)
+    expect(pools.done).toHaveLength(150)
+    expect(todayProgress(pools)).toEqual({ done: 150, total: 1500 })
+    const groups = groupTodayItems(pools, { key: 'due', dir: 1 })
+    expect(groups.map(g => g.key)).toEqual(['today-main', 'today-done'])
+    expect(groups.map(g => g.rows.length)).toEqual([1350, 150])
+  })
+
+  test('表体摊平：折叠组只留组头；占位高度 + 渲染高度 = 表体总高', () => {
+    const groups = groupTableItems(bulk(), 'due', { key: 'due', dir: 1 }, DAY)
+    const closed = new Set<string>(DEFAULT_CLOSED_GROUPS)
+    const entries = tableBodyEntries(groups, closed, [])
+    const offsets = tableEntryOffsets(entries)
+    // 6 个组头 + 1350 条未完成行；已完成组收起，没有行
+    expect(entries.filter(e => e.kind === 'group')).toHaveLength(6)
+    expect(entries.filter(e => e.kind === 'row')).toHaveLength(1350)
+    expect(entries.at(-1)!.kind).toBe('group')
+    const total = offsets.at(-1)! + entries.at(-1)!.height
+    for (const scrollTop of [0, 3600, 36_000, total - 100, total + 5000]) {
+      const win = tableWindow(entries, offsets, scrollTop, 900)
+      const rendered = entries.slice(win.start, win.end)
+        .reduce((sum, e) => sum + e.height, 0)
+      expect(win.before + rendered + win.after).toBe(total)
+      expect(win.start).toBeLessThanOrEqual(win.end)
+      expect(rendered).toBeGreaterThan(0)
+    }
+  })
+
+  test('窗口裁剪：可视区约 30 行，滚动到第 1000 行附近时只渲染那一截', () => {
+    const groups = groupTableItems(bulk(), 'due', { key: 'due', dir: 1 }, DAY)
+    const entries = tableBodyEntries(groups, new Set(DEFAULT_CLOSED_GROUPS), [])
+    const offsets = tableEntryOffsets(entries)
+    const rowIndex = entries.findIndex(e => e.kind === 'row' && e.item.id === 'bulk-1000')
+    const win = tableWindow(entries, offsets, offsets[rowIndex]!, 900)
+    const rendered = entries.slice(win.start, win.end)
+    expect(rendered.length).toBeLessThanOrEqual(50)
+    expect(rendered.length).toBeLessThan(300)
+    expect(rendered.some(e => e.kind === 'row' && e.item.id === 'bulk-1000')).toBe(true)
+    expect(win.start).toBeGreaterThan(rowIndex - 2 * TABLE_OVERSCAN_ROWS)
+    expect(offsets[win.start]).toBeLessThanOrEqual(offsets[rowIndex]!)
+    // 上下缓冲各 8 行
+    expect(offsets[rowIndex]! - offsets[win.start]!).toBeGreaterThanOrEqual(8 * TABLE_ROW_HEIGHT - TABLE_ROW_HEIGHT)
+  })
 })

@@ -276,6 +276,96 @@ export function todayProgress(pools: TodayPools): { done: number; total: number 
   return { done, total: done + todayLive(pools).length }
 }
 
+/* ── 行虚拟化（1.6 · 段 3）──────────────────────────────── */
+
+/* 1500 条量下来首次渲染和 DOM 行数都过线，表格只渲染可视区及上下缓冲。
+ * 行高在 table.css 里是固定的（36 / 组头 42、首个组头 36 / 说明行 40），
+ * 这里把同一组数字收成常量——改样式必须同步改这里，否则滚动位置会漂。 */
+export const TABLE_ROW_HEIGHT = 36
+export const TABLE_GROUP_HEIGHT = 42
+export const TABLE_GROUP_FIRST_HEIGHT = 36
+export const TABLE_NOTE_HEIGHT = 40
+/** 可视区上下各多渲染几行，快速滚动时留出补位时间。 */
+export const TABLE_OVERSCAN_ROWS = 8
+
+/** 表体里真正要占一行高度的东西：组头、数据行、空态/提示行。
+ *  「新建待办」行和合计行不参与窗口计算，永远整行渲染（各只有一行）。 */
+export type TableBodyEntry =
+  | { kind: 'note'; key: string; height: number }
+  | { kind: 'group'; key: string; group: TableGroupRows; first: boolean; height: number }
+  | { kind: 'row'; key: string; item: Item; height: number }
+
+/**
+ * 把分组结果摊平成一行一项的有序表体。折叠的组只留组头；
+ * 空「已完成」组不画组头（和原来渲染分支同一条规则）。
+ * `notes` 是表格顶部的提示行（快捷筛选无结果 / 全部已完成），顺序固定在最前。
+ */
+export function tableBodyEntries(
+  groups: TableGroupRows[], closed: ReadonlySet<string>, notes: readonly string[],
+): TableBodyEntry[] {
+  const entries: TableBodyEntry[] = notes.map(key => ({ kind: 'note', key, height: TABLE_NOTE_HEIGHT }))
+  for (const group of groups) {
+    const isClosed = closed.has(group.key)
+    if (group.label !== null) {
+      if (group.done && group.rows.length === 0) continue
+      const first = entries.length === 0
+      entries.push({
+        kind: 'group', key: `group:${group.key}`, group, first,
+        height: first ? TABLE_GROUP_FIRST_HEIGHT : TABLE_GROUP_HEIGHT,
+      })
+    }
+    if (isClosed) continue
+    for (const item of group.rows) {
+      entries.push({ kind: 'row', key: `row:${item.id}`, item, height: TABLE_ROW_HEIGHT })
+    }
+  }
+  return entries
+}
+
+/** 表体各行起点（相对表体顶端），和 entries 等长。滚动定位和窗口裁剪共用。 */
+export function tableEntryOffsets(entries: readonly TableBodyEntry[]): number[] {
+  const offsets: number[] = []
+  let at = 0
+  for (const entry of entries) {
+    offsets.push(at)
+    at += entry.height
+  }
+  return offsets
+}
+
+export interface TableWindow {
+  /** 要渲染的 entries 区间 [start, end) */
+  start: number
+  end: number
+  /** 上方 / 下方没渲染的行一共多高，用撑开高度的占位行补齐 */
+  before: number
+  after: number
+}
+
+/**
+ * 可视窗口：`scrollTop` 是滚动容器当前的纵向偏移，`viewportHeight` 是它的可视高度。
+ * 上下各留 overscan 行；滚动到表体之外（末尾的合计行）时夹到最后几行，不出现空表。
+ */
+export function tableWindow(
+  entries: readonly TableBodyEntry[], offsets: readonly number[],
+  scrollTop: number, viewportHeight: number, overscan = TABLE_OVERSCAN_ROWS,
+): TableWindow {
+  const total = entries.length ? offsets[entries.length - 1]! + entries[entries.length - 1]!.height : 0
+  if (!entries.length) return { start: 0, end: 0, before: 0, after: 0 }
+  const pad = overscan * TABLE_ROW_HEIGHT
+  const top = Math.max(0, Math.min(scrollTop, Math.max(0, total - 1)))
+  const bottom = top + Math.max(0, viewportHeight)
+  let start = 0
+  while (start < entries.length && offsets[start]! + entries[start]!.height <= top - pad) start++
+  let end = start
+  while (end < entries.length && offsets[end]! < bottom + pad) end++
+  // 窗口至少放一项，避免极小可视区或空高度时什么都渲染不出来。
+  if (end === start && start < entries.length) end = start + 1
+  const before = offsets[start] ?? total
+  const after = total - (offsets[end] ?? total)
+  return { start, end, before, after }
+}
+
 /* ── 列宽 ───────────────────────────────────────────────── */
 
 export interface TableWidthColumn {
