@@ -1,0 +1,425 @@
+/* 待办表格（1.6 · 段 1）——Notion 式格线，克制配色：只有墨 + 灰阶，赭红只给逾期。
+ *
+ * 结构：.sheet.table-sheet > .item-table-pane > .item-table-wrap > table.item-table
+ * 滚动：竖向沿用 .mainwrap；本视图给它加 .table-wide，横向滚动也交给同一个滚动容器，
+ *       这样 thead 的 sticky top 和前两列的 sticky left 能同时成立（两个滚动容器会互相打架）。
+ * 固定：勾选列、标题列固定左侧；表头固定顶部。
+ */
+
+/* 本视图取消 760px 的纸页宽度，用满主区（规格第 4 条）。 */
+.sheet.table-sheet {
+  max-width: none;
+  padding: 0 24px 48px;
+}
+@media (max-width: 1279px) {
+  .sheet.table-sheet { padding: 0 16px 56px; }
+}
+.mainwrap.table-wide { overflow-x: auto; }
+
+.item-table-pane { display: block; padding-top: 12px; }
+.item-table-wrap { width: 100%; min-width: 0; }
+
+.item-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 13px;
+  background: var(--bg);
+}
+
+/* ── 表头 ─────────────────────────────────────────────── */
+.item-table th {
+  height: 34px;
+  padding: 0 8px;
+  text-align: left;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--ink3);
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--grid);
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  white-space: nowrap;
+  user-select: none;
+}
+.item-table th.it-sortable { cursor: pointer; }
+.item-table th.it-sortable:hover { background: var(--side-hover); color: var(--ink2); }
+.item-table th.sorted { color: var(--ink); }
+.item-table .it-h { display: flex; align-items: center; gap: 6px; overflow: hidden; }
+.item-table .it-h svg.i { width: 14px; height: 14px; color: var(--ink3); flex: none; }
+.item-table th.sorted .it-h svg.i { color: var(--ink2); }
+.item-table .it-arr { margin-left: auto; font-size: 12px; color: var(--ink2); }
+.item-table .it-rs {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  right: -2px;
+  width: 3px;
+  border-radius: 2px;
+  cursor: col-resize;
+}
+.item-table th:hover .it-rs { background: var(--line); }
+.item-table tr > :last-child { border-right: 0; }
+
+/* ── 单元格 ───────────────────────────────────────────── */
+.item-table td {
+  height: 36px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--grid);
+  border-right: 1px solid var(--grid);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink2);
+  vertical-align: middle;
+  position: relative;
+  background: var(--bg);
+}
+.item-table tr.it-row { cursor: default; }
+.item-table tr.it-row:hover td { background: var(--side-hover); }
+.item-table tr.it-row.sel td,
+.item-table tr.it-row.sel:hover td { background: var(--sel); }
+.item-table tr.it-row.checked td { background: var(--hover); }
+.item-table tr.it-row.pending td { opacity: .55; }
+.item-table tr.it-row.done td { color: var(--ink3); }
+.item-table td.it-ed { cursor: pointer; }
+
+/* 固定左侧：勾选列、标题列。必须有不透明底，否则横向滚动时下面的格子会透出来。 */
+.item-table .it-sticky { position: sticky; }
+.item-table th.it-sticky { z-index: 5; }
+.item-table td.it-sticky { z-index: 2; }
+.item-table th.it-check-col,
+.item-table th.it-title-col { z-index: 6; }
+
+/* ── 勾选 ─────────────────────────────────────────────── */
+.item-table .it-check-col { padding: 0; text-align: center; }
+.it-check {
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--fieldline);
+  border-radius: 4px;
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  cursor: pointer;
+  transition: background-color var(--t-fast), border-color var(--t-fast);
+}
+.it-check:hover { border-color: var(--ink); }
+.it-check.on { background: var(--btn); border-color: var(--btn); color: var(--btnfg); }
+.it-check svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.6; }
+.it-pk {
+  width: 16px;
+  height: 16px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1.5px solid var(--fieldline);
+  vertical-align: middle;
+  cursor: pointer;
+}
+.it-pk.on { background: var(--btn); border-color: var(--btn); color: var(--btnfg); }
+.it-pk svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.4; }
+
+/* ── 标题 ─────────────────────────────────────────────── */
+.item-table td.it-title-col { color: var(--ink); font-size: 14px; }
+.it-ttl { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.it-ttl .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.it-ttl .it-ph {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  font-size: 12px;
+  color: var(--ink3);
+  cursor: pointer;
+}
+.it-ttl .it-ph svg { width: 13px; height: 13px; }
+.item-table .mark-unans { font-size: 12px; color: var(--ink3); white-space: nowrap; }
+.item-table tr.it-row.done .it-ttl .t {
+  color: var(--ink3);
+  text-decoration: line-through;
+  text-decoration-color: var(--fieldline);
+}
+.it-open {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px 0 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--ink2);
+  background: var(--raise);
+  box-shadow: 0 0 0 1px var(--line);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-fast);
+}
+.it-open:hover { color: var(--ink); background: var(--side-hover); }
+.item-table tr.it-row:hover .it-open,
+.item-table td.fc .it-open { opacity: 1; pointer-events: auto; }
+.it-title-input {
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--ink);
+}
+
+/* 空格子悬停出一个浅灰「＋」：提醒这里能点。 */
+.item-table td.it-ed.empty:hover::after {
+  content: "＋";
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink3);
+  opacity: .55;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+/* ── 状态 ─────────────────────────────────────────────── */
+.it-st { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+.it-st .dot { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid currentColor; flex: none; }
+.it-st.open { color: var(--ink3); }
+.it-st.follow { height: 22px; padding: 0 9px 0 7px; border-radius: 11px; background: var(--chip); color: var(--ink); }
+.it-st.follow .dot { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+.it-st.done { color: var(--ink3); }
+.it-st.done svg { width: 12px; height: 12px; stroke-width: 2.6; fill: none; stroke: currentColor; }
+
+/* ── 日期 / 重复 ──────────────────────────────────────── */
+.it-date { display: inline-flex; align-items: baseline; gap: 6px; color: var(--ink2); }
+.it-date .it-wd { color: var(--ink3); font-size: 12px; }
+.it-date .it-rel { font-size: 12px; }
+.it-date.today { color: var(--ink); }
+.it-date.today .it-rel { font-weight: 600; }
+.it-date.over,
+.it-date.over .it-wd { color: var(--red); }
+.it-date.over .it-rel { font-weight: 600; }
+.it-rep { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: var(--ink3); }
+.it-rep svg { width: 13px; height: 13px; }
+
+/* ── 优先级 / 步骤 / 提醒 / 标签 / 备注 ───────────────── */
+.it-pri { display: inline-flex; gap: 5px; align-items: center; color: var(--ink); font-weight: 600; font-size: 12px; }
+.it-steps { display: flex; align-items: center; gap: 8px; }
+.it-steps .it-bar {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--sel);
+  overflow: hidden;
+  flex: none;
+}
+.it-steps .it-bar i { display: block; height: 100%; background: var(--ink2); border-radius: 2px; }
+.it-remind { color: var(--ink2); font-size: 12px; }
+.it-tags { display: inline-flex; align-items: center; gap: 4px; overflow: hidden; }
+.it-tag {
+  flex: none;
+  display: inline-block;
+  height: 20px;
+  line-height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--side);
+  color: var(--ink2);
+  font-size: 12px;
+}
+.it-note { color: var(--ink3); }
+
+/* ── 分组头 / 空态 / 新建行 / 合计行 ─────────────────── */
+.item-table tr.it-grp td {
+  height: 42px;
+  padding: 12px 8px 0;
+  border-right: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  cursor: pointer;
+}
+.item-table tr.it-grp:first-child td { padding-top: 6px; height: 36px; }
+.it-gbtn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.it-gbtn .it-chev { display: inline-flex; color: var(--ink3); transition: transform var(--t-fast); }
+.it-gbtn .it-chev svg { width: 14px; height: 14px; }
+.item-table tr.it-grp.closed .it-chev { transform: rotate(-90deg); }
+.it-gbtn small { font-weight: 400; color: var(--ink3); font-size: 12px; }
+
+.item-table tr.it-note-row td { height: 40px; color: var(--ink3); font-size: 13px; }
+.item-table tr.it-note-row strong { margin-right: 6px; font-weight: 600; color: var(--ink2); }
+
+.item-table tr.it-empty-row td { height: auto; padding: 0; }
+.item-table tr.it-empty-row .empty-state { padding: 48px 0 24px; }
+
+.item-table tr.it-add td { height: 36px; border-right: 0; color: var(--ink3); }
+.it-newline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  font-size: 13px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.it-newline:hover { color: var(--ink); background: var(--side-hover); }
+.it-newin {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px;
+  margin: 0 -8px;
+  color: var(--ink3);
+}
+.it-newin input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+}
+.it-newin input::placeholder { color: var(--ink3); }
+.it-newin kbd { margin-left: auto; }
+
+.item-table tfoot td {
+  height: 32px;
+  border-bottom: 0;
+  font-size: 12px;
+  color: var(--ink3);
+  background: var(--bg);
+}
+.item-table tfoot b { color: var(--ink2); font-weight: 600; }
+.item-table .over-r { color: var(--red); }
+
+/* 通知定位的闪烁沿用列表的 notice-flash 关键帧，但表格行不是 .row。 */
+.item-table tr.notice-flash td { animation: notice-flash 1.6s var(--motion-standard); }
+
+/* 焦点格：2px 墨色内框，不改变布局。 */
+.item-table td.fc { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ink) 62%, transparent); }
+
+/* ── 工具栏 / 列菜单 ─────────────────────────────────── */
+.tb .it-new {
+  height: 28px;
+  margin-left: 8px;
+  padding: 0 12px 0 10px;
+  border-radius: var(--r-sm);
+  background: var(--btn);
+  color: var(--btnfg);
+  font-size: 13px;
+}
+.tb .it-new:hover { background: color-mix(in srgb, var(--btn) 88%, var(--canvas)); color: var(--btnfg); }
+.tb .tbb .v { color: var(--ink); font-weight: 600; }
+.tb .tbb[aria-pressed="false"] .v { color: var(--ink3); font-weight: 400; }
+
+.it-frow { margin: 0 0 6px; }
+
+.it-menu { min-width: 196px; font-size: 13px; }
+.it-menu-in { padding: 4px; }
+.it-menu-hd { padding: 8px 8px 4px; font-size: 12px; color: var(--ink3); font-weight: 600; }
+.it-opt {
+  width: 100%;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border-radius: 6px;
+  text-align: left;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.it-opt:hover { background: var(--hover); }
+.it-opt.dis { color: var(--ink3); cursor: default; }
+.it-opt.dis:hover { background: transparent; }
+.it-tick { margin-left: auto; color: var(--ink); display: inline-flex; }
+.it-sub { margin-left: auto; color: var(--ink3); font-size: 12px; }
+.it-menu-sp { height: 1px; background: var(--line); margin: 4px 0; }
+.it-menu-note { padding: 6px 8px 4px; font-size: 12px; color: var(--ink3); max-width: 250px; line-height: 1.5; white-space: normal; }
+.it-cbx {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 1.5px solid var(--fieldline);
+  border-radius: 4px;
+  display: inline-grid;
+  place-items: center;
+}
+.it-cbx.on { background: var(--btn); border-color: var(--btn); color: var(--btnfg); }
+.it-cbx svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.6; }
+
+/* 弹层编辑器 */
+.it-steps-pop .it-step,
+.it-tags-pop .it-tagrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.it-steps-pop .it-step:hover,
+.it-tags-pop .it-tagrow:hover { background: var(--hover); }
+.it-steps-pop .it-step.d span { color: var(--ink3); text-decoration: line-through; }
+.it-steps-pop input[type="checkbox"],
+.it-tags-pop input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--btn); flex: none; }
+.it-newstep { margin-top: 2px; }
+
+.it-note-pop textarea {
+  width: 100%;
+  height: 120px;
+  resize: none;
+  border: 0;
+  outline: 0;
+  padding: 8px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  display: block;
+  color: var(--ink);
+  background: transparent;
+}
+
+/* ── 详情：浮在表格上的侧窗（规格 12） ──
+ * 只在本视图用 .peek；其他页面的 inline / drawer 不动。
+ * 绝对定位不参与 .work 的 flex 计算，所以表格宽度不会被挤窄。 */
+.detail-host.peek {
+  position: absolute;
+  top: var(--tb-h);
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  border-left: 1px solid var(--rule);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  max-width: 100%;
+}
+

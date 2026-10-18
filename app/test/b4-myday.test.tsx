@@ -472,7 +472,9 @@ describe('改安排日', () => {
   test('批量「加到今天」把安排日设成今天', async () => {
     await ready({ page: 'all', view: 'WORK_TASK' })
     await screen.findByText('催甲方确认外墙涂料样板')
-    const row = rows().find(r => r.textContent!.includes('催甲方确认外墙涂料样板'))!
+    /* 待办视图 1.6 起是表格：行同样带 data-item-id，但不在 .listpane-rows 里。 */
+    const row = [...document.querySelectorAll<HTMLElement>('.item-table [data-item-id]')]
+      .find(r => r.textContent!.includes('催甲方确认外墙涂料样板'))!
     fireEvent.click(row, { ctrlKey: true })
     await waitFor(() => expect(document.querySelector('.batchbar')).toBeTruthy())
     fireEvent.click(within(document.querySelector('.batchbar') as HTMLElement)

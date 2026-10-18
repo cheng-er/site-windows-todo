@@ -45,6 +45,69 @@ const VIEWS = new Set(['myday', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_
 const LEGACY_VIEWS = new Set(['today'])
 const DOMAINS = new Set(['work', 'daily', 'all'])
 
+/* 待办表格的本机偏好（1.6 · 段 1）：按视图分桶，形状与 renderer 的
+ * app/src/lib/table-prefs.ts 一致。两边各自校验，坏字段逐项回落默认值，
+ * 不让一个列宽把整次偏好保存拖垮。 */
+const TABLE_VIEWS = new Set(['WORK_TASK', 'myday'])
+const TABLE_COLUMNS = new Set(['check', 'title', 'status', 'due', 'plan', 'priority', 'steps', 'remind', 'tags', 'domain', 'note'])
+const TABLE_HIDABLE = new Set(['status', 'due', 'plan', 'priority', 'steps', 'remind', 'tags', 'note'])
+const TABLE_GROUPS = new Set(['none', 'due', 'status', 'domain'])
+
+export interface TableSortPrefs {
+  key: string
+  dir: 1 | -1
+}
+
+export interface TableViewPrefs {
+  hidden?: string[]
+  widths?: Record<string, number>
+  /** null = 明确不排序；缺省 = 默认按截止升序 */
+  sort?: TableSortPrefs | null
+  group?: 'none' | 'due' | 'status' | 'domain'
+}
+
+export type TablePrefs = Record<string, TableViewPrefs>
+
+const tableWidth = (n: number): number => Math.max(60, Math.min(1200, Math.round(n)))
+
+/** 与 renderer 同一套规则：不认识的视图/列、越界宽度、非法排序方向全部丢掉。 */
+export function parseTablePrefs(raw: unknown): TablePrefs {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: TablePrefs = {}
+  for (const [view, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!TABLE_VIEWS.has(view)) continue
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) continue
+    const o = value as Record<string, unknown>
+    const prefs: TableViewPrefs = {}
+    if (Array.isArray(o['hidden'])) {
+      prefs.hidden = [...new Set(o['hidden'].filter(
+        (k): k is string => typeof k === 'string' && TABLE_HIDABLE.has(k)))]
+    }
+    if (o['widths'] !== null && typeof o['widths'] === 'object' && !Array.isArray(o['widths'])) {
+      const widths: Record<string, number> = {}
+      for (const [key, width] of Object.entries(o['widths'] as Record<string, unknown>)) {
+        if (!TABLE_COLUMNS.has(key) || key === 'check') continue
+        if (typeof width !== 'number' || !Number.isFinite(width)) continue
+        widths[key] = tableWidth(width)
+      }
+      prefs.widths = widths
+    }
+    if (o['sort'] === null) prefs.sort = null
+    else if (o['sort'] !== null && typeof o['sort'] === 'object' && !Array.isArray(o['sort'])) {
+      const s = o['sort'] as Record<string, unknown>
+      if (typeof s['key'] === 'string' && TABLE_COLUMNS.has(s['key']) && s['key'] !== 'check'
+        && (s['dir'] === 1 || s['dir'] === -1)) {
+        prefs.sort = { key: s['key'], dir: s['dir'] }
+      }
+    }
+    if (typeof o['group'] === 'string' && TABLE_GROUPS.has(o['group'])) {
+      prefs.group = o['group'] as TableViewPrefs['group']
+    }
+    out[view] = prefs
+  }
+  return out
+}
+
 export type UiPage = 'myday' | 'calendar' | 'all' | 'stats' | 'find' | 'settings'
 export type UiView = 'myday' | 'today' | 'plan' | 'all' | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'
 export type UiDomain = 'work' | 'daily' | 'all'
@@ -67,6 +130,8 @@ export interface UiPrefs {
   assist?: AssistPrefs
   /** 当前看着哪一边：工程 / 日常 / 全部。没存过 = 工程。 */
   domain?: UiDomain
+  /** 待办表格的本机偏好，按视图分桶（table.WORK_TASK / table.myday）。 */
+  table?: TablePrefs
 }
 
 export interface WindowState {
@@ -153,6 +218,7 @@ export function parsePrefsPatch(raw: unknown): UiPrefs {
     }
     out.domain = src['domain'] as UiDomain
   }
+  if ('table' in src) out.table = parseTablePrefs(src['table'])
   return out
 }
 
@@ -197,6 +263,8 @@ export function sanitizeState(raw: unknown): UiState {
     const assist = parseAssistPrefs(prefs['assist'])
     if (assist) st.prefs.assist = assist
     if (typeof prefs['domain'] === 'string' && DOMAINS.has(prefs['domain'])) st.prefs.domain = prefs['domain'] as UiDomain
+    const table = parseTablePrefs(prefs['table'])
+    if (Object.keys(table).length) st.prefs.table = table
   }
   return st
 }

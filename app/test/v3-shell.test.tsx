@@ -416,13 +416,19 @@ describe('详情：宽、窄两种形态', () => {
 
   const openFirst = async () => {
     const row = await waitFor(() => {
-      const r = document.querySelector<HTMLElement>('.listpane-rows .row[data-item-id]')
+      const r = document.querySelector<HTMLElement>('.listpane-rows .row[data-item-id], .item-table [data-item-id]')
       if (!r) throw new Error('还没有行')
       return r
     })
-    fireEvent.click(row)
+    // 待办表格（1.6 段 1）的行是 <tr>，标题列里有「打开」按钮；
+    // 列表页仍是点整行。两种入口都打开同一份详情。
+    if (row.tagName === 'TR') {
+      fireEvent.click(row.querySelector<HTMLElement>('.it-open')!)
+    } else {
+      fireEvent.click(row)
+      expect(row.querySelector('.row-line > .grow')).toBeNull()
+    }
     await waitFor(() => expect(document.querySelector('.detailpane')).toBeTruthy())
-    expect(row.querySelector('.row-line > .grow')).toBeNull()
   }
 
   /** 假装 .work 只有这么宽（jsdom 里 clientWidth 恒为 0，会落到 innerWidth 兜底） */
@@ -438,16 +444,22 @@ describe('详情：宽、窄两种形态', () => {
     }
   }
 
-  test('主区不够宽：从右侧滑出，背后有半透明层，点一下就关；Esc 也能关', async () => {
+  test('待办表格：详情浮在表格上，不挤压表格、没有遮罩；× 与 Esc 都能关', async () => {
     await fakeWorkWidth(700, async () => {
       await ready({ page: 'all', view: 'WORK_TASK' })
       await openFirst()
-    expect(document.querySelector('.detail-host')).toHaveClass('drawer')
-    const backdrop = document.querySelector<HTMLElement>('.detail-backdrop')!
-    expect(backdrop).toBeTruthy()
-    fireEvent.click(backdrop)
-    await waitFor(() => expect(document.querySelector('.detailpane')).toBeNull())
-    expect(document.querySelector('.detail-backdrop')).toBeNull()
+      const host = document.querySelector('.detail-host')!
+      // 1.6 段 1 规格 12：这一页一律浮窗，不再随 .work 宽度在 inline / drawer 之间切。
+      expect(host).toHaveClass('peek')
+      expect(host).not.toHaveClass('inline')
+      expect(host).not.toHaveClass('drawer')
+      expect(document.querySelector('.detail-backdrop')).toBeNull()
+      expect(document.querySelector('.app-shell')).not.toHaveClass('detail-inline')
+      // 表格还在原地：浮窗是绝对定位，不参与主栏的 flex 计算。
+      expect(document.querySelector('.mainwrap .item-table')).toBeTruthy()
+      fireEvent.click(document.querySelector<HTMLElement>('.detail-close')!)
+      await waitFor(() => expect(document.querySelector('.detailpane')).toBeNull())
+      expect(document.querySelector('.detail-backdrop')).toBeNull()
 
       await openFirst()
       fireEvent.keyDown(document, { key: 'Escape' })
@@ -455,11 +467,11 @@ describe('详情：宽、窄两种形态', () => {
     })
   })
 
-  test('主区够宽：主栏右边停靠的一条，没有半透明层；Esc 能关', async () => {
+  test('待办表格：主区够宽也不改成停靠，仍是浮窗；属性区和备注都在', async () => {
     await fakeWorkWidth(1136, async () => {
       await ready({ page: 'all', view: 'WORK_TASK' })
       await openFirst()
-      expect(document.querySelector('.detail-host')).toHaveClass('inline')
+      expect(document.querySelector('.detail-host')).toHaveClass('peek')
       expect(document.querySelector('.detail-backdrop')).toBeNull()
       const detail = document.querySelector('.detailpane')!
       expect(detail.querySelector('.card')).toBeNull()

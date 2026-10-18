@@ -19,6 +19,7 @@ import { parseCheckupPrefs, type CheckupPrefs } from '@core/domain/checkup-prefs
 import { parseAssistPrefs, type AssistPrefs } from '@core/domain/assist-prefs.ts'
 import { hasBridge } from './ipc-transport'
 import { today } from './date'
+import { parseTablePrefs, type TableViewPrefs } from './table-prefs'
 
 export interface UiPrefs {
   closeAction?: 'tray' | 'quit'
@@ -35,6 +36,8 @@ export interface UiPrefs {
   startCardDismissed?: boolean
   /** 当前看着哪一边。没存过 = 工程。 */
   domain?: 'work' | 'daily' | 'all'
+  /** 表格视图的本机偏好，按视图分桶：table.WORK_TASK / table.myday。 */
+  table?: Record<string, TableViewPrefs>
 }
 
 export interface UiPrefsSnapshot {
@@ -86,6 +89,8 @@ function sanitizePrefs(raw: unknown): UiPrefs {
   if (checkup) out.checkup = checkup
   const assist = parseAssistPrefs(src['assist'], today())
   if (assist) out.assist = assist
+  const table = parseTablePrefs(src['table'])
+  if (Object.keys(table).length) out.table = table
   if (typeof src['indexCollapsed'] === 'boolean') out.indexCollapsed = src['indexCollapsed']
   if (typeof src['startCardDismissed'] === 'boolean') out.startCardDismissed = src['startCardDismissed']
   return out

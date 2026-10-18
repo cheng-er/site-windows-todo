@@ -58,6 +58,8 @@ import { SettingsDialog, type SettingsSection } from './components/SettingsDialo
 import { StartCard } from './components/StartCard'
 import { useSettingsShortcut } from './lib/use-settings-shortcut'
 import { ListPane } from './components/ListPane'
+import { ItemTable } from './components/table/ItemTable'
+import type { TableViewPrefs } from './lib/table-prefs'
 import { MydayGloss } from './components/MydayGloss'
 import { VIEW_TITLE, composeType } from './lib/list-view'
 import { DetailPane, type DraftStore } from './components/DetailPane'
@@ -165,9 +167,12 @@ function useMedia(query: string): boolean {
 function focusRowOrList(id: string | null): void {
   if (id) {
     const row = document.querySelector<HTMLElement>(`.sheet [data-item-id="${CSS.escape(id)}"]`)
+    // 表格的行是 <tr>，focus() 不会落在行上；焦点交给整张表（表格是游走网格）。
+    if (row?.tagName === 'TR') { row.closest<HTMLElement>('.item-table')?.focus(); return }
     if (row) { row.focus(); return }
   }
   const el = document.querySelector<HTMLElement>('.listpane-rows')
+    ?? document.querySelector<HTMLElement>('.item-table')
     ?? document.querySelector<HTMLElement>('.calview')
     ?? document.querySelector<HTMLElement>('.quad-view')
     ?? document.querySelector<HTMLElement>('.find-search input')
@@ -948,6 +953,16 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     saveUiPrefs({ page, view, indexCollapsed, domain, mydayView, startCardDismissed }, toastError)
   }, [page, view, indexCollapsed, domain, mydayView, startCardDismissed, toastError])
 
+  /* 表格偏好：按视图分桶存，第 2 段 add `myday` 时不用再动这一层。
+   * ref 里带全量 table 映射——main 的补丁是按顶层字段合并的，
+   * 只交当前视图会把另一个视图的偏好冲掉。 */
+  const tablePrefsRef = useRef<Record<string, TableViewPrefs>>(initialUi.prefs.table ?? {})
+  const saveTablePrefs = useCallback((viewKey: string, prefs: TableViewPrefs) => {
+    const next = { ...tablePrefsRef.current, [viewKey]: prefs }
+    tablePrefsRef.current = next
+    saveUiPrefs({ table: next }, toastError)
+  }, [toastError])
+
   /* 日常归属下问题不出现：停在「问题」视图时切归属，一并挪到「全部」，
    * 不然那页只剩一个空壳入口还被藏着。 */
   useEffect(() => {
@@ -1288,6 +1303,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const checkedList = [...checkedIds]
 
   const title = savedId ? (saved.find(f => f.id === savedId)?.name ?? '清单') : view === 'all' ? '全部事项' : VIEW_TITLE[view]
+  /* 1.6 段 1：「全部事项 → 待办」换成表格。清单（savedId）仍是列表——
+   * 规格说其他视图外观行为不变，保存的筛选不算「待办」视图。 */
+  const tableMode = page === 'all' && view === 'WORK_TASK' && !savedId
 
   /* 多选态没有详情：进入多选统一收掉选中项，退出也不自动重开——
    * 「多选+详情」是个二义性界面（批量操作对着哪一条？），不收会留脏关联。 */
@@ -1310,7 +1328,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
    * 数据可能此刻才到——行渲染出来之前谈不上滚过去。 */
   useEffect(() => {
     if (!flashId) return
-    const el = document.querySelector<HTMLElement>(`.listpane-rows [data-item-id="${CSS.escape(flashId)}"]`)
+    const el = document.querySelector<HTMLElement>(
+      `.listpane-rows [data-item-id="${CSS.escape(flashId)}"], .item-table [data-item-id="${CSS.escape(flashId)}"]`)
     if (el) el.scrollIntoView({ block: 'center' })
     const t = setTimeout(() => setFlashId(null), 1800)
     return () => clearTimeout(t)
@@ -1442,6 +1461,21 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     const count = await act.batch(ids, op, arg)
     if (count !== null && ids.length < checkedList.length) toast(`已处理 ${count} 条，记录不参与`)
   }
+  /* **set 不是 toggle**：按钮叫「加到今天」，用 toggle 会把已经在里面的踢出去。
+   * 批量只改哪天做，不动截止。列表和表格共用这一份。 */
+  const batchMyDay = async () => {
+    const planned = checkedList.filter(id => items.some(it => it.id === id && closable(it.type)))
+    if (planned.length && await requestPlanDate(planned, todayOverride)) {
+      toast(`已加 ${planned.length} 条${planned.length < checkedList.length ? '，记录不参与安排' : ''}`)
+    }
+  }
+  /* 只带模板需要的三个字段过去。**不把整条 Item 塞进模板**——
+   * 那会把 id、时间戳、时间线一起存进去，下次应用时全是陈的。 */
+  const batchSaveTemplate = (name: string) => {
+    act.saveTemplate(name, items.filter(i => checkedIds.has(i.id))
+      .map(i => ({ type: i.type, text: i.text, ...(i.category ? { category: i.category } : {}) })))
+    setChecked(new Set())
+  }
 
   /* ── 页边 AI 旁注（P2 线 D1）────────────────────────────
    * 只在「我的一天 · 清单 · 今天」出现；右栏放不下时折进页头（fold）。
@@ -1489,9 +1523,38 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const mydayHeader = <MydayHeader view={mydayView} day={myDay} isToday={myDay === todayOverride} count={quadItems.length}
     onView={v => { if (v !== mydayView) { setMydayView(v); clearInteraction() } }} onBackToday={() => setMyDaySel(null)} />
 
+  /* 详情内容两种放法共用：普通页面按 .work 宽度停靠/抽屉；表格页浮在表格上方（规格 12），
+   * 不挤压表格。把这个节点单独拿出来，两种外壳不会各写一份 prop。 */
+  const detailPane = selected ? (
+    <DetailPane
+      item={selected}
+      onPatch={(patch, label, options) => act.patch(selected.id, patch, label, options)}
+      onToggle={() => act.toggleDone([selected.id])}
+      onStatus={s => act.setStatus([selected.id], s)}
+      onPlanDate={d => requestPlanDate([selected.id], d)}
+      onDateEditing={setDateEditorId}
+      onDateCommit={(draft, edit) => commitDates(selected, draft, edit)}
+      onDateWarning={toast}
+      onDomain={d => act.setDomain([selected.id], d)}
+      /* 截止日往后改/清空 → 延期弹窗（§3.5 due 支路） */
+      onDelay={newDue => setDelayQueue(q => [...q, { id: selected.id, newDue }])}
+      onDelete={() => act.remove([selected.id])}
+      onOpenPhoto={i => setViewer({ itemId: selected.id, index: i })}
+      onClose={closeDetail}
+      onMenu={anchor => {
+        const rect = anchor.getBoundingClientRect()
+        setMenu({ ids: [selected.id], at: { x: rect.left, y: rect.bottom }, anchor })
+      }}
+      menuOpen={menu?.ids[0] === selected.id}
+      drafts={draftStore}
+      delays={selectedDelays}
+      unanswered={unansweredIds.has(selected.id)}
+    />
+  ) : null
+
   return (
     <TbContext.Provider value={tbHost}>
-    <div className={`app app-shell page-${page}${page === 'myday' ? ` view-${mydayView}` : ''}${indexCollapsed ? ' side-collapsed' : ''}${detailOpen && layout === 'inline' ? ' detail-inline' : ''}`}>
+    <div className={`app app-shell page-${page}${page === 'myday' ? ` view-${mydayView}` : ''}${indexCollapsed ? ' side-collapsed' : ''}${detailOpen && !tableMode && layout === 'inline' ? ' detail-inline' : ''}`}>
       {/* v4 §5.1：图标栏 + 索引栏并成一根侧栏；上下文段只「全部」「我的一天」有 */}
       <Sidebar
         page={page} onPage={p => { setPage(p); setQuery(''); clearInteraction() }}
@@ -1516,8 +1579,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         <div className="maincol">
           {/* 标题栏带：页头由当前页用 TbSlot 传送进来（§5.2） */}
           <header className="tb" ref={setTbHost} />
-          <div className={`mainwrap${railFits ? ' has-rail' : ''}`} ref={mainwrapRef}>
-            <div className="sheet">
+          <div className={`mainwrap${railFits ? ' has-rail' : ''}${tableMode ? ' table-wide' : ''}`} ref={mainwrapRef}>
+            <div className={`sheet${tableMode ? ' table-sheet' : ''}`}>
       {page === 'myday' && mydayHeader}
       {/* 日历 / 四象限 / 统计 / 搜索结果：载入中给骨架条，载入失败给同一个出错态（I1） */}
       {pageBlock && (page === 'calendar' || page === 'stats') && (
@@ -1562,7 +1625,53 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         selectedId={selectedId} pendingIds={pendingIds}
         onSelect={handleSelect} onNavigate={handleNavigate}
         onToggle={handleToggle} onMenu={openItemMenu} />}
-      {((page === 'myday' && !isQuad) || page === 'all') && <ListPane
+      {tableMode && <ItemTable
+        viewKey="WORK_TASK"
+        title={title}
+        items={visible}
+        domain={domain}
+        tags={tags}
+        filter={activeFilter}
+        editorFilter={savedId ? {} : filter}
+        hideIssue={!typesForSide(domain).includes('SITE_ISSUE')}
+        selectedId={selectedId}
+        pendingIds={pendingIds}
+        loading={loading}
+        loadError={loadError}
+        selecting={selecting}
+        checkedIds={checkedIds}
+        flashId={flashId}
+        unansweredIds={unansweredIds}
+        quickAddNonce={quickAddNonce}
+        prefs={tablePrefsRef.current['WORK_TASK']}
+        onSavePrefs={saveTablePrefs}
+        onNavigate={handleNavigate}
+        onToggle={handleToggle}
+        onCreate={handleCreate}
+        onFilter={handleFilter}
+        onSaveFilter={handleSaveFilter}
+        onToggleSelecting={handleToggleSelecting}
+        onSetSelecting={handleSetSelecting}
+        onCheck={handleCheck}
+        onCheckAll={handleCheckAll}
+        onMenu={openItemMenu}
+        onOpenPhoto={handleOpenPhoto}
+        onPatch={(id, patch, label) => act.patch(id, patch, label)}
+        onStatus={(id, s) => act.setStatus([id], s)}
+        onDomain={(id, d) => act.setDomain([id], d)}
+        onDates={commitDates}
+        onBatchStatus={s => batchTasks('status', { status: s })}
+        onBatchPriority={p => batchTasks('priority', { priority: p ?? 'normal' })}
+        onBatchMyDay={batchMyDay}
+        onBatchDelete={() => setConfirmingBatch(true)}
+        onBatchSaveTemplate={batchSaveTemplate}
+        domainEmpty={!savedId && domainEmpty ? {
+          text: `${DOMAIN_LABEL[domain]}这边还没有事项`,
+          action: `去「${DOMAIN_LABEL[domain === 'work' ? 'daily' : 'work']}」看看`,
+          onSwitch: () => setDomain(domain === 'work' ? 'daily' : 'work'),
+        } : null}
+      />}
+      {!tableMode && ((page === 'myday' && !isQuad) || page === 'all') && <ListPane
         variant={page}
         view={page === 'myday' ? 'myday' : view}
         title={page === 'myday' ? '我的一天' : title}
@@ -1627,22 +1736,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onMenu={openItemMenu}
         onBatchStatus={s => batchTasks('status', { status: s })}
         onBatchPriority={p => batchTasks('priority', { priority: p ?? 'normal' })}
-        // **set 不是 toggle**：按钮叫「加到今天」，用 toggle 会把已经在里面的踢出去。
-        // 批量只改哪天做，不动截止。
-        onBatchMyDay={async () => {
-          const planned = checkedList.filter(id => items.some(it => it.id === id && closable(it.type)))
-          if (planned.length && await requestPlanDate(planned, todayOverride)) {
-            toast(`已加 ${planned.length} 条${planned.length < checkedList.length ? '，记录不参与安排' : ''}`)
-          }
-        }}
+        onBatchMyDay={batchMyDay}
         onBatchDelete={() => setConfirmingBatch(true)}
-        onBatchSaveTemplate={name => {
-          /* 只带模板需要的三个字段过去。**不把整条 Item 塞进模板**——
-           * 那会把 id、时间戳、时间线一起存进去，下次应用时全是陈的。 */
-          act.saveTemplate(name, items.filter(i => checkedIds.has(i.id))
-            .map(i => ({ type: i.type, text: i.text, ...(i.category ? { category: i.category } : {}) })))
-          setChecked(new Set())
-        }}
+        onBatchSaveTemplate={batchSaveTemplate}
         quickAddNonce={quickAddNonce}
         domainEmpty={page === 'all' && !savedId && domainEmpty ? {
           text: `${DOMAIN_LABEL[domain]}这边还没有事项`,
@@ -1655,35 +1751,15 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
             {railFits && <MydayGloss variant="rail" {...glossProps} />}
           </div>
         </div>
-      {/* 详情按 .work 宽度决定停靠（细线分隔）或贴右抽屉（§5.4）。 */}
-      {detailOpen && layout === 'drawer' && (
+      {/* 详情按 .work 宽度决定停靠（细线分隔）或贴右抽屉（§5.4）。
+          待办表格例外：浮在表格上方、不挤压表格，所以没有遮罩、也没有 inline 停靠。 */}
+      {detailOpen && !tableMode && layout === 'drawer' && (
         <div className="detail-backdrop" onClick={closeDetail} aria-hidden="true" />
       )}
       {detailOpen && selected && (
-        <aside className={`detail-host ${layout}`}><DetailPane
-          item={selected}
-          onPatch={(patch, label, options) => act.patch(selected.id, patch, label, options)}
-          onToggle={() => act.toggleDone([selected.id])}
-          onStatus={s => act.setStatus([selected.id], s)}
-          onPlanDate={d => requestPlanDate([selected.id], d)}
-          onDateEditing={setDateEditorId}
-          onDateCommit={(draft, edit) => commitDates(selected, draft, edit)}
-          onDateWarning={toast}
-          onDomain={d => act.setDomain([selected.id], d)}
-          /* 截止日往后改/清空 → 延期弹窗（§3.5 due 支路） */
-          onDelay={newDue => setDelayQueue(q => [...q, { id: selected.id, newDue }])}
-          onDelete={() => act.remove([selected.id])}
-          onOpenPhoto={i => setViewer({ itemId: selected.id, index: i })}
-          onClose={closeDetail}
-          onMenu={anchor => {
-            const rect = anchor.getBoundingClientRect()
-            setMenu({ ids: [selected.id], at: { x: rect.left, y: rect.bottom }, anchor })
-          }}
-          menuOpen={menu?.ids[0] === selected.id}
-          drafts={draftStore}
-          delays={selectedDelays}
-          unanswered={unansweredIds.has(selected.id)}
-        /></aside>
+        tableMode
+          ? <aside className="detail-host peek" style={{ width: detailWidth(narrow) }}>{detailPane}</aside>
+          : <aside className={`detail-host ${layout}`}>{detailPane}</aside>
       )}
       </div>
 
