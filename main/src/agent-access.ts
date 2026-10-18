@@ -3,6 +3,8 @@ import type { Clock, ItemService } from '../../core/src/service/items.ts'
 import { businessDateTimeParts } from '../../core/src/domain/date.ts'
 import { AgentReader, READ_METHODS } from '../../core/src/agent/reader.ts'
 import { AgentWriter } from '../../core/src/agent/writer.ts'
+import { AgentPhotos, type Thumbnail } from '../../core/src/agent/photos.ts'
+import type { PhotoCacheService } from '../../core/src/photo-cache.ts'
 import { UiStateStore } from './ui-state.ts'
 import { AgentServer } from '../../core/src/agent/server.ts'
 import type { AgentAccessLog, AgentAccessStatus, AgentConnectionConfig } from '../../core/src/agent/types.ts'
@@ -25,7 +27,7 @@ export class AgentAccess {
   #todayCalls = 0
   #shutdown = false
 
-  constructor(opts: { db: Db; items: ItemService; clock: Clock; stateDir: string; uiState?: UiStateStore; onStatus(): void; onChange?(): void; connectionConfig?(): AgentConnectionConfig }) {
+  constructor(opts: { db: Db; items: ItemService; clock: Clock; stateDir: string; uiState?: UiStateStore; onStatus(): void; onChange?(): void; connectionConfig?(): AgentConnectionConfig; photoCache?: PhotoCacheService; thumbnail?: Thumbnail }) {
     this.#clock = opts.clock; this.#onStatus = opts.onStatus
     this.#connectionConfig = opts.connectionConfig
     this.#prefs = opts.uiState ?? new UiStateStore(opts.stateDir)
@@ -36,10 +38,11 @@ export class AgentAccess {
       opts.db.run('DELETE FROM meta WHERE k = ?', KEY)
     }
     this.#enabled = this.#prefs.state.prefs.agentAccessEnabled === true
-    const reader = new AgentReader(opts.items, opts.clock, () => this.#revision)
+    const photos = new AgentPhotos(opts.items, opts.photoCache, opts.thumbnail)
+    const reader = new AgentReader(opts.items, opts.clock, () => this.#revision, ref => photos.status(ref))
     const writer = new AgentWriter(opts.items, opts.clock, () => { if (opts.onChange) opts.onChange(); else this.changed() })
     this.#server = new AgentServer({ stateDir: opts.stateDir, dispatch: (m, p, a) =>
-      typeof m === 'string' && (READ_METHODS as readonly string[]).includes(m) ? reader.dispatch(m, p) : writer.dispatch(m, p, a),
+      m === 'photos.get' ? photos.get(p) : typeof m === 'string' && (READ_METHODS as readonly string[]).includes(m) ? reader.dispatch(m, p) : writer.dispatch(m, p, a),
       revision: () => this.#revision, nowMs: () => opts.clock.nowMs(), onLog: log => this.#log(log) })
   }
 

@@ -6,7 +6,7 @@ import { request } from 'node:http'
 import { createInterface } from 'node:readline'
 
 const VERSION = '0.1.0'
-const INSTRUCTIONS = '开始任何闪记相关工作前先调用 shanji_overview。查询使用列表、搜索和详情。写入不能删除；截止往后挪或清空必须带延期原因，其他原因还须说明。所有写入可以用 shanji_undo 按 opId 整批撤销；有人工后续修改的字段会跳过并返回原因。不要直接读写闪记的数据库文件。随手记可先预览，遇到拿不准的标记应先向用户核对。'
+const INSTRUCTIONS = '开始任何闪记相关工作前先调用 shanji_overview。查询使用列表、搜索和详情。写入不能删除；截止往后挪或清空必须带延期原因，其他原因还须说明。所有写入可以用 shanji_undo 按 opId 整批撤销；有人工后续修改的字段会跳过并返回原因。不要直接读写闪记的数据库文件。随手记可先预览，遇到拿不准的标记应先向用户核对。看照片前先用 shanji_get 查有几张；shanji_photo 的 index 从 0 开始。'
 const OFFLINE = '闪记没在运行，或者没在设置里打开『允许本机 AI 工具读写闪记』'
 const s = (description, maxLength = 200) => ({ type: 'string', description, maxLength })
 const choice = (description, values) => ({ ...s(description), enum: values })
@@ -42,7 +42,11 @@ const TOOLS = [
   defineTool('overview', 'overview', '开始任何闪记相关工作前先调用。无参数；返回事项目录、数量、近期变化、字段解释和写入规则，不返回文件内容。', {}, [], true),
   defineTool('today', 'items.list', '读取今天事项，返回旧安排、今天、当天新记、当天完成四组；可按归属筛选，不使用游标。', { domain: filters.domain }, [], true),
   defineTool('list', 'items.list', '按视图、归属、状态、截止范围、标签等列事项，返回摘要和下一页游标；每页最多 100 条。详情请用 shanji_get。', { view: choice('视图：today 今天、tasks 待办、issues 问题、records 记录、all 全部', ['today', 'tasks', 'issues', 'records', 'all']), ...filters }, ['view'], true),
-  defineTool('get', 'items.get', '按事项编号取完整详情，返回备注、步骤与时间线；照片仅返回数量，不提供路径。', { id }, ['id'], true),
+  defineTool('get', 'items.get', '按事项编号取完整详情，返回备注、步骤、时间线与照片序号及缓存状态，不触发照片下载。', { id }, ['id'], true),
+  defineTool('photo', 'photos.get', '按事项编号和照片序号只读缩图；先用 shanji_get 查照片。图片会随对话发给模型厂商；不接收路径参数。', {
+    id, index: { type: 'integer', description: '照片序号，从 0 开始', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+    maxEdge: { type: 'integer', description: '缩图长边上限，默认 1600，范围 512 到 2400', minimum: 512, maximum: 2400 },
+  }, ['id', 'index'], true),
   defineTool('search', 'items.search', '按关键词搜索，返回最多 100 条事项摘要。需要完整正文时再取详情。', { q: { ...s('搜索关键词'), minLength: 1 }, limit }, ['q'], true),
   defineTool('stats', 'stats', '按状态、分类、归属或业务周统计；可按事项归属业务日起止范围筛选，返回分组计数。', { groupBy: choice('分组：status 状态、category 分类、domain 归属、week 业务周', ['status', 'category', 'domain', 'week']), from: day, to: day }, ['groupBy'], true),
   defineTool('create', 'items.create', '新建事项，返回 opId 与事项摘要；记录不能设截止，问题只能归工程，分类仅用于问题。可按 opId 撤销。', { type: choice('类型：task 待办、issue 问题、record 记录', ['task', 'issue', 'record']), title, dueAt: day, planDate: day, domain, category, severity, remindAt: reminder, ...details }, ['type', 'title']),
@@ -94,7 +98,7 @@ function rpc(port, token, body) {
       res.on('error', reject)
       res.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) } catch { reject(new Error()) } })
     })
-    const timer = setTimeout(() => { req.destroy(new Error()) }, 20000)
+    const timer = setTimeout(() => { req.destroy(new Error()) }, body.method === 'photos.get' ? 30000 : 20000)
     req.on('close', () => clearTimeout(timer)); req.on('error', reject)
     req.end(JSON.stringify(body))
   })
@@ -126,6 +130,22 @@ async function invoke(tool, args, client, opId) {
       return result(opId, errors[code], { code }, true, token)
     }
     const value = response.value
+    if (method === 'photos.get') {
+      const messages = {
+        offline: '照片还没下载到这台电脑，同步未开启或历史原件不在本机。',
+        unconfigured: '照片还没下载到这台电脑，云盘账号未配置完整。',
+        missing: '云端没有找到这张照片的原文件。',
+        unsupported: '照片引用、文件或图片格式不受支持，无法查看。',
+        retry: '照片还没下载到这台电脑，云盘连不上、等待超时或暂时无法读取，请稍后重试。',
+      }
+      if (value?.status !== 'ready') return result(opId, messages[value?.status] ?? messages.retry, { status: value?.status ?? 'retry' }, true, token)
+      if (value.mime !== 'image/jpeg' || typeof value.base64 !== 'string' || !value.base64.length
+          || value.base64.length > 2 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value.base64)
+          || !Number.isSafeInteger(value.width) || value.width < 1 || !Number.isSafeInteger(value.height) || value.height < 1
+          || typeof value.path !== 'string') return result(opId, messages.unsupported, { status: 'unsupported' }, true, token)
+      const description = result(opId, `事项编号：${args.id}；第 ${args.index + 1} 张（index=${args.index}）；尺寸：${value.width} × ${value.height}；本机路径：${value.path}。`, { status: 'ready' }, false, token)
+      return { content: [{ type: 'image', data: value.base64, mimeType: value.mime }, ...description.content] }
+    }
     const summary = Array.isArray(value) ? `已读取 ${value.length} 条结果。`
       : value?.items ? `已处理 ${value.items.length} 条事项。`
         : method === 'ai.undo' ? `已撤销 ${value.undone} 处改动，跳过 ${value.skipped?.length ?? 0} 处；详情见返回数据。`

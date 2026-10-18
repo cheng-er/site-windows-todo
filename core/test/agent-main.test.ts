@@ -91,11 +91,11 @@ test('main 真 HTTP：鉴权失败/成功、Host、任何 Origin、写方法和�
     assert.equal(res.status, 403); assert.equal(res.value.code, 'FORBIDDEN_ORIGIN')
   }
   assert.equal((await call(c, { headers: { Host: `evil.example:${c.port}` } })).value.code, 'BAD_HOST')
-  for (const method of ['items.delete', 'items.batch', 'photos.get', 'agentAccess.configure', 'export.save', '__proto__']) {
+  for (const method of ['items.delete', 'items.batch', 'agentAccess.configure', 'export.save', '__proto__']) {
     const res = await call(c, { body: JSON.stringify({ method, params: { path: 'C:/secret.txt' } }) })
     assert.equal(res.value.code, 'UNKNOWN_METHOD')
   }
-  for (const method of ['items.create', 'items.patch', 'items.setStatus', 'ai.undo']) {
+  for (const method of ['items.create', 'items.patch', 'items.setStatus', 'ai.undo', 'photos.get']) {
     assert.equal((await call(c, { body: JSON.stringify({ method, params: { path: 'C:/secret.txt' } }) })).value.code, 'BAD_PARAMS')
   }
   for (const path of ['/agent-access.json', '/../secret', '/rpc?path=C:/secret.txt']) assert.equal((await call(c, { path })).value.code, 'UNKNOWN_METHOD')

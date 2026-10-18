@@ -62,6 +62,7 @@ export class PhotoCacheService {
   readonly #maxBytes: number
   readonly #maxConcurrent: number
   readonly #inflight = new Map<string, Promise<PhotoCacheResult>>()
+  readonly #observed = new Map<string, PhotoCacheStatus>()
   readonly #waiters: (() => void)[] = []
   readonly #downloads = new Set<AbortController>()
   #active = 0
@@ -94,8 +95,32 @@ export class PhotoCacheService {
     return this.#realFileInside(path)
   }
 
+  /** 只观察现有文件、同步配置和最近结果；不排队、不下载。 */
+  peek(ref: string): PhotoCacheStatus {
+    const historical = isHistoricalReference(ref)
+    if (historical ? ref.includes('..') || ref.includes('\\') || ref.includes('://') : !normalizeCanonicalReference(ref)) return 'unsupported'
+    const path = this.#safePath(ref)
+    if (!path) return 'unsupported'
+    const file = this.#fileState(path)
+    if (file === 'ready') return 'ready'
+    if (file === 'invalid') return 'unsupported'
+    if (historical) return 'offline'
+    if (this.#closing || this.#inflight.has(ref)) return 'retry'
+    const state = this.#state()
+    if (!state.enabled) return 'offline'
+    if (!state.configured || !this.#source) return 'unconfigured'
+    const previous = this.#observed.get(ref)
+    return previous === 'missing' || previous === 'unsupported' ? previous : 'retry'
+  }
+
   /** 确保照片可读；同引用合并，跨引用最多三条下载。 */
   ensure(ref: string): Promise<PhotoCacheResult> {
+    const task = this.#ensure(ref)
+    void task.then(result => this.#observed.set(ref, result.status), () => {})
+    return task
+  }
+
+  #ensure(ref: string): Promise<PhotoCacheResult> {
     if (this.#closing) return Promise.resolve({ ref, status: 'retry', message: '闪记正在退出。' })
     if (isHistoricalReference(ref)) {
       return this.#ensureHistorical(ref)

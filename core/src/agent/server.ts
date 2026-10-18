@@ -7,6 +7,7 @@ import { RpcError } from '../errors.ts'
 import { LoginBackoff } from '../remote/backoff.ts'
 import { isLoopback, hostAllowed, originAbsent, tokenMatches } from './guards.ts'
 import { READ_METHODS } from './reader.ts'
+import { PHOTO_METHODS } from './photos.ts'
 import { WRITE_METHODS } from './writer.ts'
 import type { AgentAccessLog } from './types.ts'
 
@@ -137,12 +138,14 @@ export class AgentServer {
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new RpcError('BAD_PARAMS', '请求要求对象')
       const p = parsed as Record<string, unknown>
       // 未知方法内容也可能是事项文本；日志只保存已知方法名，其他统一记 unknown。
-      method = typeof p.method === 'string' && ([...READ_METHODS, ...WRITE_METHODS] as readonly string[]).includes(p.method) ? p.method : 'unknown'
+      method = typeof p.method === 'string' && ([...READ_METHODS, ...PHOTO_METHODS, ...WRITE_METHODS] as readonly string[]).includes(p.method) ? p.method : 'unknown'
       // actor 仅作为调用方声明记录，不当作身份或权限依据，也不拒绝其内容。
       if (p.actor && typeof p.actor === 'object' && !Array.isArray(p.actor)) {
         const a = p.actor as Record<string, unknown>
         for (const key of ['client', 'session', 'opId'] as const) if (typeof a[key] === 'string') actor[key] = a[key].slice(0, 200)
       }
+      // 看图可等待缓存二十秒；其余请求沿用原空闲超时。
+      if (p.method === 'photos.get') req.socket.setTimeout(30_000)
       const value = await this.#opts.dispatch(p.method, p.params ?? {}, p.actor)
       if (!this.#closing && !res.destroyed) reply(200, { ok: true, value })
     } catch (error) {

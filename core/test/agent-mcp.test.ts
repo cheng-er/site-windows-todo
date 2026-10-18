@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
@@ -10,6 +10,9 @@ import { AgentServer } from '../src/agent/server.ts'
 import { AgentReader } from '../src/agent/reader.ts'
 import { AgentWriter } from '../src/agent/writer.ts'
 import { makeHarness } from './helpers.ts'
+import { AgentPhotos } from '../src/agent/photos.ts'
+import { PhotoCacheService } from '../src/photo-cache.ts'
+import { SMALL_JPEG } from './fixtures/agent-photo-data.ts'
 
 const data = (r: any) => JSON.parse(r.content[0].text.split('\n\n')[1])
 
@@ -17,11 +20,15 @@ for (const development of [true, false]) test(`Electron 内置 Node 启动 MCP�
   const root = await mkdtemp(join(tmpdir(), 'shanji-mcp-'))
   const dir = join(root, development ? '工程记录-dev' : '工程记录'); await mkdir(dir)
   const h = makeHarness()
-  const reader = new AgentReader(h.svc, h.clock, () => h.svc.revision)
+  const photoDir = join(root, 'photos')
+  const cache = new PhotoCacheService({ cacheDir: photoDir, source: null, state: () => ({ enabled: true, configured: false }) })
+  const photos = new AgentPhotos(h.svc, cache, async () => ({ status: 'ready', mime: 'image/jpeg', base64: SMALL_JPEG, width: 4, height: 4 }))
+  const reader = new AgentReader(h.svc, h.clock, () => h.svc.revision, ref => photos.status(ref))
   const writer = new AgentWriter(h.svc, h.clock, () => {})
   const actors: unknown[] = []
   const server = new AgentServer({ stateDir: dir, dispatch: (m, p, a) => {
     actors.push(a)
+    if (m === 'photos.get') return photos.get(p)
     return m === 'overview' || m === 'capture.preview' || m === 'items.get' || m === 'items.list' || m === 'items.search' || m === 'stats'
       ? reader.dispatch(m, p) : writer.dispatch(m, p, a)
   }, revision: () => h.svc.revision, nowMs: () => h.clock.nowMs(), onLog: () => {} })
@@ -39,14 +46,14 @@ for (const development of [true, false]) test(`Electron 内置 Node 启动 MCP�
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) }) + '\n')
   })
   const tool = async (name: string, args = {}) => (await call('tools/call', { name, arguments: args })).result
-  t.after(async () => { child.kill(); lines.close(); await server.stop(); h.db.close(); await rm(root, { recursive: true, force: true }) })
+  t.after(async () => { child.kill(); lines.close(); await server.stop(); await cache.shutdown(); h.db.close(); await rm(root, { recursive: true, force: true }) })
   const init = await call('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'Claude Code 测试', version: '1' } })
   assert.equal(init.result.protocolVersion, '2025-11-25'); assert.equal(init.result.serverInfo.name, 'shanji')
-  assert.ok(init.result.capabilities.tools); assert.match(init.result.instructions, /shanji_overview/)
+  assert.ok(init.result.capabilities.tools); assert.match(init.result.instructions, /shanji_overview/); assert.match(init.result.instructions, /看照片前先用 shanji_get/)
   notify('notifications/initialized')
   assert.deepEqual((await call('ping')).result, {})
   const tools = (await call('tools/list')).result.tools
-  assert.equal(tools.length, 16); assert.ok(tools.every((x: any) => /^[a-zA-Z0-9_-]+$/.test(x.name) && !/delete|remove/.test(x.name)))
+  assert.equal(tools.length, 17); assert.ok(tools.every((x: any) => /^[a-zA-Z0-9_-]+$/.test(x.name) && !/delete|remove/.test(x.name)))
   assert.equal((await call('unknown')).error.code, -32601)
   assert.equal((await call('tools/call', { name: 'items.delete' })).error.code, -32602)
   const missing = await tool('shanji_overview')
@@ -56,8 +63,31 @@ for (const development of [true, false]) test(`Electron 内置 Node 启动 MCP�
   const overview = await tool('shanji_overview'); assert.ok(data(overview).value.fieldNotes)
   const created = data(await tool('shanji_create', { type: 'task', title: '协议测试', dueAt: '2026-02-03' }))
   const id = created.value.items[0].id
+  const ref = '2026-08-25/原图/mcp-test/photo.jpg', uncached = '2026-08-25/原图/mcp-test/missing.jpg'
+  const photoPath = join(photoDir, ref)
+  await mkdir(dirname(photoPath), { recursive: true }); await writeFile(photoPath, Buffer.from(SMALL_JPEG, 'base64'))
+  h.db.run('UPDATE items SET photos=? WHERE id=?', JSON.stringify([ref, uncached]), id)
   assert.equal(created.opId, created.value.opId)
   assert.deepEqual(actors.at(-1), { client: 'Claude Code 测试', model: 'unknown', opId: created.opId })
+  const getPhotos = data(await tool('shanji_get', { id })).value.photos
+  assert.deepEqual(getPhotos, [{ index: 0, status: 'ready' }, { index: 1, status: 'unconfigured' }])
+  assert.equal(tools.find((entry: any) => entry.name === 'shanji_photo').annotations.readOnlyHint, true)
+  const photo = await tool('shanji_photo', { id, index: 0, maxEdge: 512 })
+  assert.deepEqual(photo.content[0], { type: 'image', data: SMALL_JPEG, mimeType: 'image/jpeg' })
+  assert.equal(photo.content[1].type, 'text'); assert.ok(photo.content[1].text.includes(id))
+  assert.match(photo.content[1].text, /第 1 张.*4 × 4/); assert.ok(photo.content[1].text.includes(photoPath))
+  const photoError = await tool('shanji_photo', { id, index: 1 })
+  assert.equal(photoError.isError, true); assert.match(photoError.content[0].text, /云盘账号未配置完整/)
+  assert.equal(data(photoError).error.status, 'unconfigured')
+  assert.equal((await tool('shanji_photo', { id, index: 2 })).isError, true)
+  for (const args of [{ id, index: 0, path: photoPath }, { id, index: -1 }, { id, index: 0, maxEdge: 511 }, { id, index: 0, maxEdge: 2401 }]) {
+    const before = actors.length
+    assert.equal(data(await tool('shanji_photo', args)).error.code, 'BAD_PARAMS'); assert.equal(actors.length, before)
+  }
+  // 即使事项编号碰巧含连接口令，成功文本也必须脱敏。
+  h.seed({ id: original.token }); h.db.run('UPDATE items SET photos=? WHERE id=?', JSON.stringify([ref]), original.token)
+  const redacted = await tool('shanji_photo', { id: original.token, index: 0 })
+  assert.match(redacted.content[1].text, /已隐去连接口令/)
   const delayed = await tool('shanji_set_due', { id, dueAt: '2026-02-05' })
   assert.equal(delayed.isError, true); assert.match(delayed.content[0].text, /等材料/)
   for (const [name, args] of [
@@ -87,6 +117,7 @@ for (const development of [true, false]) test(`Electron 内置 Node 启动 MCP�
   t.diagnostic(JSON.stringify({ mode: development ? '开发态' : '正式态', handshake: init.result,
     tools: tools.length, create: { request: { name: 'shanji_create', title: '协议测试', dueAt: '2026-02-03' }, response: { opId: created.opId, itemId: id } },
     capture: { previewCount: preview.value.length, savedCount: captured.value.items.length, opId: captured.opId, undone: 1 },
+    photo: { image: 'JPEG 4 × 4', status: getPhotos, failure: 'unconfigured', invalidParamsRejected: true },
     rejected: ['连接文件缺失', '口令错误', '延期原因缺失', '未知方法', '未知工具', '连接拒绝'], tokenAbsent: true }))
   child.stdin.end()
   const [code] = await once(child, 'exit'); assert.equal(code, 0)
