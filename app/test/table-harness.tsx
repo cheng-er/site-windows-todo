@@ -16,10 +16,14 @@ export const DAY = '2026-10-17'
 
 export interface Seed {
   text: string
+  /** 默认 WORK_TASK；「今天」视图要混排问题时传 SITE_ISSUE。 */
+  type?: Item['type']
   status?: Item['status']
   due?: string
   plan?: string
   priority?: Priority
+  category?: Item['category']
+  severity?: Item['severity']
   steps?: { text: string; done: boolean }[]
   tags?: string[]
   note?: string
@@ -51,12 +55,16 @@ export async function seedItems(
   const all = await transport.send('items.list', {}) as Item[]
   for (const it of all) await transport.send('items.delete', { id: it.id })
   for (const seed of seeds) {
-    const created = await transport.send('items.create', { type: 'WORK_TASK', text: seed.text }) as { item: Item }
+    const created = await transport.send('items.create', {
+      type: seed.type ?? 'WORK_TASK', text: seed.text,
+    }) as { item: Item }
     const id = created.item.id
     if (seed.plan) await transport.send('items.setPlanDate', { id, date: seed.plan })
     const patch: Record<string, unknown> = {}
     if (seed.due) patch['dueAt'] = seed.due
     if (seed.priority) patch['priority'] = seed.priority
+    if (seed.category) patch['category'] = seed.category
+    if (seed.severity) patch['severity'] = seed.severity
     if (seed.tags) patch['tags'] = seed.tags
     if (seed.note !== undefined) patch['note'] = seed.note
     if (seed.steps) patch['steps'] = seed.steps.map((s, i) => ({ id: `s${i}`, text: s.text, done: s.done }))

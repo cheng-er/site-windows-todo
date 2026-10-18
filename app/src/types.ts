@@ -23,7 +23,7 @@ export {
 } from '@core/types.ts'
 
 /** 左栏视图。**这个是纯界面概念，不进契约**，所以留在 app 侧。
- *  `today` 随 P1 批次 4 撤除——旧偏好文件里的它由 resolveNav 落到「我的一天」。 */
+ *  `today` 是 1.6 段 2 的「今天」视图；`myday` / `plan` 只留给旧偏好回落。 */
 export type ViewKey =
-  | 'myday' | 'plan' | 'all'
+  | 'today' | 'myday' | 'plan' | 'all'
   | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'

@@ -13,7 +13,7 @@ import { closable } from './types'
 import { setToday, syncToday, today as todayKey, todayIsOverridden, unsyncToday } from './lib/date'
 import type { DatabaseUpgradeBlock, DatabaseUpgradeResult } from '@core/db-upgrade-result.ts'
 import { typesForSide } from '@core/domain/item-types.ts'
-import { delayOf, doneWord, isInMyDay, reminderDay, DOMAIN_LABEL, type DelayRecord, type DomainSel } from './lib/item'
+import { delayOf, doneWord, inDayTodo, isInMyDay, reminderDay, DOMAIN_LABEL, type DelayRecord, type DomainSel } from './lib/item'
 import { filterForSide, matches, type Filter } from './lib/filter'
 import { type Scenario } from './mock/data'
 import { type NetMode } from './lib/mock-transport'
@@ -1039,6 +1039,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     void actRef.current.create({
       type: composeType(view, domain),
       text,
+      /* 「今天」视图里新建 = 安排在今天（规格第 3 条）；其他视图不预设安排日。 */
+      myDayDate: view === 'today' ? todayKey() : undefined,
     },
     /* 新建事项归当前归属；「全部」视图下归工程（任务单 §3.3） */
     domain === 'all' ? 'work' : domain)
@@ -1149,7 +1151,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     const t = todayOverride
     let pool: Item[]
 
-    if (page === 'find' || view === 'all') pool = domItems
+    if (page === 'find' || view === 'all' || view === 'today') pool = domItems
     else pool = domItems.filter(it => it.type === view)
     return page === 'find' ? pool : pool.filter(it => matches(it, activeFilter, t))
   }, [domItems, page, view, activeFilter, todayOverride])
@@ -1157,11 +1159,13 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const detailScope = page === 'find' ? domItems : visible
 
   const counts = useMemo(() => ({
+      /* 「今天」入口的数字：今天要做加逾期，口径同原来的「我的一天」计数。 */
+      today: domItems.filter(it => inDayTodo(it, todayOverride, todayOverride)).length,
       all:   domItems.length,
       SITE_ISSUE: domItems.filter(it => it.type === 'SITE_ISSUE' && it.status !== 'DONE').length,
       WORK_TASK:  domItems.filter(it => it.type === 'WORK_TASK' && it.status !== 'DONE').length,
       WORK_NOTE:  domItems.filter(it => it.type === 'WORK_NOTE').length,
-    } as Record<string, number>), [domItems])
+    } as Record<string, number>), [domItems, todayOverride])
 
   const tags = useMemo(
     () => [...new Set(domItems.flatMap(it => it.tags))].sort(),
@@ -1172,7 +1176,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const checkedList = [...checkedIds]
 
   const title = view === 'all' ? '全部事项' : VIEW_TITLE[view]
-  const tableMode = page === 'all' && view === 'WORK_TASK'
+  const tableMode = page === 'all' && (view === 'WORK_TASK' || view === 'today')
 
   /* 多选态没有详情：进入多选统一收掉选中项，退出也不自动重开——
    * 「多选+详情」是个二义性界面（批量操作对着哪一条？），不收会留脏关联。 */
@@ -1410,7 +1414,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onSelect={handleSelect} onNavigate={handleNavigate}
         onToggle={handleToggle} onMenu={openItemMenu} />}
       {tableMode && <ItemTable
-        viewKey="WORK_TASK"
+        viewKey={view === 'today' ? 'today' : 'WORK_TASK'}
+        dayView={view === 'today'}
         title={title}
         items={visible}
         domain={domain}
@@ -1427,7 +1432,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         flashId={flashId}
         unansweredIds={unansweredIds}
         quickAddNonce={quickAddNonce}
-        prefs={tablePrefsRef.current['WORK_TASK']}
+        prefs={tablePrefsRef.current[view === 'today' ? 'today' : 'WORK_TASK']}
         onSavePrefs={saveTablePrefs}
         onNavigate={handleNavigate}
         onToggle={handleToggle}
@@ -1443,6 +1448,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onStatus={(id, s) => act.setStatus([id], s)}
         onDomain={(id, d) => act.setDomain([id], d)}
         onDates={commitDates}
+        onPlanAll={(ids, date) => requestPlanDate(ids, date)}
         onBatchStatus={s => batchTasks('status', { status: s })}
         onBatchPriority={p => batchTasks('priority', { priority: p ?? 'normal' })}
         onBatchMyDay={batchMyDay}

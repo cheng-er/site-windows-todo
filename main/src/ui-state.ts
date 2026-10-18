@@ -19,8 +19,12 @@
  *
  * P1 批次 4 起：
  *   · domain 是「当前看着哪一边」：work / daily / all，没存过由界面当 work
- *   · view 里的 `today` 随「今天」视图一起撤了——**旧文件里还读得出来**，
- *     由界面落到「我的一天」；新界面不再写，写了就报错（和 `list` 同一条规矩）
+ *   · view 里的 `today` 从 1.6 段 2 起重新启用为「今天」视图；更早的
+ *     `myday` 仍读得出来，由界面落到「今天」；新界面不再写 `myday`
+ *
+ * 1.6 段 2 起：
+ *   · 打开闪记默认进「全部事项 → 今天」；页面与视图都写了白名单，旧文件里的
+ *     `myday` / `today` / 不认识的视图由 renderer 的 resolveNav 统一落到「今天」
  *
  * 1.4.4 B1 起：
  *   · 深色主题取消，`theme` 字段删掉。旧文件里的 `theme`（light / dark / system）读取时**静默丢掉**，
@@ -40,17 +44,22 @@ const PAGES = new Set(['myday', 'calendar', 'all', 'stats', 'find', 'settings'])
 /** 只在读旧文件时认；界面拿到后自己换算成新页面，不会再写回来。 */
 const LEGACY_PAGES = new Set(['list', 'quad'])
 const MYDAY_VIEWS = new Set(['list', 'quad'])
-const VIEWS = new Set(['myday', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE'])
-/** 撤掉的「今天」视图：旧文件里还读得出来，界面落到「我的一天」；写入不收。 */
-const LEGACY_VIEWS = new Set(['today'])
+const VIEWS = new Set(['today', 'plan', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE'])
+/** 撤掉的「我的一天」：旧文件里还读得出来，界面落到「今天」；写入不收。 */
+const LEGACY_VIEWS = new Set(['myday'])
 const DOMAINS = new Set(['work', 'daily', 'all'])
 
-/* 待办表格的本机偏好（1.6 · 段 1）：按视图分桶，形状与 renderer 的
+/* 待办表格的本机偏好（1.6 · 段 1 / 段 2）：按视图分桶，形状与 renderer 的
  * app/src/lib/table-prefs.ts 一致。两边各自校验，坏字段逐项回落默认值，
  * 不让一个列宽把整次偏好保存拖垮。 */
-const TABLE_VIEWS = new Set(['WORK_TASK', 'myday'])
-const TABLE_COLUMNS = new Set(['check', 'title', 'status', 'due', 'plan', 'priority', 'steps', 'remind', 'tags', 'domain', 'note'])
-const TABLE_HIDABLE = new Set(['status', 'due', 'plan', 'priority', 'steps', 'remind', 'tags', 'note'])
+const TABLE_VIEWS = new Set(['WORK_TASK', 'today'])
+const TABLE_COLUMNS = new Set([
+  'check', 'title', 'type', 'status', 'due', 'plan', 'level', 'priority',
+  'steps', 'remind', 'tags', 'domain', 'note',
+])
+const TABLE_HIDABLE = new Set([
+  'type', 'status', 'due', 'plan', 'level', 'priority', 'steps', 'remind', 'tags', 'note',
+])
 const TABLE_GROUPS = new Set(['none', 'due', 'status', 'domain'])
 
 export interface TableSortPrefs {

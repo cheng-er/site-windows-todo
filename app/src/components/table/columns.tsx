@@ -1,10 +1,11 @@
-/* 待办表格的列定义与单元格内容（1.6 · 段 1）
+/* 待办表格的列定义与单元格内容（1.6 · 段 1 / 段 2）
  *
  * 列宽、列序照任务单第 2 条；单元格样式照方向稿的 cell()。
- * 组件只认 key 和这里的 COLUMN 表——第 2 段「我的一天」加列时改这里，不改表格本体。
+ * 组件只认 key 和这里的 COLUMN 表——「今天」视图加列（类型、级别）只改这里，不改表格本体。
  */
 
 import type { Item } from '../../types'
+import { SEVERITY_LABEL } from '../../types'
 import { dayLabel, diffDays, today } from '../../lib/date'
 import { repeatLabel } from '../../lib/item'
 import { relativeDay, remindText, dueBucketOf } from '../../lib/table-model'
@@ -26,9 +27,11 @@ export interface TableColumnSpec {
 export const TABLE_COLUMNS: Record<TableColumnKey, TableColumnSpec> = {
   check: { key: 'check', label: '完成', icon: 'check', width: 36 },
   title: { key: 'title', label: '标题', icon: 'text', flex: 1.75, min: 250, sortable: true },
+  type: { key: 'type', label: '类型', icon: 'rec', width: 108, sortable: true },
   status: { key: 'status', label: '状态', icon: 'status', width: 96, sortable: true },
   due: { key: 'due', label: '截止', icon: 'due', width: 150, sortable: true },
   plan: { key: 'plan', label: '哪天做', icon: 'sun', width: 116, sortable: true },
+  level: { key: 'level', label: '级别', icon: 'flag', width: 108, sortable: true },
   priority: { key: 'priority', label: '优先级', icon: 'flag', width: 78, sortable: true },
   steps: { key: 'steps', label: '步骤', icon: 'multi', width: 90, sortable: true },
   remind: { key: 'remind', label: '提醒', icon: 'bell', width: 112, sortable: true },
@@ -42,10 +45,15 @@ export const TODO_TABLE_COLUMNS: readonly TableColumnKey[] = [
   'check', 'title', 'status', 'due', 'plan', 'priority', 'steps', 'remind', 'tags', 'domain', 'note',
 ]
 
-/** 可编辑的格子；已完成的行只留标题和备注。 */
+/** 「今天」的列序：问题与待办混排，类型和级别各占一列；标签默认隐藏。 */
+export const TODAY_TABLE_COLUMNS: readonly TableColumnKey[] = [
+  'check', 'title', 'type', 'status', 'due', 'level', 'steps', 'remind', 'tags', 'domain', 'note',
+]
+
+/** 可编辑的格子；已完成的行只留标题和备注。类型不能改（新建时决定），级别可改。 */
 export function isCellEditable(item: Item, key: TableColumnKey): boolean {
   if (item.status === 'DONE') return key === 'title' || key === 'note'
-  return key !== 'check'
+  return key !== 'check' && key !== 'type'
 }
 
 /** 空格子：鼠标悬停时显示浅灰「＋」。 */
@@ -53,6 +61,7 @@ export function isCellEmpty(item: Item, key: TableColumnKey): boolean {
   switch (key) {
     case 'due': return !item.dueAt
     case 'plan': return !item.myDayDate
+    case 'level': return item.type === 'SITE_ISSUE' ? !item.severity : item.priority !== 'high'
     case 'priority': return item.priority !== 'high'
     case 'steps': return !(item.steps?.length)
     case 'remind': return !item.remindAt
@@ -120,8 +129,14 @@ function stepsCell(item: Item): React.ReactNode {
 function titleCell(
   item: Item, onOpen: () => void, onPhoto: (index: number) => void, unanswered: boolean,
 ): React.ReactNode {
+  const issue = item.type === 'SITE_ISSUE'
   return (
     <div className="it-ttl">
+      {issue && (
+        <span className={`it-wi${item.severity === 'high' ? ' hi' : ''}`} title="问题" aria-label="问题">
+          <Icon name="warn" size="xs" />
+        </span>
+      )}
       <span className="t" title={item.text}>{item.text}</span>
       {item.photos.length > 0 && (
         <button type="button" className="it-ph" tabIndex={-1}
@@ -136,6 +151,27 @@ function titleCell(
       </button>
     </div>
   )
+}
+
+/** 类型列：问题带分类，待办只写「待办」。记录不进「今天」视图，这里不画。 */
+function typeCell(item: Item): React.ReactNode {
+  if (item.type !== 'SITE_ISSUE') return <span className="it-kind">待办</span>
+  return <span className="it-kind">问题 · {item.category ?? '未分类'}</span>
+}
+
+/** 级别列：问题写严重度（高用赭红），待办写优先级「高」。 */
+function levelCell(item: Item): React.ReactNode {
+  if (item.type === 'SITE_ISSUE') {
+    if (!item.severity) return null
+    return (
+      <span className={`it-sev${item.severity === 'high' ? ' hi' : ''}`}>
+        严重度{SEVERITY_LABEL[item.severity]}
+      </span>
+    )
+  }
+  return item.priority === 'high'
+    ? <span className="it-pri"><Icon name="flagF" size="xs" />高</span>
+    : null
 }
 
 /**
@@ -155,6 +191,7 @@ export function renderTableCell(
         </span>
       )
     case 'title': return titleCell(item, opts.onOpen, opts.onPhoto, opts.unanswered === true)
+    case 'type': return typeCell(item)
     case 'status': return (
       item.status === 'DONE' ? (
         <span className="it-st done"><IconCheck />{statusText(item)}</span>
@@ -166,6 +203,7 @@ export function renderTableCell(
     )
     case 'due': return dueCell(item)
     case 'plan': return planCell(item)
+    case 'level': return levelCell(item)
     case 'priority':
       return item.priority === 'high'
         ? <span className="it-pri"><Icon name="flagF" size="xs" />高</span>
@@ -197,9 +235,13 @@ export function cellAriaLabel(item: Item, key: TableColumnKey): string {
   switch (key) {
     case 'check': return `${label}：${item.status === 'DONE' ? '已完成' : '未完成'}`
     case 'title': return `${item.text}`
+    case 'type': return `${label}：${item.type === 'SITE_ISSUE' ? `问题 · ${item.category ?? '未分类'}` : '待办'}`
     case 'status': return `${label}：${statusText(item)}`
     case 'due': return `${label}：${item.dueAt ? dayLabel(item.dueAt) : '未设'}`
     case 'plan': return `${label}：${item.myDayDate ? dayLabel(item.myDayDate) : '未安排'}`
+    case 'level': return `${label}：${item.type === 'SITE_ISSUE'
+      ? (item.severity ? `严重度${SEVERITY_LABEL[item.severity]}` : '未设')
+      : item.priority === 'high' ? '高' : '普通'}`
     case 'priority': return `${label}：${item.priority === 'high' ? '高' : '普通'}`
     case 'steps': return `${label}：${(item.steps ?? []).filter(s => s.done).length}/${(item.steps ?? []).length}`
     case 'remind': return `${label}：${item.remindAt ? remindText(item.remindAt) : '未设'}`

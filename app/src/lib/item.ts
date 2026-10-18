@@ -1,6 +1,8 @@
 /* 事项级领域逻辑。纯函数，不碰 React、不碰存储——将来直接搬到主进程复用。 */
 
-export { inDayTodo, inDayCarried } from '@core/domain/day-pools.ts'
+export {
+  inDayTodo, inDayCarried, inDayFresh, inDayDone,
+} from '@core/domain/day-pools.ts'
 
 import type { Item, RepeatRule, TimelineEntry } from '../types'
 import { closable } from '../types'
@@ -79,11 +81,6 @@ export function whenChip(item: Item, viewDay?: string): { key: string; label: st
     result.push({ key: 'rm', label: `${prefix ? prefix + ' ' : ''}${hm}`, icon: 'bell' })
   }
   return result
-}
-
-export function inDayDone(item: Item, day: string): boolean {
-  return item.type !== 'WORK_NOTE' && item.status === 'DONE'
-    && (item.myDayDate === day || (!!item.dueAt && item.dueAt <= day && businessDateTimeParts(item.statusUpdatedAtMs).date === day))
 }
 
 /** `9/28` 式短日期，跨年带年份（实现在 lib/date，这里转出去给老调用处用）。 */

@@ -317,8 +317,8 @@ describe('v3 偏好字段', () => {
   })
 })
 
-/* P1 批次 4：归属偏好 + 「今天」视图撤除 */
-describe('归属与旧 today 偏好', () => {
+/* P1 批次 4：归属偏好；1.6 段 2：「今天」视图重新启用 */
+describe('归属与旧视图偏好', () => {
   test('domain 只认 work / daily / all，存了重开能读回来', () => {
     for (const d of ['work', 'daily', 'all']) {
       expect(parsePrefsPatch({ domain: d })).toEqual({ domain: d })
@@ -335,9 +335,11 @@ describe('归属与旧 today 偏好', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
-  test('旧的 view=today 读得出来（界面落到「我的一天」），但新界面不许再写', () => {
+  test('view=today 是「今天」视图，可读可写；旧的 view=myday 读得出来但新界面不许再写', () => {
+    expect(parsePrefsPatch({ view: 'today' })).toEqual({ view: 'today' })
     expect(sanitizeState({ version: UI_STATE_VERSION, prefs: { view: 'today' } }).prefs.view).toBe('today')
-    expect(badCode({ view: 'today' })).toBe('BAD_PARAMS')
+    expect(sanitizeState({ version: UI_STATE_VERSION, prefs: { view: 'myday' } }).prefs.view).toBe('myday')
+    expect(badCode({ view: 'myday' })).toBe('BAD_PARAMS')
   })
 })
 

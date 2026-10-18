@@ -5,6 +5,7 @@ import type { Item } from '../src/types'
 import {
   compareTableItems, dueBucketOf, groupTableItems, resolveTableWidths,
   sortTableItems, tableSortLabel, remindText, DEFAULT_CLOSED_GROUPS,
+  todayPools, todayQuickCounts, filterTodayPools, groupTodayItems, todayProgress,
 } from '../src/lib/table-model'
 import {
   DEFAULT_TABLE_SORT, TABLE_COLUMN_KEYS, defaultTableViewPrefs, parseTablePrefs,
@@ -74,7 +75,7 @@ describe('排序：升序 → 降序 → 取消，空值永远最后', () => {
   })
 })
 
-describe('分组：逾期 / 今天 / 本周内 / 以后 / 没有截止日，已完成永远最后', () => {
+describe('分组：逾期 / 今天 / 7 天内 / 以后 / 没有截止日，已完成永远最后', () => {
   const items = [
     item({ id: 'over', text: '逾期', dueAt: '2026-10-16' }),
     item({ id: 'today', text: '今天', dueAt: DAY }),
@@ -95,7 +96,7 @@ describe('分组：逾期 / 今天 / 本周内 / 以后 / 没有截止日，已�
 
   test('按截止分组：组序固定、空组不出现、已完成在最后', () => {
     const groups = groupTableItems(items, 'due', { key: 'due', dir: 1 }, DAY)
-    expect(groups.map(g => g.label)).toEqual(['逾期', '今天截止', '本周内', '以后', '没有截止日', '已完成'])
+    expect(groups.map(g => g.label)).toEqual(['逾期', '今天截止', '7 天内', '以后', '没有截止日', '已完成'])
     expect(groups.at(-1)!.done).toBe(true)
     expect(groups.at(-1)!.rows.map(i => i.id)).toEqual(['done'])
     expect(DEFAULT_CLOSED_GROUPS).toContain('done')
@@ -125,6 +126,55 @@ describe('分组：逾期 / 今天 / 本周内 / 以后 / 没有截止日，已�
       item({ id: 'x', text: '完成', status: 'DONE' }),
     ], 'domain', null, DAY)
     expect(groups.map(g => g.label)).toEqual(['工程', '日常', '已完成'])
+  })
+})
+
+describe('「今天」的池子、快捷计数与固定分组', () => {
+  const items = [
+    item({ id: 'carry', text: '旧安排', myDayDate: '2026-10-16', createdAtMs: 1 }),
+    item({ id: 'today', text: '今天', myDayDate: DAY, createdAtMs: 2 }),
+    item({ id: 'dueOver', text: '逾期', dueAt: '2026-10-16', createdAtMs: 3 }),
+    item({ id: 'fresh', text: '新记', createdAtMs: 4 }),
+    item({ id: 'freshHigh', text: '新记高', priority: 'high', createdAtMs: 5 }),
+    item({ id: 'issue', text: '问题', type: 'SITE_ISSUE', severity: 'high', category: '安全', createdAtMs: 6 }),
+    item({ id: 'follow', text: '跟进', status: 'FOLLOW_UP', createdAtMs: 7 }),
+    item({ id: 'done', text: '做完', status: 'DONE', myDayDate: DAY, createdAtMs: 8 }),
+    item({ id: 'record', text: '记录', type: 'WORK_NOTE', createdAtMs: 9 }),
+    item({ id: 'future', text: '以后', myDayDate: '2026-10-20', createdAtMs: 10 }),
+  ]
+  const pools = todayPools(items, DAY)
+
+  test('四个池子互斥：旧安排 / 今天 / 今天新记 / 今天做完；记录和以后不进来', () => {
+    expect(pools.carried.map(i => i.id)).toEqual(['carry'])
+    expect(pools.today.map(i => i.id)).toEqual(['today', 'dueOver'])
+    expect(pools.fresh.map(i => i.id)).toEqual(['fresh', 'freshHigh', 'issue', 'follow'])
+    expect(pools.done.map(i => i.id)).toEqual(['done'])
+  })
+
+  test('快捷计数：全部 7、逾期 1、今天截止 0、跟进 1、高优先或严重 2', () => {
+    expect(todayQuickCounts(pools, DAY)).toEqual({ all: 7, over: 1, due: 0, follow: 1, hi: 2 })
+  })
+
+  test('快捷筛选只作用在未完成三组；今天做完的保持原样', () => {
+    expect(filterTodayPools(pools, 'over', DAY).today.map(i => i.id)).toEqual(['dueOver'])
+    expect(filterTodayPools(pools, 'hi', DAY).fresh.map(i => i.id)).toEqual(['freshHigh', 'issue'])
+    expect(filterTodayPools(pools, 'hi', DAY).done.map(i => i.id)).toEqual(['done'])
+  })
+
+  test('分组顺序固定；组内照传入排序；「今天」空组也保留', () => {
+    const groups = groupTodayItems(pools, { key: 'due', dir: 1 })
+    expect(groups.map(g => g.label)).toEqual(['之前安排、还没做完', '今天', '今天新记', '今天做完的'])
+    expect(groups.map(g => g.action)).toEqual(['全部挪到今天', undefined, '全部加到今天', undefined])
+    expect(groups[1]!.rows.map(i => i.id)).toEqual(['dueOver', 'today'])
+    expect(groups.at(-1)!.done).toBe(true)
+    expect(DEFAULT_CLOSED_GROUPS).toContain('today-done')
+
+    const empty = groupTodayItems({ carried: [], today: [], fresh: [], done: [] }, null)
+    expect(empty.map(g => g.key)).toEqual(['today-main', 'today-done'])
+  })
+
+  test('进度：已完成 / 视图内全部事项', () => {
+    expect(todayProgress(pools)).toEqual({ done: 1, total: 8 })
   })
 })
 
@@ -213,13 +263,14 @@ describe('偏好清洗：非法值回落默认值', () => {
     expect(parsed.sort).toBeNull()
   })
 
-  test('表级解析只认 WORK_TASK / myday，别的一律丢掉', () => {
+  test('表级解析只认 WORK_TASK / today，别的一律丢掉', () => {
     const table = parseTablePrefs({
       WORK_TASK: { hidden: ['tags'] },
+      today: { hidden: [] },
       myday: { hidden: [] },
       SITE_ISSUE: { hidden: ['tags'] },
     })
-    expect(Object.keys(table)).toEqual(['WORK_TASK', 'myday'])
+    expect(Object.keys(table)).toEqual(['WORK_TASK', 'today'])
     const defaults = tableViewPrefsOrDefault(undefined)
     expect(defaults.hidden).toEqual(['tags'])
     expect(defaults.sort).toEqual({ key: 'due', dir: 1 })

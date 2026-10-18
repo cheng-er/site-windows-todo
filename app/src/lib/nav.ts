@@ -4,14 +4,15 @@ import type { UiPrefs } from './ui-prefs'
 export type Page = 'all' | 'find' | 'settings'
 export type AllView = Exclude<ViewKey, 'myday' | 'plan'>
 export const PAGE_LABEL: Record<Page, string> = { all: '全部事项', find: '搜索', settings: '设置' }
-const ALL_VIEWS: ReadonlySet<string> = new Set<AllView>(['all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE'])
+const ALL_VIEWS: ReadonlySet<string> = new Set<AllView>(['today', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE'])
 export const isAllView = (v: unknown): v is AllView => typeof v === 'string' && ALL_VIEWS.has(v)
-/** 已移除的页面不能沿用它曾经记住的子视图。 */
+/** 已移除的页面不能沿用它曾经记住的子视图。
+ *  1.6 段 2 起默认进「今天」；旧的 `myday` / `today` 和不认识的视图都落到这里。 */
 export function resolveNav(prefs: UiPrefs): { page: Page; view: AllView } {
   const removed = ['myday', 'quad', 'calendar', 'stats'].includes(prefs.page ?? '')
   return {
     page: prefs.page === 'find' ? 'find' : 'all',
-    view: !removed && isAllView(prefs.view) ? prefs.view : 'WORK_TASK',
+    view: !removed && isAllView(prefs.view) ? prefs.view : 'today',
   }
 }
 export const hasSideCtx = (p: Page): boolean => p === 'all'

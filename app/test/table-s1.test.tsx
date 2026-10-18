@@ -192,7 +192,7 @@ describe('分组（规格 6）', () => {
     await waitFor(() => expect(document.querySelectorAll('.item-table tr.it-grp')).toHaveLength(6))
     const groups = [...document.querySelectorAll<HTMLElement>('.item-table tr.it-grp')]
     expect(groups.map(g => g.textContent?.trim())).toEqual([
-      '逾期1', '今天截止1', '本周内1', '以后1', '没有截止日1', '已完成1',
+      '逾期1', '今天截止1', '7 天内1', '以后1', '没有截止日1', '已完成1',
     ])
     // 已完成默认收起
     expect(rowTitles()).not.toContain('完成')

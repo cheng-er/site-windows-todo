@@ -32,9 +32,9 @@ async function mount(prefs: UiPrefs = {}) {
   return { ...view, calls, transport, focus: (id: string) => act(() => focus!(id)), open: () => act(() => open!()) }
 }
 
-test.each([undefined, 'myday', 'quad', 'calendar', 'stats'] as const)('实际恢复 %s 只显示保留导航并落到待办表格', async page => {
+test.each([undefined, 'myday', 'quad', 'calendar', 'stats'] as const)('实际恢复 %s 只显示保留导航并落到「今天」', async page => {
   const h = await mount(page ? { page, view: 'WORK_NOTE' } : {})
-  expect(await screen.findByRole('grid', { name: '待办' })).toBeInTheDocument()
+  expect(await screen.findByRole('grid', { name: '今天' })).toBeInTheDocument()
   const nav = within(screen.getByRole('navigation', { name: '页面' }))
   for (const name of ['我的一天', '四象限', '日历', '统计']) expect(nav.queryByRole('button', { name })).toBeNull()
   expect(nav.getByRole('button', { name: '全部事项' })).toHaveAttribute('aria-current', 'page')

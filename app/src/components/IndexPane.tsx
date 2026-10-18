@@ -30,6 +30,7 @@ export function AllIndex({ view, counts, onView, hideIssue = false }: {
   )
   return <>
     <div className="side-sec">全部事项</div>
+    {item({ key: 'today', label: '今天', icon: 'sun' })}
     {item({ key: 'all', label: '全部', icon: 'all' })}
     {typesForSide(hideIssue ? 'daily' : 'all').map(type => item({ key: type, ...TYPE_OPTION[type] }))}
   </>

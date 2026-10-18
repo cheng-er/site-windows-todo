@@ -138,19 +138,20 @@ describe('主题：1.4.4 起只有浅色一套', () => {
 /* ─────────────────────────────── 导航 ─────────────────────────────── */
 
 describe('侧栏：每个页面', () => {
-  test('默认页是全部事项的待办表格', async () => {
+  test('默认页是全部事项的「今天」', async () => {
     await ready()
     expect(railBtn('全部事项')).toHaveAttribute('aria-current', 'page')
-    expect(h1()).toHaveTextContent('待办')
+    expect(h1()).toHaveTextContent('今天')
     expect(document.querySelector('.item-table')).toBeTruthy()
   })
 
   test.each([
 
     ['全部事项', () => {
-      /* 视图清单进了侧栏的「本页上下文」段（v4 S1：图标栏 + 索引栏合并） */
+      /* 视图清单进了侧栏的「本页上下文」段（v4 S1：图标栏 + 索引栏合并）。
+       * 1.6 段 2 起从别的页面进「全部事项」默认落在「今天」。 */
       expect(document.querySelector('.side-ctx')).toBeTruthy()
-      expect(sideCtx().getByRole('button', { name: /^待办/ })).toHaveAttribute('aria-current', 'true')
+      expect(sideCtx().getByRole('button', { name: /^今天/ })).toHaveAttribute('aria-current', 'true')
     }],
 
     ['搜索', () => {
@@ -196,6 +197,7 @@ describe('侧栏上下文：全部事项的每一项', () => {
   const idx = () => sideCtx()
 
   test.each([
+    ['今天', '今天', 'today'],
     ['全部', '全部事项', 'all'],
     ['待办', '待办', 'WORK_TASK'],
     ['问题', '问题', 'SITE_ISSUE'],
@@ -351,6 +353,34 @@ describe('详情：宽、窄两种形态', () => {
       else Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth')
     }
   }
+
+  test('列表页（问题）：主区够宽时详情停靠，不遮列表', async () => {
+    await fakeWorkWidth(1136, async () => {
+      await ready({ page: 'all', view: 'SITE_ISSUE' })
+      await openFirst()
+      const host = document.querySelector('.detail-host')!
+      expect(host).toHaveClass('inline')
+      expect(host).not.toHaveClass('drawer')
+      expect(host).not.toHaveClass('peek')
+      expect(document.querySelector('.detail-backdrop')).toBeNull()
+      expect(document.querySelector('.app-shell')).toHaveClass('detail-inline')
+      fireEvent.click(document.querySelector<HTMLElement>('.detail-close')!)
+      await waitFor(() => expect(document.querySelector('.detailpane')).toBeNull())
+    })
+  })
+
+  test('列表页（问题）：窄窗详情从右侧滑出，带遮罩；点遮罩关闭', async () => {
+    await fakeWorkWidth(700, async () => {
+      await ready({ page: 'all', view: 'SITE_ISSUE' })
+      await openFirst()
+      const host = document.querySelector('.detail-host')!
+      expect(host).toHaveClass('drawer')
+      expect(host).not.toHaveClass('inline')
+      expect(document.querySelector('.detail-backdrop')).toBeTruthy()
+      fireEvent.click(document.querySelector<HTMLElement>('.detail-backdrop')!)
+      await waitFor(() => expect(document.querySelector('.detailpane')).toBeNull())
+    })
+  })
 
   test('待办表格：详情浮在表格上，不挤压表格、没有遮罩；× 与 Esc 都能关', async () => {
     await fakeWorkWidth(700, async () => {

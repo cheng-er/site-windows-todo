@@ -30,14 +30,14 @@ export interface UiPrefs {
   page?: 'myday' | 'quad' | 'calendar' | 'all' | 'stats' | 'find' | 'settings' | 'list'
   /** 我的一天的本机视图，四象限仍看全部未完成。 */
   mydayView?: 'list' | 'quad'
-  /** `today` 只读不写：旧文件里读得出，由 resolveNav 落到「我的一天」 */
+  /** `today` 是 1.6 段 2 的「今天」视图；旧文件里的 `myday` 由 resolveNav 落到它。 */
   view?: 'myday' | 'today' | 'plan' | 'all' | 'SITE_ISSUE' | 'WORK_TASK' | 'WORK_NOTE'
   indexCollapsed?: boolean
   /** 「开始使用」卡片点过「知道了」，不再显示（1.4.3 B 批）。 */
   startCardDismissed?: boolean
   /** 当前看着哪一边。没存过 = 工程。 */
   domain?: 'work' | 'daily' | 'all'
-  /** 表格视图的本机偏好，按视图分桶：table.WORK_TASK / table.myday。 */
+  /** 表格视图的本机偏好，按视图分桶：table.WORK_TASK / table.today。 */
   table?: Record<string, TableViewPrefs>
 }
 
@@ -108,7 +108,7 @@ export function saveUiPrefs(patch: UiPrefs, fail: (message: string) => void): vo
   const clean = sanitizePrefs(patch)
   /* 旧值只读不写：新界面不会产生它们，万一混进来也不往 main 送 */
   if (clean.page === 'list' || clean.page === 'quad') delete clean.page
-  if (clean.view === 'today') delete clean.view
+  if (clean.view === 'myday') delete clean.view
   if (Object.keys(clean).length === 0) return
   if (!hasBridge() || !window.api) return
   void (async () => {

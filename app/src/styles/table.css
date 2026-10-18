@@ -210,8 +210,15 @@
 .it-rep { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: var(--ink3); }
 .it-rep svg { width: 13px; height: 13px; }
 
-/* ── 优先级 / 步骤 / 提醒 / 标签 / 备注 ───────────────── */
+/* ── 优先级 / 级别 / 步骤 / 提醒 / 标签 / 备注 ─────────── */
 .it-pri { display: inline-flex; gap: 5px; align-items: center; color: var(--ink); font-weight: 600; font-size: 12px; }
+.it-sev { font-size: 12px; color: var(--ink3); }
+.it-sev.hi { color: var(--red); font-weight: 600; }
+/* 问题行标题前的三角：严重度高时用赭红，和级别列同一套颜色。 */
+.it-wi { flex: none; display: inline-flex; color: var(--ink3); }
+.it-wi.hi { color: var(--red); }
+.it-wi svg { width: 14px; height: 14px; }
+.it-kind { color: var(--ink2); font-size: 12px; }
 .it-steps { display: flex; align-items: center; gap: 8px; }
 .it-steps .it-bar {
   width: 36px;
@@ -236,6 +243,38 @@
   font-size: 12px;
 }
 .it-note { color: var(--ink3); }
+
+/* ── 「今天」顶部：快捷筛选 + 完成进度 ─────────────────── */
+.it-daytop {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0 12px;
+  flex-wrap: wrap;
+}
+.it-qf { display: flex; gap: 4px; flex-wrap: wrap; }
+.it-qf button {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 14px;
+  font-size: 13px;
+  color: var(--ink2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  cursor: pointer;
+}
+.it-qf button:hover { color: var(--ink); background: var(--side-hover); }
+.it-qf button.on { background: var(--btn); color: var(--btnfg); box-shadow: none; }
+.it-qf button b { font-weight: 600; color: var(--ink3); }
+.it-qf button.on b { color: var(--btnfg); }
+.it-qf button.red b,
+.it-qf button b.over { color: var(--red); }
+.it-qf button.on b.over { color: var(--btnfg); }
+.it-prog { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink3); }
+.it-prog .it-bar { width: 140px; height: 6px; border-radius: 3px; background: var(--sel); overflow: hidden; flex: none; }
+.it-prog .it-bar i { display: block; height: 100%; background: var(--ink); border-radius: 3px; }
 
 /* ── 分组头 / 空态 / 新建行 / 合计行 ─────────────────── */
 .item-table tr.it-grp td {
@@ -263,6 +302,19 @@
 .it-gbtn .it-chev svg { width: 14px; height: 14px; }
 .item-table tr.it-grp.closed .it-chev { transform: rotate(-90deg); }
 .it-gbtn small { font-weight: 400; color: var(--ink3); font-size: 12px; }
+.it-gline { display: flex; align-items: center; gap: 10px; height: 100%; }
+.it-gact {
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--ink2);
+  background: var(--raise);
+  box-shadow: 0 0 0 1px var(--line);
+  cursor: pointer;
+}
+.it-gact:hover { color: var(--ink); background: var(--side-hover); }
 
 .item-table tr.it-note-row td { height: 40px; color: var(--ink3); font-size: 13px; }
 .item-table tr.it-note-row strong { margin-right: 6px; font-weight: 600; color: var(--ink2); }

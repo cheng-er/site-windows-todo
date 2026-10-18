@@ -41,7 +41,7 @@ test('非法值逐项回落：未知视图/列、越界宽度、非法排序与�
       sort: { key: 'bogus', dir: 2 },
       group: 'bogus',
     },
-    myday: {
+    today: {
       hidden: [],
       widths: { note: 300 },
       sort: null,
@@ -49,14 +49,14 @@ test('非法值逐项回落：未知视图/列、越界宽度、非法排序与�
     },
     SITE_ISSUE: { hidden: ['tags'] },
   })
-  expect(Object.keys(parsed)).toEqual(['WORK_TASK', 'myday'])
+  expect(Object.keys(parsed)).toEqual(['WORK_TASK', 'today'])
   expect(parsed['WORK_TASK']).toEqual({
     hidden: ['tags'],
     widths: { due: 60, title: 1200 },
     // 排序整条不合法 → 不写 sort，读取方按默认截止升序
     group: undefined,
   })
-  expect(parsed['myday']).toEqual({ hidden: [], widths: { note: 300 }, sort: null, group: 'status' })
+  expect(parsed['today']).toEqual({ hidden: [], widths: { note: 300 }, sort: null, group: 'status' })
 })
 
 test('补丁里的 table 不做抛错校验：坏值清洗后照样保存，不连坐其他偏好', () => {
@@ -68,7 +68,7 @@ test('补丁里的 table 不做抛错校验：坏值清洗后照样保存，不�
 test('磁盘上的坏 table 不拖垮其他偏好', () => {
   const st = sanitizeState({
     version: UI_STATE_VERSION,
-    prefs: { page: 'all', table: { WORK_TASK: { hidden: 'tags' }, myday: 'nope' } },
+    prefs: { page: 'all', table: { WORK_TASK: { hidden: 'tags' }, today: 'nope' } },
   })
   expect(st.prefs.page).toBe('all')
   // hidden 不是数组 → 不写 hidden（读取方回落默认「标签隐藏」）

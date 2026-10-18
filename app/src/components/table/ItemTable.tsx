@@ -1,19 +1,22 @@
-/* 待办表格（1.6 · 段 1）——Notion 数据库式的格线表格，由列配置驱动。
+/* 待办表格（1.6 · 段 1 / 段 2）——Notion 数据库式的格线表格，由列配置驱动。
  *
- * 本段只接「全部事项 → 待办」；组件本身不认页面，外部给 items、列序、viewKey
- * 和一组 App 动作回调，第 2 段「我的一天」可以直接复用。
+ * 段 1 只接「全部事项 → 待办」；段 2 复用同一组件接「今天」：
+ *   · 「今天」的四个池子、组头动作、快捷筛选和进度条由 dayView 打开；
+ *   · 组件本身不认页面，外部给 items、列序、viewKey 和一组 App 动作回调。
  *
  * 几条边界写死在这里：
  *   · 数据写入只调传入的现有 App 动作，不自己发 RPC；
  *   · 截止 / 哪天做 / 提醒一律走 DatePanel → onDates（App 的 commitDates），
  *     延期弹窗和「别处改过」的提示因此不丢；
+ *   · 组头「全部挪到今天 / 全部加到今天」走 onPlanAll（App 的 requestPlanDate）；
  *   · 排序、分组、列宽、隐藏列只改本机偏好，由调用方落 ui-state.json。
  */
 
 import {
   Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from 'react'
-import type { CanonicalStatus, Item } from '../../types'
+import type { CanonicalStatus, Item, Severity } from '../../types'
+import { SEVERITY_LABEL } from '../../types'
 import type { ItemPatch } from '@core/domain/item.ts'
 import type { DateDraft, DateEditContext } from '../../lib/date-model'
 import { today } from '../../lib/date'
@@ -27,11 +30,14 @@ import {
 } from '../../lib/table-prefs'
 import type { TableWidthColumn } from '../../lib/table-model'
 import {
-  groupTableItems, resolveTableWidths, tableSortLabel,
+  DEFAULT_CLOSED_GROUPS, groupTableItems, groupTodayItems, resolveTableWidths,
+  tableSortLabel, todayPools, todayProgress, todayQuickCounts, todayLive,
+  filterTodayPools, TODAY_QUICK_LABEL, TODAY_QUICK_ORDER,
+  type TodayPools, type TodayQuick,
 } from '../../lib/table-model'
 import {
-  TABLE_COLUMNS, TODO_TABLE_COLUMNS, cellAriaLabel, isCellEditable, isCellEmpty,
-  renderTableCell, sortArrow,
+  TABLE_COLUMNS, TODAY_TABLE_COLUMNS, TODO_TABLE_COLUMNS,
+  cellAriaLabel, isCellEditable, isCellEmpty, renderTableCell, sortArrow,
 } from './columns'
 import { TbSlot } from '../TbSlot'
 import { Popover } from '../Popover'
@@ -50,9 +56,11 @@ export interface TableLoadError {
 }
 
 export interface ItemTableProps {
-  /** 当前视图的偏好桶名：WORK_TASK（段 1）/ myday（段 2）。 */
+  /** 当前视图的偏好桶名：WORK_TASK（段 1）/ today（段 2）。 */
   viewKey: string
-  /** 列序；默认「待办」的列序。 */
+  /** 「今天」视图：四个固定池子 + 快捷筛选 + 进度条。 */
+  dayView?: boolean
+  /** 列序；默认按视图取「待办」或「今天」的列序。 */
   columns?: readonly TableColumnKey[]
   items: Item[]
   title: string
@@ -90,6 +98,8 @@ export interface ItemTableProps {
   onDomain: (id: string, d: 'work' | 'daily') => void
   /** App 的 commitDates：日期提交的唯一入口（延期弹窗、冲突提示都在里面）。 */
   onDates: (item: Item, draft: DateDraft, edit: DateEditContext) => Promise<boolean>
+  /** 组头动作「全部挪到今天 / 全部加到今天」：走 App 的 requestPlanDate。 */
+  onPlanAll?: (ids: string[], date: string) => Promise<boolean> | void
   onBatchStatus: (s: CanonicalStatus) => void
   onBatchPriority: (p: 'high' | undefined) => void
   onBatchMyDay: () => void
@@ -97,25 +107,27 @@ export interface ItemTableProps {
 }
 
 type CellPos = { id: string; key: TableColumnKey }
-type EditorKey = 'status' | 'due' | 'plan' | 'remind' | 'steps' | 'tags' | 'domain' | 'note'
+type EditorKey = 'status' | 'due' | 'plan' | 'remind' | 'steps' | 'tags' | 'domain' | 'note' | 'level'
 type EditorState = { id: string; key: EditorKey; anchor: HTMLElement }
 type MenuState = { kind: 'sort' | 'group' | 'cols'; anchor: HTMLElement }
 
 export function ItemTable({
-  viewKey, columns: columnOrder = TODO_TABLE_COLUMNS, items, title, domain, tags, filter,
+  viewKey, dayView = false, columns: columnOrder, items, title, domain, tags, filter,
   editorFilter = filter, hideIssue = false, selectedId, pendingIds, loading, loadError = null,
   selecting, checkedIds, flashId, unansweredIds, quickAddNonce, prefs, domainEmpty = null,
   onSavePrefs, onNavigate, onToggle, onCreate, onFilter,
   onToggleSelecting, onSetSelecting, onCheck, onCheckAll, onMenu, onOpenPhoto,
-  onPatch, onStatus, onDomain, onDates, onBatchStatus, onBatchPriority, onBatchMyDay,
+  onPatch, onStatus, onDomain, onDates, onPlanAll, onBatchStatus, onBatchPriority, onBatchMyDay,
   onBatchDelete,
 }: ItemTableProps) {
+  const columns = columnOrder ?? (dayView ? TODAY_TABLE_COLUMNS : TODO_TABLE_COLUMNS)
   const [initial] = useState(() => tableViewPrefsOrDefault(prefs))
   const [hidden, setHidden] = useState<Set<TableColumnKey>>(() => new Set(initial.hidden))
   const [widthOverrides, setWidthOverrides] = useState<Partial<Record<TableColumnKey, number>>>(initial.widths)
   const [sort, setSort] = useState<TableSort | null>(initial.sort)
   const [group, setGroup] = useState<TableGroup>(initial.group)
-  const [closed, setClosed] = useState<Set<string>>(() => new Set(['done']))
+  const [closed, setClosed] = useState<Set<string>>(() => new Set(DEFAULT_CLOSED_GROUPS))
+  const [quick, setQuick] = useState<TodayQuick>('all')
   const [focus, setFocus] = useState<CellPos | null>(null)
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [menu, setMenu] = useState<MenuState | null>(null)
@@ -162,12 +174,12 @@ export function ItemTable({
     onSavePrefs(viewKey, next)
   }, [hidden, widthOverrides, sort, group, onSavePrefs, viewKey])
 
-  const visibleColumns = useMemo<TableColumnKey[]>(() => columnOrder.filter(k => {
+  const visibleColumns = useMemo<TableColumnKey[]>(() => columns.filter(k => {
     // 归属列只在顶部归属为「全部」时出现，且不进列菜单。
     if (k === 'domain') return domain === 'all'
     if (k === 'check' || k === 'title') return true
     return !hidden.has(k)
-  }), [columnOrder, hidden, domain])
+  }), [columns, hidden, domain])
 
   const widthColumns = useMemo<TableWidthColumn[]>(
     () => visibleColumns.map(k => TABLE_COLUMNS[k]), [visibleColumns])
@@ -178,13 +190,29 @@ export function ItemTable({
   const widths = useMemo(() => resolveTableWidths(widthColumns, overrides, avail), [widthColumns, overrides, avail])
   const totalWidth = visibleColumns.reduce((sum, k) => sum + (widths[k] ?? 0), 0)
 
-  const groups = useMemo(() => groupTableItems(items, group, sort, t), [items, group, sort, t])
+  const pools = useMemo<TodayPools | null>(
+    () => (dayView ? todayPools(items, t) : null), [dayView, items, t])
+  const quickCounts = useMemo(
+    () => (pools ? todayQuickCounts(pools, t) : null), [pools, t])
+  const shownPools = useMemo(
+    () => (pools ? filterTodayPools(pools, quick, t) : null), [pools, quick, t])
+  const groups = useMemo(
+    () => (shownPools
+      ? groupTodayItems(shownPools, sort)
+      : groupTableItems(items, group, sort, t)),
+    [shownPools, items, group, sort, t])
   const rows = useMemo(
     () => groups.filter(g => !closed.has(g.key)).flatMap(g => g.rows),
     [groups, closed])
 
-  const live = useMemo(() => items.filter(it => it.status !== 'DONE'), [items])
-  const doneCount = items.length - live.length
+  const live = useMemo(
+    () => (pools ? todayLive(pools) : items.filter(it => it.status !== 'DONE')),
+    [pools, items])
+  const doneCount = pools ? pools.done.length : items.filter(it => it.status === 'DONE').length
+  const progress = useMemo(() => (pools ? todayProgress(pools) : null), [pools])
+  /** 「今天」视图里有没有东西，看池子而不是看全库（以后的事不进这一页）。 */
+  const totalRows = progress ? progress.total : items.length
+  const shownRows = shownPools ? todayLive(shownPools).length + shownPools.done.length : items.length
 
   /* 焦点/区间选择用的屏幕顺序（和 body 产出同一个顺序）。 */
   const latest = useRef({ rows, visibleColumns, checkedIds, selecting, selectedId })
@@ -256,6 +284,15 @@ export function ItemTable({
     if (key === 'priority') {
       // 优先级只有两档：点一下在高 / 普通之间切换，不弹层。
       void onPatch(item.id, { priority: item.priority === 'high' ? 'normal' : 'high' }, '修改优先级')
+      return
+    }
+    if (key === 'level') {
+      // 待办的级别就是优先级，点一下切换；问题弹严重度下拉。
+      if (item.type !== 'SITE_ISSUE') {
+        void onPatch(item.id, { priority: item.priority === 'high' ? 'normal' : 'high' }, '修改优先级')
+        return
+      }
+      setEditor({ id: item.id, key, anchor })
       return
     }
     if (key === 'status' || key === 'due' || key === 'plan' || key === 'remind'
@@ -405,12 +442,14 @@ export function ItemTable({
   const summary = (key: TableColumnKey): React.ReactNode => {
     switch (key) {
       case 'title': return <><b className="num">{live.length}</b> 条未完成</>
+      case 'type': return <>问题 <b className="num">{live.filter(i => i.type === 'SITE_ISSUE').length}</b> · 待办 <b className="num">{live.filter(i => i.type === 'WORK_TASK').length}</b></>
       case 'status': return <>跟进中 <b className="num">{live.filter(i => i.status === 'FOLLOW_UP').length}</b></>
       case 'due': {
         const over = live.filter(i => i.dueAt && i.dueAt < t).length
         const todayDue = live.filter(i => i.dueAt === t).length
         return <>逾期 <b className={`num${over ? ' over-r' : ''}`}>{over}</b> · 今天截止 <b className="num">{todayDue}</b></>
       }
+      case 'level': return <>高 <b className="num">{live.filter(i => i.priority === 'high' || i.severity === 'high').length}</b></>
       case 'priority': return <>高优先 <b className="num">{live.filter(i => i.priority === 'high').length}</b></>
       case 'steps': {
         const all = live.flatMap(i => i.steps ?? [])
@@ -488,13 +527,13 @@ export function ItemTable({
       <h1 className="tb-title">{title}</h1>
       <span className="tb-sub num">{live.length} 条未完成</span>
       <span className="tb-tools">
-        {(items.length > 0 || filtering) && (
+        {(totalRows > 0 || filtering) && (
           <button ref={filterButtonRef} type="button" className="tbb tool" aria-pressed={filtering}
             onClick={e => setFilterAnchor(e.currentTarget)}>
             <Icon name="filter" size="s" />筛选{filtering && <span className="dot-badge" />}
           </button>
         )}
-        {items.length > 0 && (
+        {totalRows > 0 && (
           <button type="button" className="tbb tool" aria-pressed={selecting} onClick={onToggleSelecting}>
             <Icon name="multi" size="s" />{selecting ? '退出多选' : '多选'}
           </button>
@@ -504,11 +543,13 @@ export function ItemTable({
           onClick={e => setMenu({ kind: 'sort', anchor: e.currentTarget })}>
           <Icon name="sort" size="xs" />排序<span className="v">{sortLabel}</span>
         </button>
-        <button type="button" className="tbb" aria-haspopup="dialog" aria-expanded={menu?.kind === 'group'}
-          aria-pressed={group !== 'none'}
-          onClick={e => setMenu({ kind: 'group', anchor: e.currentTarget })}>
-          <Icon name="group" size="xs" />分组<span className="v">{groupLabel}</span>
-        </button>
+        {!dayView && (
+          <button type="button" className="tbb" aria-haspopup="dialog" aria-expanded={menu?.kind === 'group'}
+            aria-pressed={group !== 'none'}
+            onClick={e => setMenu({ kind: 'group', anchor: e.currentTarget })}>
+            <Icon name="group" size="xs" />分组<span className="v">{groupLabel}</span>
+          </button>
+        )}
         <button type="button" className="tbb" aria-haspopup="dialog" aria-expanded={menu?.kind === 'cols'}
           onClick={e => setMenu({ kind: 'cols', anchor: e.currentTarget })}>
           <Icon name="cols" size="xs" />列
@@ -571,25 +612,38 @@ export function ItemTable({
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 && (
+            {totalRows === 0 && (
               <tr className="it-empty-row" role="row">
                 <td colSpan={visibleColumns.length}>
-                  <EmptyState title={domainEmpty && !filtering ? domainEmpty.text : filtering ? '没有符合条件的事项' : '没有待办'}
-                    hint={domainEmpty && !filtering ? '' : filtering ? '可以放宽筛选条件。' : '在下面输入一行，按回车添加。'}
+                  <EmptyState
+                    title={domainEmpty && !filtering ? domainEmpty.text
+                      : filtering ? '没有符合条件的事项'
+                      : dayView ? '今天没有要做的事' : '没有待办'}
+                    hint={domainEmpty && !filtering ? ''
+                      : filtering ? '可以放宽筛选条件。'
+                      : dayView ? '新建一条，安排日会自动设为今天。' : '在下面输入一行，按回车添加。'}
                     action={domainEmpty && !filtering
                       ? { label: domainEmpty.action, onClick: domainEmpty.onSwitch }
                       : filtering ? { label: '清除条件', onClick: () => onFilter({}) } : null} />
                 </td>
               </tr>
             )}
-            {items.length > 0 && live.length === 0 && doneCount > 0 && (
+            {totalRows > 0 && shownRows === 0 && (
+              <tr className="it-note-row" role="row">
+                <td colSpan={visibleColumns.length}>
+                  <strong>没有符合这个快捷筛选的事项</strong>
+                  <button type="button" className="linkish" onClick={() => setQuick('all')}>看全部</button>
+                </td>
+              </tr>
+            )}
+            {totalRows > 0 && live.length === 0 && doneCount > 0 && (
               <tr className="it-note-row" role="row">
                 <td colSpan={visibleColumns.length}>
                   <strong>没有未完成的事项</strong><span>已完成的在下方。</span>
                 </td>
               </tr>
             )}
-            {items.length > 0 && groups.map(g => {
+            {totalRows > 0 && groups.map(g => {
               const isClosed = closed.has(g.key)
               // 没有已完成行时不摆一个空组头。
               if (g.done && g.rows.length === 0) return null
@@ -604,10 +658,19 @@ export function ItemTable({
                         return next
                       })}>
                       <td colSpan={visibleColumns.length}>
-                        <button type="button" className="it-gbtn" tabIndex={-1} aria-expanded={!isClosed}>
-                          <span className="it-chev"><Icon name="chevD" size="xs" /></span>
-                          {g.label}<small className="num">{g.rows.length}</small>
-                        </button>
+                        <div className="it-gline">
+                          <button type="button" className="it-gbtn" tabIndex={-1} aria-expanded={!isClosed}>
+                            <span className="it-chev"><Icon name="chevD" size="xs" /></span>
+                            {g.label}<small className="num">{g.rows.length}</small>
+                          </button>
+                          {g.action && g.rows.length > 0 && (
+                            <button type="button" className="it-gact"
+                              onClick={e => {
+                                e.stopPropagation()
+                                void onPlanAll?.(g.rows.map(r => r.id), t)
+                              }}>{g.action}</button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   )}
@@ -681,7 +744,7 @@ export function ItemTable({
               </td>
             </tr>
           </tbody>
-          {items.length > 0 && (
+          {totalRows > 0 && (
             <tfoot>
               <tr className="it-sum">
                 {visibleColumns.map(k => (
@@ -702,6 +765,25 @@ export function ItemTable({
   return (
     <section className="item-table-pane" aria-label={title}>
       {header}
+      {dayView && quickCounts && progress && (
+        <div className="it-daytop">
+          <div className="it-qf" role="group" aria-label="快捷筛选">
+            {TODAY_QUICK_ORDER.map(q => (
+              <button type="button" key={q} className={quick === q ? 'on' : undefined}
+                aria-pressed={quick === q} onClick={() => setQuick(q)}>
+                {TODAY_QUICK_LABEL[q]}
+                <b className={`num${q === 'over' ? ' over' : ''}`}>{quickCounts[q]}</b>
+              </button>
+            ))}
+          </div>
+          <div className="it-prog num">
+            已完成 {progress.done}/{progress.total}
+            <span className="it-bar" aria-hidden="true">
+              <i style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} />
+            </span>
+          </div>
+        </div>
+      )}
       {filtering && (
         <div className="frow it-frow" ref={filterChipsRef}>
           <span className="fl-lab">筛选</span>
@@ -753,7 +835,7 @@ export function ItemTable({
           {menu.kind === 'sort' && (
             <div className="it-menu-in">
               <div className="it-menu-hd">排序依据</div>
-              {columnOrder.filter(k => k !== 'check' && TABLE_COLUMNS[k].sortable).map(k => (
+              {columns.filter(k => k !== 'check' && TABLE_COLUMNS[k].sortable).map(k => (
                 <button type="button" key={k} className="it-opt" data-autofocus={sort?.key === k ? true : undefined}
                   onClick={() => { setSort({ key: k, dir: sort?.key === k ? sort.dir : 1 }); setMenu(null) }}>
                   <Icon name={TABLE_COLUMNS[k].icon} size="xs" />{TABLE_COLUMNS[k].label}
@@ -788,7 +870,7 @@ export function ItemTable({
           {menu.kind === 'cols' && (
             <div className="it-menu-in">
               <div className="it-menu-hd">显示的列</div>
-              {TABLE_HIDABLE_COLUMNS.map(k => (
+              {TABLE_HIDABLE_COLUMNS.filter(k => columns.includes(k)).map(k => (
                 <button type="button" key={k} className="it-opt" data-autofocus={!hidden.has(k) ? true : undefined}
                   onClick={() => toggleColumn(k)} aria-pressed={!hidden.has(k)}>
                   <span className={`it-cbx${hidden.has(k) ? '' : ' on'}`}>{hidden.has(k) ? null : <IconCheck />}</span>
@@ -810,7 +892,7 @@ export function ItemTable({
         if (!item) return null
         const key = editor.key
         const width = key === 'note' ? 320 : key === 'tags' ? 240 : key === 'steps' ? 300
-          : key === 'status' ? 180 : key === 'domain' ? 160 : 288
+          : key === 'status' || key === 'level' ? 180 : key === 'domain' ? 160 : 288
         return (
           <Popover anchor={editor.anchor} onClose={closeEditorSaving}
             onOutside={key === 'due' || key === 'plan' || key === 'remind' ? false : undefined}
@@ -825,6 +907,19 @@ export function ItemTable({
                     {item.status === s && <span className="it-tick"><Icon name="check" size="xs" /></span>}
                   </button>
                 ))}
+              </div>
+            )}
+            {key === 'level' && item.type === 'SITE_ISSUE' && (
+              <div className="it-menu-in">
+                <div className="it-menu-hd">严重度</div>
+                {(['high', 'mid', 'low'] as Severity[]).map(s => (
+                  <button type="button" key={s} className="it-opt" data-autofocus={item.severity === s ? true : undefined}
+                    onClick={() => { closeEditor(); void onPatch(item.id, { severity: s }, '修改严重度') }}>
+                    严重度{SEVERITY_LABEL[s]}
+                    {item.severity === s && <span className="it-tick"><Icon name="check" size="xs" /></span>}
+                  </button>
+                ))}
+                <div className="it-menu-note">严重度只在本机，不同步手机</div>
               </div>
             )}
             {key === 'domain' && (

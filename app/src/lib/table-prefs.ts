@@ -1,8 +1,8 @@
-/* 待办表格的本机偏好（1.6 · 段 1）
+/* 待办表格的本机偏好（1.6 · 段 1 / 段 2）
  *
  * 只存这台电脑的 ui-state.json，不同步。形状按视图分桶：
  *   table.WORK_TASK = { hidden, widths, sort, group }
- * 第 2 段「我的一天」直接再接 table.myday，读写规则不变。
+ *   table.today    = { hidden, widths, sort, group }（「今天」视图的分组固定，group 不参与）
  *
  * **非法值一律回落默认值**：偏好决定的是「表格长什么样」，不是业务数据，
  * 坏一个字段不该让整页打不开。main 侧还有一份同样的白名单（main/src/ui-state.ts），
@@ -11,13 +11,14 @@
 
 /** 表格里能出现的列。勾选列和标题列不能隐藏；归属列只按归属自动出现。 */
 export const TABLE_COLUMN_KEYS = [
-  'check', 'title', 'status', 'due', 'plan', 'priority', 'steps', 'remind', 'tags', 'domain', 'note',
+  'check', 'title', 'type', 'status', 'due', 'plan', 'level', 'priority',
+  'steps', 'remind', 'tags', 'domain', 'note',
 ] as const
 export type TableColumnKey = typeof TABLE_COLUMN_KEYS[number]
 
 /** 可以进「列」菜单的列：勾选、标题固定显示，归属由归属选择决定。 */
 export const TABLE_HIDABLE_COLUMNS: readonly TableColumnKey[] = [
-  'status', 'due', 'plan', 'priority', 'steps', 'remind', 'tags', 'note',
+  'type', 'status', 'due', 'plan', 'level', 'priority', 'steps', 'remind', 'tags', 'note',
 ]
 
 export type TableGroup = 'none' | 'due' | 'status' | 'domain'
@@ -44,7 +45,7 @@ const COLUMN_SET = new Set<string>(TABLE_COLUMN_KEYS)
 const HIDE_SET = new Set<string>(TABLE_HIDABLE_COLUMNS)
 const GROUP_SET = new Set<string>(TABLE_GROUPS)
 /** 现在只有这两个视图；以后接新表格时在这里加，读到不认识的键就丢掉。 */
-const TABLE_VIEWS = new Set(['WORK_TASK', 'myday'])
+const TABLE_VIEWS = new Set(['WORK_TASK', 'today'])
 
 export const isTableColumnKey = (v: unknown): v is TableColumnKey =>
   typeof v === 'string' && COLUMN_SET.has(v)

@@ -1,14 +1,17 @@
-/* 待办表格的纯逻辑（1.6 · 段 1）：排序、分组、列宽。
+/* 待办表格的纯逻辑（1.6 · 段 1 / 段 2）：排序、分组、列宽、今天视图的池子。
  *
  * 放在 lib 里、不碰 React，三个理由：
  *   · 排序规则（空值永远最后、同值保持原顺序）是验收点，纯函数才测得准；
- *   · 分组口径（逾期 / 今天 / 本周内 / 以后 / 没有截止日）要和表头、合计行共用一份；
- *   · 列宽分配要能单测「标题 : 备注 = 1.75 : 1、最小 250 / 150」。
+ *   · 分组口径（逾期 / 今天 / 7 天内 / 以后 / 没有截止日）要和表头、合计行共用一份；
+ *   · 「今天」的四个池子和快捷筛选计数直接复用 core 的日口径，单测能钉住边界。
  */
 
 import type { Item } from '../types'
 import { diffDays, md, today as todayKey, weekOf } from './date'
 import { reminderParts } from './date-model'
+import {
+  inDayCarried, inDayDone, inDayFresh, inDayTodo,
+} from '@core/domain/day-pools.ts'
 import type { TableColumnKey, TableGroup, TableSort } from './table-prefs'
 
 /* ── 排序 ───────────────────────────────────────────────── */
@@ -31,14 +34,24 @@ function stepRatio(item: Item): number | null {
   return steps.filter(s => s.done).length / steps.length
 }
 
+/** 级别：问题看严重度、待办看优先级；「高」排最前。 */
+function levelRank(item: Item): number {
+  if (item.type === 'SITE_ISSUE') {
+    return item.severity === 'high' ? 0 : item.severity === 'low' ? 2 : 1
+  }
+  return item.priority === 'high' ? 0 : 1
+}
+
 /** 单列的升降比较；调用方保证 key 不是勾选列。 */
 export function compareTableItems(a: Item, b: Item, key: TableColumnKey, dir: 1 | -1): number {
   const d = dir
   switch (key) {
     case 'title': return textCmp(a.text, b.text) * d
+    case 'type': return textCmp(a.type, b.type) * d
     case 'status': return (STATUS_ORDER[a.status] - STATUS_ORDER[b.status]) * d
     case 'due': return nullLast(a.dueAt ?? null, b.dueAt ?? null, (x, y) => textCmp(x, y) * d)
     case 'plan': return nullLast(a.myDayDate ?? null, b.myDayDate ?? null, (x, y) => textCmp(x, y) * d)
+    case 'level': return (levelRank(a) - levelRank(b)) * d
     case 'priority': return ((a.priority === 'high' ? 0 : 1) - (b.priority === 'high' ? 0 : 1)) * d
     case 'steps': return nullLast(stepRatio(a), stepRatio(b), (x, y) => (x - y) * d)
     case 'remind': return nullLast(a.remindAt ?? null, b.remindAt ?? null, (x, y) => textCmp(x, y) * d)
@@ -79,14 +92,14 @@ export type DueBucket = 'over' | 'today' | 'week' | 'later' | 'none'
 export const DUE_GROUP_LABEL: Record<DueBucket, string> = {
   over: '逾期',
   today: '今天截止',
-  week: '本周内',
+  week: '7 天内',
   later: '以后',
   none: '没有截止日',
 }
 const DUE_GROUP_ORDER: DueBucket[] = ['over', 'today', 'week', 'later', 'none']
 
 /** 截止分组口径：逾期 / 今天 / 明天起 6 天内 / 以后 / 没截止日。
- *  沿用列表页 bucketOf 的「本周」边界（7 天窗口），只是把「明天」并进本周内。 */
+ *  沿用列表页 bucketOf 的「本周」边界（7 天窗口），只是把「明天」并进 7 天内。 */
 export function dueBucketOf(due: string | undefined, t = todayKey()): DueBucket {
   if (!due) return 'none'
   if (due < t) return 'over'
@@ -102,6 +115,8 @@ export interface TableGroupRows {
   rows: Item[]
   /** 已完成组：永远最后、默认收起 */
   done: boolean
+  /** 组头动作（只给「今天」视图用）：全部挪到今天 / 全部加到今天。 */
+  action?: string
 }
 
 /**
@@ -145,8 +160,118 @@ export function groupTableItems(
   return groups
 }
 
-/** 每组的「已完成」组在界面层默认收起；其余默认展开。 */
-export const DEFAULT_CLOSED_GROUPS: readonly string[] = ['done']
+/** 每组的「已完成」组在界面层默认收起。
+ *  「今天做完的」也默认收起（1.6 段 2 规格第 4 条），键名在下面。 */
+export const TODAY_DONE_GROUP_KEY = 'today-done'
+export const DEFAULT_CLOSED_GROUPS: readonly string[] = ['done', TODAY_DONE_GROUP_KEY]
+
+/* ── 「今天」视图 ─────────────────────────────────────────── */
+
+export interface TodayPools {
+  /** 之前安排、还没做完 */
+  carried: Item[]
+  /** 今天（安排今天，或截止不晚于今天） */
+  today: Item[]
+  /** 今天新记 */
+  fresh: Item[]
+  /** 今天做完的 */
+  done: Item[]
+}
+
+const byCreated = (a: Item, b: Item): number => a.createdAtMs - b.createdAtMs
+
+/** 四个池子互斥，口径全部来自 core/src/domain/day-pools.ts。记录一律不进。 */
+export function todayPools(items: Item[], day: string): TodayPools {
+  return {
+    carried: items.filter(it => inDayCarried(it, day)).sort(byCreated),
+    today: items.filter(it => inDayTodo(it, day, day)).sort(byCreated),
+    fresh: items.filter(it => inDayFresh(it, day)).sort(byCreated),
+    done: items.filter(it => inDayDone(it, day)).sort(byCreated),
+  }
+}
+
+/** 视图里还没做完的三组（快捷筛选计数、进度分母都用它）。 */
+export const todayLive = (p: TodayPools): Item[] => [...p.carried, ...p.today, ...p.fresh]
+
+export type TodayQuick = 'all' | 'over' | 'due' | 'follow' | 'hi'
+
+export const TODAY_QUICK_ORDER: readonly TodayQuick[] = ['all', 'over', 'due', 'follow', 'hi']
+
+export const TODAY_QUICK_LABEL: Record<TodayQuick, string> = {
+  all: '全部',
+  over: '逾期',
+  due: '今天截止',
+  follow: '跟进中',
+  hi: '高优先·严重',
+}
+
+function matchesQuick(item: Item, quick: TodayQuick, day: string): boolean {
+  switch (quick) {
+    case 'all': return true
+    case 'over': return !!item.dueAt && item.dueAt < day
+    case 'due': return item.dueAt === day
+    case 'follow': return item.status === 'FOLLOW_UP'
+    case 'hi': return item.priority === 'high' || item.severity === 'high'
+  }
+}
+
+/** 快捷筛选各带数字；「全部」是视图里未完成的总数，已完成组不算。 */
+export function todayQuickCounts(pools: TodayPools, day: string): Record<TodayQuick, number> {
+  const live = todayLive(pools)
+  const out = {} as Record<TodayQuick, number>
+  for (const quick of TODAY_QUICK_ORDER) {
+    out[quick] = live.filter(it => matchesQuick(it, quick, day)).length
+  }
+  return out
+}
+
+/** 快捷筛选只作用在三个未完成池；今天做完的保持原样（要看历史不丢）。 */
+export function filterTodayPools(pools: TodayPools, quick: TodayQuick, day: string): TodayPools {
+  if (quick === 'all') return pools
+  const keep = (rows: Item[]): Item[] => rows.filter(it => matchesQuick(it, quick, day))
+  return { carried: keep(pools.carried), today: keep(pools.today), fresh: keep(pools.fresh), done: pools.done }
+}
+
+export const TODAY_GROUP_LABEL = {
+  carried: '之前安排、还没做完',
+  today: '今天',
+  fresh: '今天新记',
+  done: '今天做完的',
+} as const
+
+/** 「今天」视图的固定分组：之前安排 → 今天 → 今天新记 → 今天做完的。
+ *  组内照表头排序（默认截止升序）；「今天」组即使为空也保留，其余空组不画。 */
+export function groupTodayItems(pools: TodayPools, sort: TableSort | null): TableGroupRows[] {
+  const sortRows = (rows: Item[]): Item[] => sortTableItems(rows, sort)
+  const groups: TableGroupRows[] = []
+  if (pools.carried.length) {
+    groups.push({
+      key: 'today-carry', label: TODAY_GROUP_LABEL.carried,
+      rows: sortRows(pools.carried), done: false, action: '全部挪到今天',
+    })
+  }
+  groups.push({
+    key: 'today-main', label: TODAY_GROUP_LABEL.today,
+    rows: sortRows(pools.today), done: false,
+  })
+  if (pools.fresh.length) {
+    groups.push({
+      key: 'today-fresh', label: TODAY_GROUP_LABEL.fresh,
+      rows: sortRows(pools.fresh), done: false, action: '全部加到今天',
+    })
+  }
+  groups.push({
+    key: TODAY_DONE_GROUP_KEY, label: TODAY_GROUP_LABEL.done,
+    rows: sortRows(pools.done), done: true,
+  })
+  return groups
+}
+
+/** 进度条：已完成 / 今天视图里所有事项（含已完成）。 */
+export function todayProgress(pools: TodayPools): { done: number; total: number } {
+  const done = pools.done.length
+  return { done, total: done + todayLive(pools).length }
+}
 
 /* ── 列宽 ───────────────────────────────────────────────── */
 
