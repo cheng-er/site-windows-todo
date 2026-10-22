@@ -9,9 +9,11 @@
  * 往上长，summary 会整体上移三百多像素——鼠标没动，开关已经跑了，
  * 于是"打开就关不掉"。现在改成：按钮钉死在右下角不动，面板浮在它上方。 */
 
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { SCENARIO_LABEL, type Scenario } from '../mock/data'
 import { NET_LABEL, type NetMode } from '../lib/mock-transport'
+
+const EditorPlayground = lazy(() => import('../notes/editor/EditorPlayground').then(module => ({ default: module.EditorPlayground })))
 
 export function DevPanel({
   scenario, onScenario, net, onNet, today, onToday, onShapes,
@@ -25,6 +27,7 @@ export function DevPanel({
   onShapes: () => void
 }) {
   const [open, setOpen] = useState(false)
+  const [editorOpen, setEditorOpen] = useState(() => new URLSearchParams(window.location.search).has('editorPlayground'))
   const wrapRef = useRef<HTMLDivElement>(null)
 
   // Esc 关 + 点外面关。开关按钮本身不动，所以不会出现"追着按钮跑"的问题。
@@ -43,6 +46,8 @@ export function DevPanel({
   }, [open])
 
   return (
+    <>
+    {editorOpen && <Suspense fallback={null}><EditorPlayground onClose={() => setEditorOpen(false)} /></Suspense>}
     <div className="devpanel" ref={wrapRef}>
       {open && (
         <div className="devpanel-body" role="dialog" aria-label="状态开关">
@@ -76,6 +81,9 @@ export function DevPanel({
 
           <div className="devpanel-group">
             <div>形态稿</div>
+            <button className="devpanel-link" onClick={() => { setOpen(false); setEditorOpen(true) }}>
+              Markdown 编辑器开发预览 →
+            </button>
             <button className="devpanel-link"
               onClick={() => { setOpen(false); onShapes() }}>
               03 · 托盘 / 通知 / 首启导入 →
@@ -88,5 +96,6 @@ export function DevPanel({
         状态开关{open ? ' ✕' : ''}
       </button>
     </div>
+    </>
   )
 }
