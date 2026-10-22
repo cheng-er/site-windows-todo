@@ -23,6 +23,8 @@ import { buildExport, type ExportFormat } from './service/export-file.ts'
 import { todayKey } from './domain/date.ts'
 import { patchFields, dateKey, reminderValue, aiEnvelope } from './item-params.ts'
 import type { TemplateService } from './service/templates.ts'
+import { PROJECT_METHODS } from './rpc-projects.ts'
+import { NOTE_METHODS } from './rpc-notes.ts'
 import { CANONICAL_STATUSES, CANONICAL_TYPES, ISSUE_CATEGORIES, shortcutProblem } from './types.ts'
 import type { AutostartView, BatchOp, CanonicalStatus, CaptureDraftInput, Priority, SearchParams, WidgetPrefsPatch } from './types.ts'
 
@@ -75,6 +77,12 @@ export interface Services {
    * 几何记忆都是 Electron/屏幕的事；偏好存 meta，只在本机。
    */
   widget?: WidgetFacade | null
+  /**
+   * 广播用的合成版本（1.7）：事项、工程、笔记任一写入都会让它增长。
+   * main 注入；未注入时退回事项 revision。工程 / 笔记的服务字段由 rpc-projects.ts、
+   * rpc-notes.ts 用模块扩充（declare module）加到本接口上。
+   */
+  changeRevision?: () => number
 }
 
 /** 桌面组件与设置的门面。**全是 local-only**：窗口、快捷键、几何都只属这台电脑。 */
@@ -895,6 +903,14 @@ export const METHODS: Record<string, MethodDef> = {
   },
 }
 
+/* 1.7 工程与笔记的方法表放在各自文件里（并行实施不改同一处）；键不得与上面重复。 */
+for (const extra of [PROJECT_METHODS, NOTE_METHODS]) {
+  for (const [name, def] of Object.entries(extra)) {
+    if (Object.hasOwn(METHODS, name)) throw new Error(`RPC 方法重复：${name}`)
+    METHODS[name] = def
+  }
+}
+
 /* ── requestId 防重 ────────────────────────────────────────────
  * 单写者解决的是「同时持有写句柄」，**不解决重复请求**（`01-架构` §3.5）。
  * 网络抖动、renderer 重试、用户连点，都会让同一笔写发两次。
@@ -1005,7 +1021,7 @@ export class Rpc {
      * 它只是「缓存已失效」的提示，不是事实源——订阅方拿到就全量重拉。 */
     if (def.kind === 'write' && def.broadcast !== false && (method !== 'ai.undo' || (result as { undone: number }).undone > 0)
       && (method !== 'items.undoDone' || (result as { outcome: string }).outcome === 'restored')) {
-      this.#onChange?.(this.#svc.items.revision)
+      this.#onChange?.(this.#svc.changeRevision?.() ?? this.#svc.items.revision)
     }
 
     return result

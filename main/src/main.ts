@@ -59,6 +59,9 @@ import { createBundledDatabaseUpgrade } from './bundled-db-upgrade.ts'
 import { readStartupDatabaseUpgradeBlock } from './db-upgrade-block.ts'
 import { createUpgradeExitGuard, upgradeAwareRelaunch } from './db-upgrade-exit-guard.ts'
 import { installUpgradeCloseGuard, openWithUpgradeBlock, wireDatabaseUpgrade } from './db-upgrade-wiring.ts'
+import { createProjectServices } from './project-wiring.ts'
+import { createNoteServices } from './note-wiring.ts'
+import type { ExtraWiringDeps } from './extra-wiring.ts'
 import type { DatabaseUpgradeBlock } from '../../core/src/db-upgrade-result.ts'
 // 环境变量触发的冒烟 / 巡览 / 同步诊断（SHOT、SELFTEST、TOUR、SYNCCHECK）；随包保留，供 accept-1e 跑打包产物。
 import { syncCheck, uiSmoke, uiTour } from './smoke/index.ts'
@@ -695,7 +698,17 @@ async function openDatabase(): Promise<BootResult> {
       onStatus: () => broadcastChange(BrowserWindow.getAllWindows(), svc.revision),
     })
 
+    /* 1.7 工程与笔记：各自在 *-wiring.ts 里建服务，这里只合并。 */
+    const extraDeps: ExtraWiringDeps = {
+      db, clock, userDataDir: app.getPath('userData'),
+      newId: prefix => `${prefix}_${Date.now().toString(36)}${(n++).toString(36)}${randomUUID().slice(0, 8)}`,
+      openPath: path => openPath(path),
+      notifyChanged: () => notifyChange(++svcRevisionBump),
+    }
+    const extras = [createProjectServices(extraDeps), createNoteServices(extraDeps)]
     const rpc = new Rpc({
+      ...Object.assign({}, ...extras.map(e => e.services)),
+      changeRevision: () => extras.reduce((sum, e) => sum + e.revision(), svc.revision),
       agentAccess,
       items: svc,
       filters,
@@ -856,6 +869,7 @@ async function openDatabase(): Promise<BootResult> {
       finally { remote?.broadcast(revision) }
     })
 
+    for (const extra of extras) extra.start?.()
     startupTiming.mark('main.services-end')
 
     startupTiming.mark('main.openDatabase-end', { ok: true })
