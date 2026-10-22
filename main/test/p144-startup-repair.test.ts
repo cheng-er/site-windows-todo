@@ -44,6 +44,8 @@ test.each(['throw', 'backup_failed'])('真实 openDatabase 装配：修复 %s �
     uiState: prefs, notifyChange,
     repairSharedStamps: repair, console: { error }, todayKey: () => '2026-02-02',
     describeOpenFailure: () => ({}),
+    createProjectServices: () => ({ services: {}, revision: () => 0 }),
+    createNoteServices: () => ({ services: {}, revision: () => 0 }),
   }) as () => Promise<{ ok: boolean; boot?: { db: unknown; rpc: unknown } }>
   try {
     const result = await openDatabase()
