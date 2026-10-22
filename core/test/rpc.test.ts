@@ -256,7 +256,7 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
       /* 笔记与模板均只在本机，逐项列出，禁止被误开放到远程。 */
       'noteTemplates.duplicate', 'noteTemplates.get', 'noteTemplates.list', 'noteTemplates.openFolder',
       'noteTemplates.restoreBuiltin', 'noteTemplates.save',
-      'notes.create', 'notes.get', 'notes.list', 'notes.restore', 'notes.switchTemplate',
+      'notes.create', 'notes.get', 'notes.list', 'notes.restore', 'notes.search', 'notes.switchTemplate',
       'notes.today', 'notes.trash', 'notes.trashList', 'notes.update',
       'photos.export',
       /* 提醒（P1 批次 6）整套 local-only：设置是本机的、卡片动作是本机的、

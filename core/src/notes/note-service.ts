@@ -9,8 +9,9 @@ import { evaluateDefaults, renderTitleHint } from './template-values.ts'
 import type { NoteTemplateStore } from './template-store.ts'
 import type { NoteProps, NoteTemplateDefinition, NoteTemplateEntry } from './template-types.ts'
 import { registerNoteBatch, writeNoteAudit } from './note-audit.ts'
+import { searchNotes, type NoteSearchQuery } from './note-search.ts'
 import { expectedRevision as revisionParam, noteId, noteParams, parseNoteCreate, parseNoteList, parseNoteOrigin, parseNotePatch, templateId as templateIdParam } from './note-validation.ts'
-import type { NoteCreateParams, NoteDetail, NoteLinkView, NoteListParams, NoteListResult, NoteMutationResult, NoteOrigin, NotePatch, NoteSummary, NoteTemplateStatus, NoteUiOrigin, TrashedNote } from './note-types.ts'
+import type { NoteCreateParams, NoteDetail, NoteLinkView, NoteListParams, NoteListResult, NoteMutationResult, NoteOrigin, NotePatch, NoteSearchResultView, NoteSummary, NoteTemplateStatus, NoteUiOrigin, TrashedNote } from './note-types.ts'
 
 export interface NoteServiceDeps {
   db: Db
@@ -88,6 +89,15 @@ export class NoteService {
     return this.#summaries(this.#db.all<NoteRow>(`SELECT * FROM notes WHERE trashed_at_ms IS NULL
       AND ((created_at_ms>=? AND created_at_ms<?) OR (updated_at_ms>=? AND updated_at_ms<?))
       ORDER BY updated_at_ms DESC,id ASC LIMIT 20`, start, end, start, end))
+  }
+
+  /** 关键字搜索（契约 §十三）：查询语义在 note-search.ts；当前可用模板一次取齐，取不到时搜索按快照判断字段类型。 */
+  search(query: NoteSearchQuery): NoteSearchResultView {
+    const current = new Map<string, NoteTemplateDefinition>()
+    for (const entry of this.#templates.list()) if (entry.status === 'ok' && entry.id && entry.definition && !current.has(entry.id)) current.set(entry.id, entry.definition)
+    const result = searchNotes(this.#db, query, { definitionFor: id => current.get(id) ?? null })
+    const notes = this.summaries(result.ids)
+    return { notes, hits: result.hits, nextCursor: result.nextCursor, ...(result.empty ? { empty: true as const } : {}) }
   }
 
   summaries(ids: string[]): NoteSummary[] {

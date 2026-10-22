@@ -9,7 +9,8 @@
  * 这里只能 import type 自 rpc.ts（避免运行期循环依赖）。 */
 import type { MethodDef, Services } from './rpc.ts'
 import { RpcError } from './errors.ts'
-import { nullable, object, optional, str, ValidationError, type Validator } from './validate.ts'
+import { int, nullable, object, oneOf, optional, str, ValidationError, type Validator } from './validate.ts'
+import type { NoteSearchQuery } from './notes/note-search.ts'
 import { NoteConflictError, type NoteService } from './notes/note-service.ts'
 import type { NoteTemplateStore } from './notes/template-store.ts'
 import type { NoteTemplateSaveInput, NoteTemplateSaveResult } from './notes/template-types.ts'
@@ -56,6 +57,13 @@ function templateResult(result: NoteTemplateSaveResult): NoteTemplateWriteResult
 export const NOTE_METHODS: Record<string, MethodDef> = {
   'notes.list': { permission: 'local-only', kind: 'read', parse: parseNoteList, run: (svc, p) => notes(svc).list(p) },
   'notes.today': { permission: 'local-only', kind: 'read', parse: empty, run: svc => notes(svc).today() },
+  'notes.search': {
+    permission: 'local-only', kind: 'read',
+    parse: object({ text: str({ max: 400 }), templateId: optional(templateId), projectId: optional(noteId),
+      domain: optional(oneOf(['work', 'daily'])), from: optional(str({ pattern: /^\d{4}-\d{2}-\d{2}$/ })), to: optional(str({ pattern: /^\d{4}-\d{2}-\d{2}$/ })),
+      cursor: optional(nullable(str({ min: 1, max: 4096 }))), limit: optional(int({ min: 1, max: 100 })) }),
+    run: (svc, p: NoteSearchQuery) => notes(svc).search(p),
+  },
   'notes.get': { permission: 'local-only', kind: 'read', parse: idParams, run: (svc, p: NoteGetParams) => notes(svc).get(p.id) },
   'notes.create': { permission: 'local-only', kind: 'write', parse: parseNoteCreate, run: (svc, p) => notes(svc).create(p, ui) },
   'notes.update': {

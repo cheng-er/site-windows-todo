@@ -27,9 +27,9 @@ function setup(t: TestContext) {
 const code = (expected: string) => (e: unknown) => e instanceof RpcError && e.code === expected
 const create = (h: ReturnType<typeof setup>) => (h.rpc.dispatch('notes.create', { templateId: 'journal' }) as NoteMutationResult).note
 
-test('RPC：笔记/模板15个方法全部注册为 local-only，且不给 AI；远程与 AI 信封逐项拒绝', t => {
+test('RPC：笔记/模板16个方法全部注册为 local-only，且不给 AI；远程与 AI 信封逐项拒绝', t => {
   const h = setup(t)
-  assert.equal(Object.keys(NOTE_METHODS).length, 15)
+  assert.equal(Object.keys(NOTE_METHODS).length, 16)
   for (const name of Object.keys(NOTE_METHODS)) {
     assert.equal(METHODS[name]!.permission, 'local-only'); assert.equal(METHODS[name]!.ai, undefined)
     assert.throws(() => h.rpc.dispatch(name, {}, 'remote'), code('FORBIDDEN'))
@@ -110,4 +110,18 @@ test('RPC：模板列表/读取/复制/恢复内置/打开文件夹；缺模板�
   const restored = h.rpc.dispatch('noteTemplates.restoreBuiltin', { id: 'journal' }) as NoteTemplateWriteResult
   assert.ok('entry' in restored); assert.equal(restored.entry.id, 'journal')
   assert.equal(await h.rpc.dispatch('noteTemplates.openFolder', {}), 'opened'); assert.equal(h.opened(), h.store.root)
+})
+
+test('notes.search：本机可用、远程拒绝；返回摘要与命中，回收站不参与', t => {
+  const h = setup(t)
+  const created = h.rpc.dispatch('notes.create', { templateId: 'meeting', title: '监理例会', body: '安全网整改' }) as { note: { id: string; revision: number } }
+  const other = h.rpc.dispatch('notes.create', { templateId: 'meeting', title: '其他', body: '安全网复查' }) as { note: { id: string; revision: number } }
+  h.rpc.dispatch('notes.trash', { id: other.note.id, expectedRevision: other.note.revision })
+  const result = h.rpc.dispatch('notes.search', { text: '安全网' }) as { notes: { id: string }[]; hits: Record<string, { field: string }>; nextCursor: string | null }
+  assert.deepEqual(result.notes.map(n => n.id), [created.note.id])
+  assert.equal(result.hits[created.note.id]?.field, 'body')
+  assert.equal(result.nextCursor, null)
+  assert.deepEqual(h.rpc.dispatch('notes.search', { text: '   ' }), { notes: [], hits: {}, nextCursor: null, empty: true })
+  assert.throws(() => h.rpc.dispatch('notes.search', { text: '安全网' }, 'remote'), { code: 'FORBIDDEN' })
+  assert.throws(() => h.rpc.dispatch('notes.search', { text: '安全网', extra: 1 }), { code: 'BAD_PARAMS' })
 })

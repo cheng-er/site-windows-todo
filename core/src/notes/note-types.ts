@@ -1,3 +1,4 @@
+import type { NoteSearchHit } from './note-search.ts'
 import type { NoteFieldView, NoteProps, NoteTemplateDiagnostic, NoteTemplateEntry, NoteTemplateSaveInput } from './template-types.ts'
 
 export type NoteOrigin = { source: 'ui'; sessionId?: string }
@@ -59,6 +60,8 @@ export interface NoteListParams {
   limit?: number
 }
 export interface NoteListResult { notes: NoteSummary[]; nextCursor: string | null }
+/** notes.search：命中顺序同 ids；hits 以笔记 id 为键（标题 / 正文 / props.<key> 与摘要）。 */
+export interface NoteSearchResultView { notes: NoteSummary[]; hits: Record<string, NoteSearchHit>; nextCursor: string | null; empty?: true }
 export interface NoteCreateParams {
   templateId: string
   title?: string
