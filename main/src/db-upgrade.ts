@@ -5,14 +5,16 @@ import { openDb } from '../../core/src/db.ts'
 import { migrateV1ToV2, SIDECAR_SUFFIXES } from '../../core/migrate/v1-to-v2.ts'
 import { migrateV2File } from '../../core/migrate/v2-to-v3.ts'
 import { migrateV3File } from '../../core/migrate/v3-to-v4.ts'
+import { migrateV4File } from '../../core/migrate/v4-to-v5.ts'
+import { migrateV5File } from '../../core/migrate/v5-to-v6.ts'
 import type { DatabaseUpgradeBlock, DatabaseUpgradeResult } from '../../core/src/db-upgrade-result.ts'
 import { EXPECTED_SCHEMA_VERSION } from '../../core/src/open-app-db.ts'
 import { readDatabaseUpgradeBlock, writeDatabaseUpgradeBlock } from './db-upgrade-block.ts'
 import { mergeDatabaseSidecars, SidecarMergeError, SIDECAR_MESSAGE, type SidecarHooks } from './db-sidecar-merge.ts'
 export type { DatabaseUpgradeResult } from '../../core/src/db-upgrade-result.ts'
 
-/** 按钮能接的旧库：第 1、2、3 版，逐级升到本版。 */
-const UPGRADABLE = new Set([1, 2, 3])
+/** 按钮能接的旧库：第 1–5 版，逐级升到本版。 */
+const UPGRADABLE = new Set([1, 2, 3, 4, 5])
 
 export function canUpgradeDatabase(status: { ok: boolean; migration?: { found: number; expected: number }; upgradeBlocked?: DatabaseUpgradeBlock }): boolean {
   return !status.ok && !status.upgradeBlocked && status.migration?.expected === EXPECTED_SCHEMA_VERSION && UPGRADABLE.has(status.migration.found)
@@ -24,6 +26,8 @@ interface UpgradeOptions {
   migrateV1?: typeof migrateV1ToV2
   migrateV2?: typeof migrateV2File
   migrateV3?: typeof migrateV3File
+  migrateV4?: typeof migrateV4File
+  migrateV5?: typeof migrateV5File
   now?: () => Date
   sidecarHooks?: SidecarHooks
 }
@@ -40,7 +44,7 @@ function schemaVersion(path: string): number {
 }
 
 /** 仅选择新名；迁移本体还会再次拒绝已存在的目标，不覆盖任何已有备份。 */
-function stepBackupPath(path: string, to: 3 | 4, now: Date): string {
+function stepBackupPath(path: string, to: number, now: Date): string {
   const usual = `${path}.before-v${to}.db`
   if (!existsSync(usual)) return usual
   const stem = `${path}.before-v${to}-${timestamp(now)}`
@@ -60,7 +64,7 @@ export function createDatabaseUpgrade(dbPath: string, options: UpgradeOptions): 
       message: '', backupPaths: [], reportPath: null,
     }
     if (!options.canUpgrade()) {
-      result.message = '没有开始升级，数据未改动。仅在旧库（第 1、2 或 3 版）导致启动失败时可备份并升级。'
+      result.message = '没有开始升级，数据未改动。仅在旧库（第 1–5 版）导致启动失败时可备份并升级。'
       return result
     }
     const priorBlock = readDatabaseUpgradeBlock(dbPath)
@@ -87,11 +91,12 @@ export function createDatabaseUpgrade(dbPath: string, options: UpgradeOptions): 
     }
     const sidecars = () => SIDECAR_SUFFIXES.filter(s => existsSync(dbPath + s))
     const now = options.now ?? (() => new Date())
-    /** 2→3、3→4 同一套：先定新备份名，迁移本体先备份再在事务里迁移与对拍，返回后 immutable 复查版本。 */
-    const fileStep = async (from: 2 | 3, migrate: (path: string, backupPath: string) => Promise<{
+    /** 2→3 到 5→6：先定新备份名，同事务迁移与对拍，返回后 immutable 复查版本。 */
+    const fileStep = async (from: 2 | 3 | 4 | 5, migrate: (path: string, backupPath: string) => Promise<{
       backupPath: string; tables: { name: string; before: number | null; after: number }[]
     }>) => {
-      const to = from === 2 ? 3 : 4, step = from === 2 ? '2→3' : '3→4'
+      const to = from + 1
+      const step = ({ 2: '2→3', 3: '3→4', 4: '4→5', 5: '5→6' } as const)[from]
       // 本次已完成过前一步：伴随文件复查失败也算在这一步上。
       if (migrationStarted) result.failedStep = step
       if (sidecars().length) throw new Error(SIDECAR_MESSAGE)
@@ -127,7 +132,7 @@ export function createDatabaseUpgrade(dbPath: string, options: UpgradeOptions): 
         result.failedStep = null
         result.message = '数据库已是本版，正在重新打开…'
       } else {
-        if (!UPGRADABLE.has(result.schemaVersion)) throw new Error(`当前库是第 ${result.schemaVersion} 版，只接受第 1、2 或 3 版旧库。`)
+        if (!UPGRADABLE.has(result.schemaVersion)) throw new Error(`当前库是第 ${result.schemaVersion} 版，只接受第 1–5 版旧库。`)
         if (result.schemaVersion === 1) {
           log('开始 1 → 2（先备份）')
           result.failedStep = '1→2'
@@ -149,7 +154,9 @@ export function createDatabaseUpgrade(dbPath: string, options: UpgradeOptions): 
           result.completedVersion = 2
         }
         if (result.schemaVersion === 2) await fileStep(2, options.migrateV2 ?? migrateV2File)
-        await fileStep(3, options.migrateV3 ?? migrateV3File)
+        if (result.schemaVersion === 3) await fileStep(3, options.migrateV3 ?? migrateV3File)
+        if (result.schemaVersion === 4) await fileStep(4, options.migrateV4 ?? migrateV4File)
+        if (result.schemaVersion === 5) await fileStep(5, options.migrateV5 ?? migrateV5File)
         result.failedStep = null
         result.ok = true
         result.message = '升级完成，正在重新打开…'
@@ -165,7 +172,8 @@ export function createDatabaseUpgrade(dbPath: string, options: UpgradeOptions): 
       if (busy) rawFailure = rawReason
       const reason = busy ? `数据文件正被其他程序占用。${SIDECAR_MESSAGE}` : rawReason
       // 停在某一步的起点版本：本次先升过几步的，说「已升到」；一步没成的，说「数据未改动」。
-      const stepFrom = result.failedStep === '2→3' ? 2 : result.failedStep === '3→4' ? 3 : null
+      const stepFrom = result.failedStep === '2→3' ? 2 : result.failedStep === '3→4' ? 3
+        : result.failedStep === '4→5' ? 4 : result.failedStep === '5→6' ? 5 : null
       const stuckAtStep = stepFrom !== null && result.schemaVersion === stepFrom
       const state = !migrationStarted && checkpointStarted ? '已尝试合并日志，尚未开始结构升级。请保留合并日志前备份和报告。'
         : !migrationStarted && result.failedStep === '检查' ? '没有开始升级，数据未改动。'

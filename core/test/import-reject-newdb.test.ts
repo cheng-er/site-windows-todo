@@ -103,7 +103,7 @@ describe('db:import 拒绝新版库（S02）', () => {
       try {
         const n = check.get<{ n: number }>('SELECT COUNT(*) AS n FROM items')!.n
         assert.equal(n, 3, '三条旧事项都要导过来')
-        assert.equal(check.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")?.v, '4')
+        assert.equal(check.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")?.v, '6')
       } finally {
         check.close()
       }

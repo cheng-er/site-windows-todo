@@ -133,6 +133,10 @@ export function checkDataFile(path: string, options: DataCheckOptions = {}): Dat
     for (const r of db.all<{ integrity_check: string }>('PRAGMA integrity_check')) if (r.integrity_check !== 'ok') add('sqlite', {}, 'integrity_check', r.integrity_check, '数据库完整性检查未通过')
     const schema = db.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")?.v
     if (schema !== String(EXPECTED_SCHEMA_VERSION)) add('meta', {}, 'schema_version', schema, '数据库版本不符')
+    // 本波只检查本地新表存在；内容与模板语义由笔记服务批次补充。
+    for (const name of ['projects', 'item_projects', 'note_template_snapshots', 'notes', 'note_links', 'note_edit_log', 'op_batches', 'request_keys']) {
+      if (!db.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", name)) add(name, {}, 'table', null, '数据库缺少必需表')
+    }
     for (const fk of db.all<{ table: string; rowid: number; parent: string; fkid: number }>('PRAGMA foreign_key_check')) {
       const row = db.get<Row>(`SELECT rowid AS checkRowId,* FROM ${quote(fk.table)} WHERE rowid=?`, fk.rowid) ?? {}
       const field = db.all<{ id: number; from: string }>(`PRAGMA foreign_key_list(${quote(fk.table)})`).find(x => x.id === fk.fkid)?.from ?? 'foreign_key'

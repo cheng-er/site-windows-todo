@@ -15,7 +15,7 @@ import { tarBin } from './tar-bin.ts'
 import { ownCapabilities, saveSession, type Session } from '../src/sync/v2-protocol.ts'
 
 const schema = readFileSync(new URL('../schema/001-init.sql', import.meta.url), 'utf8')
-const dictPath = new URL('../../docs/data/数据字典-v3.md', import.meta.url)
+const dictPath = new URL('../../docs/data/数据字典-v6.md', import.meta.url)
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex')
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'site-windows-p143c-'))
@@ -53,6 +53,14 @@ function seedLedgers(db: ReturnType<typeof openDb>, itemId: string) {
   db.run('INSERT INTO sync_v2_projection VALUES (?,?,?)', 'projected', 'd1', '[{"projected_event_index":0,"source_event_id":"e1"}]')
   db.run('INSERT INTO sync_local_snooze VALUES (?,1,1,2)', itemId)
   db.run('INSERT INTO sync_v2_hold VALUES (1)')
+  db.run("INSERT INTO projects(id,name,name_key,created_at_ms,updated_at_ms) VALUES ('prj','工程','工程',1,1)")
+  db.run("INSERT INTO item_projects VALUES (?,'prj',1)",itemId)
+  db.run("INSERT INTO note_template_snapshots VALUES (?,'meeting',1,'会议','{}',1)",'a'.repeat(64))
+  db.run("INSERT INTO notes(id,template_id,def_hash,project_id,business_date,created_at_ms,updated_at_ms,created_by) VALUES ('note','meeting',?,'prj','2026-10-07',1,1,'ui')",'a'.repeat(64))
+  db.run("INSERT INTO note_links VALUES ('link','note','action',?,NULL,'t-12345678',1,'ui','batch')",itemId)
+  db.run("INSERT INTO note_edit_log(at_ms,source,batch_id,op,note_id,rev_after) VALUES (1,'ui','batch','create','note',1)")
+  db.run("INSERT INTO op_batches(id,source,kind,at_ms) VALUES ('batch','ui','note.split',1)")
+  db.run("INSERT INTO request_keys VALUES ('request-key','notes.create',?,'{}','batch',1)",'b'.repeat(64))
 }
 
 test('CSV 超长单元格定位且正文无损，正常导出无提示', () => {
@@ -239,7 +247,7 @@ test('完整包 tar 独立解包核对所有表、文件和 manifest；越界联
     assert.equal(r.ok, true, r.error); assert.equal(existsSync(`${output}.partial`), false)
     const dest = join(f.dir, 'extract'); mkdirSync(dest); execFileSync(tarBin(), ['-xf', output, '-C', dest])
     const manifest = JSON.parse(readFileSync(join(dest, 'manifest.json'), 'utf8'))
-    assert.equal(Object.keys(manifest.tableRows).length, 20)
+    assert.equal(Object.keys(manifest.tableRows).length, 28)
     assert.ok(Object.values(manifest.tableRows).every(n => Number(n) > 0), '每张物理表都有合成数据，包含 sqlite_sequence')
     assert.match(manifest.generatedAt, /[+-]\d\d:\d\d$/); assert.equal(manifest.schemaVersion, EXPECTED_SCHEMA_VERSION)
     assert.ok(manifest.skipped.some((s: { path: string }) => s.path.includes('external')))

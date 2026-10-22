@@ -311,7 +311,7 @@ test('r1-I2 页面显示真实 v2→v4 后最终报告 ENOSPC：已提交、没�
   expect(await screen.findByRole('heading', { name: '升级报告没有写完' })).toBeInTheDocument()
   expect(screen.getByText(/升级已完成，但报告没能保存。没有自动重启/)).toBeInTheDocument()
   expect(screen.getByText(/升级已完成，但报告没能保存。没有自动重启/)).not.toHaveTextContent('正在重新打开')
-  expect(probe.database).toEqual({ version: 4, text: '保留事项' })
+  expect(probe.database).toEqual({ version: 6, text: '保留事项' })
   expect(probe.relaunch).toBe(0)
   expect(probe.quit).toBe(0)
   expect(screen.getByRole('button', { name: '退出' })).toBeEnabled()
