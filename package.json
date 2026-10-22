@@ -27,6 +27,7 @@
     "db:migrate": "node --experimental-strip-types core/migrate/v1-to-v2.ts",
     "dryrun:compare": "node build/compare-dryrun.mjs",
     "soak:check": "node --experimental-strip-types build/soak-check.ts",
+    "notes:bench": "node --experimental-strip-types build/notes-search-bench.ts",
     "cutover:check": "node --experimental-strip-types build/cutover-precheck.ts",
     "remote:shot": "node build/run-remote-shot.mjs",
     "refusal:shot": "node build/run-startup-refusal-shot.mjs",
