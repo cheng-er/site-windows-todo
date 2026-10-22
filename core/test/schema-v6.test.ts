@@ -24,7 +24,7 @@ test('新建 schema 6：契约两段 DDL 逐字一致，八张新表与全部命
 test('schema 6 保留冻结 v4 全部旧表列定义、约束与索引原文',()=>{
   const before=openDb(':memory:'), after=openDb(':memory:')
   try {
-    before.exec(readFileSync(new URL('../schema/004-frozen-v4.sql',import.meta.url),'utf8'));after.exec(current)
+    before.exec(readFileSync(new URL('../schema/004-frozen-v4.sql',import.meta.url),'utf8').replaceAll('\r\n','\n'));after.exec(current)
     for (const object of before.all<{name:string;sql:string|null}>("SELECT name,sql FROM sqlite_master")) {
       assert.equal(after.get<{sql:string|null}>("SELECT sql FROM sqlite_master WHERE name=?",object.name)?.sql,object.sql,object.name)
     }
