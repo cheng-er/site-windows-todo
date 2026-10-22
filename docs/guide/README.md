@@ -5,6 +5,7 @@
 ## 本目录索引
 
 - [AI 工具接入](AI工具接入.md)
+- [笔记 Markdown](笔记Markdown.md)
 
 - [安装与通知说明.md](%E5%AE%89%E8%A3%85%E4%B8%8E%E9%80%9A%E7%9F%A5%E8%AF%B4%E6%98%8E.md)
 - [构建与发版.md](%E6%9E%84%E5%BB%BA%E4%B8%8E%E5%8F%91%E7%89%88.md)

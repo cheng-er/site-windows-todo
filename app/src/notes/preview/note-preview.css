@@ -1,0 +1,53 @@
+.note-preview {
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: var(--fs-base);
+  line-height: var(--lh-read);
+  overflow-wrap: anywhere;
+}
+
+.note-preview > :first-child { margin-top: 0; }
+.note-preview > :last-child { margin-bottom: 0; }
+.note-preview p, .note-preview ul, .note-preview ol, .note-preview pre,
+.note-preview blockquote, .note-preview table { margin-block: var(--sp-3); }
+.note-preview h1, .note-preview h2 { font-size: var(--fs-xl); }
+.note-preview h3, .note-preview h4 { font-size: var(--fs-lg); }
+.note-preview h5, .note-preview h6 { font-size: var(--fs-base); }
+.note-preview h1, .note-preview h2, .note-preview h3,
+.note-preview h4, .note-preview h5, .note-preview h6 { margin-block: var(--sp-4) var(--sp-2); }
+.note-preview ul, .note-preview ol { padding-left: var(--sp-6); }
+.note-preview blockquote {
+  margin-inline: 0;
+  padding-left: var(--sp-3);
+  border-left: 2px solid var(--line);
+  color: var(--ink2);
+}
+.note-preview code { font-family: var(--mono); background: var(--side); border-radius: var(--r-sm); }
+.note-preview pre { overflow-x: auto; padding: var(--sp-3); background: var(--side); border-radius: var(--r-sm); }
+.note-preview pre code { overflow-wrap: normal; }
+.note-preview a { color: var(--ink); text-decoration: underline; }
+.note-preview a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.note-preview hr { border: 0; border-top: 1px solid var(--line); margin-block: var(--sp-4); }
+.note-preview table { border-collapse: collapse; display: block; overflow-x: auto; }
+.note-preview th, .note-preview td { border: 1px solid var(--grid); padding: var(--sp-1) var(--sp-2); }
+.note-preview th { background: var(--side); }
+.note-preview .note-align-left { text-align: left; }
+.note-preview .note-align-center { text-align: center; }
+.note-preview .note-align-right { text-align: right; }
+.note-preview .note-task { list-style: none; }
+.note-preview .note-task-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--sp-4);
+  height: var(--sp-4);
+  margin-right: var(--sp-2);
+  border: 1px solid var(--ink3);
+  border-radius: var(--r-sm);
+  color: var(--ink2);
+  vertical-align: text-bottom;
+  font-size: var(--fs-xs);
+}
+.note-preview .note-task-content.is-done > .note-task-text { text-decoration: line-through; color: var(--ink3); }
+.note-preview .note-task-badge { margin-left: var(--sp-2); color: var(--ink3); font-size: var(--fs-xs); }
