@@ -745,8 +745,8 @@ async function openDatabase(): Promise<BootResult> {
             /* 数据字典随安装包走 extraResources（electron-builder.yml）；
              * 开发态直接从仓库 docs/ 取。 */
             dictionaryPath: app.isPackaged
-              ? join(process.resourcesPath, '数据字典-v3.md')
-              : join(__dirname, '..', '..', 'docs', 'data', '数据字典-v3.md'),
+              ? join(process.resourcesPath, '数据字典-v6.md')
+              : join(__dirname, '..', '..', 'docs', 'data', '数据字典-v6.md'),
             appVersion: app.getVersion(),
           }, target),
         }),

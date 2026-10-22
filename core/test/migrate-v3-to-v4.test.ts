@@ -17,6 +17,7 @@ import { openAppDb } from '../src/open-app-db.ts'
 import { migrateV3Db, migrateV3File, V4_MANUAL_URGENT_COLUMN } from '../migrate/v3-to-v4.ts'
 
 const current = readFileSync(new URL('../schema/001-init.sql', import.meta.url), 'utf8')
+const frozenV4 = readFileSync(new URL('../schema/004-frozen-v4.sql', import.meta.url), 'utf8')
 const frozenV3 = readFileSync(new URL('../schema/003-frozen-v3.sql', import.meta.url), 'utf8')
 const cli = fileURLToPath(new URL('../migrate/v3-to-v4.ts', import.meta.url))
 const dirs = new Set<string>()
@@ -62,7 +63,7 @@ test('列定义与 001-init.sql 里 manual_urgent 那一行逐字一致，且在
   assert.equal(line, V4_MANUAL_URGENT_COLUMN)
   const fresh = openDb(':memory:')
   try {
-    fresh.exec(current)
+    fresh.exec(frozenV4)
     const info = fresh.all<{ name: string }>('PRAGMA table_info(items)')
     assert.equal(info.at(-1)!.name, 'manual_urgent')
     assert.equal(version(fresh), '4')
@@ -72,12 +73,12 @@ test('列定义与 001-init.sql 里 manual_urgent 那一行逐字一致，且在
 test('冻结 v3 + 迁移 ≡ 新建 v4：所有表、CHECK、索引 sqlite_master 等价；单边漂移会被拦截', () => {
   const db = openDb(':memory:'), fresh = openDb(':memory:')
   try {
-    db.exec(frozenV3); migrateV3Db(db); fresh.exec(current)
+    db.exec(frozenV3); migrateV3Db(db); fresh.exec(frozenV4)
     const actual = schemaOf(db)
     assert.deepEqual(actual, schemaOf(fresh))
     assert.deepEqual(db.all('PRAGMA table_info(items)'), fresh.all('PRAGMA table_info(items)'))
-    for (const sql of [current.replace('manual_urgent IN (0,1)', 'manual_urgent IN (0,1,2)'),
-      current.replace('manual_urgent INTEGER NOT NULL DEFAULT 0', 'manual_urgent INTEGER NOT NULL DEFAULT 1')]) {
+    for (const sql of [frozenV4.replace('manual_urgent IN (0,1)', 'manual_urgent IN (0,1,2)'),
+      frozenV4.replace('manual_urgent INTEGER NOT NULL DEFAULT 0', 'manual_urgent INTEGER NOT NULL DEFAULT 1')]) {
       const drift = openDb(':memory:')
       try { drift.exec(sql); assert.notDeepEqual(schemaOf(drift), actual, '约束或默认值任一单边改动必须被发现') } finally { drift.close() }
     }
@@ -88,7 +89,7 @@ test('冻结 v3 + 迁移 ≡ 新建 v4：所有表、CHECK、索引 sqlite_maste
   } finally { db.close(); fresh.close() }
 })
 
-test('文件迁移：备份为 v3 原样、新列存在且全为 0、旧数据逐列一致、meta 版本 4，openAppDb 可开', async () => {
+test('文件迁移：备份为 v3 原样、新列存在且全为 0、旧数据逐列一致、meta 版本 4，openAppDb 明确拒开旧版本', async () => {
   const { path, backup } = v3File()
   const r = await migrateV3File(path, backup)
   assert.equal(r.schemaVersion, '4')
@@ -109,8 +110,7 @@ test('文件迁移：备份为 v3 原样、新列存在且全为 0、旧数据�
     }
     assert.deepEqual(Buffer.from(after.get<{ b: Uint8Array }>("SELECT CAST(text AS BLOB) AS b FROM items WHERE id='task'")!.b), Buffer.from('完整\u0000尾值'))
   } finally { after.close(); old.close() }
-  const opened = openAppDb(path, current)
-  try { assert.equal(opened.schemaVersion, 4); assert.equal(opened.fresh, false) } finally { opened.db.close() }
+  assert.throws(() => openAppDb(path, current), /schema 版本是 4/)
 })
 
 test('CLI：成功报告备份、各表行数与 3 → 4，退出码 0；缺参数退出码 2', () => {

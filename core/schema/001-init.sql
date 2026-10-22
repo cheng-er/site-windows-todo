@@ -1,5 +1,5 @@
 -- ============================================================
--- 工程记录 · schema v4
+-- 工程记录 · schema v6
 -- 2026-08-22 ｜ 阶段 1 建立 v1
 -- 2026-09-28 ｜ P1 批次 2 升到 v2
 -- 2026-10-02 ｜ P4-2 电脑同步协议 v2 升到本地 schema v3（items 39 列）
@@ -185,7 +185,7 @@ CREATE TABLE meta (
 );
 
 INSERT INTO meta (k, v) VALUES
-  ('schema_version',   '4'),
+  ('schema_version',   '6'),
   ('protocol_version', '1.1'),
   ('contract_version', '2');
 
@@ -236,3 +236,126 @@ CREATE TABLE sync_v2_projection (delivery_id TEXT PRIMARY KEY, source_delivery_i
 CREATE TABLE sync_local_snooze (item_id TEXT NOT NULL, occurrence_ms INTEGER NOT NULL,
   remind_version INTEGER NOT NULL, snoozed_until INTEGER NOT NULL, PRIMARY KEY(item_id, occurrence_ms));
 CREATE TABLE sync_v2_hold (row_id INTEGER PRIMARY KEY);
+
+-- 工程（本地表，不进同步）
+CREATE TABLE projects (
+  id              TEXT PRIMARY KEY,
+  name            TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 60),
+  name_key        TEXT NOT NULL,         -- trim + 小写，用于重名判断
+  sort_order      INTEGER NOT NULL DEFAULT 0,
+  created_at_ms   INTEGER NOT NULL,
+  updated_at_ms   INTEGER NOT NULL,
+  archived_at_ms  INTEGER
+);
+CREATE UNIQUE INDEX uq_projects_name_active ON projects (name_key) WHERE archived_at_ms IS NULL;
+
+-- 每条事项零或一个工程；事项删除时关系随之删除；工程有引用时不能硬删
+CREATE TABLE item_projects (
+  item_id        TEXT PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+  project_id     TEXT NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
+  updated_at_ms  INTEGER NOT NULL
+);
+CREATE INDEX idx_item_projects_project ON item_projects (project_id);
+
+-- 笔记（本地表，不进同步；依赖工程表）
+-- 模板定义快照：按「规范化定义」哈希去重；笔记靠它解释旧字段，模板文件丢了也能显示
+CREATE TABLE note_template_snapshots (
+  def_hash        TEXT PRIMARY KEY CHECK (length(def_hash) = 64),
+  template_id     TEXT NOT NULL,
+  format          INTEGER NOT NULL CHECK (format >= 1),
+  name            TEXT NOT NULL,
+  definition      TEXT NOT NULL CHECK (json_valid(definition) AND json_type(definition) = 'object'),
+  captured_at_ms  INTEGER NOT NULL
+);
+
+CREATE TABLE notes (
+  id              TEXT PRIMARY KEY,
+  template_id     TEXT NOT NULL,
+  def_hash        TEXT NOT NULL REFERENCES note_template_snapshots(def_hash) ON DELETE RESTRICT,
+  title           TEXT NOT NULL DEFAULT '' CHECK (length(title) <= 200),
+  body            TEXT NOT NULL DEFAULT '' CHECK (length(body) <= 200000),
+  props           TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(props) AND json_type(props) = 'object'),
+  domain          TEXT NOT NULL DEFAULT 'work' CHECK (domain IN ('work','daily')),
+  project_id      TEXT REFERENCES projects(id) ON DELETE RESTRICT,
+  business_date   TEXT NOT NULL CHECK (business_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+  revision        INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+  created_at_ms   INTEGER NOT NULL,
+  updated_at_ms   INTEGER NOT NULL,
+  created_by      TEXT NOT NULL CHECK (created_by IN ('ui','ai')),
+  trashed_at_ms   INTEGER,
+  purge_after_ms  INTEGER,
+  CHECK ((trashed_at_ms IS NULL) = (purge_after_ms IS NULL))
+);
+CREATE INDEX idx_notes_tpl_updated ON notes (template_id, updated_at_ms DESC, id) WHERE trashed_at_ms IS NULL;
+CREATE INDEX idx_notes_business    ON notes (business_date, id) WHERE trashed_at_ms IS NULL;
+CREATE INDEX idx_notes_project     ON notes (project_id, updated_at_ms DESC) WHERE trashed_at_ms IS NULL AND project_id IS NOT NULL;
+CREATE INDEX idx_notes_purge       ON notes (purge_after_ms) WHERE trashed_at_ms IS NOT NULL;
+
+-- 关系：一条关系一行，双向展示由同一行推导；目标恰有一个
+CREATE TABLE note_links (
+  id               TEXT PRIMARY KEY,
+  note_id          TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  rel              TEXT NOT NULL CHECK (rel IN ('action','about')),
+  item_id          TEXT REFERENCES items(id) ON DELETE CASCADE,
+  target_note_id   TEXT REFERENCES notes(id) ON DELETE CASCADE,
+  source_block_id  TEXT CHECK (source_block_id IS NULL OR source_block_id GLOB 't-[a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9]'),
+  created_at_ms    INTEGER NOT NULL,
+  created_by       TEXT NOT NULL CHECK (created_by IN ('ui','ai')),
+  batch_id         TEXT NOT NULL,
+  CHECK ((item_id IS NULL) <> (target_note_id IS NULL)),
+  CHECK (rel <> 'action' OR (item_id IS NOT NULL AND source_block_id IS NOT NULL)),
+  CHECK (rel = 'action' OR source_block_id IS NULL),
+  CHECK (target_note_id IS NULL OR target_note_id <> note_id)
+);
+CREATE UNIQUE INDEX uq_note_links_block ON note_links (note_id, source_block_id) WHERE source_block_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_note_links_item  ON note_links (note_id, rel, item_id) WHERE item_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_note_links_note  ON note_links (note_id, rel, target_note_id) WHERE target_note_id IS NOT NULL;
+CREATE INDEX idx_note_links_item   ON note_links (item_id) WHERE item_id IS NOT NULL;
+CREATE INDEX idx_note_links_target ON note_links (target_note_id) WHERE target_note_id IS NOT NULL;
+CREATE INDEX idx_note_links_batch  ON note_links (batch_id);
+
+-- 笔记审计：id 即操作顺序；与业务变更同一事务写入
+CREATE TABLE note_edit_log (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  at_ms       INTEGER NOT NULL,
+  source      TEXT NOT NULL CHECK (source IN ('ui','ai','maintenance')),
+  batch_id    TEXT NOT NULL,
+  op          TEXT NOT NULL CHECK (op IN ('create','update','trash','restore','purge',
+                'template_adopt','template_switch','link_add','link_remove')),
+  note_id     TEXT NOT NULL,             -- 不设外键：清理后仍留一行 purge 墓碑
+  link_id     TEXT,                      -- link_add / link_remove 时必填
+  field       TEXT,                      -- update 时必填：title | body | domain | projectId | businessDate | props.<key>
+  old_value   TEXT,                      -- JSON 编码；生命周期操作为 NULL
+  new_value   TEXT,
+  rev_before  INTEGER,
+  rev_after   INTEGER,
+  session_id  TEXT,                      -- UI 编辑会话；用于合并自动保存
+  meta        TEXT CHECK (meta IS NULL OR json_valid(meta)),   -- AI 的 provider / model 等
+  CHECK (op NOT IN ('link_add','link_remove') OR link_id IS NOT NULL),
+  CHECK (op <> 'update' OR field IS NOT NULL)
+);
+CREATE INDEX idx_note_editlog_note  ON note_edit_log (note_id, id);
+CREATE INDEX idx_note_editlog_batch ON note_edit_log (batch_id, id);
+CREATE INDEX idx_note_editlog_at    ON note_edit_log (at_ms);
+
+-- 批次登记：UI 拆分与所有新路径的 AI 批次在这里登记，撤销协调器以此为准
+CREATE TABLE op_batches (
+  id              TEXT PRIMARY KEY,
+  source          TEXT NOT NULL CHECK (source IN ('ui','ai')),
+  kind            TEXT NOT NULL CHECK (kind IN ('note.split','ai')),
+  at_ms           INTEGER NOT NULL,
+  meta            TEXT CHECK (meta IS NULL OR json_valid(meta)),
+  undone_at_ms    INTEGER,
+  undo_batch_id   TEXT
+);
+
+-- 请求幂等：同键同内容返回原结果；同键异内容报错
+CREATE TABLE request_keys (
+  key           TEXT PRIMARY KEY CHECK (length(key) BETWEEN 8 AND 128),
+  scope         TEXT NOT NULL,           -- 如 notes.create / notes.update / notes.split.commit
+  request_hash  TEXT NOT NULL CHECK (length(request_hash) = 64),
+  result        TEXT NOT NULL CHECK (json_valid(result)),
+  batch_id      TEXT,
+  at_ms         INTEGER NOT NULL
+);
+CREATE INDEX idx_request_keys_at ON request_keys (at_ms);
