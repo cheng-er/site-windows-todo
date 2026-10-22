@@ -26,6 +26,8 @@ export type RpcErrorCode =
   | 'NOT_FOUND'        // 目标不存在
   | 'NOT_CLOSABLE'     // 记录不参与闭环
   | 'NO_CHANGE'        // 状态没变化 / 没有字段发生变化
+  | 'CONFLICT'
+  | 'TEMPLATE_UNAVAILABLE'
   | 'BAD_FIELD'        // 字段值违反领域规则（如给记录设分类、清空问题的必填分类）
   | 'INTERNAL'         // 其它。**详情只进日志，不回给调用方**
 

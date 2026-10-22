@@ -253,6 +253,11 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
       /* `items.search` 搜时间线——时间线是本地审计数据，不对远程开放（批次 5）。 */
       'items.search', 'items.setDomain', 'items.setPlanDate',
       'items.undoDone',
+      /* 笔记与模板均只在本机，逐项列出，禁止被误开放到远程。 */
+      'noteTemplates.duplicate', 'noteTemplates.get', 'noteTemplates.list', 'noteTemplates.openFolder',
+      'noteTemplates.restoreBuiltin', 'noteTemplates.save',
+      'notes.create', 'notes.get', 'notes.list', 'notes.restore', 'notes.switchTemplate',
+      'notes.today', 'notes.trash', 'notes.trashList', 'notes.update',
       'photos.export',
       /* 提醒（P1 批次 6）整套 local-only：设置是本机的、卡片动作是本机的、
        * 「没回应」标记也是本机的——手机上没有这套东西，同步协议里也没有。 */
