@@ -2,9 +2,11 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { AppClient } from '@core/client.ts'
-import type { NoteDetail } from '@core/notes/note-types.ts'
+import type { NoteDetail, NoteSummary } from '@core/notes/note-types.ts'
 import { NOTE_FIELD_TYPES } from '@core/notes/template-types.ts'
 import { createNotesMock, mockNoteTemplates } from '../src/notes/mock/notes-mock'
+import { splitMock } from '../src/notes/mock/split-mock'
+import { NoteSplitContext } from '../src/notes/split/client'
 import { NotesClientContext, invalidateNotes, useNotesSubscription } from '../src/notes/queries'
 import { NoteSidebar } from '../src/notes/pages/NoteSidebar'
 import { NoteListPage } from '../src/notes/pages/NoteListPage'
@@ -26,7 +28,13 @@ import { undoDepth } from '@codemirror/commands'
 const meeting = mockNoteTemplates[0], journal = mockNoteTemplates[1]
 function service() {
   const handler = createNotesMock(), listeners = new Set<() => void>()
-  const call = async (method: string, params?: unknown) => { const out = handler(method, params, { items: () => [], bump: () => listeners.forEach(fn => fn()) }); if (!out.handled) throw new Error(method); return out.result }
+  // 1.7 合并后编辑器右栏是真实的拆出关联组件：笔记与拆出关联两份模拟一起接上，和 app/src/notes/mock/index.ts 一致。
+  const call = async (method: string, params?: unknown) => {
+    const ctx = { items: () => [], bump: () => listeners.forEach(fn => fn()) }
+    const out = handler(method, params, ctx); if (out.handled) return out.result
+    const split = splitMock(method, params, ctx); if (split.handled) return split.result
+    throw new Error(method)
+  }
   const client = { request: vi.fn(call), mutate: vi.fn(call), subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn) } }, invalidate: () => listeners.forEach(fn => fn()) } as AppClient
   return client
 }
@@ -34,7 +42,7 @@ const projects: ProjectsData = { enabled: true, projects: [{ id: 'project-previe
 function mount(ui: React.ReactNode, client: AppClient) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   const tb = document.createElement('header'); document.body.append(tb)
-  return { ...render(<QueryClientProvider client={qc}><ProjectsContext.Provider value={projects}><NotesClientContext.Provider value={client}><TbContext.Provider value={tb}>{ui}</TbContext.Provider></NotesClientContext.Provider></ProjectsContext.Provider></QueryClientProvider>), qc, tb }
+  return { ...render(<QueryClientProvider client={qc}><ProjectsContext.Provider value={projects}><NotesClientContext.Provider value={client}><NoteSplitContext.Provider value={client}><TbContext.Provider value={tb}>{ui}</TbContext.Provider></NoteSplitContext.Provider></NotesClientContext.Provider></ProjectsContext.Provider></QueryClientProvider>), qc, tb }
 }
 const getNote = (client: AppClient, id = 'note-preview-1') => client.request<NoteDetail>('notes.get', { id })
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); setToday('2026-10-22'); vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 0); Element.prototype.scrollIntoView = vi.fn() })
@@ -230,7 +238,7 @@ test('I2 invalid URL stays beside field and does not reject body save; correctio
   mount(<NoteEditorSession client={c} initial={n} templates={mockNoteTemplates} onBack={vi.fn()} onNew={vi.fn()} toast={vi.fn()} />, c)
   const url = screen.getByLabelText('链接')
   fireEvent.change(url, { target: { value: 'www.exa' } })
-  expect(screen.getByRole('alert')).toHaveTextContent('http://'); expect(url).toHaveAttribute('aria-invalid', 'true')
+  expect(screen.getAllByRole('alert').some(el => el.textContent?.includes('http://'))).toBe(true); expect(url).toHaveAttribute('aria-invalid', 'true')
   const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement)!
   act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '正文仍应保存' } }))
   fireEvent.keyDown(window, { key: 's', ctrlKey: true })
@@ -239,7 +247,7 @@ test('I2 invalid URL stays beside field and does not reject body save; correctio
   expect(patch.patch).toEqual({ body: n.body + '正文仍应保存' })
   fireEvent.change(url, { target: { value: 'https://example.com' } }); fireEvent.keyDown(window, { key: 's', ctrlKey: true })
   await waitFor(() => expect(c.mutate).toHaveBeenCalledTimes(2))
-  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryAllByRole('alert').some(el => el.textContent?.includes('http://'))).toBe(false)
 })
 test('I2 contract validation rejects oversized people, tags, text and invalid date without emitting', () => {
   const change = vi.fn()
@@ -349,4 +357,16 @@ test('M8 trash response retains input typed during await and stays open for reco
   fireEvent.click(screen.getByRole('button', { name: '恢复笔记' })); await waitFor(() => expect(screen.getByLabelText('笔记标题')).not.toHaveAttribute('readonly'))
   fireEvent.keyDown(window, { key: 's', ctrlKey: true })
   await waitFor(() => expect(h.c.mutate).toHaveBeenCalledWith('notes.update', expect.objectContaining({ patch: { title: '等待回收期间的新题' } })))
+})
+test('type list $actions column shows split task completion from actionStats', async () => {
+  const base = service()
+  const withStats = async (method: string, params?: unknown) => {
+    const out = await base.request<{ notes: NoteSummary[] }>(method, params)
+    if (method !== 'notes.list') return out
+    return { ...out, notes: out.notes.map((n, i) => i === 0 ? { ...n, actionStats: { total: 2, done: 1 } } : n) }
+  }
+  const c = { ...base, request: vi.fn(withStats) } as AppClient
+  mount(<NoteListPage client={c} entry={meeting} templateId="meeting" onNew={vi.fn()} />, c)
+  const grid = await screen.findByRole('grid', { name: '笔记列表' })
+  expect(await within(grid).findByText('1 未完成 / 2')).toBeTruthy()
 })

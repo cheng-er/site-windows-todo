@@ -28,7 +28,9 @@ function freshNote(entry: NoteTemplateEntry): NoteDetail {
     domain: d.system.domain.default ?? 'work', projectId: null, businessDate: today(), revision: 0,
     excerpt: '', listValues: [], createdAtMs: at, updatedAtMs: at }
 }
-export function NoteEditorPage({ client, id, newTemplate, onBack, onNew, toast }: {
+export function NoteEditorPage({ client, id, newTemplate, onBack, onNew, toast, onOpenItem }: {
+  /** 右栏点拆出的待办 / 相关事项时打开事项详情。 */
+  onOpenItem?(id: string): void
   client: AppClient; id?: string; newTemplate?: string; onBack(): void; onNew(id: string): void; toast: ToastFn
 }) {
   const templates = useNoteTemplates(client)
@@ -38,11 +40,11 @@ export function NoteEditorPage({ client, id, newTemplate, onBack, onNew, toast }
   if (newTemplate && templates.isError) return <p className="notes-empty" role="alert">模板载入失败 <button type="button" onClick={() => void templates.refetch()}>重试</button></p>
   if (id ? !detail.data || !detail.isFetchedAfterMount : templates.isPending) return <p className="notes-empty" role="status">正在打开笔记…</p>
   if (newTemplate && (!entry?.definition || entry.status !== 'ok')) return <p className="notes-empty" role="alert">模板不可用，不能新建。<button type="button" onClick={onBack}>返回</button></p>
-  return <NoteEditorSession client={client} initial={detail.data ?? freshNote(entry!)} newTemplate={newTemplate} templates={templates.data ?? []} onBack={onBack} onNew={onNew} toast={toast} />
+  return <NoteEditorSession client={client} initial={detail.data ?? freshNote(entry!)} newTemplate={newTemplate} templates={templates.data ?? []} onBack={onBack} onNew={onNew} toast={toast} onOpenItem={onOpenItem} />
 }
 
-export function NoteEditorSession({ client, initial, newTemplate, templates, onBack, onNew, toast }: {
-  client: AppClient; initial: NoteDetail; newTemplate?: string; templates: NoteTemplateEntry[]; onBack(): void; onNew(id: string): void; toast: ToastFn
+export function NoteEditorSession({ client, initial, newTemplate, templates, onBack, onNew, toast, onOpenItem }: {
+  client: AppClient; initial: NoteDetail; newTemplate?: string; templates: NoteTemplateEntry[]; onBack(): void; onNew(id: string): void; toast: ToastFn; onOpenItem?(id: string): void
 }) {
   const qc = useQueryClient()
   const projects = useProjectsData()
@@ -126,7 +128,7 @@ export function NoteEditorSession({ client, initial, newTemplate, templates, onB
           onComposingChange={v => session.setComposing(v)} onChange={body => session.edit({ body })} onSave={() => { void session.flush() }} onEscape={onBack} />}
         {mode !== 'edit' && <NotePreview body={note.body} ctx={{ taskState: block => taskStates[block] ?? null }} onOpenLink={url => { window.open(url, '_blank', 'noopener') }} />}
       </div>
-    </div>{rail && !note.id.startsWith('new:') && <aside className="notes-links-rail" aria-label="笔记关联"><NoteLinksRail noteId={note.id} onChanged={() => { void reload().catch(() => toast('笔记重载失败，请重新打开', { tone: 'error' })) }} /></aside>}</div>
+    </div>{rail && !note.id.startsWith('new:') && <aside className="notes-links-rail" aria-label="笔记关联"><NoteLinksRail noteId={note.id} onOpenItem={onOpenItem} onChanged={() => { void reload().catch(() => toast('笔记重载失败，请重新打开', { tone: 'error' })) }} /></aside>}</div>
   </section>
 }
 

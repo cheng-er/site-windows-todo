@@ -36,7 +36,7 @@ export function NoteListPage({ client, entry, templateId, onNew }: { client: App
     if (key === '$domain') return note.domain === 'work' ? '工程' : '日常'
     if (key === '$project') return projectLabel(projects?.projects ?? [], note.projectId)
     if (key === '$updated') return timeText(note.updatedAtMs, true)
-    if (key === '$actions') return '—'
+    if (key === '$actions') return note.actionStats?.total ? `${note.actionStats.total - note.actionStats.done} 未完成 / ${note.actionStats.total}` : '—'
     const field = definition?.fields.find(f => f.key === key), raw = note.listValues.find(v => v.key === key)?.value
     return noteFieldValue(raw, field)
   }

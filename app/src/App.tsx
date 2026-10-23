@@ -14,6 +14,7 @@ import { NotesClientContext, useNoteTemplates, useNotesSubscription } from './no
 import { NoteSidebar } from './notes/pages/NoteSidebar'
 import { NoteListPage } from './notes/pages/NoteListPage'
 import { NoteEditorPage } from './notes/pages/NoteEditorPage'
+import { NoteSplitContext } from './notes/split/client'
 import { NoteTrashPage } from './notes/pages/NoteTrashPage'
 import { NoteTypeMenu } from './notes/pages/NoteNewMenu'
 import { TodayNotes } from './notes/pages/NoteSections'
@@ -958,6 +959,12 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
    * 弹层（菜单/查看器/确认框）开着还会把定位遮在后面。
    * 组件内部的弹层（列表的筛选、详情的日期选择器）App 够不着，
    * 统一走 esc-stack 按栈全部关掉（B2）。 */
+  const openItemFromNote = useCallback((id: string) => {
+    dismissAllLayers()
+    setPage('all'); setView('all'); setDomain('all'); setQuery(''); setFilter({})
+    setSelecting(false); setChecked(new Set()); setSelectedId(id); setFlashId(id)
+  }, [])
+
   useEffect(() => onFocusItem(id => {
     dismissAllLayers()
     noticeId.current = id
@@ -1409,6 +1416,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   return (
     <ProjectsContext.Provider value={projects}>
     <NotesClientContext.Provider value={isRemotePage() ? null : backend.client}>
+    {/* 拆出与关联组件共用这一个客户端（不各自新建后端）。 */}
+    <NoteSplitContext.Provider value={isRemotePage() ? null : backend.client}>
     <TbContext.Provider value={tbHost}>
     <div className={`app app-shell page-${page}${indexCollapsed ? ' side-collapsed' : ''}${detailOpen && !tableMode && layout === 'inline' ? ' detail-inline' : ''}`}>
       {/* v4 §5.1：图标栏 + 索引栏并成一根侧栏；上下文段只「全部」「我的一天」有 */}
@@ -1460,7 +1469,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         onSelect={handleSelect} onNavigate={handleNavigate}
         onToggle={handleToggle} onMenu={openItemMenu} />}
       {page === 'notes' && noteRoute.templateId && <NoteListPage key={noteRoute.templateId} client={backend.client!} templateId={noteRoute.templateId} entry={noteTemplates.data?.find(e => e.id === noteRoute.templateId) ?? null} onNew={newNote} />}
-      {page === 'note' && <NoteEditorPage key={noteRoute.key} client={backend.client!} id={noteRoute.id} newTemplate={noteRoute.newTemplate} onBack={backFromNote} onNew={newNote} toast={toast} />}
+      {page === 'note' && <NoteEditorPage key={noteRoute.key} client={backend.client!} id={noteRoute.id} newTemplate={noteRoute.newTemplate} onBack={backFromNote} onNew={newNote} toast={toast} onOpenItem={openItemFromNote} />}
       {page === 'notes-trash' && <NoteTrashPage client={backend.client!} />}
       {tableMode && <ItemTable
         key={page === 'project' ? `project:${projectId ?? 'unassigned'}` : 'list'}
@@ -1683,6 +1692,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       {import.meta.env.DEV && shapes && <SystemShapes onClose={() => setShapes(false)} />}
     </div>
     </TbContext.Provider>
+    </NoteSplitContext.Provider>
     </NotesClientContext.Provider>
     </ProjectsContext.Provider>
   )
