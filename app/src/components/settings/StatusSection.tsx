@@ -5,6 +5,7 @@ import { rpcErrorText, backupMessageText } from '../../lib/errors'
 import type { AppClient } from '@core/client.ts'
 import logoUrl from '../../assets/check-ring-32.svg'
 import { Fold } from './Fold'
+import { ThirdPartyNotices } from './ThirdPartyNotices'
 import { dataWarningField, dataWarningLabel, formatBytes, sinceText, type BackupStatusView, type DataCheckView, type SyncStatusView } from './shared'
 
 /** 构建期由 vite 注入（见 vite.config.ts 的 define）。 */
@@ -19,6 +20,7 @@ export function StatusSection({ syncStatus, backup, dataClient }: {
 }) {
   const stuck = syncStatus?.stuck ?? null
   const [dataCheck, setDataCheck] = useState<{ busy: boolean; result: DataCheckView | null; errorText: string | null } | null>(null)
+  const [noticesOpen, setNoticesOpen] = useState(false)
 
   const runDataCheck = (): void => {
     if (!dataClient || dataCheck?.busy) return
@@ -38,6 +40,7 @@ export function StatusSection({ syncStatus, backup, dataClient }: {
             <img src={logoUrl} width={44} height={44} alt="" />
             {/* 版本号从 package.json 来，构建期注入，全页只显示这一处（m10） */}
             <div><b>闪记</b><span className="num">版本 {APP_VERSION}</span></div>
+            <button type="button" className="b about-notices" onClick={() => setNoticesOpen(true)}>第三方声明</button>
           </div>
           <div className="set-card">
           <Fold open summary={<>出问题时看这里　<span className="set-muted">
@@ -151,6 +154,7 @@ export function StatusSection({ syncStatus, backup, dataClient }: {
             )}
           </Fold>
           </div>
+          {noticesOpen && <ThirdPartyNotices onClose={() => setNoticesOpen(false)} />}
         </section>
   )
 }
