@@ -251,9 +251,12 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
        * 延期记录同理：手机只看到新截止日，记录本身是本地审计（阶段 B）。 */
       'items.delay', 'items.delays',
       /* `items.search` 搜时间线——时间线是本地审计数据，不对远程开放（批次 5）。 */
-      'items.search', 'items.setDomain', 'items.setPlanDate',
+      'items.search', 'items.setDomain', 'items.setPlanDate', 'items.setProject',
       'items.undoDone',
       'photos.export',
+      /* 工程（1.7）：本机概念，不进同步、不给远程。 */
+      'projects.archive', 'projects.bindings', 'projects.create', 'projects.list',
+      'projects.remove', 'projects.rename', 'projects.unarchive',
       /* 提醒（P1 批次 6）整套 local-only：设置是本机的、卡片动作是本机的、
        * 「没回应」标记也是本机的——手机上没有这套东西，同步协议里也没有。 */
       'reminders.act', 'reminders.clearUnanswered', 'reminders.configure',

@@ -19,7 +19,8 @@ function Item({ icon, label, count, on, onClick }: {
 }
 
 export function AllIndex({ view, counts, onView, hideIssue = false }: {
-  view: AllView
+  /** 工程页传 null：索引不高亮任何视图，当前位置只在工程项上。 */
+  view: AllView | null
   counts: Record<string, number>
   onView: (v: AllView) => void
   hideIssue?: boolean
@@ -31,7 +32,7 @@ export function AllIndex({ view, counts, onView, hideIssue = false }: {
   return <>
     <div className="side-sec">全部事项</div>
     {item({ key: 'today', label: '今天', icon: 'sun' })}
-    {item({ key: 'all', label: '全部', icon: 'all' })}
+    {item({ key: 'all', label: '全部事项', icon: 'all' })}
     {typesForSide(hideIssue ? 'daily' : 'all').map(type => item({ key: type, ...TYPE_OPTION[type] }))}
   </>
 }

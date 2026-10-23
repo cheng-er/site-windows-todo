@@ -38,20 +38,22 @@ export const TABLE_COLUMNS: Record<TableColumnKey, TableColumnSpec> = {
   tags: { key: 'tags', label: '标签', icon: 'tag', width: 136, sortable: true },
   domain: { key: 'domain', label: '归属', icon: 'folder', width: 70, sortable: true },
   note: { key: 'note', label: '备注', icon: 'rec', flex: 1, min: 150, sortable: true },
+  project: { key: 'project', label: '工程', icon: 'folder', width: 150 },
 }
 
 /** 「全部事项 → 待办」的列序。归属列由调用方按归属选择追加显示。 */
 export const TODO_TABLE_COLUMNS: readonly TableColumnKey[] = [
-  'check', 'title', 'status', 'due', 'plan', 'priority', 'steps', 'remind', 'tags', 'domain', 'note',
+  'check', 'title', 'status', 'project', 'due', 'plan', 'priority', 'steps', 'remind', 'tags', 'domain', 'note',
 ]
 
 /** 「今天」的列序：问题与待办混排，类型和级别各占一列；标签默认隐藏。 */
 export const TODAY_TABLE_COLUMNS: readonly TableColumnKey[] = [
-  'check', 'title', 'type', 'status', 'due', 'level', 'steps', 'remind', 'tags', 'domain', 'note',
+  'check', 'title', 'type', 'status', 'project', 'due', 'level', 'steps', 'remind', 'tags', 'domain', 'note',
 ]
 
 /** 可编辑的格子；已完成的行只留标题和备注。类型不能改（新建时决定），级别可改。 */
 export function isCellEditable(item: Item, key: TableColumnKey): boolean {
+  if (key === 'project') return false
   if (item.status === 'DONE') return key === 'title' || key === 'note'
   return key !== 'check' && key !== 'type'
 }
@@ -181,7 +183,7 @@ function levelCell(item: Item): React.ReactNode {
  */
 export function renderTableCell(
   item: Item, key: TableColumnKey,
-  opts: { onOpen: () => void; onPhoto: (index: number) => void; unanswered?: boolean },
+  opts: { onOpen: () => void; onPhoto: (index: number) => void; unanswered?: boolean; projectLabel?: string },
 ): React.ReactNode {
   switch (key) {
     case 'check':
@@ -192,6 +194,7 @@ export function renderTableCell(
       )
     case 'title': return titleCell(item, opts.onOpen, opts.onPhoto, opts.unanswered === true)
     case 'type': return typeCell(item)
+    case 'project': return <span className="it-note" title={opts.projectLabel}>{opts.projectLabel ?? '未分配'}</span>
     case 'status': return (
       item.status === 'DONE' ? (
         <span className="it-st done"><IconCheck />{statusText(item)}</span>
@@ -230,12 +233,13 @@ export function renderTableCell(
 export const sortArrow = (dir: 1 | -1): string => (dir > 0 ? '↑' : '↓')
 
 /** 单元格无障碍名称：表头列名 + 内容文字。 */
-export function cellAriaLabel(item: Item, key: TableColumnKey): string {
+export function cellAriaLabel(item: Item, key: TableColumnKey, projectLabel = '未分配'): string {
   const label = TABLE_COLUMNS[key].label
   switch (key) {
     case 'check': return `${label}：${item.status === 'DONE' ? '已完成' : '未完成'}`
     case 'title': return `${item.text}`
     case 'type': return `${label}：${item.type === 'SITE_ISSUE' ? `问题 · ${item.category ?? '未分类'}` : '待办'}`
+    case 'project': return `${label}：${projectLabel}`
     case 'status': return `${label}：${statusText(item)}`
     case 'due': return `${label}：${item.dueAt ? dayLabel(item.dueAt) : '未设'}`
     case 'plan': return `${label}：${item.myDayDate ? dayLabel(item.myDayDate) : '未安排'}`

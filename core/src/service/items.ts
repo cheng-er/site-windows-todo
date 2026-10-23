@@ -62,13 +62,57 @@ export interface AiOrigin {
   model: string
 }
 
+/** 外层事务调用者显式传入，AI 元数据与批次沿用既有审计规则。 */
+export type ItemAudit = { source: 'ui'; batchId: string }
+  | { source: 'ai'; batchId: string; provider: string; model: string }
+
+export interface ItemCreateInput {
+  type: Item['type']; text: string; category?: Item['category']
+  dueAt?: string; myDayDate?: string; domain?: ItemDomain; businessDate?: string
+  severity?: Item['severity']; note?: string; steps?: Item['steps']; tags?: string[]; remindAt?: string
+  projectId?: string | null
+}
+
+export interface ItemUndoPlan {
+  readonly opId: string
+  readonly actions: readonly ItemUndoEntry[]
+  readonly skipped: AiUndoResult['skipped']
+  readonly alreadyUndone?: true
+  /** UI 计划携带调用方快照，applyUndo 用同一来源和快照重新核验。 */
+  readonly options?: ItemUndoOptions
+}
+
+/** 与 AI initial 相同：创建落库后、初始化字段审计前的本地值。 */
+export type ItemCreateBaseline = Record<string, string | number | null> & { projectId: string | null }
+
+export interface ItemTxCreateResult {
+  item: Item
+  baseline: ItemCreateBaseline
+}
+
+export interface ItemUndoOptions {
+  source?: 'ai' | 'ui'
+  baselines?: Record<string, ItemCreateBaseline>
+}
+
+export interface ItemApplyUndoOptions {
+  marker?: 'ai-meta' | 'none'
+}
+
+export interface ItemTx {
+  create(input: ItemCreateInput, audit: ItemAudit): ItemTxCreateResult
+  setProject(itemId: string, projectId: string | null, audit: ItemAudit): Item
+  planUndo(batchId: string, options?: ItemUndoOptions): ItemUndoPlan
+  applyUndo(plan: ItemUndoPlan, audit: ItemAudit, options?: ItemApplyUndoOptions): AiUndoResult
+}
+
 interface AuditContext {
   source: 'ui' | 'ai'
   batchId: string
   result?: string
 }
 
-interface AiEdit {
+export interface ItemUndoEntry {
   id: number
   item_id: string
   field: string | null
@@ -100,7 +144,7 @@ class AiAuditError extends DomainError {
 export interface AiUndoResult {
   /** 恢复的业务字段行数 + 撤回的新建事项数；状态及闭环信息按一组计数。 */
   undone: number
-  skipped: { itemId: string; field: string | null; reason: 'item_missing' | 'changed_after_create' | 'value_changed' }[]
+  skipped: { itemId: string; field: string | null; reason: 'item_missing' | 'changed_after_create' | 'value_changed' | 'missing_create_snapshot' }[]
   alreadyUndone?: true
 }
 
@@ -127,7 +171,7 @@ const GENERATED_COMPANIONS = new Set([
 ])
 const isGenerated = (field: string): boolean => GENERATED_STAMPS.has(field) || GENERATED_COMPANIONS.has(field)
 const UNDO_FIELDS = new Set(['priority', 'myDayDate', 'remindAt', 'text', 'note', 'steps', 'tags',
-  'category', 'severity', 'dueAt', 'status', 'domain', 'closedAtMs', 'closedBy', 'result'])
+  'category', 'severity', 'dueAt', 'status', 'domain', 'closedAtMs', 'closedBy', 'result', 'projectId'])
 const STATUS_FIELDS = ['status', 'closedAtMs', 'closedBy', 'result'] as const
 const FIELD_VERSION: Record<string, string> = { text: 'updatedAtMs', category: 'updatedAtMs',
   dueAt: 'dueUpdatedAtMs', remindAt: 'remindUpdatedAtMs', status: 'statusUpdatedAtMs',
@@ -169,7 +213,7 @@ function readAiAudit(raw: string | null): AiAuditData {
 }
 
 /** 状态变更必有四个业务字段；缺审计时不能用领域默认值冒充原闭环信息。 */
-function statusEdits(rows: AiEdit[], row: AiEdit): AiEdit[] {
+function statusEdits(rows: ItemUndoEntry[], row: ItemUndoEntry): ItemUndoEntry[] {
   const timelineId = readAiAudit(row.result).timelineId
   if (!timelineId) throw new AiAuditError('invalid_audit')
   const group = rows.filter(r => r.item_id === row.item_id
@@ -180,7 +224,7 @@ function statusEdits(rows: AiEdit[], row: AiEdit): AiEdit[] {
   return group
 }
 
-function aiLogValue(row: AiEdit, value: string | null): unknown {
+function aiLogValue(row: ItemUndoEntry, value: string | null): unknown {
   if (value === null && ['priority', 'domain', 'businessDate', 'status', 'text', 'tags', 'steps'].includes(row.field!)) {
     throw new AiAuditError('invalid_audit')
   }
@@ -245,6 +289,89 @@ export class ItemService {
   }
 
   get revision(): number { return this.#revision }
+
+  /** 仅在调用方的同步 db.tx 内使用；不得保存 tx 或返回 Promise。 */
+  inTx<T>(fn: (tx: ItemTx) => T): T {
+    this.#requireTx()
+    let active = true
+    const guard = (): void => {
+      this.#requireTx()
+      if (!active) throw new DomainError('BAD_FIELD', '事务内接口已失效')
+    }
+    const env = (): Env => ({ nowMs: this.#clock.nowMs(), today: this.#clock.today() })
+    try {
+      const result = fn({
+        create: (input, audit) => { guard(); return this.#createIn(input, env(), this.#transactionAudit(audit)) },
+        setProject: (id, projectId, audit) => {
+          guard(); this.#setProjectIn(id, projectId, env(), this.#transactionAudit(audit)); return this.get(id)
+        },
+        planUndo: (opId, options) => { guard(); return this.#planUndo(opId, options) },
+        applyUndo: (plan, audit, options) => { guard(); return this.#applyUndo(plan, env(), this.#transactionAudit(audit), options) },
+      })
+      if (result && typeof (result as { then?: unknown }).then === 'function') {
+        throw new DomainError('BAD_FIELD', '事务回调必须同步执行')
+      }
+      return result
+    } finally { active = false }
+  }
+
+  /** 调用方确认外层事务提交后调用一次；回滚时不可调用。 */
+  markCommitted(): void {
+    if (this.#db.inTransaction) throw new DomainError('BAD_FIELD', '请在外层事务提交后更新版本')
+    this.#revision++
+  }
+
+  #requireTx(): void {
+    if (!this.#db.inTransaction) throw new DomainError('BAD_FIELD', 'inTx 必须由 db.tx 包裹')
+  }
+
+  #transactionAudit(audit: ItemAudit): AuditContext {
+    if (!audit.batchId?.trim()) throw new DomainError('BAD_FIELD', '审计批次不能为空')
+    if (audit.source === 'ai') {
+      if (!audit.provider?.trim() || !audit.model?.trim()) throw new DomainError('BAD_FIELD', 'AI 审计缺少厂商或模型')
+      return this.#aiAudit({ opId: audit.batchId, provider: audit.provider, model: audit.model })!
+    }
+    if (audit.source !== 'ui') throw new DomainError('BAD_FIELD', '不支持的审计来源')
+    if (this.#db.get("SELECT 1 FROM edit_log WHERE batch_id=? AND source='ai'", audit.batchId)) {
+      throw new DomainError('BAD_FIELD', '批次已被 AI 操作使用')
+    }
+    return audit
+  }
+
+  setProject(itemId: string, projectId: string | null, ai?: AiOrigin): WriteResult {
+    const item = this.#db.tx(() => {
+      const audit = this.#aiAudit(ai)
+      this.#setProjectIn(itemId, projectId, { nowMs: this.#clock.nowMs(), today: this.#clock.today() }, audit)
+      return this.get(itemId)
+    })
+    this.#revision++
+    return { item, revision: this.#revision }
+  }
+
+  #projectId(itemId: string): string | null {
+    return this.#db.get<{ project_id: string }>('SELECT project_id FROM item_projects WHERE item_id=?', itemId)?.project_id ?? null
+  }
+
+  #checkProject(projectId: string): void {
+    const project = this.#db.get<{ archived_at_ms: number | null }>('SELECT archived_at_ms FROM projects WHERE id=?', projectId)
+    if (!project) throw new DomainError('BAD_FIELD', '工程不存在')
+    if (project.archived_at_ms !== null) throw new DomainError('BAD_FIELD', '归档工程不能新绑定')
+  }
+
+  #bindProject(itemId: string, projectId: string | null, at: number): void {
+    if (projectId === null) this.#db.run('DELETE FROM item_projects WHERE item_id=?', itemId)
+    else this.#db.run(`INSERT INTO item_projects (item_id,project_id,updated_at_ms) VALUES (?,?,?)
+      ON CONFLICT(item_id) DO UPDATE SET project_id=excluded.project_id,updated_at_ms=excluded.updated_at_ms`, itemId, projectId, at)
+  }
+
+  #setProjectIn(itemId: string, projectId: string | null, env: Env, audit?: AuditContext, restoring = false): void {
+    this.get(itemId)
+    const old = this.#projectId(itemId)
+    if (old === projectId) throw new DomainError('NO_CHANGE', '工程没有变化')
+    if (projectId !== null && !restoring) this.#checkProject(projectId)
+    this.#bindProject(itemId, projectId, env.nowMs)
+    this.#logEdit(itemId, 'projectId', 'set', old, projectId, env, audit?.batchId ?? this.#ids.batch(), audit)
+  }
 
   // ── 读 ────────────────────────────────────────────────────
 
@@ -463,27 +590,25 @@ export class ItemService {
    * 这里没有旧行。但**四表原子性和 revision 递增必须一样**，
    * 所以事务边界照抄，只是把 UPDATE 换成 INSERT。
    */
-  create(input: { type: Item['type']; text: string; category?: Item['category'];
-                  dueAt?: string; myDayDate?: string; domain?: ItemDomain; businessDate?: string;
-                  severity?: Item['severity']; note?: string; steps?: Item['steps']; tags?: string[]; remindAt?: string }, ai?: AiOrigin): WriteResult {
-    const audit = this.#aiAudit(ai)
+  create(input: ItemCreateInput, ai?: AiOrigin): WriteResult {
     const env: Env = { nowMs: this.#clock.nowMs(), today: this.#clock.today() }
-    const { item, change } = newItem({ id: this.#ids.item(), ...input }, env)
-
-    const saved = this.#db.tx(() => {
-      this.#insertNew(item, change, env, audit)
-      if (input.domain && input.domain !== item.domain) this.#applyIn(item.id, (it, e) => setDomain(it, input.domain!, e), env, audit)
-      const setup = Object.fromEntries(['businessDate', 'severity', 'note', 'steps', 'tags', 'remindAt']
-        .filter(k => Object.hasOwn(input, k)).map(k => [k, input[k as keyof typeof input]]))
-      if (Object.keys(setup).length) {
-        try { this.#applyIn(item.id, (it, e) => patchItem(it, setup as ItemPatch, e), env, audit) }
-        catch (error) { if (!(error instanceof DomainError) || error.code !== 'NO_CHANGE') throw error }
-      }
-      return this.get(item.id)
-    })
-
+    const saved = this.#db.tx(() => this.#createIn(input, env, this.#aiAudit(ai)))
     this.#revision++
-    return { item: saved, revision: this.#revision }
+    return { item: saved.item, revision: this.#revision }
+  }
+
+  #createIn(input: ItemCreateInput, env: Env, audit?: AuditContext): ItemTxCreateResult {
+    if (input.projectId != null) this.#checkProject(input.projectId)
+    const { item, change } = newItem({ id: this.#ids.item(), ...input }, env)
+    const baseline = this.#insertNew(item, change, env, audit, input.projectId ?? null)
+    if (input.domain && input.domain !== item.domain) this.#applyIn(item.id, (it, e) => setDomain(it, input.domain!, e), env, audit)
+    const setup = Object.fromEntries(['businessDate', 'severity', 'note', 'steps', 'tags', 'remindAt']
+      .filter(k => Object.hasOwn(input, k)).map(k => [k, input[k as keyof typeof input]]))
+    if (Object.keys(setup).length) {
+      try { this.#applyIn(item.id, (it, e) => patchItem(it, setup as ItemPatch, e), env, audit) }
+      catch (error) { if (!(error instanceof DomainError) || error.code !== 'NO_CHANGE') throw error }
+    }
+    return { item: this.get(item.id), baseline }
   }
 
   /**
@@ -560,16 +685,18 @@ export class ItemService {
   }
 
   /** 新行落库：items / timeline / outbox / edit_log 四表。调用方负责包事务。 */
-  #insertNew(item: Item, change: ItemChange, env: Env, audit?: AuditContext): void {
+  #insertNew(item: Item, change: ItemChange, env: Env, audit?: AuditContext, projectId: string | null = null): ItemCreateBaseline {
     this.#insertRow(item)
+    if (projectId !== null) this.#bindProject(item.id, projectId, env.nowMs)
     const timelineId = this.#writeTimeline(item.id, change, env)
     this.#writeOutbox(item.id, change, env)
+    const row = this.#db.get<CreationValues>('SELECT * FROM items WHERE id = ?', item.id)!
+    const initial: ItemCreateBaseline = { ...Object.fromEntries(CREATION_VALUE_COLUMNS.map(column => [column, row[column]!])), projectId }
     if (audit?.source === 'ai') {
-      const row = this.#db.get<CreationValues>('SELECT * FROM items WHERE id = ?', item.id)!
-      const initial = Object.fromEntries(CREATION_VALUE_COLUMNS.map(column => [column, row[column]]))
       audit = { ...audit, result: JSON.stringify({ ...readAiAudit(audit.result!), initial, timelineId }) }
     }
     this.#logEdit(item.id, null, 'create', null, item.text, env, audit?.batchId ?? this.#ids.batch(), audit)
+    return initial
   }
 
   /**
@@ -816,43 +943,68 @@ export class ItemService {
   undoAi(opId: string): AiUndoResult {
     const env: Env = { nowMs: this.#clock.nowMs(), today: this.#clock.today() }
     const result = this.#db.tx((): AiUndoResult => {
-      if (this.#db.get('SELECT 1 FROM meta WHERE k = ?', aiUndoKey(opId))) {
-        return { undone: 0, skipped: [], alreadyUndone: true }
-      }
-      const plan = this.#undoPlan(opId)
+      const plan = this.#planUndo(opId)
+      if (plan.alreadyUndone) return { undone: 0, skipped: [], alreadyUndone: true }
       if (!plan.actions.length) return { undone: 0, skipped: plan.skipped }
       let batchId: string
       do { batchId = this.#ids.batch() } while (batchId === opId || this.#db.get('SELECT 1 FROM edit_log WHERE batch_id = ?', batchId))
       const audit: AuditContext = { source: 'ui', batchId }
-      for (const row of plan.actions) {
-        if (row.op === 'create') this.#removeIn(row.item_id, env, audit)
-        else this.#applyIn(row.item_id, (item, e) => this.#restoreField(item, row, e), env, audit)
-      }
-      const outcome = { undone: plan.actions.length, skipped: plan.skipped }
-      this.#db.run('INSERT INTO meta (k, v) VALUES (?, ?)', aiUndoKey(opId), JSON.stringify({ atMs: env.nowMs, batchId, ...outcome }))
-      return outcome
+      return this.#applyUndo(plan, env, audit)
     })
     if (result.undone > 0) this.#revision++
     return result
   }
 
-  #undoPlan(opId: string): { actions: AiEdit[]; skipped: AiUndoResult['skipped'] } {
-    const rows = this.#db.all<AiEdit>("SELECT * FROM edit_log WHERE source = 'ai' AND batch_id = ? ORDER BY id DESC", opId)
-    if (!rows.length) throw new DomainError('NOT_FOUND', 'AI 操作不存在')
+  #planUndo(opId: string, options: ItemUndoOptions = {}): ItemUndoPlan {
+    const source = options.source ?? 'ai'
+    if (source === 'ai' && this.#db.get('SELECT 1 FROM meta WHERE k=?', aiUndoKey(opId))) {
+      return { opId, actions: [], skipped: [], alreadyUndone: true }
+    }
+    const context = source === 'ui' ? { source, baselines: structuredClone(options.baselines ?? {}) } : undefined
+    return { opId, ...this.#undoPlan(opId, source, context?.baselines), ...(context ? { options: context } : {}) }
+  }
+
+  #applyUndo(plan: ItemUndoPlan, env: Env, audit: AuditContext, options: ItemApplyUndoOptions = {}): AiUndoResult {
+    const current = this.#planUndo(plan.opId, plan.options)
+    if (!isDeepStrictEqual(plan, current)) throw new DomainError('BAD_FIELD', '撤回预览已变化，请重新预览')
+    if (current.alreadyUndone) return { undone: 0, skipped: [], alreadyUndone: true }
+    if (!current.actions.length) return { undone: 0, skipped: current.skipped }
+    if (audit.source !== 'ui' || audit.batchId === plan.opId) throw new DomainError('BAD_FIELD', '撤回须使用新的人工审计批次')
+    for (const row of current.actions) {
+      if (row.op === 'create') this.#removeIn(row.item_id, env, audit)
+      else {
+        const change = this.#restoreField(this.get(row.item_id), row, env)
+        if ('projectId' in change) this.#setProjectIn(row.item_id, change.projectId, env, audit, true)
+        else this.#applyIn(row.item_id, () => change, env, audit)
+      }
+    }
+    const outcome = { undone: current.actions.length, skipped: current.skipped }
+    if ((options.marker ?? 'ai-meta') === 'ai-meta') {
+      this.#db.run('INSERT INTO meta (k,v) VALUES (?,?)', aiUndoKey(plan.opId),
+        JSON.stringify({ atMs: env.nowMs, batchId: audit.batchId, ...outcome }))
+    }
+    return outcome
+  }
+
+  #undoPlan(opId: string, source: 'ai' | 'ui' = 'ai', baselines: Record<string, ItemCreateBaseline> = {}): { actions: ItemUndoEntry[]; skipped: AiUndoResult['skipped'] } {
+    const rows = this.#db.all<ItemUndoEntry>('SELECT * FROM edit_log WHERE source = ? AND batch_id = ? ORDER BY id DESC', source, opId)
+    if (!rows.length) throw new DomainError('NOT_FOUND', source === 'ai' ? 'AI 操作不存在' : '事项操作不存在')
     const creations = new Set(rows.filter(r => r.op === 'create').map(r => r.item_id))
     for (const row of rows) {
-      readAiAudit(row.result)
+      if (source === 'ai') readAiAudit(row.result)
       if (row.op === 'create' && row.field === null) continue
-      if (row.op !== 'set' || !row.field || !Object.hasOwn(FIELD_TO_COLUMN, row.field)
+      if (row.op !== 'set' || !row.field || (row.field !== 'projectId' && !Object.hasOwn(FIELD_TO_COLUMN, row.field))
           || (!isGenerated(row.field) && !UNDO_FIELDS.has(row.field)
               && !(creations.has(row.item_id) && CREATION_SETUP_FIELDS.has(row.field)))) {
         throw new AiAuditError('unsupported_field')
       }
       aiLogValue(row, row.old_value)
       aiLogValue(row, row.new_value)
-      if (STATUS_FIELDS.includes(row.field as typeof STATUS_FIELDS[number])) statusEdits(rows, row)
+      if (source === 'ai' && STATUS_FIELDS.includes(row.field as typeof STATUS_FIELDS[number])) statusEdits(rows, row)
+      // UI 事务目前只提供创建和工程绑定；既有事项的闭环仍由 AI 专用路径处理。
+      if (source === 'ui' && !creations.has(row.item_id) && row.field !== 'projectId') throw new AiAuditError('unsupported_field')
     }
-    const actions: AiEdit[] = []
+    const actions: ItemUndoEntry[] = []
     const skipped: AiUndoResult['skipped'] = []
     const state = new Map<string, Record<string, unknown> | null>()
     for (const row of rows) {
@@ -861,17 +1013,22 @@ export class ItemService {
       if (row.field && isGenerated(row.field)) continue
       if (!state.has(row.item_id)) {
         const item = this.#db.get<ItemRow>('SELECT * FROM items WHERE id = ?', row.item_id)
-        state.set(row.item_id, item ? { ...rowToItem(item) } : null)
+        state.set(row.item_id, item ? { ...rowToItem(item), projectId: this.#projectId(row.item_id) } : null)
       }
       const item = state.get(row.item_id)
       if (!item) {
         skipped.push({ itemId: row.item_id, field: row.field, reason: 'item_missing' })
       } else if (row.op === 'create') {
+        if (source === 'ui' && !Object.hasOwn(baselines, row.item_id)) {
+          skipped.push({ itemId: row.item_id, field: null, reason: 'missing_create_snapshot' })
+          continue
+        }
         const changed = this.#db.get(
-          "SELECT 1 FROM edit_log WHERE item_id = ? AND id > ? AND source <> 'maintenance' AND (source <> 'ai' OR batch_id IS NULL OR batch_id <> ?) LIMIT 1",
+          `SELECT 1 FROM edit_log WHERE item_id = ? AND id > ? AND source <> 'maintenance'
+           AND (${source === 'ai' ? "source <> 'ai' OR " : ''}batch_id IS NULL OR batch_id <> ?) LIMIT 1`,
           row.item_id, row.id, opId,
         )
-        if (changed || !this.#creationUnchanged(row, rows)) skipped.push({ itemId: row.item_id, field: null, reason: 'changed_after_create' })
+        if (changed || !this.#creationUnchanged(row, rows, source, baselines[row.item_id])) skipped.push({ itemId: row.item_id, field: null, reason: 'changed_after_create' })
         else { actions.push(row); state.set(row.item_id, null) }
       } else if (row.op === 'set' && row.field) {
         // 闭环是一个整体：状态、闭环时间、作者及结果必须一起检查、一起恢复。
@@ -879,16 +1036,18 @@ export class ItemService {
         const related = row.field === 'status' ? statusEdits(rows, row) : [row]
         const changedLater = related.some(r => this.#db.get(
           `SELECT 1 FROM edit_log WHERE item_id=? AND field=? AND id>? AND source<>'maintenance'
-           AND (source<>'ai' OR batch_id IS NULL OR batch_id<>?) LIMIT 1`, r.item_id, r.field, r.id, opId))
+           AND (${source === 'ai' ? "source<>'ai' OR " : ''}batch_id IS NULL OR batch_id<>?) LIMIT 1`, r.item_id, r.field, r.id, opId))
         // 手机摄取没有 edit_log，独立同步版本也须核对；绝不把旧版本盖回去。
         const version = FIELD_VERSION[row.field]
         const lastVersion = version ? rows.find(r => r.item_id === row.item_id && r.field === version) : undefined
         const versionChanged = lastVersion && toLogValue(item[version!]) !== lastVersion.new_value
-        if (changedLater || versionChanged || related.some(r => toLogValue(item[r.field!]) !== r.new_value)) {
+        const missingProject = row.field === 'projectId' && row.old_value !== null
+          && !this.#db.get('SELECT 1 FROM projects WHERE id=?', row.old_value)
+        if (changedLater || versionChanged || missingProject || related.some(r => toLogValue(item[r.field!]) !== r.new_value)) {
           skipped.push({ itemId: row.item_id, field: row.field, reason: 'value_changed' })
         } else {
           actions.push(row)
-          for (const r of related) item[r.field!] = aiLogValue(r, r.old_value)
+          for (const r of related) item[r.field!] = r.field === 'projectId' ? r.old_value : aiLogValue(r, r.old_value)
         }
       } else {
         throw new AiAuditError('unsupported_field')
@@ -898,17 +1057,24 @@ export class ItemService {
   }
 
   /** 初值 + 本 op 的正序字段审计，不能用当前行反推初值：同步写入没有 edit_log。 */
-  #creationUnchanged(create: AiEdit, rows: AiEdit[]): boolean {
-    const data = readAiAudit(create.result)
-    if (!data.initial) throw new AiAuditError('missing_create_snapshot')
-    const expected = { ...data.initial }
+  #creationUnchanged(create: ItemUndoEntry, rows: ItemUndoEntry[], source: 'ai' | 'ui' = 'ai', baseline?: ItemCreateBaseline): boolean {
+    const initial = source === 'ai' ? readAiAudit(create.result).initial : baseline
+    if (!initial) throw new AiAuditError('missing_create_snapshot')
+    const expected = { ...initial }
     const ownTimelines = new Set<number>()
     for (const row of rows.toReversed()) {
       if (row.item_id !== create.item_id) continue
-      const timelineId = readAiAudit(row.result).timelineId
-      if (!timelineId) throw new AiAuditError('invalid_audit')
-      ownTimelines.add(timelineId)
+      if (source === 'ai') {
+        const timelineId = readAiAudit(row.result).timelineId
+        if (!timelineId && row.field !== 'projectId') throw new AiAuditError('invalid_audit')
+        if (timelineId) ownTimelines.add(timelineId)
+      }
       if (row.op === 'set') {
+        if (row.field === 'projectId') {
+          if ((expected.projectId ?? null) !== row.old_value) return false
+          expected.projectId = row.new_value
+          continue
+        }
         const column = FIELD_TO_COLUMN[row.field!]!
         // 业务旧值接不上，说明两次 AI 写入之间有未记入本 op 的改动。
         // 不能再用后一次 new_value 把这段改动遮住；版本戳不参与内容判定。
@@ -918,17 +1084,21 @@ export class ItemService {
       }
     }
     const current = this.#db.get<CreationValues>('SELECT * FROM items WHERE id = ?', create.item_id)!
+    if (this.#projectId(create.item_id) !== (expected.projectId ?? null)) return false
     if (CREATION_VALUE_COLUMNS.some(column => !sameCreationValue(column, current[column], expected[column]))) return false
+    // UI 审计的 result 保持 null；由跨批次审计及完整初值比较保护同步改动。
+    if (source === 'ui') return true
     const timelines = this.#db.all<{ id: number }>('SELECT id FROM timeline WHERE item_id = ?', create.item_id)
     return timelines.length === ownTimelines.size && timelines.every(row => ownTimelines.has(row.id))
   }
 
-  #restoreField(item: Item, row: AiEdit, env: Env): ItemChange {
+  #restoreField(item: Item, row: ItemUndoEntry, env: Env): ItemChange | { projectId: string | null } {
+    if (row.field === 'projectId') return { projectId: row.old_value }
     let change: ItemChange
     switch (row.field) {
       case 'status': {
         change = setStatus(item, row.old_value as CanonicalStatus, env)
-        const rows = this.#db.all<AiEdit>("SELECT * FROM edit_log WHERE source='ai' AND batch_id=? AND item_id=?",
+        const rows = this.#db.all<ItemUndoEntry>("SELECT * FROM edit_log WHERE source='ai' AND batch_id=? AND item_id=?",
           this.#db.get<{ batch_id: string }>('SELECT batch_id FROM edit_log WHERE id=?', row.id)!.batch_id, row.item_id)
         const companions = statusEdits(rows, row).filter(r => r.field !== 'status')
         for (const r of companions) Object.assign(change.patch, { [r.field!]: aiLogValue(r, r.old_value) })

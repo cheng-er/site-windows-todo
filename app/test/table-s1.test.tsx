@@ -30,10 +30,10 @@ describe('组件与列（规格 1–2）', () => {
     expect(document.querySelector('.listpane')).toBeNull()
     expect(tableRows()).toHaveLength(2)
 
-    // 默认列：勾选、标题、状态、截止、哪天做、优先级、步骤、提醒、备注。
+    // 默认列：勾选、标题、状态、工程、截止、哪天做、优先级、步骤、提醒、备注。
     // 标签默认隐藏；归属只在归属选「全部」时出现。
-    expect(headerTexts()).toEqual(['', '标题', '状态', '截止', '哪天做', '优先级', '步骤', '提醒', '备注'])
-    expect(table.querySelectorAll('td[data-k]').length).toBe(2 * 9)
+    expect(headerTexts()).toEqual(['', '标题', '状态', '工程', '截止', '哪天做', '优先级', '步骤', '提醒', '备注'])
+    expect(table.querySelectorAll('td[data-k]').length).toBe(2 * 10)
     expect([...table.querySelectorAll('tbody tr')].some(tr => tr.textContent?.includes('新建待办'))).toBe(true)
 
     // 切到「问题」视图：回到 ListPane，不再是表格。

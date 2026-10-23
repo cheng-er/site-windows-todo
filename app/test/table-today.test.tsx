@@ -81,7 +81,7 @@ describe('四组与列（规格 2、4）', () => {
 
   test('默认列：类型、级别在列；标签默认隐藏；问题标题带三角', async () => {
     await mountTable({ prefs: TODAY_PREFS, seeds: SEEDS })
-    expect(headerTexts()).toEqual(['', '标题', '类型', '状态', '截止', '级别', '步骤', '提醒', '备注'])
+    expect(headerTexts()).toEqual(['', '标题', '类型', '状态', '工程', '截止', '级别', '步骤', '提醒', '备注'])
     expect(allCellRows().map(td => td.textContent)).toEqual([
       '待办', '待办', '待办', '待办', '待办', '待办', '问题 · 安全', '待办',
     ])

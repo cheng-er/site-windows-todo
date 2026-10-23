@@ -16,6 +16,7 @@ import { Popover } from './Popover'
 import { TbSlot } from './TbSlot'
 import { EmptyState } from './EmptyState'
 import { Icon } from './icons'
+import { useProjectsData } from '../projects/queries'
 
 /** 列表出现在哪一页：页头长得不一样，列表本身是同一套。
  *  · all：全部事项页——标题、筛选行、多选
@@ -507,7 +508,8 @@ export function ListPane({
 
   /* 筛选条件的人话 + 清除。我的一天放在小节下面；全部事项并进筛选行 */
   const clearBtn = <button type="button" className="linkish" onClick={() => onFilter({})}>清除</button>
-  const entries = chipEntries(filter)
+  const projects = useProjectsData()
+  const entries = chipEntries(filter, Object.fromEntries((projects?.projects ?? []).map(p => [p.id, p.name])))
   const removable = !isEmptyFilter(editorFilter)
   const removeCondition = (key: ChipKey) => {
     const index = entries.findIndex(entry => entry.key === key)

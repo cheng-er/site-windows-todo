@@ -24,6 +24,7 @@ import { delayPatch, doneWord, planDatePatch, type DelayInput } from './item'
 import { isRemotePage } from './http-transport'
 import type { ToastTone } from './toast'
 import { downloadRemotePhotos } from './photo-download'
+import { PROJECTS_KEY, PROJECT_BINDINGS_KEY } from '../projects/queries'
 
 export const ITEMS_KEY = ['items'] as const
 export const DELAYS_KEY = ['delays'] as const
@@ -172,6 +173,8 @@ export function useChangeSubscription(client: AppClient, qc: QueryClient): void 
       void refreshItems(client, qc, revision, reason !== 'change')
       /* 写操作可能顺手写了延期记录——一起失效，这条查询便宜 */
       void qc.invalidateQueries({ queryKey: DELAYS_KEY })
+      void qc.invalidateQueries({ queryKey: PROJECTS_KEY })
+      void qc.invalidateQueries({ queryKey: PROJECT_BINDINGS_KEY })
       /* 提醒账本变更（卡片动作/再响转没回应）也走同一条广播——两个本地键一起刷 */
       void qc.invalidateQueries({ queryKey: REMINDER_UNANSWERED_KEY })
       void qc.invalidateQueries({ queryKey: REMINDER_SETTINGS_KEY })
@@ -390,7 +393,7 @@ export interface Actions {
   /** 写新截止日与本地延期记录。 */
   delay(id: string, args: DelayInput): Promise<boolean>
   create(input: { type: Item['type']; text: string; dueAt?: string; myDayDate?: string },
-         domain?: 'work' | 'daily'): void
+         domain?: 'work' | 'daily', projectId?: string | null): void
   batch(ids: string[], op: BatchOp, arg?: { status?: CanonicalStatus; priority?: Priority }): Promise<number | null>
   /* true=落库成功；false=失败（回滚与报错已在内部完成）。
    * 详情草稿要拿这个结果决定「失败草稿是否继续留着等重试」。 */
@@ -511,13 +514,17 @@ export function useActions(
    * 归属不进 create 参数：归属是 local-only 的，`items.create` 是 remote-allowed——
    * 给它加参等于让远程也能定归属，所以非工程的在建完之后再补一笔 setDomain（P1 批次 4）。 */
   const create = useCallback((input: { type: Item['type']; text: string; dueAt?: string; myDayDate?: string },
-                              domain: 'work' | 'daily' = 'work') => {
+                              domain: 'work' | 'daily' = 'work', projectId?: string | null) => {
     void (async () => {
       let results: { revision?: number }[] | undefined
       try {
         const r = await client.mutate<WriteResult>('items.create', input)
         results = [r]
         if (domain !== 'work') results.push(await client.mutate('items.setDomain', { id: r.item.id, domain }))
+        if (projectId) {
+          try { results.push(await client.mutate('items.setProject', { itemId: r.item.id, projectId })) }
+          catch (e) { toast(rpcErrorText(e, '事项已新建，工程绑定失败，请在详情中重试'), { tone: 'error' }) }
+        }
       } catch (e) {
         results = undefined
         toast(rpcErrorText(e, '新建失败'), { tone: 'error' })
