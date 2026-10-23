@@ -29,8 +29,8 @@ import type { DatabaseUpgradeBlock, DatabaseUpgradeResult } from '@core/db-upgra
 import { typesForSide } from '@core/domain/item-types.ts'
 import { delayOf, doneWord, inDayTodo, isInMyDay, reminderDay, DOMAIN_LABEL, type DelayRecord, type DomainSel } from './lib/item'
 import { filterForSide, matches, type Filter } from './lib/filter'
-import { type Scenario } from './mock/data'
-import { type NetMode } from './lib/mock-transport'
+import type { Scenario } from './mock/data'
+import type { NetMode } from './lib/mock-transport'
 import { createBackend } from './lib/backend'
 import { hasBridge, onFocusItem, onOpenAll, onQuickAdd, onUiWarning } from './lib/ipc-transport'
 
