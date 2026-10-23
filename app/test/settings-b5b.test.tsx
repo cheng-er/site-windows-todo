@@ -193,13 +193,13 @@ describe('分类与对照表', () => {
   }
   const nav = () => screen.getByRole('navigation', { name: '设置分组' })
 
-  test('9 个分类，AI 工具接入紧随远程访问，导航只有文字', () => {
+  test('10 个分类，AI 工具接入紧随远程访问，导航只有文字', () => {
     render(<Host settings={baseProps()} />)
     const buttons = within(nav()).getAllByRole('button')
-    expect(buttons.map(b => b.textContent)).toEqual(['常规', '桌面组件', '提醒', '同步', '备份与数据', '远程访问', 'AI 工具接入', '运行状态', '高级'])
+    expect(buttons.map(b => b.textContent)).toEqual(['常规', '桌面组件', '提醒', '同步', '备份与数据', '笔记模板', '远程访问', 'AI 工具接入', '运行状态', '高级'])
     expect(nav().querySelectorAll('svg')).toHaveLength(0)
     /* 每个分类恰好对应一个分组，点哪个只显示哪个 */
-    const ids = ['general', 'widget', 'remind', 'sync', 'backup', 'remote', 'agent-access', 'status', 'advanced']
+    const ids = ['general', 'widget', 'remind', 'sync', 'backup', 'templates', 'remote', 'agent-access', 'status', 'advanced']
     expect([...document.querySelectorAll('.set-group')].map(g => g.id).sort()).toEqual(ids.map(id => `set-${id}`).sort())
     buttons.forEach((button, i) => {
       fireEvent.click(button)

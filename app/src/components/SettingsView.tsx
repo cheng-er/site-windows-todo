@@ -13,6 +13,7 @@ import { AgentAccessSection } from './settings/AgentAccessSection'
 import { StatusSection } from './settings/StatusSection'
 import { AdvancedSection } from './settings/AdvancedSection'
 import { WidgetSection } from './settings/WidgetSection'
+import { TemplateSection } from '../notes/templates/TemplateSection'
 import type {
   BackupStatusView, ExportOutcome, LatestCheckedView, SyncSettingsView, SyncStatusView,
 } from './settings/shared'
@@ -123,6 +124,8 @@ export function SettingsView({
         <BackupSection backup={backup} onBackup={onBackup} onOpenBackupDirectory={onOpenBackupDirectory}
           onExport={onExport} dataClient={dataClient} onBackupStatusChanged={onBackupStatusChanged}
           latest={latest} onRechecked={() => setIntegrityTick(n => n + 1)} />
+
+        <TemplateSection client={systemClient ?? null} />
 
 
         {/* ── 提醒（批次 6）：真设置，存 meta、只在本机、不同步。

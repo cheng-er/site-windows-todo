@@ -75,6 +75,22 @@ export interface DataCheckView {
   ok: boolean
   totalIssues: number
   issues: { table: string; rowId: string | null; itemId: string | null; field: string; value: string; reason: string }[]
+  /** 兼容尚未附带笔记提示的检查结果。提示不改变 ok。 */
+  totalWarnings?: number
+  warnings?: { table: string; rowId: string | null; itemId: string | null; field: string; value: string; reason: string }[]
+}
+
+type DataWarning = NonNullable<DataCheckView['warnings']>[number]
+
+export function dataWarningLabel(warning: DataWarning): string {
+  if (warning.table === 'notes' && warning.field === 'purge_after_ms') return '笔记 · 回收站'
+  return warning.itemId ?? warning.rowId ?? (warning.table === 'notes' ? '笔记' : warning.table)
+}
+
+export function dataWarningField(warning: DataWarning): string {
+  if (warning.table !== 'notes') return warning.field
+  const labels: Record<string, string> = { purge_after_ms: '到期笔记数', template_id: '模板编号', template_id_check: '模板检查' }
+  return labels[warning.field] ?? warning.field
 }
 /** 「重新核实备份」结果（`backup.recheck` → core `RecheckBackupsResult`）。 */
 export interface RecheckView {

@@ -7,7 +7,7 @@ import { useModalFocus } from '../lib/modal-focus'
 /* 设置分类沿用方向稿；1.6 将 AI 工具接入放在远程访问之后。
  * 开发期的「危险操作」也收进「高级」里（仍只在开发且显式开关时渲染）。
  * 导航不再带图标，分类名只用文字。 */
-export type SettingsSection = 'general' | 'widget' | 'remind' | 'sync' | 'backup' | 'remote' | 'agent-access' | 'status' | 'advanced'
+export type SettingsSection = 'general' | 'widget' | 'remind' | 'sync' | 'backup' | 'templates' | 'remote' | 'agent-access' | 'status' | 'advanced'
 
 const SETTINGS_SECTIONS: { key: SettingsSection; label: string }[] = [
   { key: 'general', label: '常规' },
@@ -15,6 +15,7 @@ const SETTINGS_SECTIONS: { key: SettingsSection; label: string }[] = [
   { key: 'remind', label: '提醒' },
   { key: 'sync', label: '同步' },
   { key: 'backup', label: '备份与数据' },
+  { key: 'templates', label: '笔记模板' },
   { key: 'remote', label: '远程访问' },
   { key: 'agent-access', label: 'AI 工具接入' },
   { key: 'status', label: '运行状态' },

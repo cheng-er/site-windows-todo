@@ -5,7 +5,7 @@ import { rpcErrorText, backupMessageText } from '../../lib/errors'
 import type { AppClient } from '@core/client.ts'
 import logoUrl from '../../assets/check-ring-32.svg'
 import { Fold } from './Fold'
-import { formatBytes, sinceText, type BackupStatusView, type DataCheckView, type SyncStatusView } from './shared'
+import { dataWarningField, dataWarningLabel, formatBytes, sinceText, type BackupStatusView, type DataCheckView, type SyncStatusView } from './shared'
 
 /** 构建期由 vite 注入（见 vite.config.ts 的 define）。 */
 declare const __APP_VERSION__: string
@@ -133,6 +133,18 @@ export function StatusSection({ syncStatus, backup, dataClient }: {
                 {dataCheck.result.issues.map((issue, i) => (
                   <Row key={`di${i}`} label={issue.itemId ?? issue.rowId ?? issue.table}>
                     <span className="set-value">{issue.field}：{issue.value}（{issue.reason}）</span>
+                  </Row>
+                ))}
+              </>
+            )}
+            {dataCheck?.result && (dataCheck.result.totalWarnings ?? dataCheck.result.warnings?.length ?? 0) > 0 && (
+              <>
+                <Row label="检查提示">
+                  <span className="set-value">共 {dataCheck.result.totalWarnings ?? dataCheck.result.warnings?.length} 条提示{(dataCheck.result.warnings?.length ?? 0) < (dataCheck.result.totalWarnings ?? 0) ? `，列出前 ${dataCheck.result.warnings?.length ?? 0} 条` : ''}。提示供你核对，不影响检查结果。</span>
+                </Row>
+                {dataCheck.result.warnings?.map((warning, i) => (
+                  <Row key={`dw${i}`} label={dataWarningLabel(warning)}>
+                    <span className="set-value">提示 · {dataWarningField(warning)}：{warning.value}（{warning.reason}）</span>
                   </Row>
                 ))}
               </>
