@@ -286,7 +286,7 @@ test('inTx: 多条新建与绑定、批次撤回，提交后只涨一次 revisio
   } finally { h.db.close() }
 })
 
-test('projects: 笔记外键引用也拒绝删除，笔记数本波保留为 0', () => {
+test('projects: 统计未删除笔记，回收站不计数但外键引用仍拒绝删除', () => {
   const h = setup()
   try {
     const p = h.projects.create('工程甲')
@@ -294,6 +294,9 @@ test('projects: 笔记外键引用也拒绝删除，笔记数本波保留为 0',
     h.db.run(`INSERT INTO note_template_snapshots (def_hash,template_id,format,name,definition,captured_at_ms) VALUES (?,'t',1,'模板','{}',1)`, hash)
     h.db.run(`INSERT INTO notes (id,template_id,def_hash,title,project_id,business_date,created_at_ms,updated_at_ms,created_by)
       VALUES ('note','t',?,'笔记',?,'2026-10-01',1,1,'ui')`, hash, p.id)
+    assert.equal(h.projects.list()[0]!.noteCount, 1)
+    assert.throws(() => h.projects.remove(p.id), (e: unknown) => badField(e) && /1 条笔记/.test((e as Error).message))
+    h.db.run('UPDATE notes SET trashed_at_ms=2,purge_after_ms=3 WHERE id=?', 'note')
     assert.equal(h.projects.list()[0]!.noteCount, 0)
     assert.throws(() => h.projects.remove(p.id), (e: unknown) => badField(e) && /1 条笔记/.test((e as Error).message))
   } finally { h.db.close() }
