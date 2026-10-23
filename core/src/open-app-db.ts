@@ -20,6 +20,10 @@ import { openDb, type Db } from './db.ts'
  * v4（四象限）增加电脑本地的手动紧急标记；v5 加工程，v6 加笔记本地表。每步迁移各自冻结。 */
 export const EXPECTED_SCHEMA_VERSION = 6
 
+/** 主工作连接按需缓存页面，避免 2 万篇搜索反复读取约 80 MB 的库。
+ * 不配置只读探针、备份或迁移连接；不改变 schema、WAL 或同步策略。 */
+export const APP_DB_CACHE_KIB = 128 * 1024
+
 /** 拒开旧库的类型化错误。
  *
  * 拒开页要按「当前版本 / 期望版本 / 建议命令」渲染专门说明——
@@ -152,6 +156,7 @@ function openExistingDatabase(path: string, options: OpenAppDbOptions): Db {
   let guard: Db | undefined
   try {
     return openDb(path, {
+      cacheSizeKiB: APP_DB_CACHE_KIB,
       beforeWrite: writable => {
         // 拒开的可写连接关闭时也可能 checkpoint。保留一个已读过的只读连接，
         // 直到可写连接关闭，防止它成为最后一个 WAL 连接而改写被拒主文件。

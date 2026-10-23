@@ -84,6 +84,10 @@ export function searchNotes(
   const scope = digest(JSON.stringify([text, q.templateId ?? null, q.projectId ?? null, q.domain ?? null, q.from ?? null, q.to ?? null]))
   const cursor = q.cursor == null ? null : decodeCursor(q.cursor, scope)
   const filter = where.join(' AND ')
+  // 未按索引列收窄时，日期部分索引既不能筛行，也不能满足标题优先排序，
+  // 反而按日期反复回表读正文。顺序扫描避免这部分随机读；有筛选时仍交给规划器。
+  const scan = q.templateId === undefined && q.projectId === undefined && q.from === undefined && q.to === undefined
+    ? 'notes n NOT INDEXED' : 'notes n'
 
   // 同一 templateId 的不同历史快照不能混为一份定义。只读快照表，不调用笔记服务。
   // 快照表很小，直接读；主查询按 f.hash = n.def_hash 连接，多读的未引用快照不会造成误命中。
@@ -124,7 +128,7 @@ export function searchNotes(
              value -> 'options' AS options FROM json_each($fields)
     ), matches AS (
       SELECT n.id, n.updated_at_ms, (n.title LIKE $pattern ESCAPE '\') AS title_hit
-      FROM notes n WHERE ${filter} AND (
+      FROM ${scan} WHERE ${filter} AND (
         n.title LIKE $pattern ESCAPE '\' OR n.body LIKE $pattern ESCAPE '\' OR EXISTS (
           SELECT 1 FROM json_each(n.props) p JOIN field_defs f ON f.hash = n.def_hash AND f.key = p.key
           WHERE (f.type IN ('text','url') AND p.type = 'text' AND p.atom LIKE $pattern ESCAPE '\')

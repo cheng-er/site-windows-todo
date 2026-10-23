@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { openDb } from '../src/db.ts'
+import type { Db, SqlParam } from '../src/db.ts'
 import { searchNotes } from '../src/notes/note-search.ts'
 import type { NoteSearchQuery } from '../src/notes/note-search.ts'
 import type { NoteTemplateDefinition, NoteTemplateField } from '../src/notes/template-types.ts'
@@ -262,4 +263,74 @@ test('查询含控制字符报 BAD_FIELD；props 重复键导致 SQL 与 JS 判�
   const result = h.search('质量')
   assert.deepEqual(result.ids, ['dup'])
   assert.equal(result.hits.dup?.field, 'body')
+})
+
+test('搜索扫描路径与旧查询逐页等价：转义、字段类型、历史定义、排序、筛选及 50 条边界', t => {
+  const h = setup(t)
+  const old = structuredClone(definition)
+  old.fields.push(field('retired', 'text'))
+  const oldHash = noteTemplateDefinitionHash(old)
+  h.db.run('INSERT INTO note_template_snapshots VALUES (?,?,1,?,?,0)', oldHash, old.id, old.name, JSON.stringify(old))
+  h.defs.get('meeting')!.fields.find(f => f.key === 'kind')!.options[0]!.label = '改名例会 Review'
+  for (let i = 0; i < 161; i++) {
+    h.add(`equiv-${String(i).padStart(3, '0')}`, {
+      title: i % 3 === 0 ? '质量 Review %_\\ 😀 Ä' : '',
+      body: i % 3 === 1 ? '前😀'.repeat(60) + '**质量 Review** %_\\ [链接](https://target.example)' + '后😀'.repeat(60) : '',
+      props: {
+        place: '质量 Review %_\\ "引号" \n换行 Ä', attendees: ['质量', 'ALICE', 42],
+        tags: ['标签😀', 'Review'], source: 'https://EXAMPLE.com/%_\\',
+        kind: 'weekly_key', kinds: ['other_key', 'weekly_key'], amount: 98765, date: '2026-01-09',
+        meeting_time: '2026-01-09T12:34', checked: true, retired: '历史字段', unknown: '不可搜索',
+      },
+      hash: i % 7 === 0 ? oldHash : undefined, template: i % 7 !== 0 && i % 5 === 0 ? 'other' : 'meeting',
+      updated: Math.floor(i / 4), project: i % 2 ? 'p1' : null, domain: i % 2 ? 'daily' : 'work',
+      date: i % 2 ? '2026-10-21' : '2026-10-22', trashed: i % 31 === 0,
+    })
+  }
+  h.add('wrong-types', { props: { place: ['质量'], attendees: '质量', kind: ['weekly_key'], kinds: 'weekly_key' } })
+  h.add('duplicate-keys')
+  h.db.run('UPDATE notes SET props=? WHERE id=?', '{"place":"质量","place":"其他"}', 'duplicate-keys')
+  // 唯一生产改动是 notes 表的扫描提示；去掉提示即 13e38df5 的原 SQL。
+  // 定义、匹配、摘要和游标继续共用，逐页比较完整结果（包括命中字段、片段和游标）。
+  const legacy: Db = { ...h.db, all<T>(sql: string, ...params: SqlParam[]): T[] {
+    return h.db.all<T>(sql.replace('FROM notes n NOT INDEXED WHERE', 'FROM notes n WHERE'), ...params)
+  } }
+  const scopes: Omit<NoteSearchQuery, 'text'>[] = [{}, { domain: 'daily' }, { templateId: 'meeting' },
+    { projectId: 'p1' }, { projectId: 'none' }, { from: '2026-10-22' }, { to: '2026-10-21' },
+    { templateId: 'meeting', projectId: 'p1', domain: 'daily', from: '2026-10-21', to: '2026-10-22' }]
+  for (const missingDefinition of [false, true]) {
+    const deps = { definitionFor: (id: string) => missingDefinition ? null : h.deps.definitionFor(id) }
+    for (const text of ['质', '质量', 'rEVIEW', '%', '_', '\\', '%_\\', '"引号"', '换行', '😀', 'Ä', 'ä',
+      'ALICE', 'EXAMPLE', '例会', '改名', 'weekly_key', '其他', '历史字段', '98765', '2026-01-09', 'true', '不可搜索', '无结果']) {
+      for (const scope of scopes) {
+        let cursor: string | null = null
+        let pages = 0
+        do {
+          const q = { text, ...scope, cursor }
+          const expected = searchNotes(legacy, q, deps)
+          const actual = searchNotes(h.db, q, deps)
+          assert.deepEqual(actual, expected, JSON.stringify({ text, scope, missingDefinition, pages }))
+          cursor = actual.nextCursor
+          assert.ok(++pages < 10, '游标必须前进并终止')
+        } while (cursor)
+      }
+    }
+  }
+})
+
+test('未按索引列收窄时顺序扫描，模板、工程和日期收窄仍使用既有索引', t => {
+  const h = setup(t)
+  h.add('a', { body: '质量', project: 'p1' })
+  const plans: string[] = []
+  const db: Db = { ...h.db, all<T>(sql: string, ...params: SqlParam[]): T[] {
+    if (sql.includes('WITH field_defs')) {
+      plans.push(h.db.all<{ detail: string }>('EXPLAIN QUERY PLAN ' + sql, ...params).find(r => /(?:SCAN|SEARCH) n\b/.test(r.detail))!.detail)
+    }
+    return h.db.all<T>(sql, ...params)
+  } }
+  for (const scope of [{}, { domain: 'work' as const }, { templateId: 'meeting' }, { projectId: 'p1' }, { from: '2026-10-20' }]) {
+    searchNotes(db, { text: '质量', ...scope }, h.deps)
+  }
+  assert.deepEqual(plans.slice(0, 2), ['SCAN n', 'SCAN n'])
+  for (const plan of plans.slice(2)) assert.match(plan, /^SEARCH n USING INDEX idx_notes_/)
 })
