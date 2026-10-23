@@ -10,6 +10,15 @@ import './projects/projects.css'
 import { ProjectsContext, projectLabel, useProjects } from './projects/queries'
 import { ProjectNotesSlot } from './projects/ProjectNotesSlot'
 import { ProjectPageActions } from './projects/ProjectPageActions'
+import { NotesClientContext, useNoteTemplates, useNotesSubscription } from './notes/queries'
+import { NoteSidebar } from './notes/pages/NoteSidebar'
+import { NoteListPage } from './notes/pages/NoteListPage'
+import { NoteEditorPage } from './notes/pages/NoteEditorPage'
+import { NoteTrashPage } from './notes/pages/NoteTrashPage'
+import { NoteTypeMenu } from './notes/pages/NoteNewMenu'
+import { TodayNotes } from './notes/pages/NoteSections'
+import { onOpenNote } from './notes/nav'
+import './notes/pages/notes-pages.css'
 import { writeEditedDateDraft, DATE_FIELDS, sameDateField, type DateDraft, type DateEditContext } from './lib/date-model'
 
 import type { CanonicalStatus, Item } from './types'
@@ -675,6 +684,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const [view, setView] = useState<AllView>(initialNav.view)
   const [page, setPage] = useState<Page>(initialNav.page)
   const [projectId, setProjectId] = useState<string | null>(null)
+  const [noteRoute, setNoteRoute] = useState<{ id?: string; templateId?: string; newTemplate?: string; key: number }>({ key: 0 })
+  const [noteMenu, setNoteMenu] = useState<HTMLButtonElement | null>(null)
+  const noteBack = useRef<{ page: Page; templateId?: string }>({ page: 'all' })
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
   const [indexCollapsed, setIndexCollapsed] = useState(initialUi.prefs.indexCollapsed ?? false)
@@ -760,6 +772,26 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const qc = useQueryClient()
 
   const projects = useProjects(backend.client!)
+  const noteTemplates = useNoteTemplates(backend.client)
+  useNotesSubscription(backend.client)
+  useEffect(() => onOpenNote(id => {
+    setNoteRoute(route => ({ id, key: route.key + 1 }))
+    setPage('note'); setSelectedId(null)
+  }), [])
+  const newNote = (templateId: string) => {
+    noteBack.current = { page: 'notes', templateId }
+    setNoteRoute(route => ({ newTemplate: templateId, templateId, key: route.key + 1 }))
+    setPage('note'); setNoteMenu(null); setSelectedId(null)
+  }
+  const noteList = (templateId: string) => {
+    noteBack.current = { page: 'notes', templateId }
+    setNoteRoute(route => ({ templateId, key: route.key + 1 })); setPage('notes'); setSelectedId(null)
+  }
+  const backFromNote = () => {
+    const back = noteBack.current
+    if (back.page === 'notes' && back.templateId) noteList(back.templateId)
+    else setPage(back.page)
+  }
 
   const backupQuery = useQuery({
     queryKey: ['backup-status'],
@@ -886,7 +918,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     if (prev.page === page && prev.view === view
       && prev.indexCollapsed === indexCollapsed && prev.domain === domain) return
     persistedRef.current = { page, view, indexCollapsed, domain }
-    saveUiPrefs({ page: page === 'project' ? 'all' : page, view, indexCollapsed, domain }, toastError)
+    saveUiPrefs({ page: page === 'find' || page === 'settings' ? page : 'all', view, indexCollapsed, domain }, toastError)
   }, [page, view, indexCollapsed, domain, toastError])
 
   /* 表格偏好：按视图分桶存，保留已有本机表格偏好。
@@ -1376,10 +1408,13 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
 
   return (
     <ProjectsContext.Provider value={projects}>
+    <NotesClientContext.Provider value={isRemotePage() ? null : backend.client}>
     <TbContext.Provider value={tbHost}>
     <div className={`app app-shell page-${page}${indexCollapsed ? ' side-collapsed' : ''}${detailOpen && !tableMode && layout === 'inline' ? ' detail-inline' : ''}`}>
       {/* v4 §5.1：图标栏 + 索引栏并成一根侧栏；上下文段只「全部」「我的一天」有 */}
       <Sidebar
+        notes={!isRemotePage() && backend.client ? <NoteSidebar client={backend.client} templateId={page === 'notes' || page === 'note' ? noteRoute.templateId ?? null : null} trashActive={page === 'notes-trash'}
+          onTemplate={noteList} onTrash={() => { noteBack.current = { page: 'notes-trash' }; setPage('notes-trash'); setSelectedId(null) }} onNew={setNoteMenu} /> : null}
         projectId={projectId} unassignedCount={items.filter(it => !projects.bindings[it.id]).length}
         onProject={id => { setProjectId(id); setPage('project'); setFilter({}); setQuery(''); clearInteraction() }}
         page={page} onPage={p => { setPage(p); setQuery(''); clearInteraction() }}
@@ -1387,7 +1422,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         /* I3：载入中（以及载入失败）不显示计数——空值不当真值显示成「0」 */
         collapsed={indexCollapsed} onToggleCollapsed={() => setIndexCollapsed(v => !v)}
         ctx={hasSideCtx(page) ? (
-          <AllIndex view={page === 'project' ? null : view} counts={counts}
+          <AllIndex view={page === 'all' ? view : null} counts={counts}
             hideIssue={page !== 'project' && !typesForSide(domain).includes('SITE_ISSUE')}
             onView={v => { setPage('all'); setView(v); setQuery(''); clearInteraction() }} />
         ) : null}
@@ -1404,7 +1439,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         /* v4 S2：「搜索」标题和说明进标题栏带；内容区只剩搜索框 */
         <TbSlot>
           <h1 className="tb-title">搜索</h1>
-          <span className="tb-sub">全部事项</span>
+          <span className="tb-sub">事项与笔记</span>
         </TbSlot>
       )}
       {page === 'find' && <div className="find-head">
@@ -1424,7 +1459,9 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         selectedId={selectedId} pendingIds={pendingIds}
         onSelect={handleSelect} onNavigate={handleNavigate}
         onToggle={handleToggle} onMenu={openItemMenu} />}
-      {page === 'project' && <ProjectNotesSlot />}
+      {page === 'notes' && noteRoute.templateId && <NoteListPage key={noteRoute.templateId} client={backend.client!} templateId={noteRoute.templateId} entry={noteTemplates.data?.find(e => e.id === noteRoute.templateId) ?? null} onNew={newNote} />}
+      {page === 'note' && <NoteEditorPage key={noteRoute.key} client={backend.client!} id={noteRoute.id} newTemplate={noteRoute.newTemplate} onBack={backFromNote} onNew={newNote} toast={toast} />}
+      {page === 'notes-trash' && <NoteTrashPage client={backend.client!} />}
       {tableMode && <ItemTable
         key={page === 'project' ? `project:${projectId ?? 'unassigned'}` : 'list'}
         viewKey={page === 'all' && view === 'today' ? 'today' : 'WORK_TASK'}
@@ -1516,6 +1553,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           onSwitch: () => setDomain(domain === 'work' ? 'daily' : 'work'),
         } : null}
       />}
+      {page === 'project' && <ProjectNotesSlot projectId={projectId} />}
+      {page === 'all' && view === 'today' && !isRemotePage() && <TodayNotes client={backend.client!} onNew={newNote} />}
             </div>
           </div>
         </div>
@@ -1530,6 +1569,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           : <aside className={`detail-host ${layout}`}>{detailPane}</aside>
       )}
       </div>
+
+      {noteMenu && <NoteTypeMenu client={backend.client!} onNew={newNote} anchor={noteMenu} onClose={() => setNoteMenu(null)} />}
 
       {settingsOpen && <SettingsDialog
         section={settingsSection} onSectionChange={setSettingsSection} onClose={closeSettings}
@@ -1642,6 +1683,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       {import.meta.env.DEV && shapes && <SystemShapes onClose={() => setShapes(false)} />}
     </div>
     </TbContext.Provider>
+    </NotesClientContext.Provider>
     </ProjectsContext.Provider>
   )
 }

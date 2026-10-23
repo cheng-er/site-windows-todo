@@ -51,3 +51,5 @@
 }
 .note-preview .note-task-content.is-done > .note-task-text { text-decoration: line-through; color: var(--ink3); }
 .note-preview .note-task-badge { margin-left: var(--sp-2); color: var(--ink3); font-size: var(--fs-xs); }
+.note-preview ul { list-style: disc; }
+.note-preview ol { list-style: decimal; }

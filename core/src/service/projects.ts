@@ -29,7 +29,8 @@ export class ProjectService {
       `SELECT p.id, p.name, p.sort_order AS sortOrder, p.created_at_ms AS createdAtMs,
        p.updated_at_ms AS updatedAtMs, p.archived_at_ms AS archivedAtMs,
        (SELECT count(*) FROM item_projects ip WHERE ip.project_id=p.id) AS itemCount,
-       0 AS noteCount FROM projects p ${includeArchived ? '' : 'WHERE p.archived_at_ms IS NULL'}
+       (SELECT count(*) FROM notes n WHERE n.project_id=p.id AND n.trashed_at_ms IS NULL) AS noteCount
+       FROM projects p ${includeArchived ? '' : 'WHERE p.archived_at_ms IS NULL'}
        ORDER BY p.sort_order, p.created_at_ms, p.id`)
   }
 

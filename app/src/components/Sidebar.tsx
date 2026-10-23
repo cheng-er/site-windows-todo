@@ -78,6 +78,7 @@ export function Sidebar({
   page, onPage, domain, onDomain, collapsed, onToggleCollapsed,
   ctx, sync, syncStatus, onOpenSync, onOpenSettings,
   projectId = null, unassignedCount = 0, onProject,
+  notes,
 }: {
   page: Page
   onPage: (p: Page) => void
@@ -94,6 +95,7 @@ export function Sidebar({
   projectId?: string | null
   unassignedCount?: number
   onProject?: (id: string | null) => void
+  notes?: ReactNode
 }) {
   const row = syncRow(sync, syncStatus)
   const tip = syncStatusText(syncStatus) || row?.text || ''
@@ -135,6 +137,7 @@ export function Sidebar({
       {!collapsed ? <div className="side-sections">
         {ctx && <nav className="side-ctx" aria-label={PAGE_LABEL[page]}>{ctx}</nav>}
         {onProject && <ProjectSidebar active={page === 'project'} selectedId={projectId} unassignedCount={unassignedCount} onSelect={onProject} />}
+        {notes}
       </div> : <div className="grow" />}
       {/* 1.4.4 B3：设置和同步状态并成一行（N01：左「设置」、右同步小字），去掉 kbd 方框，快捷键留在 title */}
       <div className="side-foot">

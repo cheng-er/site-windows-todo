@@ -28,6 +28,8 @@ import { CompletionButton } from './CompletionButton'
 import { EmptyState } from './EmptyState'
 import { Icon } from './icons'
 import type { MenuAt } from './ItemRow'
+import { NoteSearchGroup } from '../notes/pages/NoteSections'
+import { useNotesClient } from '../notes/queries'
 
 const menuAt = (e: React.MouseEvent | React.KeyboardEvent): MenuAt => {
   if ('clientX' in e && (e.clientX || e.clientY)) return { x: e.clientX, y: e.clientY }
@@ -114,6 +116,7 @@ export function FindView({
 }) {
   const t = today()
   const remote = isRemotePage()
+  const notesClient = useNotesClient()
   const [typeF, setTypeF] = useState<CanonicalType | 'all'>('all')
   const [since, setSince] = useState<SearchSince>('all')
   const [incDone, setIncDone] = useState(false)
@@ -328,6 +331,7 @@ export function FindView({
           : <p className="rsum find-hint">输入关键字，搜索标题、步骤、备注、标签和时间线。按 Esc 清空。</p>
       ) : (
         <>
+          {notesClient && <h2 className="notes-group-title">事项 · {itemCount}</h2>}
           <div className="rsum">
             <span>{DOMAIN_LABEL[domain]}里 <b className="num">{itemCount}</b> 条 · 标题、步骤、备注、标签、时间线都搜了</span>
             {domain !== 'all' && result.otherCount > 0 && (
@@ -355,6 +359,7 @@ export function FindView({
               {g.hits.map(hitRow)}
             </div>
           ))}
+          {notesClient && <NoteSearchGroup client={notesClient} query={q} domain={domain} since={since} />}
         </>
       )}
     </div>
