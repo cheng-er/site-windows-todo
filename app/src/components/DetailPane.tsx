@@ -11,6 +11,7 @@ import { CompletionButton, type CompletionHandle } from './CompletionButton'
 import { Popover, ConfirmDialog } from './Popover'
 import { DatePanel, RepeatPicker, dueLabel } from './pickers'
 import { ProjectPicker } from '../projects/ProjectPicker'
+import { ItemNoteLinks } from '../notes/split'
 import { useProjectsData } from '../projects/queries'
 import { PhotoThumb } from './PhotoImage'
 import { isComposing } from '../lib/ime'
@@ -430,6 +431,9 @@ function DetailItem({
             <PropRow label="归属" value={DOMAIN_LABEL[item.domain ?? 'work']} kind="domain" picker={picker} onOpen={open} />
           )}
         </div>
+
+        {/* 1.7：来自哪篇笔记、相关笔记（W3-拆出与关联填充；未接入时不渲染） */}
+        <ItemNoteLinks itemId={item.id} />
 
         {item.photos.length > 0 && (
           <section className="dsec">
