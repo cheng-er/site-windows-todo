@@ -1,4 +1,4 @@
-import type { NoteSearchHit } from './note-search.ts'
+import type { NoteSearchHit } from './note-search-types.ts'
 import type { NoteFieldView, NoteProps, NoteTemplateDiagnostic, NoteTemplateEntry, NoteTemplateSaveInput } from './template-types.ts'
 
 export type NoteOrigin = { source: 'ui'; sessionId?: string }

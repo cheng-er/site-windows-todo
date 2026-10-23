@@ -5,28 +5,8 @@ import { isDateKey } from '../domain/date.ts'
 import { noteExcerpt } from './markdown.ts'
 import type { NoteTemplateDefinition, NoteTemplateField } from './template-types.ts'
 
-export interface NoteSearchQuery {
-  text: string
-  templateId?: string
-  projectId?: string | 'none'
-  domain?: 'work' | 'daily'
-  from?: string
-  to?: string
-  cursor?: string | null
-  limit?: number
-}
-
-export interface NoteSearchHit {
-  field: 'title' | 'body' | `props.${string}`
-  snippet: string
-}
-
-export interface NoteSearchResult {
-  ids: string[]
-  hits: Record<string, NoteSearchHit>
-  nextCursor: string | null
-  empty?: true
-}
+import type { NoteSearchHit, NoteSearchQuery, NoteSearchResult } from './note-search-types.ts'
+export type { NoteSearchHit, NoteSearchQuery, NoteSearchResult }
 
 interface SearchField {
   hash: string

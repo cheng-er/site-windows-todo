@@ -10,7 +10,7 @@
 import type { MethodDef, Services } from './rpc.ts'
 import { RpcError } from './errors.ts'
 import { int, nullable, object, oneOf, optional, str, ValidationError, type Validator } from './validate.ts'
-import type { NoteSearchQuery } from './notes/note-search.ts'
+import type { NoteSearchQuery } from './notes/note-search-types.ts'
 import { NoteConflictError, type NoteService } from './notes/note-service.ts'
 import type { NoteTemplateStore } from './notes/template-store.ts'
 import type { NoteTemplateSaveInput, NoteTemplateSaveResult } from './notes/template-types.ts'
