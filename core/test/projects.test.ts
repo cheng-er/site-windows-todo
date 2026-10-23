@@ -440,3 +440,39 @@ test('project-wiring: 工程管理和事项绑定使合成版本各自增长', (
     assert.equal(extra.revision() + h.svc.revision, 2)
   } finally { h.db.close() }
 })
+
+test('撤销受保护事项：UI 批次中受保护的事项跳过（protected），其余照常删除；执行阶段重新规划一致', () => {
+  const h = setup()
+  try {
+    const { ids, baselines } = createUiBatch(h)
+    const result = h.db.tx(() => h.svc.inTx(tx => {
+      const plan = tx.planUndo('ui-split', { source: 'ui', baselines, protectedItemIds: [ids[0]!] })
+      assert.ok(plan.skipped.some(s => s.itemId === ids[0] && s.reason === 'protected'))
+      return tx.applyUndo(plan, { source: 'ui', batchId: 'ui-split-undo' }, { marker: 'none' })
+    }))
+    h.svc.markCommitted()
+    assert.equal(result.undone, 1)
+    assert.deepEqual(h.db.all<{ id: string }>('SELECT id FROM items').map(r => r.id), [ids[0]])
+    assert.equal(countRows(h.db, 'item_projects'), 1)
+  } finally { h.db.close() }
+})
+
+test('撤销受保护事项：AI 批次也生效——受保护的 AI 新建事项不删，未受保护的照常撤回；不带选项时行为不变', () => {
+  const h = setup()
+  try {
+    const keep = h.svc.create({ type: 'WORK_TASK', text: '保留' }, ai).item.id
+    const drop = h.svc.create({ type: 'WORK_TASK', text: '撤回' }, ai).item.id
+    const plain = h.db.tx(() => h.svc.inTx(tx => tx.planUndo(ai.opId)))
+    assert.equal(plain.actions.filter(a => a.op === 'create').length, 2)
+    assert.equal(plain.options, undefined)
+    const result = h.db.tx(() => h.svc.inTx(tx => {
+      const plan = tx.planUndo(ai.opId, { protectedItemIds: [keep] })
+      assert.deepEqual(plan.skipped.filter(s => s.reason === 'protected').map(s => s.itemId), [keep])
+      return tx.applyUndo(plan, { source: 'ui', batchId: 'ai-undo-protected' }, { marker: 'none' })
+    }))
+    h.svc.markCommitted()
+    assert.equal(result.undone, 1)
+    assert.deepEqual(h.db.all<{ id: string }>('SELECT id FROM items').map(r => r.id), [keep])
+    assert.notEqual(keep, drop)
+  } finally { h.db.close() }
+})

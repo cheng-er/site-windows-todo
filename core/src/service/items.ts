@@ -78,7 +78,7 @@ export interface ItemUndoPlan {
   readonly actions: readonly ItemUndoEntry[]
   readonly skipped: AiUndoResult['skipped']
   readonly alreadyUndone?: true
-  /** UI 计划携带调用方快照，applyUndo 用同一来源和快照重新核验。 */
+  /** UI 计划或带受保护事项的计划携带调用方选项，applyUndo 用同一选项重新核验。 */
   readonly options?: ItemUndoOptions
 }
 
@@ -93,6 +93,9 @@ export interface ItemTxCreateResult {
 export interface ItemUndoOptions {
   source?: 'ai' | 'ui'
   baselines?: Record<string, ItemCreateBaseline>
+  /** 受保护事项：本批次里涉及它们的行一律跳过（原因 protected），UI 与 AI 来源都生效。
+   *  例如拆出的待办之后被别的笔记关联，撤销协调器把它列在这里以保留后续工作。 */
+  protectedItemIds?: readonly string[]
 }
 
 export interface ItemApplyUndoOptions {
@@ -144,7 +147,7 @@ class AiAuditError extends DomainError {
 export interface AiUndoResult {
   /** 恢复的业务字段行数 + 撤回的新建事项数；状态及闭环信息按一组计数。 */
   undone: number
-  skipped: { itemId: string; field: string | null; reason: 'item_missing' | 'changed_after_create' | 'value_changed' | 'missing_create_snapshot' }[]
+  skipped: { itemId: string; field: string | null; reason: 'item_missing' | 'changed_after_create' | 'value_changed' | 'missing_create_snapshot' | 'protected' }[]
   alreadyUndone?: true
 }
 
@@ -960,8 +963,11 @@ export class ItemService {
     if (source === 'ai' && this.#db.get('SELECT 1 FROM meta WHERE k=?', aiUndoKey(opId))) {
       return { opId, actions: [], skipped: [], alreadyUndone: true }
     }
-    const context = source === 'ui' ? { source, baselines: structuredClone(options.baselines ?? {}) } : undefined
-    return { opId, ...this.#undoPlan(opId, source, context?.baselines), ...(context ? { options: context } : {}) }
+    const protectedIds = [...new Set(options.protectedItemIds ?? [])].toSorted()
+    const context: ItemUndoOptions | undefined = source === 'ui' || protectedIds.length
+      ? { source, ...(source === 'ui' ? { baselines: structuredClone(options.baselines ?? {}) } : {}), ...(protectedIds.length ? { protectedItemIds: protectedIds } : {}) }
+      : undefined
+    return { opId, ...this.#undoPlan(opId, source, context?.baselines, new Set(protectedIds)), ...(context ? { options: context } : {}) }
   }
 
   #applyUndo(plan: ItemUndoPlan, env: Env, audit: AuditContext, options: ItemApplyUndoOptions = {}): AiUndoResult {
@@ -986,7 +992,7 @@ export class ItemService {
     return outcome
   }
 
-  #undoPlan(opId: string, source: 'ai' | 'ui' = 'ai', baselines: Record<string, ItemCreateBaseline> = {}): { actions: ItemUndoEntry[]; skipped: AiUndoResult['skipped'] } {
+  #undoPlan(opId: string, source: 'ai' | 'ui' = 'ai', baselines: Record<string, ItemCreateBaseline> = {}, protectedIds: ReadonlySet<string> = new Set()): { actions: ItemUndoEntry[]; skipped: AiUndoResult['skipped'] } {
     const rows = this.#db.all<ItemUndoEntry>('SELECT * FROM edit_log WHERE source = ? AND batch_id = ? ORDER BY id DESC', source, opId)
     if (!rows.length) throw new DomainError('NOT_FOUND', source === 'ai' ? 'AI 操作不存在' : '事项操作不存在')
     const creations = new Set(rows.filter(r => r.op === 'create').map(r => r.item_id))
@@ -1010,6 +1016,10 @@ export class ItemService {
     for (const row of rows) {
       // 新建的初始化改动与之后的本批编辑一起由删除撤回，不能在判定外部编辑前先改它。
       if (creations.has(row.item_id) && row.op !== 'create') continue
+      if (protectedIds.has(row.item_id)) {
+        if (!row.field || !isGenerated(row.field)) skipped.push({ itemId: row.item_id, field: row.op === 'create' ? null : row.field, reason: 'protected' })
+        continue
+      }
       if (row.field && isGenerated(row.field)) continue
       if (!state.has(row.item_id)) {
         const item = this.#db.get<ItemRow>('SELECT * FROM items WHERE id = ?', row.item_id)
