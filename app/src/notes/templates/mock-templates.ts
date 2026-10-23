@@ -28,11 +28,23 @@ function parsePreview(text: string, file: string): NoteTemplateEntry {
   return { file, text, id: raw.id, fileHash: previewHash(text), defHash: ok ? previewHash(JSON.stringify(definition)) : null, status: ok ? 'ok' : 'unavailable', definition: ok ? definition : null, body: match[2], diagnostics }
 }
 
-export function createTemplateMock(initial?: NoteTemplateEntry[]): MockNoteHandler {
-  const entries = structuredClone(initial ?? [
-    ...BUILTIN_NOTE_TEMPLATES.map(b => parsePreview(b.text, b.file)),
-    parsePreview('---\nformat: 1\nid: experiment\nname: 试验记录\nfields:\n  - key: 时间\n    label: 时间\n    type: text\n---\n', '试验记录.md'),
-  ])
+export function createMockTemplateEntries(): NoteTemplateEntry[] {
+  return [
+    ...BUILTIN_NOTE_TEMPLATES.map((b, i) => {
+      const entry = parsePreview(b.text, b.file), definition = structuredClone(entry.definition!)
+      definition.icon = ['👥', '💭', '📖'][i]
+      if (b.id === 'meeting') definition.list = [...definition.list, '$project']
+      return parsePreview(serializeTemplate(entry, definition, entry.body), entry.file)
+    }),
+    { id: 'experiment', file: '试验记录.md', text: '', body: '', fileHash: 'broken', defHash: null, status: 'unavailable', definition: null,
+      diagnostics: [{ level: 'error', code: 'bad_field_type', message: '第 8 行：字段类型无效', file: '试验记录.md', line: 8 }] },
+  ]
+}
+
+export const mockNoteTemplates = createMockTemplateEntries()
+
+export function createTemplateMock(initial: NoteTemplateEntry[] = createMockTemplateEntries(), shared = false): MockNoteHandler {
+  const entries = shared ? initial : structuredClone(initial)
   return (method, params, ctx) => {
     if (!method.startsWith('noteTemplates.')) return { handled: false }
     const input = params as NoteTemplateSaveInput & { id: string }
@@ -69,4 +81,4 @@ export function createTemplateMock(initial?: NoteTemplateEntry[]): MockNoteHandl
   }
 }
 
-export const templatesMock = createTemplateMock()
+export const templatesMock = createTemplateMock(mockNoteTemplates, true)

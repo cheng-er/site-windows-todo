@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import type { AppClient } from '../../core/src/client'
+import type { Item } from '@core/types.ts'
 import type { NoteRelations, SplitPreview } from '../../core/src/notes/split-types'
 import type { NoteDetail } from '../../core/src/notes/note-types'
 import { ItemNoteLinks, NoteLinksRail, NoteSplitAction, NoteSplitProvider } from '../src/notes/split'
@@ -138,7 +139,9 @@ test('task states 通过现有失效订阅自动刷新；按块返回 open/done/
 
 function mockNotes() {
   const notes = createNotesMock(), split = createSplitMock(), bump = vi.fn()
-  const ctx = { items: () => [], projects: () => [{ id: 'project-preview-1', name: '东城项目' }, { id: 'project-preview-2', name: '办公区改造' }],
+  let items: Item[] = []
+  const ctx = { items: () => items, addItem: (item: Item) => { items.push(item) }, removeItem: (id: string) => { items = items.filter(item => item.id !== id) },
+    projects: () => [{ id: 'project-preview-1', name: '东城项目' }, { id: 'project-preview-2', name: '办公区改造' }],
     bump, getNote: (id: string) => notes.store.getNote(id),
     updateNote: (id: string, mutate: (note: NoteDetail) => void) => notes.store.updateNote(id, mutate),
     listNotes: () => notes.store.listNotes() }
@@ -284,4 +287,22 @@ test('返工 M9：真实客户端挂载仅请求一次，失效与重试各一�
   fireEvent.click(screen.getByRole('button', { name: '重试读取' }))
   await waitFor(() => expect(send).toHaveBeenCalledTimes(3))
   view.unmount(); expect(off).toHaveBeenCalled()
+})
+
+test('空待办默认不选并解释原因，手动选空行禁用并提示，填写内容后可提交', async () => {
+  const h = harness(), p = preview()
+  p.candidates[0].text = ''; p.candidates[0].suggested.text = '  '
+  h.responses['notes.split.preview'] = p
+  render(<NoteSplitAction noteId="note-1" revision={12} client={h.client} />)
+  fireEvent.click(screen.getByRole('button', { name: '拆出待办…' }))
+  await screen.findByDisplayValue('安排旁站')
+  expect(screen.getByLabelText('选择第 1 行')).not.toBeChecked()
+  expect(screen.getByText('内容为空，不会拆出')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '建 1 条待办' })).toBeEnabled()
+  fireEvent.click(screen.getByLabelText('选择第 1 行'))
+  expect(screen.getByRole('button', { name: '建 2 条待办' })).toBeDisabled()
+  expect(screen.getByText('选中的待办内容为空，请填写内容或取消勾选。')).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('待办内容 1'), { target: { value: '补齐内容' } })
+  expect(screen.getByRole('button', { name: '建 2 条待办' })).toBeEnabled()
+  expect(screen.queryByText('内容为空，不会拆出')).toBeNull()
 })

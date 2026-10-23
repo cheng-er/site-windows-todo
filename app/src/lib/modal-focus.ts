@@ -80,16 +80,17 @@ function createScope(doc: Document): Scope {
   return scope
 }
 
-/** 模态焦点生命周期；只管 Tab/inert/归还，Esc 继续由 esc-stack 管。 */
+/** 模态焦点生命周期；只管 Tab/inert/归还，Esc 继续由 esc-stack 管。
+ * 打开动作会禁用触发按钮时，调用方应在点击事件中保存并传入 restoreTarget。 */
 export function useModalFocus(
-  ref: RefObject<HTMLElement | null>, initial?: RefObject<HTMLElement | null>,
+  ref: RefObject<HTMLElement | null>, initial?: RefObject<HTMLElement | null>, restoreTarget?: HTMLElement | null,
 ): void {
   useLayoutEffect(() => {
     const dialog = ref.current
     if (!dialog) return
     const doc = dialog.ownerDocument
     const scope = scopes.get(doc) ?? createScope(doc)
-    const layer: Layer = { dialog, opener: doc.activeElement as HTMLElement | null, lastFocus: null }
+    const layer: Layer = { dialog, opener: restoreTarget ?? doc.activeElement as HTMLElement | null, lastFocus: null }
     scope.layers.push(layer)
     isolate(scope)
     ;(initial?.current ?? tabStops(dialog)[0] ?? dialog).focus()
@@ -105,5 +106,5 @@ export function useModalFocus(
       }
       if (wasTop && layer.opener?.isConnected && available(layer.opener)) layer.opener.focus()
     }
-  }, [ref, initial])
+  }, [ref, initial, restoreTarget])
 }

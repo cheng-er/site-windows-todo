@@ -16,15 +16,16 @@ const message = (e: unknown) => e instanceof Error ? e.message : String(e)
 function ErrorBox({ error, retry, polite }: { error?: Error | string; retry?(): void; polite?: boolean }) {
   return error ? <div className="ns-error" role={polite ? undefined : 'alert'} aria-live={polite ? 'polite' : undefined}>{typeof error === 'string' ? error : error.message} {retry && <button onClick={retry}>重试</button>}</div> : null
 }
-function Modal({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }) {
+function Modal({ title, onClose, children, restoreTarget }: { restoreTarget?: HTMLElement | null; title: string; onClose(): void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
-  useModalFocus(ref)
+  useModalFocus(ref, undefined, restoreTarget)
   useEffect(() => pushEscape(onClose), [onClose])
   return createPortal(<div className="ns-mask"><div ref={ref} className="ns-dialog" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
     <header><h3>{title}</h3><button aria-label="关闭" onClick={onClose}>×</button></header>{children}</div></div>, document.body)
 }
 function UndoButton({ client, batchId, onChanged, onOpenChange }: { client: AppClient; batchId: string; onChanged?(): void; onOpenChange?(open: boolean): void }) {
   const [plan, setPlanState] = useState<UndoPlan | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false)
+  const [opener, setOpener] = useState<HTMLElement | null>(null)
   const setPlan = (next: UndoPlan | null) => { setPlanState(next); onOpenChange?.(next !== null) }
   const preview = async () => {
     setBusy(true); setError('')
@@ -35,8 +36,8 @@ function UndoButton({ client, batchId, onChanged, onOpenChange }: { client: AppC
     try { const result = await client.mutate<UndoResult>('undo.run', { batchId }); setPlan(null); if (result.undone > 0 || result.alreadyUndone) onChanged?.(); client.invalidate(); if (result.alreadyUndone) setError('这个批次已经撤销'); else if (!result.undone) setError('当前没有可撤销的改动，已保留全部内容') }
     catch (e) { setError(message(e)) } finally { setBusy(false) }
   }
-  return <><button disabled={busy} onClick={() => { void preview() }}>撤销</button><ErrorBox error={error} />
-    {plan && <Modal title="撤销这批改动" onClose={() => { if (!busy) setPlan(null) }}>
+  return <><button disabled={busy} onClick={e => { setOpener(e.currentTarget); void preview() }}>撤销</button><ErrorBox error={error} />
+    {plan && <Modal restoreTarget={opener} title="撤销这批改动" onClose={() => { if (!busy) setPlan(null) }}>
       <p>{plan.alreadyUndone ? '这个批次已经撤销。' : `可撤销 ${plan.count} 项改动。执行时会重新核对当前状态。`}</p>
       {!!plan.skipped.length && <><p>以下改动会保留：</p><ul className="ns-skips">{plan.skipped.map((s, i) => <li key={i}>{s.label || (s.entity === 'item' ? '事项' : s.entity === 'note' ? '笔记' : '关联')}{s.field ? ` · ${fieldLabel(s.field)}` : ''}：{reasonLabel(s.reason)}</li>)}</ul></>}
       <ErrorBox error={error} /><footer><button disabled={busy} onClick={() => setPlan(null)}>取消</button><button className="ns-primary" disabled={busy || !!plan.alreadyUndone || !plan.count} onClick={() => { void run() }}>确认撤销</button></footer>
@@ -54,7 +55,7 @@ function SplitAction({ noteId, revision, disabled, onCommitted, client: override
   const [busy, setBusy] = useState(false), [result, setResult] = useState<Extract<SplitResult, { batchId: string }> | null>(null)
   const guard = useRef(false), retryRequest = useRef<{ body: string; key: string } | null>(null)
   const [undoOpen, setUndoOpen] = useState(false)
-  const active = useRef(true)
+  const active = useRef(true), [opener, setOpener] = useState<HTMLElement | null>(null)
   useEffect(() => { active.current = true; return () => { active.current = false } }, [])
   useEffect(() => {
     // 撤销确认框开着时不自动关闭提示（确认框是提示的子元素，会被一起卸掉）；关上后重新计时。
@@ -69,7 +70,7 @@ function SplitAction({ noteId, revision, disabled, onCommitted, client: override
     try {
       const p = await client.request<SplitPreview>('notes.split.preview', { noteId })
       if (!active.current) return
-      setPreview(p); setRows(p.candidates.map(c => ({ line: c.line, ...c.suggested, selected: c.state === 'new', state: c.state })))
+      setPreview(p); setRows(p.candidates.map(c => ({ line: c.line, ...c.suggested, selected: c.state === 'new' && !!c.suggested.text.trim(), state: c.state })))
       setToday(false); setConflict(false); retryRequest.current = null
     } catch (e) { setError(message(e)) } finally { guard.current = false; setBusy(false) }
   }
@@ -89,12 +90,13 @@ function SplitAction({ noteId, revision, disabled, onCommitted, client: override
   }
   if (!client) return null
   const selected = rows.filter(r => r.selected).length
-  return <div className="note-split ns"><button disabled={disabled || busy} onClick={() => { setOpen(true); void load() }}>拆出待办…</button>
+  const emptySelected = rows.some(r => r.selected && !r.text.trim())
+  return <div className="note-split ns"><button disabled={disabled || busy} onClick={e => { setOpener(e.currentTarget); setOpen(true); void load() }}>拆出待办…</button>
     {result && <div className="ns-toast" role="status">已建 {result.created.length} 条待办，并关联到这篇纪要
       <small>已关联待办 {result.created.length + result.existing.length} 条 · 正文已完成 · 未拆 {result.skipped.filter(s => s.reason === 'checked_in_body').length} 行 · 本次未选 {result.skipped.filter(s => s.reason === 'not_selected').length} 行</small>
       {!!result.created.length && <UndoButton client={client} batchId={result.batchId} onOpenChange={setUndoOpen} onChanged={() => { setResult(null); setUndoOpen(false); onCommitted?.() }} />}
       <button aria-label="关闭拆分提示" onClick={() => setResult(null)}>×</button></div>}
-    {open && <Modal title="拆出待办" onClose={() => { if (!busy) setOpen(false) }}>
+    {open && <Modal restoreTarget={opener} title="拆出待办" onClose={() => { if (!busy) setOpen(false) }}>
       <p>把勾选的行建成闪记待办，并与这篇纪要关联。建好后可以整批撤销。</p>
       <p className="ns-muted">基于第 {preview?.revision ?? revision} 版正文</p>
       {busy && !preview && <p role="status">正在预览…</p>}
@@ -108,7 +110,7 @@ function SplitAction({ noteId, revision, disabled, onCommitted, client: override
           const update = (patch: Partial<Draft>) => setRows(all => all.map((r, i) => i === index ? { ...r, ...patch } : r))
           return <div className={`ns-row ${row.selected ? '' : 'ns-off'}`} key={c.line}>
             <input aria-label={`选择第 ${c.line + 1} 行`} type="checkbox" disabled={locked || busy || conflict} checked={row.selected} onChange={e => update({ selected: e.target.checked })} />
-            <div><input aria-label={`待办内容 ${c.line + 1}`} disabled={locked || busy || conflict} value={row.text} onChange={e => update({ text: e.target.value })} />{stateLabel(c) && <small>{stateLabel(c)}</small>}</div>
+            <div><input aria-label={`待办内容 ${c.line + 1}`} disabled={locked || busy || conflict} value={row.text} onChange={e => update({ text: e.target.value })} />{!row.text.trim() && <small>内容为空，不会拆出</small>}{stateLabel(c) && <small>{stateLabel(c)}</small>}</div>
             <input type="date" aria-label={`截止 ${c.line + 1}`} disabled={locked || busy || conflict} value={row.dueAt ?? ''} onChange={e => update({ dueAt: e.target.value || undefined })} />
             <select aria-label={`工程 ${c.line + 1}`} disabled={locked || busy || conflict} value={row.projectId ?? ''} onChange={e => update({ projectId: e.target.value || null })}>
               <option value="">未分配</option>{row.projectId && !projects.data?.some(p => p.id === row.projectId) && <option value={row.projectId}>当前工程</option>}
@@ -117,8 +119,9 @@ function SplitAction({ noteId, revision, disabled, onCommitted, client: override
         })}</div>
       {preview && !preview.candidates.length && <p>正文中没有待办行。</p>}
       <p className="ns-muted">日期按随手记规则识别，可以改；@人名记进备注；工程默认跟纪要。</p>
+      {emptySelected && <p role="status" className="ns-muted">选中的待办内容为空，请填写内容或取消勾选。</p>}
       <footer><label><input type="checkbox" checked={today} disabled={busy || conflict} onChange={e => setToday(e.target.checked)} /> 同时加到「今天」</label>
-        <button disabled={busy} onClick={() => setOpen(false)}>取消</button><button className="ns-primary" disabled={busy || conflict || !selected || rows.some(r => r.selected && !r.text.trim())} onClick={() => { void submit() }}>建 {selected} 条待办</button></footer>
+        <button disabled={busy} onClick={() => setOpen(false)}>取消</button><button className="ns-primary" disabled={busy || conflict || !selected || emptySelected} onClick={() => { void submit() }}>建 {selected} 条待办</button></footer>
     </Modal>}</div>
 }
 

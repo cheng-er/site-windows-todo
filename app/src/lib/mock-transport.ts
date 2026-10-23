@@ -119,6 +119,14 @@ export function createMockTransport(opts: MockOptions): Transport {
       // 笔记只有 notes-mock 的一份：index 把它的读写面接进上下文，拆出模拟改同一篇正文与 revision。
       const noteMock = handleNoteMock(method, params, createMockNoteContext({
         items: () => items,
+        addItem: (item, projectId) => {
+          items.push(item)
+          if (projectId) bindings[item.id] = projectId
+        },
+        removeItem: id => {
+          items = items.filter(item => item.id !== id)
+          delete bindings[id]
+        },
         projects: () => projects,
         bump: () => { notify({ revision: ++revision }) },
       }))

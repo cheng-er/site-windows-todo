@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { AppClient } from '@core/client.ts'
+import type { Item } from '@core/types.ts'
 import type { NoteDetail, NoteSummary } from '@core/notes/note-types.ts'
 import { NOTE_FIELD_TYPES } from '@core/notes/template-types.ts'
 import { createNotesMock, mockNoteTemplates } from '../src/notes/mock/notes-mock'
@@ -29,7 +30,9 @@ const meeting = mockNoteTemplates[0], journal = mockNoteTemplates[1]
 function service() {
   const handler = createNotesMock(), split = createSplitMock(), listeners = new Set<() => void>()
   // 1.7 合并后编辑器右栏是真实的拆出关联组件：笔记与拆出关联共用同一份笔记模拟，和 app/src/notes/mock/index.ts 一致。
-  const ctx = { items: () => [], projects: () => [], bump: () => listeners.forEach(fn => fn()),
+  let items: Item[] = []
+  const ctx = { items: () => items, addItem: (item: Item) => { items.push(item) }, removeItem: (id: string) => { items = items.filter(item => item.id !== id) },
+    projects: () => [], bump: () => listeners.forEach(fn => fn()),
     getNote: (id: string) => handler.store.getNote(id), updateNote: (id: string, mutate: (note: NoteDetail) => void) => handler.store.updateNote(id, mutate),
     listNotes: () => handler.store.listNotes() }
   const call = async (method: string, params?: unknown) => {

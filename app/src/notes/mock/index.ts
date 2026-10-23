@@ -4,6 +4,7 @@
  * 笔记界面线写 ./notes-mock.ts，拆出与关联线写 ./split-mock.ts，各改各的文件；
  * 两边需要共享的模拟状态（笔记、事项读取等）通过 MockNoteContext 传入。
  * 1.7 第四波起笔记只有一份：notes-mock 持有，split-mock 通过下面的读写接口改同一篇。 */
+import type { Item } from '@core/types.ts'
 import type { NoteDetail } from '@core/notes/note-types.ts'
 import { notesMock } from './notes-mock'
 import { splitMock } from './split-mock'
@@ -28,6 +29,9 @@ export interface MockProjectRef {
 export interface MockNoteBaseContext {
   /** 读取当前模拟事项（只读快照）。 */
   items(): readonly unknown[]
+  /** 拆出与撤销写入同一个事项源及工程绑定。 */
+  addItem(item: Item, projectId: string | null): void
+  removeItem(id: string): void
   /** 读取当前模拟工程（只读快照）。 */
   projects(): readonly MockProjectRef[]
   /** 模拟写入成功后让订阅方失效重拉。 */

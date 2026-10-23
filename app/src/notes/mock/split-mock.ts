@@ -96,6 +96,13 @@ export function createSplitMock(): MockNoteHandler {
       if (!edit.changed) throw new ClientError('CONFLICT', '无法写入块标记，请重新预览')
       body = edit.body
       const itemId = `split-item-${++seq}`
+      const now = Date.now()
+      ctx.addItem({ id: itemId, type: 'WORK_TASK', status: 'OPEN', text: row.text, domain: row.domain,
+        businessDate: today(), createdBy: 'pc', createdAtMs: now, updatedAtMs: now, statusUpdatedAtMs: now,
+        photos: [], tags: [], timeline: [], manualUrgent: false,
+        ...(row.dueAt ? { dueAt: row.dueAt } : {}), ...(row.note ? { note: row.note } : {}),
+        ...(input.addToToday || row.planDate ? { myDayDate: input.addToToday ? today() : row.planDate } : {}),
+      }, row.projectId ?? null)
       s.links.push({ id: `split-link-${++seq}`, noteId: input.noteId, rel: 'action', itemId, targetNoteId: null, sourceBlockId: id,
         createdAtMs: Date.now(), createdBy: 'ui', batchId, item: itemFrom(ctx, itemId, row.text, 'OPEN', row.dueAt, row.projectId) })
       created.push({ line: row.line, itemId, blockId: id })
@@ -195,6 +202,7 @@ export function createSplitMock(): MockNoteHandler {
         if (additions.length) {
           let body = ctx.getNote(batch.noteId).body, changed = false
           for (const link of additions) {
+            if (link.itemId) ctx.removeItem(link.itemId)
             const task = parseNoteBlocks(body).tasks.find(t => t.blockId === link.sourceBlockId && t.duplicateOf === null)
             if (!task) continue
             const edit = withoutBlockMarker(body, task.line, link.sourceBlockId!)
