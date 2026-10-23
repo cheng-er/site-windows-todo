@@ -16,7 +16,7 @@ export function noteRef(db: Db, id: string): NoteRef | null {
 export class NoteLinksService {
   readonly #d: NoteOperationDeps
   constructor(deps: NoteOperationDeps) { this.#d = deps }
-  add(input: LinkAddInput, origin: NoteOrigin): { link: NoteLinkView; batchId: string; existing?: true } {
+  add(input: LinkAddInput, origin: NoteOrigin, inTx?: (out: { link: NoteLinkView; batchId: string; existing?: true }) => void): { link: NoteLinkView; batchId: string; existing?: true } {
     const p = noteParams(parseLinkAdd, input), who = noteParams(parseNoteOrigin, origin), { db, clock, newId, notes } = this.#d
     if (db.inTransaction) throw new RpcError('BAD_FIELD', '关联须拥有外层事务')
     let changed = false
@@ -27,14 +27,20 @@ export class NoteLinksService {
       const previous = db.get<NoteLinkView>(`SELECT ${LINK_COLUMNS} FROM note_links WHERE rel='about' AND
         ((note_id=? AND item_id=?) OR (note_id=? AND target_note_id=?) OR (note_id=? AND target_note_id=?))`,
         p.noteId, p.itemId ?? null, p.noteId, p.targetNoteId ?? null, p.targetNoteId ?? null, p.noteId)
-      if (previous) return { link: previous, batchId: previous.batchId, existing: true as const }
+      if (previous) {
+        const result = { link: previous, batchId: previous.batchId, existing: true as const }
+        inTx?.(result)
+        return result
+      }
       const action = registerNoteBatch(db, who, clock.nowMs(), newId)
       const link: NoteLinkView = { id: newId('link'), noteId: p.noteId, rel: 'about', itemId: p.itemId ?? null,
         targetNoteId: p.targetNoteId ?? null, sourceBlockId: null, createdAtMs: action.at, createdBy: who.source, batchId: action.batchId }
       insertLink(db, link); auditLink(db, action, 'link_add', link)
       if (who.source === 'ui') db.run("INSERT INTO op_batches(id,source,kind,at_ms,meta) VALUES (?,'ui','note.split',?,?)", action.batchId, action.at, JSON.stringify({ action: 'link_add' }))
       changed = true
-      return { link, batchId: action.batchId }
+      const result = { link, batchId: action.batchId }
+      inTx?.(result)
+      return result
     })
     if (changed) notes.markCommitted()
     return out

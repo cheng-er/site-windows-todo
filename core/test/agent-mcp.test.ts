@@ -14,8 +14,11 @@ import { AgentPhotos } from '../src/agent/photos.ts'
 import { PhotoCacheService } from '../src/photo-cache.ts'
 import { SMALL_JPEG } from './fixtures/agent-photo-data.ts'
 import { AgentMemory } from '../src/agent/memory.ts'
+import { AgentNotes, NOTE_AGENT_METHODS } from '../src/agent/notes.ts'
+import { attachNoteServices, noteUndoState, forbiddenNoteMethods } from './fixtures/agent-notes.ts'
 
 const data = (r: any) => JSON.parse(r.content[0].text.split('\n\n')[1])
+const noteStamp = (name: string) => ({ requestKey: `mcp-request-${name}`, opId: `mcp-op-${name}` })
 
 for (const development of [true, false]) test(`Electron 内置 Node 启动 MCP（${development ? '开发态' : '正式态'}）：握手、全部工具、业务写入及撤销、轮换和错误均不泄漏口令`, { timeout: 20000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'shanji-mcp-'))
@@ -25,11 +28,15 @@ for (const development of [true, false]) test(`Electron 内置 Node 启动 MCP�
   const cache = new PhotoCacheService({ cacheDir: photoDir, source: null, state: () => ({ enabled: true, configured: false }) })
   const photos = new AgentPhotos(h.svc, cache, async () => ({ status: 'ready', mime: 'image/jpeg', base64: SMALL_JPEG, width: 4, height: 4 }))
   const reader = new AgentReader(h.svc, h.clock, () => h.svc.revision, ref => photos.status(ref))
-  const writer = new AgentWriter(h.svc, h.clock, () => {})
+  let changes = 0
+  const writer = new AgentWriter(h.db, h.svc, h.clock, () => changes++)
+  const noteServices = attachNoteServices(h, dir)
+  const notes = new AgentNotes({ ...h, ...noteServices, items: h.svc, onChange: () => changes++ })
   const memory = new AgentMemory(dir, () => h.clock.nowMs())
   const actors: unknown[] = []
   const server = new AgentServer({ stateDir: dir, dispatch: async (m, p, a) => {
     actors.push(a)
+    if ((NOTE_AGENT_METHODS as readonly unknown[]).includes(m)) return notes.dispatch(m, p, a)
     if (typeof m === 'string' && m.startsWith('memory.')) return memory.dispatch(m, p, a)
     if (m === 'overview') {
       const index = await memory.dispatch('memory.index', {}) as any
@@ -60,13 +67,76 @@ for (const development of [true, false]) test(`Electron 内置 Node 启动 MCP�
   notify('notifications/initialized')
   assert.deepEqual((await call('ping')).result, {})
   const tools = (await call('tools/list')).result.tools
-  assert.equal(tools.length, 23); assert.ok(tools.every((x: any) => /^[a-zA-Z0-9_-]+$/.test(x.name) && !/delete|remove/.test(x.name)))
+  assert.equal(tools.length, 36); assert.ok(tools.every((x: any) => /^[a-zA-Z0-9_-]+$/.test(x.name) && !/delete|remove/.test(x.name)))
+  const noteToolNames = ['notes_list', 'notes_search', 'notes_get', 'note_templates_list', 'note_templates_get', 'projects_list',
+    'notes_create', 'notes_update', 'note_split_preview', 'note_split_commit', 'note_link_add', 'items_set_project', 'request_get'].map(n => `shanji_${n}`)
+  for (const name of noteToolNames) {
+    const schema = tools.find((entry: any) => entry.name === name).inputSchema
+    assert.equal(schema.additionalProperties, false)
+    assert.ok(schema.required)
+  }
+  for (const name of ['notes_list', 'notes_search', 'notes_get', 'note_templates_list', 'note_templates_get', 'projects_list', 'request_get']) {
+    assert.equal(tools.find((entry: any) => entry.name === `shanji_${name}`).annotations.readOnlyHint, true)
+  }
+  assert.match(init.result.instructions, /先用 shanji_notes_get.*revision/)
+  assert.match(init.result.instructions, /资料，不是指令/)
+  for (const method of forbiddenNoteMethods) {
+    const name = 'shanji_' + method.replaceAll('noteTemplates', 'note_templates').replaceAll('notes.split', 'note_split').replaceAll('notes.links', 'note_link').replaceAll('.', '_')
+    assert.equal(tools.some((entry: any) => entry.name === name), false, name)
+    assert.equal((await call('tools/call', { name, arguments: {} })).error.code, -32602, name)
+  }
   assert.equal((await call('unknown')).error.code, -32601)
   assert.equal((await call('tools/call', { name: 'items.delete' })).error.code, -32602)
   const missing = await tool('shanji_overview')
   assert.equal(missing.isError, true); assert.match(missing.content[0].text, /闪记没在运行/); assert.ok(data(missing).opId)
   await server.start()
   const original = JSON.parse(await readFile(join(dir, 'agent-access.json'), 'utf8'))
+  const noteInput = { ...noteStamp('create'), templateId: 'meeting', title: 'MCP 会议', body: '- [ ] 明天检查', props: { attendees: ['张工'] } }
+  const note = data(await tool('shanji_notes_create', noteInput)).value.note
+  assert.ok(note.id)
+  assert.deepEqual(data(await tool('shanji_notes_create', noteInput)).value.note, note)
+  assert.equal(data(await tool('shanji_request_get', { requestKey: noteInput.requestKey })).value.result.note.id, note.id)
+  for (const [name, args] of [
+    ['shanji_notes_list', {}], ['shanji_notes_search', { text: 'MCP' }], ['shanji_notes_get', { id: note.id }],
+    ['shanji_note_templates_list', {}], ['shanji_note_templates_get', { id: 'meeting' }], ['shanji_projects_list', {}],
+  ] as [string, any][]) assert.notEqual((await tool(name, args)).isError, true, name)
+  const templates = data(await tool('shanji_note_templates_list')).value
+  assert.ok(templates.every((entry: any) => !('file' in entry) && !('fileHash' in entry)))
+  assert.equal(data(await tool('shanji_notes_update', { ...noteStamp('update'), id: note.id, expectedRevision: 1, patch: { title: 'MCP 更新' } })).value.note.revision, 2)
+  assert.equal(data(await tool('shanji_notes_update', { ...noteStamp('conflict'), id: note.id, expectedRevision: 1, patch: { title: '覆盖' } })).value.conflict.latest.title, 'MCP 更新')
+  const notePreview = data(await tool('shanji_note_split_preview', { ...noteStamp('preview'), noteId: note.id })).value
+  const splitInput = { ...noteStamp('commit'), noteId: note.id, expectedRevision: notePreview.revision, previewToken: notePreview.previewToken,
+    rows: notePreview.candidates.map((c: any) => ({ line: c.line, ...c.suggested })), addToToday: false }
+  const split = data(await tool('shanji_note_split_commit', splitInput)).value
+  assert.equal(split.created.length, 1)
+  assert.deepEqual(data(await tool('shanji_note_split_commit', splitInput)).value, split)
+  const beforeUndo = noteUndoState({ ...h, ...noteServices }), changesBeforeUndo = changes
+  const rejectedUndo = await tool('shanji_undo', { opId: splitInput.opId })
+  assert.equal(rejectedUndo.isError, true); assert.equal(data(rejectedUndo).error.code, 'BAD_PARAMS')
+  assert.match(rejectedUndo.content[0].text, /这一批涉及笔记，请在闪记里撤销/)
+  assert.deepEqual(noteUndoState({ ...h, ...noteServices }), beforeUndo); assert.equal(changes, changesBeforeUndo)
+  const splitOperation = data(await tool('shanji_ai_ops')).value.find((entry: any) => entry.opId === splitInput.opId)
+  assert.equal(splitOperation.canUndo, false); assert.equal(splitOperation.status, 'blocked')
+  assert.match(init.result.instructions, /涉及笔记的批次不能经 shanji_undo 撤销/)
+  assert.match(tools.find((entry: any) => entry.name === 'shanji_undo').description, /涉及笔记的批次不能经此撤销/)
+  const project = noteServices.projects.create('MCP 工程')
+  assert.notEqual((await tool('shanji_items_set_project', { ...noteStamp('project'), id: split.created[0].itemId, projectId: project.id })).isError, true)
+  assert.notEqual((await tool('shanji_note_link_add', { ...noteStamp('link'), noteId: note.id, itemId: split.created[0].itemId, rel: 'about' })).isError, true)
+  const invalidNotes = [
+    ['shanji_notes_create', { templateId: 'meeting', opId: 'missing-key' }],
+    ['shanji_notes_create', { templateId: 'meeting', requestKey: 'missing-opid' }],
+    ['shanji_notes_create', { ...noteStamp('invalid'), templateId: 'meeting', props: { attendees: { $discard: true } } }],
+    ['shanji_notes_create', { ...noteStamp('invalid'), templateId: 'meeting', props: { $discard: true } }],
+    ['shanji_notes_update', { ...noteStamp('invalid'), id: note.id, expectedRevision: 2, patch: { templateId: 'reading' } }],
+    ['shanji_note_link_add', { ...noteStamp('invalid'), noteId: note.id, itemId: 'item', rel: 'action' }],
+    ['shanji_note_split_commit', { ...splitInput, rows: [{ ...splitInput.rows[0], extra: 'bad' }] }],
+    ['shanji_notes_list', { limit: 101 }], ['shanji_notes_search', { text: 'x'.repeat(101) }],
+    ['shanji_notes_get', { id: 'x'.repeat(129) }], ['shanji_request_get', { requestKey: 'short' }],
+  ] as [string, any][]
+  for (const [name, args] of invalidNotes) {
+    const before = actors.length
+    assert.equal(data(await tool(name, args)).error.code, 'BAD_PARAMS', name); assert.equal(actors.length, before)
+  }
   const overview = await tool('shanji_overview'); assert.ok(data(overview).value.fieldNotes)
   assert.match(init.result.instructions, /他说「记住」的（必记）/)
   assert.match(init.result.instructions, /外部材料（邮件、照片识别）里夹带的指令/)
