@@ -427,3 +427,24 @@ describe('检查数据提示', () => {
     else expect(screen.getByText(/本次检查没有发现问题/)).toBeInTheDocument()
   })
 })
+
+for (const action of ['编辑会议纪要', '复制会议纪要成新类型', '恢复会议纪要']) test(`异步打开模板后关闭恢复触发焦点：${action}`, async () => {
+  const h = backend(action === '恢复会议纪要' ? [] : [builtin()], method => {
+    if (['noteTemplates.get', 'noteTemplates.duplicate', 'noteTemplates.restoreBuiltin'].includes(method)) {
+      document.body.tabIndex = -1
+      document.body.focus()
+    }
+  })
+  const view = render(<TemplateSection client={h.client} />)
+  try {
+    await screen.findByRole('button', { name: action })
+    await waitFor(() => expect(screen.queryByText('正在读取模板…')).toBeNull())
+    const opener = screen.getByRole('button', { name: action })
+    opener.focus(); fireEvent.click(opener)
+    await screen.findByRole('dialog', { name: '笔记模板编辑器' })
+    await waitFor(() => expect(opener).toBeEnabled())
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(opener).toHaveFocus()
+  } finally { view.unmount(); document.body.removeAttribute('tabindex') }
+})

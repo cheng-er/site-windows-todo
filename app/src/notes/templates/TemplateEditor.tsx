@@ -16,7 +16,8 @@ import { useMigrationPreview } from './use-migration-preview'
 
 const formFields = (entry: NoteTemplateEntry): FormField[] => entry.definition!.fields.map((f, i) => ({ ...structuredClone(f), options: f.options.map(option => ({ ...option, existing: true })), editorId: i, existing: true }))
 
-export function TemplateEditor({ initial, entries, client, onSaved, onClose }: {
+export function TemplateEditor({ initial, entries, client, onSaved, onClose, restoreTarget }: {
+  restoreTarget?: HTMLElement | null
   initial: NoteTemplateEntry
   entries: NoteTemplateEntry[]
   client: AppClient
@@ -38,7 +39,7 @@ export function TemplateEditor({ initial, entries, client, onSaved, onClose }: {
   const nextId = useRef(fields.length)
   const dialog = useRef<HTMLDivElement>(null)
   const nameInput = useRef<HTMLInputElement>(null)
-  useModalFocus(dialog, nameInput)
+  useModalFocus(dialog, nameInput, restoreTarget)
   const current = useMemo<NoteTemplateDefinition>(() => ({ ...definition, fields: fields.map(({ editorId: _id, existing: _existing, defaultText: _text, ...field }) => ({ ...field, options: field.options.map(({ existing: _optionExisting, ...option }) => option) })) }), [definition, fields])
   const dirty = JSON.stringify(current) !== JSON.stringify(original.definition) || body !== original.body
   const validation = useMemo(() => validateTemplateForm(current, original.file), [current, original.file])

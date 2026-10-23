@@ -1,35 +1,20 @@
 /* In-memory browser preview; factory isolates each test fixture. No filesystem access. */
-import { parse } from 'yaml'
-import { BUILTIN_NOTE_TEMPLATES } from '@core/notes/builtin/index.ts'
+import { createMockTemplateEntries, mockNoteTemplates } from '../templates/mock-templates'
 import { evaluateDefaults, renderTitleHint } from '@core/notes/template-values.ts'
 import { noteExcerpt } from '@core/notes/markdown.ts'
 import { applyPropsPatch, buildFieldView } from '@core/notes/props.ts'
 import type { NoteDetail, NoteListParams, NotePatch } from '@core/notes/note-types.ts'
-import type { NoteTemplateDefinition, NoteTemplateEntry } from '@core/notes/template-types.ts'
+import type { NoteTemplateEntry } from '@core/notes/template-types.ts'
 import { ClientError } from '@core/client.ts'
 import { today } from '../../lib/date'
 import type { MockNoteHandler, MockNoteStore } from './index'
 
-function createMockTemplates(): NoteTemplateEntry[] {
-  const entries: NoteTemplateEntry[] = BUILTIN_NOTE_TEMPLATES.map((t, i) => {
-  const [, header, body] = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(t.text)!
-  const raw = parse(header) as NoteTemplateDefinition
-  const definition: NoteTemplateDefinition = { ...raw, icon: ['👥', '💭', '📖'][i], title: raw.title ?? null,
-    fields: raw.fields.map(f => ({ ...f, options: f.options ?? [], default: f.default ?? null })),
-    system: { domain: raw.system.domain ?? { show: false, default: null }, project: raw.system.project ?? { show: false }, related: raw.system.related ?? { show: false } } }
-  if (t.id === 'meeting') definition.list = [...definition.list, '$project']
-  return { id: t.id, file: t.file, text: t.text, body, fileHash: `mock-${t.id}`, defHash: `mock-${t.id}`, status: 'ok', definition, diagnostics: [] }
-})
-entries.push({ id: 'experiment', file: '试验记录.md', text: '', body: '', fileHash: 'broken', defHash: null, status: 'unavailable', definition: null,
-  diagnostics: [{ level: 'error', code: 'bad_field_type', message: '第 8 行：字段类型无效', file: '试验记录.md', line: 8 }] })
-  return entries
-}
-export const mockNoteTemplates = /* @__PURE__ */ createMockTemplates()
+export { mockNoteTemplates } from '../templates/mock-templates'
 
 export type NotesMock = MockNoteHandler & { readonly store: MockNoteStore }
 
-export function createNotesMock(): NotesMock {
-  const entries = structuredClone(mockNoteTemplates), notes = new Map<string, NoteDetail>()
+export function createNotesMock(entries: NoteTemplateEntry[] = createMockTemplateEntries()): NotesMock {
+  const notes = new Map<string, NoteDetail>()
   let seq = 0
   const template = (id: string) => entries.find(t => t.id === id)
   const get = (id: string): NoteDetail => {
@@ -65,7 +50,9 @@ export function createNotesMock(): NotesMock {
       const value = key === '$businessDate' ? note.businessDate : key === '$project' ? note.projectId : key === '$domain' ? note.domain : key === '$updated' ? note.updatedAtMs : note.props[key]
       return { key, label: field?.label ?? key, value }
     })
-    return structuredClone({ ...note, excerpt: noteExcerpt(note.body), listValues })
+    const templateStatus = !entry ? 'missing' : entry.status !== 'ok' ? 'unavailable' : entry.defHash === note.defHash ? 'ok' : 'updated'
+    const fields = buildFieldView(entry?.definition ?? null, { fields: note.fields.map(f => ({ ...f, options: f.options ?? [], default: null })) }, note.props).fields
+    return structuredClone({ ...note, templateStatus, fields, excerpt: noteExcerpt(note.body), listValues })
   }
   const filter = (p: NoteListParams) => [...notes.values()].filter(n => !n.trashed && (!p.templateId || n.templateId === p.templateId) && (!p.projectId || (p.projectId === 'none' ? n.projectId === null : n.projectId === p.projectId)) && (!p.domain || n.domain === p.domain) && (!p.from || n.businessDate >= p.from) && (!p.to || n.businessDate <= p.to))
   /* 共享读写面：拆出模拟通过它读写同一份笔记；每次修改只递增一次 revision。
@@ -127,4 +114,4 @@ export function createNotesMock(): NotesMock {
   }, { store })
   return handler
 }
-export const notesMock: NotesMock = createNotesMock()
+export const notesMock: NotesMock = createNotesMock(mockNoteTemplates)
