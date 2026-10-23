@@ -5,6 +5,7 @@
  * 两边需要共享的模拟状态（笔记、事项读取等）通过 MockNoteContext 传入。 */
 import { notesMock } from './notes-mock'
 import { splitMock } from './split-mock'
+import { templatesMock } from '../templates/mock-templates'
 
 export interface MockNoteContext {
   /** 读取当前模拟事项（只读快照）。 */
@@ -15,7 +16,8 @@ export interface MockNoteContext {
 
 export type MockNoteHandler = (method: string, params: unknown, ctx: MockNoteContext) => { handled: true; result: unknown } | { handled: false }
 
-const handlers: MockNoteHandler[] = [notesMock, splitMock]
+// 模板方法统一由模板编辑器线的模拟处理（含保存 / 复制 / 恢复内置），排在笔记模拟之前。
+const handlers: MockNoteHandler[] = [templatesMock, notesMock, splitMock]
 
 export function handleNoteMock(method: string, params: unknown, ctx: MockNoteContext): { handled: true; result: unknown } | { handled: false } {
   for (const handler of handlers) {
