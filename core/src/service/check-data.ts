@@ -2,7 +2,9 @@ import { openDb } from '../db.ts'
 import type { Db } from '../db.ts'
 import { parseReminderInstant } from '../domain/date.ts'
 import { EXPECTED_SCHEMA_VERSION } from '../open-app-db.ts'
-import { existsSync } from 'node:fs'
+import { existsSync, lstatSync, realpathSync, readdirSync, openSync, fstatSync, readSync, closeSync, constants } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { parseNoteTemplate } from '../notes/template-parse.ts'
 import { isValidDeliveryId } from '../sync/protocol.ts'
 import type { StampDiagnostics } from './stamp-repair.ts'
 
@@ -18,10 +20,13 @@ export interface DataCheckResult {
   ok: boolean
   totalIssues: number
   issues: DataIssue[]
+  /** 提示不计入 totalIssues，不改变 ok；旧版持久化检查记录可能没有这两个字段。 */
+  totalWarnings?: number
+  warnings?: DataIssue[]
   /** 本机 data.check 由 main 附带的只读历史共享戳诊断。 */
   stampDiagnostics?: StampDiagnostics
 }
-export interface DataCheckOptions { maxIssues?: number; immutable?: boolean }
+export interface DataCheckOptions { maxIssues?: number; immutable?: boolean; templateRoot?: string; nowMs?: () => number }
 type Row = Record<string, unknown>
 const object = (v: unknown): v is Row => typeof v === 'object' && v !== null && !Array.isArray(v)
 const strings = (v: unknown): boolean => Array.isArray(v) && v.every(x => typeof x === 'string')
@@ -115,14 +120,41 @@ function preview(v: unknown): string {
 }
 const quote = (s: string): string => '"' + s.replaceAll('"', '""') + '"'
 
+/** 直接只读扫描，不初始化模板库；坏模板保留解析器能识别的 ID。 */
+function currentTemplateIds(root: string): Set<string> {
+  const ids = new Set<string>(), path = resolve(root)
+  let rootStat
+  try { rootStat = lstatSync(path) }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return ids; throw error }
+  if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) throw new Error('模板根不是普通目录')
+  const rootReal = realpathSync(path)
+  for (const name of readdirSync(path).toSorted()) {
+    const file = join(path, name), expected = lstatSync(file)
+    if (!/\.md$/i.test(name) || !expected.isFile() || expected.isSymbolicLink() || expected.nlink > 1) continue
+    const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    try {
+      const opened = fstatSync(fd)
+      if (!opened.isFile() || opened.dev !== expected.dev || opened.ino !== expected.ino || opened.nlink > 1) throw new Error('模板句柄身份改变')
+      const buffer = Buffer.alloc(64 * 1024 + 1), length = readSync(fd, buffer, 0, buffer.length, 0)
+      const after = lstatSync(file)
+      if (lstatSync(path).isSymbolicLink() || realpathSync(path) !== rootReal || after.isSymbolicLink() || after.ino !== opened.ino || after.dev !== opened.dev || after.nlink > 1) throw new Error('模板路径归属改变')
+      const id = parseNoteTemplate(buffer.subarray(0, length).toString('utf8'), name).id
+      if (id) ids.add(id)
+    } finally { closeSync(fd) }
+  }
+  return ids
+}
+
 /** 只读连接及一致读事务；不会走 mapper，坏 JSON 的原文因此仍可定位。 */
 export function checkDataFile(path: string, options: DataCheckOptions = {}): DataCheckResult {
   const limit = options.maxIssues ?? 50
   if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('问题条数上限必须为非负整数')
   const issues: DataIssue[] = []; let totalIssues = 0
-  const add = (table: string, row: Row, field: string, value: unknown, reason: string) => {
-    totalIssues++
-    if (issues.length < limit) issues.push({ table, rowId: row.id == null ? (row.checkRowId == null ? null : String(row.checkRowId)) : String(row.id), itemId: row.item_id == null ? (table === 'items' ? String(row.id) : null) : String(row.item_id), field, value: preview(value), reason })
+  const warnings: DataIssue[] = []; let totalWarnings = 0
+  const add = (table: string, row: Row, field: string, value: unknown, reason: string, warning = false) => {
+    const list = warning ? warnings : issues
+    if (warning) totalWarnings++; else totalIssues++
+    if (list.length < limit) list.push({ table, rowId: row.id == null ? (row.checkRowId == null ? null : String(row.checkRowId)) : String(row.id), itemId: row.item_id == null ? (table === 'items' ? String(row.id) : null) : String(row.item_id), field, value: preview(value), reason })
   }
   let db: Db | undefined
   let began = false
@@ -133,14 +165,52 @@ export function checkDataFile(path: string, options: DataCheckOptions = {}): Dat
     for (const r of db.all<{ integrity_check: string }>('PRAGMA integrity_check')) if (r.integrity_check !== 'ok') add('sqlite', {}, 'integrity_check', r.integrity_check, '数据库完整性检查未通过')
     const schema = db.get<{ v: string }>("SELECT v FROM meta WHERE k='schema_version'")?.v
     if (schema !== String(EXPECTED_SCHEMA_VERSION)) add('meta', {}, 'schema_version', schema, '数据库版本不符')
-    // 本波只检查本地新表存在；内容与模板语义由笔记服务批次补充。
+    const tables = new Set(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table'").map(row => row.name))
     for (const name of ['projects', 'item_projects', 'note_template_snapshots', 'notes', 'note_links', 'note_edit_log', 'op_batches', 'request_keys']) {
-      if (!db.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", name)) add(name, {}, 'table', null, '数据库缺少必需表')
+      if (!tables.has(name)) add(name, {}, 'table', null, '数据库缺少必需表')
+    }
+    const explicitReferences = new Set<string>()
+    for (const [table, field, parent, key, reason] of [
+      ['notes', 'def_hash', 'note_template_snapshots', 'def_hash', '笔记引用的模板快照不存在'],
+      ['notes', 'project_id', 'projects', 'id', '笔记引用的工程不存在'],
+      ['item_projects', 'item_id', 'items', 'id', '工程关联的事项不存在'],
+      ['item_projects', 'project_id', 'projects', 'id', '事项引用的工程不存在'],
+      ['note_links', 'note_id', 'notes', 'id', '关系来源笔记不存在'],
+      ['note_links', 'item_id', 'items', 'id', '关系目标事项不存在'],
+      ['note_links', 'target_note_id', 'notes', 'id', '关系目标笔记不存在'],
+    ] as const) {
+      if (!tables.has(table) || !tables.has(parent)) continue
+      explicitReferences.add(`${table}.${field}`)
+      for (const row of db.all<Row>(`SELECT rowid AS checkRowId,* FROM ${quote(table)} AS source WHERE ${quote(field)} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${quote(parent)} AS target WHERE target.${quote(key)}=source.${quote(field)})`)) {
+        add(table, row, field, row[field], `${reason}（引用表：${parent}）`)
+      }
+    }
+    if (tables.has('note_links')) {
+      for (const row of db.all<Row>("SELECT * FROM note_links WHERE (item_id IS NULL) = (target_note_id IS NULL)")) add('note_links', row, 'target', '', '关系必须恰有一个目标')
+      for (const row of db.all<Row>("SELECT * FROM note_links WHERE rel='action'")) {
+        if (typeof row.source_block_id !== 'string' || !/^t-[a-z0-9]{8}$/.test(row.source_block_id)) add('note_links', row, 'source_block_id', row.source_block_id, '待办关系缺少合法块 ID')
+      }
+    }
+    if (tables.has('notes')) {
+      const expired = db.get<{ n: number }>('SELECT count(*) n FROM notes WHERE trashed_at_ms IS NOT NULL AND purge_after_ms < ?', (options.nowMs ?? Date.now)())!.n
+      if (expired) add('notes', {}, 'purge_after_ms', expired, '回收站有已过期笔记，等待清理；检查数据不会删除笔记', true)
+      if (options.templateRoot === undefined) add('notes', {}, 'template_id_check', '', '未提供模板文件夹路径，已跳过当前模板缺失检查', true)
+      else {
+        try {
+          const ids = currentTemplateIds(options.templateRoot)
+          for (const { template_id } of db.all<{ template_id: string }>('SELECT DISTINCT template_id FROM notes ORDER BY template_id')) {
+            if (!ids.has(template_id)) add('notes', {}, 'template_id', template_id, '当前模板文件夹找不到此模板 ID，旧笔记仍可由数据库快照解释', true)
+          }
+        } catch (error) {
+          console.error('检查模板文件夹原始诊断：', error)
+          add('notes', {}, 'template_id_check', '', '模板文件夹无法安全读取，已跳过当前模板缺失检查', true)
+        }
+      }
     }
     for (const fk of db.all<{ table: string; rowid: number; parent: string; fkid: number }>('PRAGMA foreign_key_check')) {
       const row = db.get<Row>(`SELECT rowid AS checkRowId,* FROM ${quote(fk.table)} WHERE rowid=?`, fk.rowid) ?? {}
       const field = db.all<{ id: number; from: string }>(`PRAGMA foreign_key_list(${quote(fk.table)})`).find(x => x.id === fk.fkid)?.from ?? 'foreign_key'
-      add(fk.table, row, field, row[field], `关联记录不存在：${fk.parent}`)
+      if (!explicitReferences.has(`${fk.table}.${field}`)) add(fk.table, row, field, row[field], `关联记录不存在：${fk.parent}`)
     }
     for (const { name } of db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")) {
       // 有界分页，避免 5 万条长备注一起驻留；所有当前物理表都有 rowid。
@@ -190,5 +260,5 @@ export function checkDataFile(path: string, options: DataCheckOptions = {}): Dat
   } finally {
     if (db) { try { if (began) db.exec('ROLLBACK') } finally { db.close() } }
   }
-  return { ok: totalIssues === 0, totalIssues, issues }
+  return { ok: totalIssues === 0, totalIssues, issues, totalWarnings, warnings }
 }

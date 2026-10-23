@@ -749,7 +749,7 @@ async function openDatabase(): Promise<BootResult> {
        * 远程调用在 registry 就被 FORBIDDEN，走不到这里。 */
       data: {
         /* 完整性检查另开只读连接；戳诊断只读查询业务句柄，不执行修复。 */
-        check: () => ({ ...checkDataFile(dbPath), stampDiagnostics: diagnoseSharedStamps(db) }),
+        check: () => ({ ...checkDataFile(dbPath, { templateRoot: join(app.getPath('userData'), '模板') }), stampDiagnostics: diagnoseSharedStamps(db) }),
         exportPackage: () => saveDataPackage({
           defaultName: `闪记-完整数据包-${clock.today()}.zip`,
           exportPackage: target => exportDataPackage({

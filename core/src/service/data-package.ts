@@ -1,5 +1,10 @@
-import { lstat, readdir, realpath, mkdtemp, link, copyFile, rm, access } from 'node:fs/promises'
-import { constants } from 'node:fs'
+import { lstat, readdir, realpath, mkdtemp, link, copyFile, rm, access, open } from 'node:fs/promises'
+import type { FileHandle } from 'node:fs/promises'
+import { constants, createWriteStream } from 'node:fs'
+import type { Stats } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { dirname, join, resolve, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Db } from '../db.ts'
@@ -9,12 +14,16 @@ import { EXPECTED_SCHEMA_VERSION } from '../open-app-db.ts'
 import { ZipWriter } from './zip-writer.ts'
 import type { ZipEntry } from './zip-writer.ts'
 import { packageKnownReason } from './package-reasons.ts'
+import { parseNoteTemplate } from '../notes/template-parse.ts'
+import type { NoteTemplateEntry } from '../notes/template-types.ts'
 
 export interface PackageManifest {
   appVersion: string
   schemaVersion: number
   generatedAt: string
   tableRows: Record<string, number>
+  noteTemplates: { file: string; sha256: string; id: string | null; defHash: string | null; status: NoteTemplateEntry['status'] }[]
+  noteSnapshots: number
   /** manifest 自身不自引用；它的 CRC/SHA256 仍参与 ZIP 回读核对。 */
   files: { path: string; bytes: number; sha256: string }[]
   skipped: { path: string; reason: string }[]
@@ -23,6 +32,43 @@ export interface DataPackageDeps { db: Db; photoRoot: string; dictionaryPath: st
 export type DataPackageResult = { ok: true; outputPath: string; manifest: PackageManifest; error?: never } | { ok: false; error: string; outputPath?: never; manifest?: never }
 const active = new Set<string>()
 class PhotoChanged extends Error {}
+class TemplateChanged extends Error {}
+const hashFile = async (file: FileHandle): Promise<string> => {
+  const hash = createHash('sha256')
+  for await (const chunk of file.createReadStream({ start: 0, autoClose: false })) hash.update(chunk)
+  return hash.digest('hex')
+}
+
+/** 小模板比较暂存前后哈希；超过模板库 64 KiB 上限的文件不读取、不入包。 */
+async function addTemplate(writer: ZipWriter, name: string, source: string, staged: string,
+  validate: (file: FileHandle, opened: Stats) => Promise<void>): Promise<{ entry: ZipEntry; parsed: NoteTemplateEntry } | null> {
+  const file = await open(source, 'r')
+  try {
+    const opened = await file.stat()
+    await validate(file, opened)
+    if (opened.size > 64 * 1024) return null
+    const before = await hashFile(file), copied = createHash('sha256')
+    let copiedBytes = 0
+    const meter = new Transform({ transform(chunk: Buffer, _encoding, callback) {
+      copiedBytes += chunk.length
+      if (copiedBytes > 64 * 1024) { callback(new TemplateChanged()); return }
+      copied.update(chunk); callback(null, chunk)
+    } })
+    await pipeline(file.createReadStream({ start: 0, autoClose: false }), meter, createWriteStream(staged, { flags: 'wx' }))
+    const after = await hashFile(file)
+    await validate(file, await file.stat())
+    if (before !== after || copied.digest('hex') !== before) throw new TemplateChanged()
+  } finally { await file.close() }
+  const stagedFile = await open(staged, 'r')
+  let parsed: NoteTemplateEntry
+  try {
+    // 暂存只包含 64 KiB 以内的稳定模板；超限文件已在读取前跳过。
+    const buffer = Buffer.alloc(64 * 1024 + 1)
+    const { bytesRead } = await stagedFile.read(buffer, 0, buffer.length, 0)
+    parsed = parseNoteTemplate(buffer.subarray(0, bytesRead).toString('utf8'), name)
+  } finally { await stagedFile.close() }
+  return { entry: await writer.addFile(name, staged), parsed }
+}
 const exists = async (path: string): Promise<boolean> => {
   try { await access(path); return true } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false; throw e }
 }
@@ -44,6 +90,7 @@ export async function exportDataPackage(deps: DataPackageDeps, outputPath: strin
     await deps.db.backupTo(snapshotPath)
     const snapshot = openDb(snapshotPath, { immutable: true })
     const tableRows: Record<string, number> = {}
+    let noteSnapshots: number
     try {
       const integrity = snapshot.all<{ integrity_check: string }>('PRAGMA integrity_check')
       if (integrity.length !== 1 || integrity[0]?.integrity_check !== 'ok') throw new Error('数据库快照完整性检查未通过')
@@ -52,28 +99,41 @@ export async function exportDataPackage(deps: DataPackageDeps, outputPath: strin
       for (const { name } of snapshot.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")) {
         tableRows[name] = snapshot.get<{ n: number }>(`SELECT count(*) n FROM "${name.replaceAll('"', '""')}"`)!.n
       }
+      noteSnapshots = snapshot.get<{ n: number }>('SELECT count(*) n FROM note_template_snapshots')!.n
     } finally { snapshot.close() }
     const generatedAt = new Date((deps.nowMs ?? Date.now)()).toISOString().replace('Z', '+00:00')
-    const manifest: PackageManifest = { appVersion: deps.appVersion, schemaVersion: EXPECTED_SCHEMA_VERSION, generatedAt, tableRows, files: [], skipped: [] }
+    let templateIndex = 0
+    const recoveredIds = new Set<string>()
+    const manifest: PackageManifest = { appVersion: deps.appVersion, schemaVersion: EXPECTED_SCHEMA_VERSION, generatedAt, tableRows, noteTemplates: [], noteSnapshots, files: [], skipped: [] }
     const record = (e: ZipEntry) => manifest.files.push({ path: e.path, bytes: e.bytes, sha256: e.sha256 })
     record(await writer.addFile('data.db', snapshotPath))
     const dictionaryPath = deps.dictionaryPath instanceof URL ? (await import('node:url')).fileURLToPath(deps.dictionaryPath) : deps.dictionaryPath
     record(await writer.addFile('数据字典.md', dictionaryPath))
-    // 记忆根由数据目录派生，不能从接口参数指定。两类资源共用句柄身份与祖先归属复验。
+    // 记忆、模板根由数据目录派生，不能从接口参数指定；共用句柄身份与祖先归属复验。
     for (const resource of [{ root: resolve(deps.photoRoot), label: '照片', strict: false },
-      { root: join(dirname(resolve(deps.db.path)), '记忆'), label: '记忆', strict: true }]) {
+      { root: join(dirname(resolve(deps.db.path)), '记忆'), label: '记忆', strict: true },
+      { root: join(dirname(resolve(deps.db.path)), '模板'), label: '模板', strict: true }]) {
       const { root, label, strict } = resource
-      if (await exists(root)) {
-        const rootReal = await realpath(root)
+      const templateRoot = label === '模板' ? await lstat(root).catch(error => { if (error.code === 'ENOENT') return null; throw error }) : null
+      if (label === '模板' ? templateRoot !== null : await exists(root)) {
         if (strict && (await lstat(root)).isSymbolicLink()) {
-          manifest.skipped.push({ path: label, reason: '记忆根目录不能是符号链接或目录联接' }); continue
+          manifest.skipped.push({ path: label, reason: `${label}根目录不能是符号链接或目录联接` }); continue
         }
+        if (templateRoot && !templateRoot.isDirectory()) { manifest.skipped.push({ path: label, reason: '模板根不是普通目录，已跳过' }); continue }
+        const rootReal = await realpath(root)
         const visit = async (dir: string, ancestors: ReadonlySet<string>): Promise<void> => {
           for (const entry of await readdir(dir, { withFileTypes: true })) {
             const path = join(dir, entry.name); const name = label + '/' + relative(root, path).split(sep).join('/')
-            const stat = await lstat(path)
+            const stat = await lstat(path).catch(error => {
+              if (label === '模板' && error.code === 'ENOENT') return null
+              throw error
+            })
+            if (!stat) { manifest.skipped.push({ path: name, reason: '模板在导出期间发生变化或归属改变，已跳过' }); continue }
             if (strict && (stat.isSymbolicLink() || (stat.isFile() && stat.nlink > 1) || entry.name.endsWith('.tmp'))) {
-              manifest.skipped.push({ path: name, reason: '记忆链接或未完成的临时文件，已跳过' }); continue
+              manifest.skipped.push({ path: name, reason: `${label}链接或未完成的临时文件，已跳过` }); continue
+            }
+            if (label === '模板' && (!stat.isFile() || !/\.md$/i.test(entry.name))) {
+              manifest.skipped.push({ path: name, reason: '模板只收根目录下的普通 .md 文件，子目录及其他文件已跳过' }); continue
             }
             if (stat.isDirectory() || stat.isSymbolicLink()) {
               const realDir = realPhotoPathInside(root, path, true)
@@ -87,20 +147,32 @@ export async function exportDataPackage(deps: DataPackageDeps, outputPath: strin
             if (identity === null) { manifest.skipped.push({ path: name, reason: `真实路径不属于${label}根目录、不可读或不是普通文件` }); continue }
             const realFile = identity.path; const expected = identity.stat
             try {
-              record(await writer!.addFile(name, realFile, async (_file, opened) => {
+              const validate = async (_file: FileHandle, opened: Stats) => {
+                // 照片、记忆由 ZipWriter 检查普通文件；模板走独立暂存路径，需在这里检查。
+                if (label === '模板' && !opened.isFile()) throw new PhotoChanged('打开的资源不是普通文件')
                 if (opened.dev !== expected.dev || opened.ino !== expected.ino) throw new PhotoChanged('打开的照片文件身份在导出期间改变')
                 // 打开后重验路径与每一级祖先的归属，拒绝换成根外的联接。
                 if (await realpath(root) !== rootReal || realPhotoPathInside(root, path) !== realFile) throw new PhotoChanged('打开后的照片路径归属在导出期间改变')
                 for (let parent = dirname(path); parent !== root; parent = dirname(parent)) {
                   if (realPhotoPathInside(root, parent, true) === null) throw new PhotoChanged('打开后的照片祖先归属在导出期间改变')
-                  if (strict && (await lstat(parent)).isSymbolicLink()) throw new PhotoChanged('记忆祖先被替换为链接')
+                  if (strict && (await lstat(parent)).isSymbolicLink()) throw new PhotoChanged(`${label}祖先被替换为链接`)
                 }
-                if (strict && ((await lstat(root)).isSymbolicLink() || (await lstat(path)).isSymbolicLink() || opened.nlink > 1)) throw new PhotoChanged('记忆文件被替换为链接')
-              }))
+                if (strict && ((await lstat(root)).isSymbolicLink() || (await lstat(path)).isSymbolicLink() || opened.nlink > 1)) throw new PhotoChanged(`${label}文件被替换为链接`)
+              }
+              if (label === '模板') {
+                const template = await addTemplate(writer!, name, realFile, join(temporary!, `template-${templateIndex++}`), validate)
+                if (!template) { manifest.skipped.push({ path: name, reason: '模板文件超过 64 KB，未入包' }); continue }
+                const { entry: packed, parsed } = template
+                record(packed)
+                manifest.noteTemplates.push({ file: name, sha256: packed.sha256, id: parsed.id, defHash: parsed.defHash, status: parsed.status })
+                if (parsed.diagnostics.some(d => d.code === 'yaml_syntax')) recoveredIds.add(name)
+              } else record(await writer!.addFile(name, realFile, validate))
             } catch (error) {
               /* skipped 的原因是给界面/包内 manifest 看的固定中文分类句；
                * 原始异常（errno、绝对路径、身份细节）只进日志（R1-I01 同类）。 */
-              if (error instanceof PhotoChanged) {
+              if (error instanceof TemplateChanged) {
+                manifest.skipped.push({ path: name, reason: '打包期间被修改，以快照为准' })
+              } else if (error instanceof PhotoChanged) {
                 console.error(`${label}归属校验原始诊断：`, error)
                 manifest.skipped.push({ path: name, reason: `${label}在导出期间发生变化或归属改变，已跳过` })
               } else if (typeof (error as NodeJS.ErrnoException | null)?.code === 'string') {
@@ -112,6 +184,12 @@ export async function exportDataPackage(deps: DataPackageDeps, outputPath: strin
         }
         await visit(root, new Set([process.platform === 'win32' ? rootReal.toLowerCase() : rootReal]))
       }
+    }
+    // 与 template-store.ts #scan 的 groups 分组及 idRecovered 保持一致；坏 YAML 恢复的编号不参与。
+    const groups = new Map<string, PackageManifest['noteTemplates']>()
+    for (const entry of manifest.noteTemplates) if (entry.id && !recoveredIds.has(entry.file)) groups.set(entry.id, [...(groups.get(entry.id) ?? []), entry])
+    for (const group of groups.values()) if (group.length > 1) for (const entry of group) {
+      entry.status = 'unavailable'; entry.defHash = null
     }
     await writer.addBuffer('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'))
     await writer.finish()

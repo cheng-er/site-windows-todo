@@ -388,7 +388,7 @@ export class BackupService {
             unverifiable++
             continue
           }
-          const check: BackupCheck = { ...checkDataFile(path, { immutable: true }), checkedAtMs: this.#nowMs() }
+          const check: BackupCheck = { ...checkDataFile(path, { immutable: true, templateRoot: join(this.#userDataDir, '模板') }), checkedAtMs: this.#nowMs() }
           verified.push({ record: { lastSuccessAtMs: createdMs, relativePath, check, generationSequence: 0, fileName: name, sha256, recheckedAtMs }, keptSequence, createdMs, attempt })
           if (check.ok) passed++
           else failed.push({ fileName: name, relativePath, reason: `只读检查发现 ${check.totalIssues} 个问题` })
@@ -497,7 +497,7 @@ export class BackupService {
       await this.#db.backupTo(partialPath)
       this.#verify(partialPath)
       const check = kind === 'automatic'
-        ? { ...checkDataFile(partialPath, { immutable: true }), checkedAtMs: this.#nowMs() }
+        ? { ...checkDataFile(partialPath, { immutable: true, templateRoot: join(this.#userDataDir, '模板') }), checkedAtMs: this.#nowMs() }
         : undefined
       const finalPath = await this.#publish(partialPath, dir, stem)
 
