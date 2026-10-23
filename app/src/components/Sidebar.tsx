@@ -9,6 +9,7 @@ import { Icon, type IconName } from './icons'
 import logoUrl from '../assets/check-ring-32.svg'
 import { syncStatusText } from '@core/sync/status-text.ts'
 import { Popover } from './Popover'
+import { ProjectSidebar } from '../projects/ProjectSidebar'
 
 /* 侧栏常驻归属切换、全部事项和搜索；同步状态与设置钉在底部。
  * 收起成 52px 时只露图标，上下文视图由 AllIndex 提供。 */
@@ -23,12 +24,12 @@ const DOMAIN_SHORT: Record<DomainSel, string> = { work: '工', daily: '日', all
 
 /** 收起态的归属切换（1.4.4 B3）：一颗按钮 + 弹层菜单。
  *  弹层走共享的 Popover：点外面关、Esc 关、打开时焦点进菜单、关了焦点回按钮。 */
-function DomainMenuButton({ domain, onDomain }: { domain: DomainSel; onDomain: (d: DomainSel) => void }) {
+function DomainMenuButton({ domain, onDomain, disabled = false }: { domain: DomainSel; onDomain: (d: DomainSel) => void; disabled?: boolean }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
   const label = `归属：${DOMAIN_LABEL[domain]}`
   return (
     <div className="side-dom-one">
-      <button type="button" className="sn dom-btn" title={`${label}（点击切换）`} aria-label={label}
+      <button type="button" className="sn dom-btn" disabled={disabled} title={disabled ? '工程页显示该工程的全部事项' : `${label}（点击切换）`} aria-label={label}
         aria-haspopup="menu" aria-expanded={anchor !== null}
         onClick={e => { const b = e.currentTarget; setAnchor(prev => prev ? null : b) }}>
         <span className="short" aria-hidden="true">{DOMAIN_SHORT[domain]}</span>
@@ -76,6 +77,7 @@ function syncRow(sync: SyncSettingsView | null, status: SyncStatusView | null):
 export function Sidebar({
   page, onPage, domain, onDomain, collapsed, onToggleCollapsed,
   ctx, sync, syncStatus, onOpenSync, onOpenSettings,
+  projectId = null, unassignedCount = 0, onProject,
 }: {
   page: Page
   onPage: (p: Page) => void
@@ -89,6 +91,9 @@ export function Sidebar({
   syncStatus: SyncStatusView | null
   onOpenSync: () => void
   onOpenSettings: () => void
+  projectId?: string | null
+  unassignedCount?: number
+  onProject?: (id: string | null) => void
 }) {
   const row = syncRow(sync, syncStatus)
   const tip = syncStatusText(syncStatus) || row?.text || ''
@@ -103,10 +108,10 @@ export function Sidebar({
         </button>
       </div>
       {/* 归属切换（原 App 的 .top-controls .seg）：收起后换成一颗按钮 + 菜单 */}
-      {collapsed ? <DomainMenuButton domain={domain} onDomain={onDomain} /> : (
+      {collapsed ? <DomainMenuButton domain={domain} onDomain={onDomain} disabled={page === 'project'} /> : (
         <div className="side-dom segment" role="group" aria-label="归属">
           {DOMAINS.map(d => (
-            <button key={d} type="button" aria-pressed={domain === d} title={DOMAIN_LABEL[d]}
+            <button key={d} type="button" aria-pressed={domain === d} disabled={page === 'project'} title={page === 'project' ? '工程页显示该工程的全部事项' : DOMAIN_LABEL[d]}
               onClick={() => onDomain(d)}>
               <span className="full">{DOMAIN_LABEL[d]}</span>
             </button>
@@ -127,7 +132,10 @@ export function Sidebar({
           )
         })}
       </div>
-      {!collapsed && ctx ? <nav className="side-ctx" aria-label={PAGE_LABEL[page]}>{ctx}</nav> : <div className="grow" />}
+      {!collapsed ? <div className="side-sections">
+        {ctx && <nav className="side-ctx" aria-label={PAGE_LABEL[page]}>{ctx}</nav>}
+        {onProject && <ProjectSidebar active={page === 'project'} selectedId={projectId} unassignedCount={unassignedCount} onSelect={onProject} />}
+      </div> : <div className="grow" />}
       {/* 1.4.4 B3：设置和同步状态并成一行（N01：左「设置」、右同步小字），去掉 kbd 方框，快捷键留在 title */}
       <div className="side-foot">
         <button type="button" className="sn"

@@ -24,6 +24,8 @@ export interface RunResult {
 
 export interface Db {
   readonly path: string
+  /** 当前连接是否在 db.tx 回调内；供事务内服务接口检查调用边界。 */
+  readonly inTransaction: boolean
   exec(sql: string): void
   all<T>(sql: string, ...params: SqlParam[]): T[]
   get<T>(sql: string, ...params: SqlParam[]): T | undefined
@@ -64,6 +66,7 @@ export function openDb(path: string, opts: OpenOptions = {}): Db {
 
   const db: Db = {
     path,
+    get inTransaction() { return txDepth > 0 },
 
     exec(sql) {
       raw.exec(sql)

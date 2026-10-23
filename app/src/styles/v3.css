@@ -79,28 +79,29 @@ a[href], summary, [tabindex]:not(.row) { scroll-margin: 8px; }
 /* 侧栏分段使用 r-sm / r-xs 圆角。 */
 .side .segment button { border-radius: var(--r-xs); }
 .side-nav { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 0 12px; }
-.sn, .side-ctx .ni {
+.sn, .side-ctx .ni, .side-projects .ni {
   width: 100%; height: var(--nav-h); display: flex; align-items: center; gap: 10px; padding: 0 10px;
   border-radius: var(--r-sm); font-size: var(--fs-base); --hover-ink: var(--ink2); color: var(--hover-ink); background: var(--hover-background); text-align: left; white-space: nowrap;
   transition: --hover-background var(--t-fast), --hover-ink var(--t-fast);
 }
-.sn svg.i, .side-ctx .ni svg.i { width: 16px; height: 16px; stroke-width: 1.8; }
-.sn .label, .side-ctx .ni .label { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.sn .n, .side-ctx .ni .n { margin-left: auto; font-size: var(--fs-xs); color: var(--ink3); font-variant-numeric: tabular-nums; }
+.sn svg.i, .side-ctx .ni svg.i, .side-projects .ni svg.i { width: 16px; height: 16px; stroke-width: 1.8; }
+.sn .label, .side-ctx .ni .label, .side-projects .ni .label { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.sn .n, .side-ctx .ni .n, .side-projects .ni .n { margin-left: auto; font-size: var(--fs-xs); color: var(--ink3); font-variant-numeric: tabular-nums; }
 .sn .n.red { color: var(--red); }
 /* 1.4.4 B3：「我的一天」后的计数与 .n 同款：12 号常规提示灰，不随选中项加粗（main.html .nav a em） */
 .sn .ct { margin-left: auto; font-size: var(--fs-xs); font-weight: 400; color: var(--ink3); font-variant-numeric: tabular-nums; }
-.sn:hover, .side-ctx .ni:hover { --hover-background: var(--side-hover); --hover-ink: var(--ink); }
-.sn:active, .side-ctx .ni:active { background: var(--side-on); }
-.sn.on, .sn[aria-current="page"], .side-ctx .ni.on { background: var(--side-on); color: var(--ink); font-weight: 600; }
+.sn:hover, .side-ctx .ni:hover, .side-projects .ni:hover { --hover-background: var(--side-hover); --hover-ink: var(--ink); }
+.sn:active, .side-ctx .ni:active, .side-projects .ni:active { background: var(--side-on); }
+.sn.on, .sn[aria-current="page"], .side-ctx .ni.on, .side-projects .ni.on { background: var(--side-on); color: var(--ink); font-weight: 600; }
 /* 「把当前筛选存成清单」没筛选时禁用（打磨 G7） */
-.side-ctx .ni:disabled { color: var(--ink3); cursor: default; }
-.side-ctx .ni:disabled:hover, .side-ctx .ni:disabled:active { background: transparent; }
+.side-ctx .ni:disabled, .side-projects .ni:disabled { color: var(--ink3); cursor: default; }
+.side-ctx .ni:disabled:hover, .side-ctx .ni:disabled:active, .side-projects .ni:disabled:hover, .side-projects .ni:disabled:active { background: transparent; }
 .side-sec { margin: 14px 10px 4px; font-size: var(--fs-xs); font-weight: 600; color: var(--ink3); }
 /* 1.4.4 B3：只剩「全部事项」的视图与清单；不画滚动条（F12），清单多到放不下时仍可滚轮滚动 */
 /* 1.4.4 B3：侧栏不出滚动条（内容超出仍可滚）。不写 scrollbar-width——写了 Chromium 就不认 ::-webkit-scrollbar（ui-fix-bc 12-3） */
-.side-ctx { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 8px; margin-top: 8px; border-top: 1px solid var(--rule); }
-.side-ctx::-webkit-scrollbar { width: 0; height: 0; }
+.side-ctx, .side-sections { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 8px; margin-top: 8px; border-top: 1px solid var(--rule); }
+.side-ctx::-webkit-scrollbar, .side-sections::-webkit-scrollbar { width: 0; height: 0; }
+.side-sections > .side-ctx { flex: none; min-height: auto; overflow: visible; padding: 0; margin: 0; border: 0; }
 /* 1.4.4 B3：设置与同步状态并成一行（main.html .side .foot：左设置，右同步小字） */
 .side-foot { flex: none; padding: 6px 12px 12px; display: flex; align-items: center; gap: 4px; }
 .side-foot .sn { flex: none; width: auto; }

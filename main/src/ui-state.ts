@@ -55,10 +55,10 @@ const DOMAINS = new Set(['work', 'daily', 'all'])
 const TABLE_VIEWS = new Set(['WORK_TASK', 'today'])
 const TABLE_COLUMNS = new Set([
   'check', 'title', 'type', 'status', 'due', 'plan', 'level', 'priority',
-  'steps', 'remind', 'tags', 'domain', 'note',
+  'steps', 'remind', 'tags', 'domain', 'note', 'project',
 ])
 const TABLE_HIDABLE = new Set([
-  'type', 'status', 'due', 'plan', 'level', 'priority', 'steps', 'remind', 'tags', 'note',
+  'type', 'status', 'due', 'plan', 'level', 'priority', 'steps', 'remind', 'tags', 'note', 'project',
 ])
 const TABLE_GROUPS = new Set(['none', 'due', 'status', 'domain'])
 

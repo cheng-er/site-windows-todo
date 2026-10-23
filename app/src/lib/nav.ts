@@ -1,9 +1,9 @@
 /* 主导航仅有全部事项与搜索；设置保留为对话框。 */
 import type { ViewKey } from '../types'
 import type { UiPrefs } from './ui-prefs'
-export type Page = 'all' | 'find' | 'settings'
+export type Page = 'all' | 'find' | 'settings' | 'project'
 export type AllView = Exclude<ViewKey, 'myday' | 'plan'>
-export const PAGE_LABEL: Record<Page, string> = { all: '全部事项', find: '搜索', settings: '设置' }
+export const PAGE_LABEL: Record<Page, string> = { all: '全部事项', find: '搜索', settings: '设置', project: '工程' }
 const ALL_VIEWS: ReadonlySet<string> = new Set<AllView>(['today', 'all', 'SITE_ISSUE', 'WORK_TASK', 'WORK_NOTE'])
 export const isAllView = (v: unknown): v is AllView => typeof v === 'string' && ALL_VIEWS.has(v)
 /** 已移除的页面不能沿用它曾经记住的子视图。
@@ -15,9 +15,9 @@ export function resolveNav(prefs: UiPrefs): { page: Page; view: AllView } {
     view: !removed && isAllView(prefs.view) ? prefs.view : 'today',
   }
 }
-export const hasSideCtx = (p: Page): boolean => p === 'all'
-export const showsDetail = (p: Page): boolean => p === 'all' || p === 'find'
-export const LIST_MIN = { all: 400, find: 420 }
+export const hasSideCtx = (p: Page): boolean => p === 'all' || p === 'project'
+export const showsDetail = (p: Page): boolean => p === 'all' || p === 'find' || p === 'project'
+export const LIST_MIN = { all: 400, find: 420, project: 400 }
 export const NARROW_QUERY = '(max-width: 1279px)'
 export const detailWidth = (narrow: boolean): number => narrow ? 360 : 400
 export function detailLayout(workWidth: number, page: Page, narrow: boolean): 'inline' | 'drawer' {

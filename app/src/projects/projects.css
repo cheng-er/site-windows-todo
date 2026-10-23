@@ -1,0 +1,21 @@
+.project-section-title, .project-manager-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.project-section-title .ib { width: 24px; height: 24px; }
+.side-projects { padding: 4px 0 12px; }
+.side-projects .ni { width: 100%; }
+.side-projects .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-manage-link { color: var(--ink3); }
+.project-picker { width: 100%; text-align: left; }
+.project-options { max-height: 360px; overflow-y: auto; }
+.project-dialog { width: 380px; max-width: calc(100vw - 32px); }
+.project-name { display: grid; gap: 8px; margin: 20px 0; color: var(--ink2); }
+.project-name input { padding: 8px 10px; border: 1px solid var(--fieldline); border-radius: 6px; background: var(--raise); color: var(--ink); }
+.project-error, .project-delete { color: var(--red); }
+.project-error { font-size: 12px; padding: 8px; }
+.project-manager { width: 620px; max-width: calc(100vw - 32px); }
+.project-manager-list { max-height: 55vh; overflow-y: auto; margin-top: 16px; }
+.project-manager-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.project-manager-row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.project-manager-row b { font-weight: 500; }
+.project-manager-row small { display: block; color: var(--ink3); margin-top: 4px; }
+.project-manager h3 { margin: 0; }
+.project-filter { width: 100%; background: var(--raise); color: var(--ink); border: 1px solid var(--fieldline); border-radius: 5px; padding: 6px; }

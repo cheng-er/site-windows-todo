@@ -99,7 +99,7 @@ test('DNI-R1-8 索引和搜索选项顺序遵循公共规则，搜索切边保�
   render(<App />); await flush()
   /* v4：索引并进侧栏 .side-ctx，选项类名 .ni 不变 */
   const index = document.querySelector<HTMLElement>('.side-ctx')!
-  expect([...index.querySelectorAll('.ni .label')].slice(0, 4).map(e => e.textContent)).toEqual(['今天', '全部', '待办', '问题'])
+  expect([...index.querySelectorAll('.ni .label')].slice(0, 4).map(e => e.textContent)).toEqual(['今天', '全部事项', '待办', '问题'])
   fireEvent.click(within(screen.getByRole('navigation', { name: '页面' })).getByRole('button', { name: '搜索' })); await flush()
   const types = () => document.querySelector<HTMLElement>('.find-filters .r2')!
   expect([...types().querySelectorAll('button')].map(e => e.textContent)).toEqual(['全部', '待办', '问题', '记录'])
