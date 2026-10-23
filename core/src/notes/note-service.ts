@@ -53,6 +53,12 @@ export class NoteService {
   }
   get revision(): number { return this.#revision }
 
+  /** 跨实体事务由调用方提交后统一递增，回滚时不得调用。 */
+  markCommitted(): void {
+    if (this.#db.inTransaction) throw new RpcError('BAD_FIELD', '请在外层事务提交后更新版本')
+    this.#revision++
+  }
+
   list(query: NoteListParams = {}): NoteListResult {
     const q = noteParams(parseNoteList, query), sort = q.sort ?? 'updated', column = sort === 'updated' ? 'updated_at_ms' : 'business_date'
     if (q.from && q.to && q.from > q.to) throw new RpcError('BAD_PARAMS', '起始日期不得晚于结束日期')

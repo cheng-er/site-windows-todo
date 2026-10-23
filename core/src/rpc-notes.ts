@@ -16,12 +16,21 @@ import type { NoteTemplateStore } from './notes/template-store.ts'
 import type { NoteTemplateSaveInput, NoteTemplateSaveResult } from './notes/template-types.ts'
 import type { NoteConflictResult, NoteGetParams, NoteMutationResult, NoteSwitchTemplateParams, NoteTemplateWriteResult, NoteTrashParams, NoteUpdateParams } from './notes/note-types.ts'
 import { expectedRevision, noteId, parseNoteCreate, parseNoteList, parseNotePatch, sessionId, templateId } from './notes/note-validation.ts'
+import type { NoteSplitService } from './notes/split.ts'
+import type { NoteLinksService } from './notes/links.ts'
+import type { UndoCoordinator } from './notes/undo.ts'
+import type { NoteHistoryService } from './notes/history.ts'
+import { parseLinkAdd, parseSplitCommit } from './notes/split-validation.ts'
 
 declare module './rpc.ts' {
   interface Services {
     notes?: NoteService | null
     noteTemplates?: NoteTemplateStore | null
     openNoteTemplatesFolder?: () => Promise<unknown>
+    noteSplit?: NoteSplitService | null
+    noteLinks?: NoteLinksService | null
+    noteUndo?: UndoCoordinator | null
+    noteHistory?: NoteHistoryService | null
   }
 }
 const notes = (svc: Services) => {
@@ -33,6 +42,11 @@ const templates = (svc: Services) => {
   return svc.noteTemplates
 }
 const ui = { source: 'ui' } as const
+function extension<K extends 'noteSplit' | 'noteLinks' | 'noteUndo' | 'noteHistory'>(svc: Services, key: K): NonNullable<Services[K]> {
+  const value = svc[key]
+  if (!value) throw new RpcError('INTERNAL', '笔记关联服务未初始化')
+  return value
+}
 const idParams = object({ id: noteId }), templateParams = object({ id: templateId }), empty = object({})
 const saveParams: Validator<NoteTemplateSaveInput> = (raw, path = '') => {
   const parsed = object({ id: optional(templateId), file: optional(str({ min: 1, max: 255 })), text: str({ max: 65536 }),
@@ -55,6 +69,15 @@ function templateResult(result: NoteTemplateSaveResult): NoteTemplateWriteResult
 }
 
 export const NOTE_METHODS: Record<string, MethodDef> = {
+  'notes.split.preview': { permission: 'local-only', kind: 'read', parse: object({ noteId }), run: (svc, p: { noteId: string }) => extension(svc, 'noteSplit').preview(p.noteId) },
+  'notes.split.commit': { permission: 'local-only', kind: 'write', parse: parseSplitCommit, run: (svc, p) => extension(svc, 'noteSplit').commit(p, ui) },
+  'notes.links.add': { permission: 'local-only', kind: 'write', parse: parseLinkAdd, run: (svc, p) => extension(svc, 'noteLinks').add(p, ui) },
+  'notes.links.remove': { permission: 'local-only', kind: 'write', parse: object({ linkId: noteId }), run: (svc, p: { linkId: string }) => extension(svc, 'noteLinks').remove(p.linkId, ui) },
+  'notes.links.forNote': { permission: 'local-only', kind: 'read', parse: object({ noteId }), run: (svc, p: { noteId: string }) => extension(svc, 'noteLinks').linksForNote(p.noteId) },
+  'notes.links.forItem': { permission: 'local-only', kind: 'read', parse: object({ itemId: noteId }), run: (svc, p: { itemId: string }) => extension(svc, 'noteLinks').relatedForItem(p.itemId) },
+  'notes.history': { permission: 'local-only', kind: 'read', parse: object({ noteId }), run: (svc, p: { noteId: string }) => extension(svc, 'noteHistory').historyForNote(p.noteId) },
+  'undo.preview': { permission: 'local-only', kind: 'read', parse: object({ batchId: noteId }), run: (svc, p: { batchId: string }) => extension(svc, 'noteUndo').preview(p.batchId) },
+  'undo.run': { permission: 'local-only', kind: 'write', parse: object({ batchId: noteId }), run: (svc, p: { batchId: string }) => extension(svc, 'noteUndo').undo(p.batchId) },
   'notes.list': { permission: 'local-only', kind: 'read', parse: parseNoteList, run: (svc, p) => notes(svc).list(p) },
   'notes.today': { permission: 'local-only', kind: 'read', parse: empty, run: svc => notes(svc).today() },
   'notes.search': {

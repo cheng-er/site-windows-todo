@@ -705,7 +705,7 @@ async function openDatabase(): Promise<BootResult> {
       openPath: path => openPath(path),
       notifyChanged: () => notifyChange(++svcRevisionBump),
     }
-    const extras = [createProjectServices(extraDeps), createNoteServices(extraDeps)]
+    const extras = [createProjectServices(extraDeps), createNoteServices({ ...extraDeps, items: svc })]
     const rpc = new Rpc({
       ...Object.assign({}, ...extras.map(e => e.services)),
       changeRevision: () => extras.reduce((sum, e) => sum + e.revision(), svc.revision),

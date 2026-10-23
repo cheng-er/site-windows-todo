@@ -27,9 +27,9 @@ function setup(t: TestContext) {
 const code = (expected: string) => (e: unknown) => e instanceof RpcError && e.code === expected
 const create = (h: ReturnType<typeof setup>) => (h.rpc.dispatch('notes.create', { templateId: 'journal' }) as NoteMutationResult).note
 
-test('RPC：笔记/模板16个方法全部注册为 local-only，且不给 AI；远程与 AI 信封逐项拒绝', t => {
+test('RPC：笔记/模板/关联25个方法全部注册为 local-only，且不给 AI；远程与 AI 信封逐项拒绝', t => {
   const h = setup(t)
-  assert.equal(Object.keys(NOTE_METHODS).length, 16)
+  assert.equal(Object.keys(NOTE_METHODS).length, 25)
   for (const name of Object.keys(NOTE_METHODS)) {
     assert.equal(METHODS[name]!.permission, 'local-only'); assert.equal(METHODS[name]!.ai, undefined)
     assert.throws(() => h.rpc.dispatch(name, {}, 'remote'), code('FORBIDDEN'))
