@@ -26,7 +26,7 @@ import { localUpdatedAt } from '@core/service/mapper.ts'
 import { searchItemList } from '@core/service/search.ts'
 import { seed, type Scenario } from '../mock/data'
 import type { Project } from '@core/project-types.ts'
-import { handleNoteMock } from '../notes/mock'
+import { createMockNoteContext, handleNoteMock } from '../notes/mock'
 
 export type NetMode = 'instant' | 'slow' | 'fail'
 
@@ -116,7 +116,12 @@ export function createMockTransport(opts: MockOptions): Transport {
       if (opts.net === 'fail') throw new ClientError('INTERNAL', '写入被拒绝（DevPanel 设了必失败）')
 
       // 1.7 笔记与拆出关联的模拟在 app/src/notes/mock/ 里，各线各改各的文件。
-      const noteMock = handleNoteMock(method, params, { items: () => items, bump: () => { notify({ revision: ++revision }) } })
+      // 笔记只有 notes-mock 的一份：index 把它的读写面接进上下文，拆出模拟改同一篇正文与 revision。
+      const noteMock = handleNoteMock(method, params, createMockNoteContext({
+        items: () => items,
+        projects: () => projects,
+        bump: () => { notify({ revision: ++revision }) },
+      }))
       if (noteMock.handled) return noteMock.result
 
       const p = (params ?? {}) as Record<string, string>

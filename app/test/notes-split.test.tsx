@@ -2,12 +2,15 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { expect, test, vi } from 'vitest'
 import type { AppClient } from '../../core/src/client'
 import type { NoteRelations, SplitPreview } from '../../core/src/notes/split-types'
+import type { NoteDetail } from '../../core/src/notes/note-types'
 import { ItemNoteLinks, NoteLinksRail, NoteSplitAction, NoteSplitProvider } from '../src/notes/split'
 import { useNoteTaskStates } from '../src/notes/split/task-states'
 import { onOpenNote } from '../src/notes/nav'
-import { splitMock } from '../src/notes/mock/split-mock'
+import { createSplitMock } from '../src/notes/mock/split-mock'
+import { createNotesMock } from '../src/notes/mock/notes-mock'
+import { handleNoteMock } from '../src/notes/mock'
 import { createClient } from '../../core/src/client'
-import { useLive } from '../src/notes/split/client'
+import { useLive, useSplitClient } from '../src/notes/split/client'
 
 const from = { id: 'note-1', title: '监理例会', templateId: 'meeting', state: 'active' }
 const other = { ...from, id: 'note-2', title: '协调会' }
@@ -133,27 +136,87 @@ test('task states 通过现有失效订阅自动刷新；按块返回 open/done/
   view.unmount(); expect(h.off).toHaveBeenCalled()
 })
 
-test('split-mock：提交幂等、关联双向与事项来源去重、移除批次可撤销', () => {
-  const ctx = { items: () => [], bump: vi.fn() }
-  function call(method: string, params: unknown): any {
-    const result = splitMock(method, params, ctx)
+function mockNotes() {
+  const notes = createNotesMock(), split = createSplitMock(), bump = vi.fn()
+  const ctx = { items: () => [], projects: () => [{ id: 'project-preview-1', name: '东城项目' }, { id: 'project-preview-2', name: '办公区改造' }],
+    bump, getNote: (id: string) => notes.store.getNote(id),
+    updateNote: (id: string, mutate: (note: NoteDetail) => void) => notes.store.updateNote(id, mutate),
+    listNotes: () => notes.store.listNotes() }
+  const call = (method: string, params: unknown): any => {
+    const result = split(method, params, ctx)
     expect(result.handled).toBe(true)
     return result.handled ? result.result : undefined
   }
-  const noteId = 'mock-test-note', p = call('notes.split.preview', { noteId })
-  const input = { noteId, expectedRevision: p.revision, previewToken: p.previewToken, requestKey: 'mock-test-request', rows: [{ line: 0, text: '测试事项', domain: 'work' }], addToToday: false }
+  return { notes, ctx, call }
+}
+
+test('index 分派先把 notes.split.* 交给 splitMock，不会当作 notesMock 的未实现方法', () => {
+  const { ctx } = mockNotes()
+  const out = handleNoteMock('notes.split.preview', { noteId: 'note-preview-1' }, ctx)
+  expect(out.handled).toBe(true)
+  expect(out.handled ? out.result : null).toMatchObject({ noteId: 'note-preview-1', revision: 1 })
+})
+
+test('split-mock 预览 notes-mock 的笔记；拆出写同一篇正文（块标记、revision +1），撤销移除标记', () => {
+  const { notes, call } = mockNotes()
+  const noteId = 'note-preview-1', before = notes.store.getNote(noteId)
+  const p = call('notes.split.preview', { noteId })
+  expect(p.revision).toBe(before.revision)
+  expect(p.candidates.map((c: { text: string }) => c.text)).toEqual(['周一核收幕墙深化图第二版 @张工', '通知架子班组修复安全网', '安排下周三混凝土浇筑旁站'])
+  const input = { noteId, expectedRevision: p.revision, previewToken: p.previewToken, requestKey: 'shared-note-split',
+    rows: [{ line: p.candidates[0].line, text: '周一核收幕墙深化图第二版', domain: 'work' }], addToToday: false }
   const result = call('notes.split.commit', input)
   expect(call('notes.split.commit', input)).toEqual(result)
+  const stored = notes.store.getNote(noteId)
+  expect(stored.revision).toBe(before.revision + 1)
+  expect(stored.body).toContain(`^${result.created[0].blockId}`)
+  expect(call('notes.links.forNote', { noteId }).links.some((l: any) => l.itemId === result.created[0].itemId && l.sourceInBody)).toBe(true)
+  call('undo.run', { batchId: result.batchId })
+  const undone = notes.store.getNote(noteId)
+  expect(undone.body).toBe(before.body)
+  expect(undone.body).not.toContain('^t-')
+  expect(undone.revision).toBe(before.revision + 2)
+  expect(call('notes.links.forNote', { noteId }).links.filter((l: any) => l.rel === 'action')).toHaveLength(0)
+})
+
+test('split-mock 关联双向、事项来源去重与移除批次可撤销', () => {
+  const { call } = mockNotes()
+  const noteId = 'note-preview-1', p = call('notes.split.preview', { noteId })
+  const result = call('notes.split.commit', { noteId, expectedRevision: p.revision, previewToken: p.previewToken, requestKey: 'relation-split',
+    rows: [{ line: p.candidates[0].line, text: '测试事项', domain: 'work' }], addToToday: false })
   const itemId = result.created[0].itemId
-  const a = call('notes.links.add', { noteId: 'mock-other', targetNoteId: noteId, rel: 'about' })
-  expect(call('notes.links.forNote', { noteId }).links.some((l: any) => l.targetNote?.id === 'mock-other')).toBe(true)
+  const a = call('notes.links.add', { noteId: 'note-preview-2', targetNoteId: noteId, rel: 'about' })
+  expect(call('notes.links.forNote', { noteId }).links.some((l: any) => l.targetNote?.id === 'note-preview-2')).toBe(true)
   call('notes.links.add', { noteId, itemId, rel: 'about' })
-  call('notes.links.add', { noteId: 'mock-other', itemId, rel: 'about' })
-  expect(call('notes.links.forItem', { itemId }).related.map((n: any) => n.id)).toEqual(['mock-other'])
+  call('notes.links.add', { noteId: 'note-preview-2', itemId, rel: 'about' })
+  expect(call('notes.links.forItem', { itemId }).related.map((n: any) => n.id)).toEqual(['note-preview-2'])
   const removed = call('notes.links.remove', { linkId: a.link.id })
   call('undo.run', { batchId: removed.batchId })
   expect(call('notes.links.forNote', { noteId }).links.some((l: any) => l.id === a.link.id)).toBe(true)
   expect(call('undo.run', { batchId: removed.batchId }).alreadyUndone).toBe(true)
+})
+
+test('split-mock 拆出保留已选工程：forNote 的新 action 带 projectId 与模拟工程名', () => {
+  const { call } = mockNotes()
+  const noteId = 'note-preview-1', p = call('notes.split.preview', { noteId })
+  call('notes.split.commit', { noteId, expectedRevision: p.revision, previewToken: p.previewToken, requestKey: 'project-split',
+    rows: [{ line: p.candidates[0].line, text: '带工程的事项', domain: 'work', projectId: 'project-preview-1' }], addToToday: false })
+  const action = call('notes.links.forNote', { noteId }).links.find((l: any) => l.rel === 'action')
+  expect(action.item).toMatchObject({ projectId: 'project-preview-1', projectName: '东城项目' })
+})
+
+test('useSplitClient 无上下文与 override 时返回 null，拆出与关联组件不渲染；Provider 提供后正常', async () => {
+  function Probe() { return <output>{useSplitClient() ? 'client' : 'null'}</output> }
+  const h = harness()
+  const probe = render(<Probe />)
+  expect(screen.getByText('null')).toBeInTheDocument()
+  probe.unmount()
+  render(<NoteSplitAction noteId="note-1" revision={12} />)
+  expect(screen.queryByRole('button', { name: '拆出待办…' })).toBeNull()
+  render(<NoteLinksRail noteId="note-1" />)
+  expect(screen.queryByRole('complementary', { name: '笔记关联与历史' })).toBeNull()
+  render(<NoteSplitProvider client={h.client}><NoteSplitAction noteId="note-1" revision={12} /></NoteSplitProvider>)
+  expect(await screen.findByRole('button', { name: '拆出待办…' })).toBeInTheDocument()
 })
 
 for (const mode of ['timer', 'close', 'undo'] as const) test(`返工 M1：拆分成功提示 ${mode} 后清除`, async () => {

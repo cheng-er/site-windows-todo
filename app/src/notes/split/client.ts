@@ -1,17 +1,11 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import type { AppClient } from '@core/client.ts'
-import { createBackend } from '../../lib/backend'
-import { isRemotePage } from '../../lib/http-transport'
-import { today } from '../../lib/date'
 
 export const NoteSplitContext = createContext<AppClient | null>(null)
+/** 只用宿主给的客户端；没有上下文也没有 override 时不另建后端，组件按 null 不渲染。 */
 export function useSplitClient(override?: AppClient): AppClient | null {
   const inherited = useContext(NoteSplitContext)
-  return useMemo(() => {
-    if (isRemotePage()) return null
-    if (override ?? inherited) return override ?? inherited
-    return createBackend({ scenario: 'normal', net: 'instant', today }).client
-  }, [override, inherited])
+  return override ?? inherited ?? null
 }
 export function useLive<T>(client: AppClient | null, method: string, params: unknown) {
   const key = JSON.stringify(params)

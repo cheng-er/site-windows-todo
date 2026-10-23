@@ -5,7 +5,7 @@ import type { AppClient } from '@core/client.ts'
 import type { NoteDetail, NoteSummary } from '@core/notes/note-types.ts'
 import { NOTE_FIELD_TYPES } from '@core/notes/template-types.ts'
 import { createNotesMock, mockNoteTemplates } from '../src/notes/mock/notes-mock'
-import { splitMock } from '../src/notes/mock/split-mock'
+import { createSplitMock } from '../src/notes/mock/split-mock'
 import { NoteSplitContext } from '../src/notes/split/client'
 import { NotesClientContext, invalidateNotes, useNotesSubscription } from '../src/notes/queries'
 import { NoteSidebar } from '../src/notes/pages/NoteSidebar'
@@ -27,12 +27,15 @@ import { undoDepth } from '@codemirror/commands'
 
 const meeting = mockNoteTemplates[0], journal = mockNoteTemplates[1]
 function service() {
-  const handler = createNotesMock(), listeners = new Set<() => void>()
-  // 1.7 合并后编辑器右栏是真实的拆出关联组件：笔记与拆出关联两份模拟一起接上，和 app/src/notes/mock/index.ts 一致。
+  const handler = createNotesMock(), split = createSplitMock(), listeners = new Set<() => void>()
+  // 1.7 合并后编辑器右栏是真实的拆出关联组件：笔记与拆出关联共用同一份笔记模拟，和 app/src/notes/mock/index.ts 一致。
+  const ctx = { items: () => [], projects: () => [], bump: () => listeners.forEach(fn => fn()),
+    getNote: (id: string) => handler.store.getNote(id), updateNote: (id: string, mutate: (note: NoteDetail) => void) => handler.store.updateNote(id, mutate),
+    listNotes: () => handler.store.listNotes() }
   const call = async (method: string, params?: unknown) => {
-    const ctx = { items: () => [], bump: () => listeners.forEach(fn => fn()) }
+    // 与 index 的分派顺序一致：拆出方法也以 notes. 开头，先认领再交给笔记模拟。
+    const splitOut = split(method, params, ctx); if (splitOut.handled) return splitOut.result
     const out = handler(method, params, ctx); if (out.handled) return out.result
-    const split = splitMock(method, params, ctx); if (split.handled) return split.result
     throw new Error(method)
   }
   const client = { request: vi.fn(call), mutate: vi.fn(call), subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn) } }, invalidate: () => listeners.forEach(fn => fn()) } as AppClient

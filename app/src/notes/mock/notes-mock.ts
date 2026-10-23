@@ -8,7 +8,7 @@ import type { NoteDetail, NoteListParams, NotePatch } from '@core/notes/note-typ
 import type { NoteTemplateDefinition, NoteTemplateEntry } from '@core/notes/template-types.ts'
 import { ClientError } from '@core/client.ts'
 import { today } from '../../lib/date'
-import type { MockNoteHandler } from './index'
+import type { MockNoteHandler, MockNoteStore } from './index'
 
 function createMockTemplates(): NoteTemplateEntry[] {
   const entries: NoteTemplateEntry[] = BUILTIN_NOTE_TEMPLATES.map((t, i) => {
@@ -26,7 +26,9 @@ entries.push({ id: 'experiment', file: '试验记录.md', text: '', body: '', fi
 }
 export const mockNoteTemplates = /* @__PURE__ */ createMockTemplates()
 
-export function createNotesMock(): MockNoteHandler {
+export type NotesMock = MockNoteHandler & { readonly store: MockNoteStore }
+
+export function createNotesMock(): NotesMock {
   const entries = structuredClone(mockNoteTemplates), notes = new Map<string, NoteDetail>()
   let seq = 0
   const template = (id: string) => entries.find(t => t.id === id)
@@ -66,7 +68,20 @@ export function createNotesMock(): MockNoteHandler {
     return structuredClone({ ...note, excerpt: noteExcerpt(note.body), listValues })
   }
   const filter = (p: NoteListParams) => [...notes.values()].filter(n => !n.trashed && (!p.templateId || n.templateId === p.templateId) && (!p.projectId || (p.projectId === 'none' ? n.projectId === null : n.projectId === p.projectId)) && (!p.domain || n.domain === p.domain) && (!p.from || n.businessDate >= p.from) && (!p.to || n.businessDate <= p.to))
-  return (method, params, ctx) => {
+  /* 共享读写面：拆出模拟通过它读写同一份笔记；每次修改只递增一次 revision。
+   * getNote 返回副本，updateNote 的 mutate 拿到的是内存里的那一篇。 */
+  const store: MockNoteStore = {
+    getNote: id => get(id),
+    updateNote: (id, mutate) => {
+      const note = notes.get(id)
+      if (!note) throw new ClientError('NOT_FOUND', '笔记不存在')
+      mutate(note)
+      note.revision++; note.updatedAtMs = Date.now(); notes.set(id, note)
+      return structuredClone(note)
+    },
+    listNotes: () => [...notes.values()].map(n => structuredClone(n)),
+  }
+  const handler: NotesMock = Object.assign((method: string, params: unknown, ctx: Parameters<MockNoteHandler>[2]): ReturnType<MockNoteHandler> => {
     if (!method.startsWith('notes.') && !method.startsWith('noteTemplates.')) return { handled: false }
     const p = (params ?? {}) as NoteListParams & { id: string; text: string; patch: NotePatch; expectedRevision: number; templateId: string }
     let result: unknown
@@ -109,7 +124,7 @@ export function createNotesMock(): MockNoteHandler {
       default: throw new ClientError('NOT_FOUND', `模拟未实现：${method}`)
     }
     return { handled: true, result }
-  }
+  }, { store })
+  return handler
 }
-let handler: MockNoteHandler | undefined
-export const notesMock: MockNoteHandler = (method, params, ctx) => (handler ??= createNotesMock())(method, params, ctx)
+export const notesMock: NotesMock = createNotesMock()
