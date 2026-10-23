@@ -13,7 +13,7 @@ function setup(t: import('node:test').TestContext) {
   const h = makeHarness()
   t.after(() => h.db.close())
   let changes = 0
-  const writer = new AgentWriter(h.svc, h.clock, () => changes++)
+  const writer = new AgentWriter(h.db, h.svc, h.clock, () => changes++)
   const call = (method: string, params: unknown, a: unknown = actor) => writer.dispatch(method, params, a) as any
   return { ...h, call, changes: () => changes }
 }

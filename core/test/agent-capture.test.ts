@@ -11,7 +11,7 @@ test('随手记预览只读、业务日与时钟一致；写入共享 AI 批次�
   h.clock.setDay('2026-10-18')
   const reader = new AgentReader(h.svc, h.clock, () => h.svc.revision)
   let changes = 0
-  const writer = new AgentWriter(h.svc, h.clock, () => changes++)
+  const writer = new AgentWriter(h.db, h.svc, h.clock, () => changes++)
   const params = { text: '明天下午三点提醒交资料\n后天前验收模板', domain: 'work' }
   const drafts = reader.dispatch('capture.preview', params) as any[]
   assert.equal(drafts.length, 2)
@@ -31,7 +31,7 @@ test('随手记预览只读、业务日与时钟一致；写入共享 AI 批次�
 test('随手记拒绝空白、超限和隐藏字段；失败不留部分写入', t => {
   const h = makeHarness(); t.after(() => h.db.close())
   const reader = new AgentReader(h.svc, h.clock, () => 0)
-  const writer = new AgentWriter(h.svc, h.clock, () => assert.fail('不应广播'))
+  const writer = new AgentWriter(h.db, h.svc, h.clock, () => assert.fail('不应广播'))
   for (const params of [{ text: ' ' }, { text: 'a'.repeat(5001) }, { text: '测试', domain: 'all' }, { text: '测试', path: '文件' }]) {
     for (const run of [() => reader.dispatch('capture.preview', params), () => writer.dispatch('items.capture', params)]) {
       assert.throws(run, (e: unknown) => e instanceof RpcError && e.code === 'BAD_PARAMS')
@@ -43,7 +43,7 @@ test('随手记拒绝空白、超限和隐藏字段；失败不留部分写入',
 test('随手记不确定标记与归属、问题分类返回；时区提醒保持一致', t => {
   const h = makeHarness(); t.after(() => h.db.close())
   const reader = new AgentReader(h.svc, h.clock, () => 0)
-  const writer = new AgentWriter(h.svc, h.clock, () => {})
+  const writer = new AgentWriter(h.db, h.svc, h.clock, () => {})
   const drafts = reader.dispatch('capture.preview', { text: '改天交资料' }) as any[]
   assert.equal(drafts[0].unsure, true)
   assert.equal(drafts[0].domainUnsure, true)
@@ -58,7 +58,7 @@ test('随手记不确定标记与归属、问题分类返回；时区提醒保�
 test('随手记事务中途失败整批回滚；超过 50 条不写入，原草稿保留', t => {
   const h = makeHarness(); t.after(() => h.db.close())
   let changes = 0
-  const writer = new AgentWriter(h.svc, h.clock, () => changes++)
+  const writer = new AgentWriter(h.db, h.svc, h.clock, () => changes++)
   h.db.exec("CREATE TEMP TRIGGER reject_capture BEFORE INSERT ON items WHEN NEW.text='失败项' BEGIN SELECT RAISE(ABORT,'测试回滚'); END")
   assert.throws(() => writer.dispatch('items.capture', { text: '正常项\n失败项' }), (e: unknown) => e instanceof RpcError && e.code === 'INTERNAL')
   assert.equal(h.svc.list().length, 0); assert.equal(h.svc.revision, 0); assert.equal(changes, 0)
@@ -74,7 +74,7 @@ test('省略日期的提醒用注入时钟的业务钟点判断今天是否已�
   const now = businessDateTimeParts(h.clock.nowMs())
   const drafts = reader.dispatch('capture.preview', { text: `${now.hour}点提醒交资料` }) as any[]
   assert.ok(drafts[0].planDate > h.clock.today())
-  const writer = new AgentWriter(h.svc, h.clock, () => {})
+  const writer = new AgentWriter(h.db, h.svc, h.clock, () => {})
   const created = writer.dispatch('items.create', { type: 'task', title: '提醒', remindAt: '2026-10-19 15:00' }) as any
   assert.equal(created.items[0].remindAt, '2026-10-19 15:00')
   const patched = writer.dispatch('items.patch', { id: created.items[0].id, remindAt: '2026-10-20 09:30' }) as any

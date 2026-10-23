@@ -688,24 +688,27 @@ async function openDatabase(): Promise<BootResult> {
       onStatus: (st) => tray?.updateRemote(st),
     })
 
-    agentAccess = new AgentAccess({ db, items: svc, clock, stateDir: app.getPath('userData'),
-      openFolder: path => openPath(path),
-      photoCache, thumbnail: (path, edge) => agentThumbnail(photoDir, path, edge, bytes => nativeImage.createFromBuffer(bytes)),
-      connectionConfig: () => makeMcpConfig({ packaged: app.isPackaged, execPath: process.execPath,
-        resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
-      uiState: uiState!, onChange: () => notifyChange(svc.revision),
-      // 接口状态不修改业务数据；独立推送本机窗口，不能触发自身 SSE 或访问日志循环。
-      onStatus: () => broadcastChange(BrowserWindow.getAllWindows(), svc.revision),
-    })
-
-    /* 1.7 工程与笔记：各自在 *-wiring.ts 里建服务，这里只合并。 */
+    /* 1.7 工程与笔记：UI RPC 与本机 AI 接口共用同一组服务。 */
     const extraDeps: ExtraWiringDeps = {
       db, clock, userDataDir: app.getPath('userData'),
       newId: prefix => `${prefix}_${Date.now().toString(36)}${(n++).toString(36)}${randomUUID().slice(0, 8)}`,
       openPath: path => openPath(path),
       notifyChanged: () => notifyChange(++svcRevisionBump),
     }
-    const extras = [createProjectServices(extraDeps), createNoteServices({ ...extraDeps, items: svc })]
+    const projectExtras = createProjectServices(extraDeps), noteExtras = createNoteServices({ ...extraDeps, items: svc })
+    const extras = [projectExtras, noteExtras]
+    agentAccess = new AgentAccess({ db, items: svc, clock, stateDir: app.getPath('userData'),
+      projects: projectExtras.services.projects, notes: noteExtras.services.notes, noteTemplates: noteExtras.services.noteTemplates,
+      noteSplit: noteExtras.services.noteSplit, noteLinks: noteExtras.services.noteLinks,
+      openFolder: path => openPath(path),
+      photoCache, thumbnail: (path, edge) => agentThumbnail(photoDir, path, edge, bytes => nativeImage.createFromBuffer(bytes)),
+      connectionConfig: () => makeMcpConfig({ packaged: app.isPackaged, execPath: process.execPath,
+        resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
+      uiState: uiState!, onChange: () => notifyChange(extras.reduce((sum, e) => sum + e.revision(), svc.revision)),
+      // 接口状态不修改业务数据；独立推送本机窗口，不能触发自身 SSE 或访问日志循环。
+      onStatus: () => broadcastChange(BrowserWindow.getAllWindows(), svc.revision),
+    })
+
     const rpc = new Rpc({
       ...Object.assign({}, ...extras.map(e => e.services)),
       changeRevision: () => extras.reduce((sum, e) => sum + e.revision(), svc.revision),
