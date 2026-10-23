@@ -256,7 +256,8 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
       /* 笔记与模板均只在本机，逐项列出，禁止被误开放到远程。 */
       'noteTemplates.duplicate', 'noteTemplates.get', 'noteTemplates.list', 'noteTemplates.openFolder',
       'noteTemplates.restoreBuiltin', 'noteTemplates.save',
-      'notes.create', 'notes.get', 'notes.list', 'notes.restore', 'notes.search', 'notes.switchTemplate',
+      'notes.create', 'notes.get', 'notes.history', 'notes.links.add', 'notes.links.forItem', 'notes.links.forNote', 'notes.links.remove',
+      'notes.list', 'notes.restore', 'notes.search', 'notes.split.commit', 'notes.split.preview', 'notes.switchTemplate',
       'notes.today', 'notes.trash', 'notes.trashList', 'notes.update',
       'photos.export',
       /* 工程（1.7）：本机概念，不进同步、不给远程。 */
@@ -277,6 +278,7 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
       'sync.configure', 'sync.runNow', 'sync.settings',
       /* 桌面组件（P4）整套 local-only：偏好/快捷键存在本机 meta，
        * 连同步协议里都没有它们——手机上没有组件这回事。 */
+      'undo.preview', 'undo.run',
       'widget.configure', 'widget.hover', 'widget.record', 'widget.settings',
     ]
     const actual = Object.entries(METHODS)
