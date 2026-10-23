@@ -147,7 +147,7 @@ class AiAuditError extends DomainError {
 export interface AiUndoResult {
   /** 恢复的业务字段行数 + 撤回的新建事项数；状态及闭环信息按一组计数。 */
   undone: number
-  skipped: { itemId: string; field: string | null; reason: 'item_missing' | 'changed_after_create' | 'value_changed' | 'missing_create_snapshot' | 'protected' }[]
+  skipped: { itemId: string; field: string | null; reason: 'item_missing' | 'changed_after_create' | 'value_changed' | 'missing_create_snapshot' | 'protected'; message?: string }[]
   alreadyUndone?: true
 }
 
@@ -160,6 +160,7 @@ export interface AiOperation {
   status: 'available' | 'partial' | 'blocked' | 'undone'
   canUndo: boolean
   reason?: AiUnavailableReason
+  skipped?: AiUndoResult['skipped']
 }
 
 const aiUndoKey = (opId: string): string => `ai.undo:${opId}`
@@ -934,7 +935,7 @@ export class ItemService {
         if (done) return { ...op, provider, model, status: 'undone', canUndo: false }
         const plan = this.#undoPlan(op.opId)
         const status = !plan.actions.length ? 'blocked' : plan.skipped.length ? 'partial' : 'available'
-        return { ...op, provider, model, status, canUndo: status !== 'blocked' }
+        return { ...op, provider, model, status, canUndo: status !== 'blocked', ...(plan.skipped.length ? { skipped: plan.skipped } : {}) }
       } catch (e) {
         if (!(e instanceof AiAuditError)) throw e
         return { ...op, provider, model, status: 'blocked', canUndo: false, reason: e.reason }
@@ -996,6 +997,13 @@ export class ItemService {
     const rows = this.#db.all<ItemUndoEntry>('SELECT * FROM edit_log WHERE source = ? AND batch_id = ? ORDER BY id DESC', source, opId)
     if (!rows.length) throw new DomainError('NOT_FOUND', source === 'ai' ? 'AI 操作不存在' : '事项操作不存在')
     const creations = new Set(rows.filter(r => r.op === 'create').map(r => r.item_id))
+    // 关联的归属由 note_links.batch_id 判定，不按 rel 或笔记是否在回收站过滤。
+    // 同批拆出建立的 action 关系由协调器一并撤销；其他批次的关系属于后续工作。
+    const linkedCreations = new Set(this.#db.all<{ item_id: string }>(
+      `SELECT DISTINCT e.item_id FROM edit_log e JOIN note_links l ON l.item_id=e.item_id
+       WHERE e.source=? AND e.batch_id=? AND e.op='create' AND l.batch_id<>?`, source, opId, opId,
+    ).map(row => row.item_id))
+    const protectedItemIds = new Set([...protectedIds, ...linkedCreations])
     for (const row of rows) {
       if (source === 'ai') readAiAudit(row.result)
       if (row.op === 'create' && row.field === null) continue
@@ -1016,8 +1024,9 @@ export class ItemService {
     for (const row of rows) {
       // 新建的初始化改动与之后的本批编辑一起由删除撤回，不能在判定外部编辑前先改它。
       if (creations.has(row.item_id) && row.op !== 'create') continue
-      if (protectedIds.has(row.item_id)) {
-        if (!row.field || !isGenerated(row.field)) skipped.push({ itemId: row.item_id, field: row.op === 'create' ? null : row.field, reason: 'protected' })
+      if (protectedItemIds.has(row.item_id)) {
+        if (!row.field || !isGenerated(row.field)) skipped.push({ itemId: row.item_id, field: row.op === 'create' ? null : row.field, reason: 'protected',
+          ...(linkedCreations.has(row.item_id) ? { message: '已被笔记关联，请在闪记里处理' } : {}) })
         continue
       }
       if (row.field && isGenerated(row.field)) continue

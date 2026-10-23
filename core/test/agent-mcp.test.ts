@@ -196,6 +196,23 @@ for (const development of [true, false]) test(`Electron 内置 Node 启动 MCP�
   assert.equal(preview.value[0].type, 'task')
   const captured = data(await tool('shanji_quick_capture', { text: '明天买菜' }))
   assert.equal(data(await tool('shanji_undo', { opId: captured.opId })).value.undone, 1)
+  // A-C01：同一真实桥接分别在开发态/正式态验证跨批次 UI 关联保护。
+  const linkedCreate = data(await tool('shanji_create', { type: 'task', title: 'AI 创建后 UI 关联' }))
+  const linkedId = linkedCreate.value.items[0].id
+  const userLink = noteServices.noteLinks.add({ noteId: note.id, itemId: linkedId, rel: 'about' }, { source: 'ui' }).link
+  assert.notEqual(userLink.batchId, linkedCreate.opId)
+  const beforeLinkedUndo = noteUndoState({ ...h, ...noteServices }), linkedChanges = changes
+  const linkedOp = data(await tool('shanji_ai_ops')).value.find((entry: any) => entry.opId === linkedCreate.opId)
+  const expectedSkip = { itemId: linkedId, field: null, reason: 'protected', message: '已被笔记关联，请在闪记里处理' }
+  assert.equal(linkedOp.status, 'blocked'); assert.equal(linkedOp.canUndo, false)
+  assert.deepEqual(linkedOp.skipped, [expectedSkip])
+  const linkedUndo = data(await tool('shanji_undo', { opId: linkedCreate.opId })).value
+  assert.deepEqual(linkedUndo, { undone: 0, skipped: [expectedSkip] })
+  assert.ok(h.db.get('SELECT 1 FROM items WHERE id=?', linkedId))
+  assert.ok(h.db.get('SELECT 1 FROM note_links WHERE id=?', userLink.id))
+  assert.deepEqual(noteUndoState({ ...h, ...noteServices }), beforeLinkedUndo); assert.equal(changes, linkedChanges)
+  t.diagnostic(JSON.stringify({ reproduction: 'mcp-cross-batch-undo', development, op: linkedOp, undone: linkedUndo,
+    itemRetained: true, linkRetained: true, auditAndOutboxUnchanged: true }))
   await writeFile(join(dir, 'agent-access.json'), JSON.stringify({ ...original, token: 'incorrect-secret' }))
   const unauthorized = await tool('shanji_overview'); assert.equal(unauthorized.isError, true)
   await server.stop(); await server.start()
