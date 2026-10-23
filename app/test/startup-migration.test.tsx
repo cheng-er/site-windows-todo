@@ -221,8 +221,12 @@ test('S1 关闭或退出被拦时，拒开页显示升级稍候提示', async ()
   mountApi(migrationStatus({ found: 2, expected: 3, commands: [v3Cmd] }))
   render(<App />)
   await screen.findByRole('button', { name: '备份并升级' })
-  act(() => { notice?.('正在升级，请稍候') })
-  expect(screen.getByRole('status')).toHaveTextContent('正在升级，请稍候')
+  /* 订阅在 StartupFailureScreen 的 effect 里注册；按钮出现只说明这一帧 DOM 已提交，
+   * 不保证被动 effect 已跑（全量并发时调度器可能排到后面的宏任务）。
+   * 先等订阅真的注册再推提示——否则 notice 还是 undefined，可选调用会把这条提示静默丢掉。 */
+  await waitFor(() => expect(notice).toBeTypeOf('function'))
+  act(() => { notice!('正在升级，请稍候') })
+  expect(await screen.findByRole('status')).toHaveTextContent('正在升级，请稍候')
 })
 
 test('S4 库已是本版的成功结果显示原文，等待同一重启', async () => {

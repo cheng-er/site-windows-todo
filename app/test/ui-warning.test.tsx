@@ -3,7 +3,7 @@
  * main 侧的“只报一次、写成功后复位”在 main/test/window-geometry.test.ts；
  * 这里只验界面这头：收到 main 推来的提示就弹出来，不是等下次启动。
  */
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import App from '../src/App'
 import { today } from '../src/lib/date'
@@ -33,7 +33,8 @@ afterEach(() => { delete window.api; warn = null })
 test('main 推来“没能保存到磁盘”：当场弹提示', async () => {
   render(<App />)
   await screen.findByText('补测 B 区 3 层混凝土回弹')
-  expect(warn).toBeTypeOf('function')
+  // 列表出现不代表订阅 effect 已跑（同 startup-migration S1），等订阅真的注册。
+  await waitFor(() => expect(warn).toBeTypeOf('function'))
   act(() => warn!('界面偏好没能保存到磁盘'))
   expect(await screen.findByText('界面偏好没能保存到磁盘')).toBeTruthy()
 })
