@@ -25,6 +25,8 @@ import {
 import { localUpdatedAt } from '@core/service/mapper.ts'
 import { searchItemList } from '@core/service/search.ts'
 import { seed, type Scenario } from '../mock/data'
+import type { Project } from '@core/project-types.ts'
+import { createMockNoteContext, handleNoteMock } from '../notes/mock'
 
 export type NetMode = 'instant' | 'slow' | 'fail'
 
@@ -52,12 +54,31 @@ export function createMockTransport(opts: MockOptions): Transport {
   let revision = 0
   const listeners = new Set<(rev: number) => void>()
   let nowMs = Date.now()
+  let projectSeq = 0
+  let projects: Project[] = ['东城项目', '办公区改造'].map((name, i) => ({
+    id: `project-preview-${i + 1}`, name, sortOrder: i, createdAtMs: nowMs, updatedAtMs: nowMs,
+    archivedAtMs: null, itemCount: 0, noteCount: 0,
+  }))
+  const bindings: Record<string, string> = Object.fromEntries(items.slice(0, 5).map((it, i) => [it.id, projects[i % 2]!.id]))
   const completions = new Map<string, { itemVersion: string; before: CanonicalStatus }>()
 
   const find = (id: string): Item => {
     const it = items.find(x => x.id === id)
     if (!it) throw new ClientError('NOT_FOUND', '事项不存在')
     return it
+  }
+
+  const findProject = (id: string): Project => {
+    const p = projects.find(p => p.id === id)
+    if (!p) throw new ClientError('NOT_FOUND', '工程不存在')
+    return p
+  }
+  const projectName = (name: string, except = '', active = true): string => {
+    const value = name.trim()
+    if (!value || [...value].length > 60) throw new ClientError('BAD_FIELD', '工程名称须为 1–60 个字符')
+    if (active && projects.some(p => p.id !== except && p.archivedAtMs === null && p.name.toLowerCase() === value.toLowerCase()))
+      throw new ClientError('BAD_FIELD', '已有同名的未归档工程')
+    return value
   }
 
   const doneToken = (it: Item) => ({ localEditId: it.timeline.length,
@@ -94,8 +115,72 @@ export function createMockTransport(opts: MockOptions): Transport {
       await delay(opts.net)
       if (opts.net === 'fail') throw new ClientError('INTERNAL', '写入被拒绝（DevPanel 设了必失败）')
 
+      // 1.7 笔记与拆出关联的模拟在 app/src/notes/mock/ 里，各线各改各的文件。
+      // 笔记只有 notes-mock 的一份：index 把它的读写面接进上下文，拆出模拟改同一篇正文与 revision。
+      const noteMock = handleNoteMock(method, params, createMockNoteContext({
+        items: () => items,
+        addItem: (item, projectId) => {
+          items.push(item)
+          if (projectId) bindings[item.id] = projectId
+        },
+        removeItem: id => {
+          items = items.filter(item => item.id !== id)
+          delete bindings[id]
+        },
+        projects: () => projects,
+        bump: () => { notify({ revision: ++revision }) },
+      }))
+      if (noteMock.handled) return noteMock.result
+
       const p = (params ?? {}) as Record<string, string>
       switch (method) {
+        case 'projects.list':
+          return projects.filter(x => (params as { includeArchived?: boolean })?.includeArchived || x.archivedAtMs === null)
+            .map(x => ({ ...x, itemCount: Object.values(bindings).filter(id => id === x.id).length }))
+        case 'projects.bindings': return { ...bindings }
+        case 'projects.create': {
+          const name = projectName(p['name']!)
+          const project: Project = { id: `project-mock-${++projectSeq}`, name, sortOrder: projects.length,
+            createdAtMs: ++nowMs, updatedAtMs: nowMs, archivedAtMs: null, itemCount: 0, noteCount: 0 }
+          projects = [...projects, project]
+          return notify({ ...project, revision: ++revision })
+        }
+        case 'projects.rename':
+        case 'projects.archive':
+        case 'projects.unarchive': {
+          const old = findProject(p['id']!)
+          let change: Partial<Project>
+          if (method === 'projects.rename') {
+            const name = projectName(p['name']!, old.id, old.archivedAtMs === null)
+            if (name === old.name) throw new ClientError('NO_CHANGE', '工程名称没有变化')
+            change = { name }
+          } else if (method === 'projects.archive') {
+            if (old.archivedAtMs !== null) throw new ClientError('NO_CHANGE', '工程已归档')
+            change = { archivedAtMs: ++nowMs }
+          } else {
+            if (old.archivedAtMs === null) throw new ClientError('NO_CHANGE', '工程未归档')
+            projectName(old.name, old.id)
+            change = { archivedAtMs: null }
+          }
+          const project = { ...old, ...change, updatedAtMs: ++nowMs }
+          projects = projects.map(x => x.id === old.id ? project : x)
+          return notify({ ...project, revision: ++revision })
+        }
+        case 'projects.remove': {
+          const project = findProject(p['id']!)
+          const count = Object.values(bindings).filter(id => id === project.id).length
+          if (count) throw new ClientError('BAD_FIELD', `工程还有 ${count} 条事项 / 0 条笔记`)
+          projects = projects.filter(x => x.id !== project.id)
+          return notify({ id: project.id, revision: ++revision })
+        }
+        case 'items.setProject': {
+          const item = find(p['itemId']!), projectId = p['projectId'] ?? null
+          if ((bindings[item.id] ?? null) === projectId) throw new ClientError('NO_CHANGE', '工程没有变化')
+          if (projectId !== null && findProject(projectId).archivedAtMs !== null) throw new ClientError('BAD_FIELD', '归档工程不能新绑定')
+          if (projectId === null) delete bindings[item.id]
+          else bindings[item.id] = projectId
+          return notify({ item, revision: ++revision })
+        }
         case 'items.list': {
           let out = items
           if (p['type']) out = out.filter(it => it.type === p['type'])
@@ -185,6 +270,7 @@ export function createMockTransport(opts: MockOptions): Transport {
         }
         case 'items.delete': {
           find(p['id']!)
+          delete bindings[p['id']!]
           items = items.filter(x => x.id !== p['id'])
           return notify({ id: p['id'], revision: ++revision })
         }
@@ -195,7 +281,7 @@ export function createMockTransport(opts: MockOptions): Transport {
           const failed: { id: string; code: string }[] = []
           for (const id of ids) {
             try {
-              if (op === 'delete') { find(id); items = items.filter(x => x.id !== id) }
+              if (op === 'delete') { find(id); items = items.filter(x => x.id !== id); delete bindings[id] }
               else if (op === 'status') apply(id, (it, env) => setStatus(it, status as never, env))
               else if (op === 'priority') {
                 apply(id, (it, env) => patchItem(it, { priority: (priority ?? 'normal') as Item['priority'] }, env))

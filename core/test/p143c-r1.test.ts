@@ -17,7 +17,7 @@ import { tarBin } from './tar-bin.ts'
 import { ownCapabilities, saveSession, type Session } from '../src/sync/v2-protocol.ts'
 
 const schema = readFileSync(new URL('../schema/001-init.sql', import.meta.url), 'utf8')
-const dictionaryPath = new URL('../../docs/data/数据字典-v3.md', import.meta.url)
+const dictionaryPath = new URL('../../docs/data/数据字典-v6.md', import.meta.url)
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'p143c-r1-'))
   const db = openDb(join(dir, 'data.db')); db.exec(schema)

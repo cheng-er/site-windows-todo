@@ -1,8 +1,8 @@
 import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
-/* 当前 schema 4 保留 P1 的 items.domain 约束、v3 的版本与同步存储，新增电脑本地的 manual_urgent。
+/* 当前 schema 6 保留旧 items 40 列及约束，新增工程和笔记本地表。
  *
  * 覆盖任务单验收标准第 1–3 条和第 2 节第 5 条：
- *   1. 新建的库版本是 4，新列和约束齐全，openAppDb 连开两次都成功；
+ *   1. 新建的库版本是 6，新表和约束齐全，openAppDb 连开两次都成功；
  *   2. v1 的库 openAppDb 拒开，提示里有迁移命令和 --dry-run，库不动；
  *   3. 列级 CHECK：问题 + 日常、非法取值都被库拒绝；问题 + 工程、待办 / 记录 + 日常能插；
  *   类型与映射：newItem 默认 'work'，ItemService.create 显式写入，rowToItem 读得出 'daily'。
@@ -28,16 +28,16 @@ const cleanup = (dir: string): void => {
 }
 const sha = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex')
 
-describe('schema v4 · 新建的库', () => {
-  test('版本是 4；items 40 列，原 domain 列位置与 CHECK 保留，manual_urgent 在表尾', () => {
-    assert.equal(EXPECTED_SCHEMA_VERSION, 4)
+describe('schema v6 · 新建的库', () => {
+  test('版本是 6；items 40 列，原 domain 列位置与 CHECK 保留，manual_urgent 在表尾', () => {
+    assert.equal(EXPECTED_SCHEMA_VERSION, 6)
     const dir = scratch()
     try {
       const r = openAppDb(join(dir, 'data.db'), CURRENT_SCHEMA)
       try {
         assert.equal(r.fresh, true)
-        assert.equal(r.schemaVersion, 4)
-        assert.equal(r.db.get<{ v: string }>("SELECT v FROM meta WHERE k = 'schema_version'")?.v, '4')
+        assert.equal(r.schemaVersion, 6)
+        assert.equal(r.db.get<{ v: string }>("SELECT v FROM meta WHERE k = 'schema_version'")?.v, '6')
 
         const info = itemsTableInfo(r.db)
         assert.equal(info.length, 40)
@@ -68,7 +68,7 @@ describe('schema v4 · 新建的库', () => {
         const again = openAppDb(path, CURRENT_SCHEMA)
         try {
           assert.equal(again.fresh, false)
-          assert.equal(again.schemaVersion, 4)
+          assert.equal(again.schemaVersion, 6)
         } finally {
           again.db.close()
         }
@@ -91,7 +91,7 @@ describe('schema v2 · v1 的库', () => {
         () => openAppDb(path, CURRENT_SCHEMA),
         (e: unknown) => {
           assert.ok(e instanceof Error)
-          assert.match(e.message, /schema 版本是 1，本版程序期望 4/)
+          assert.match(e.message, /schema 版本是 1，本版程序期望 6/)
           assert.match(e.message, /不自动迁移/)
           assert.ok(e.message.includes(`npm run db:migrate -- "${path}" --dry-run`), e.message)
           assert.ok(e.message.includes(`npm run db:migrate -- "${path}"`), e.message)

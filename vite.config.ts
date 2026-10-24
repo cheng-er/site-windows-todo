@@ -1,7 +1,8 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
-import { readFileSync } from 'node:fs'
+import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { isAbsolute, relative } from 'node:path'
 
 const at = (p: string): string => fileURLToPath(new URL(p, import.meta.url))
 
@@ -44,11 +45,43 @@ function rendererCsp(): Plugin {
   }
 }
 
+/* **渲染进程的实际入包模块清单**（W4 第三方许可声明）。
+ *
+ * 只在 build 生效：vite 的产物里每个 chunk 都记着 moduleIds，这里只挑
+ * node_modules 下的路径，写成 dist/meta/vite-modules.json 给
+ * build/third-party-notices.mjs 解析包名。路径转成相对仓库根、正斜杠——
+ * 既避免把本机绝对路径写进构建副产物，也让同一份仓库在不同机器上生成同样的清单。
+ * 只写 meta，不改 bundles、不额外产出 chunk。 */
+function rendererModulesMeta(): Plugin {
+  return {
+    name: 'renderer-modules-meta',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const modules = new Set<string>()
+      for (const item of Object.values(bundle)) {
+        if (item.type !== 'chunk') continue
+        for (const id of item.moduleIds) {
+          /* 虚拟模块 id 的前缀是真 NUL（\0），不是两个可见字符。
+           * 必须在 node_modules / 绝对路径判定之前去掉，否则相对形式被当非包、
+           * 绝对形式的包目录带 NUL——两种都会让下游读不到真实包目录。 */
+          const clean = id.replace(/^\0+/, '').replaceAll('\\', '/').split('?')[0]!.split('#')[0]!
+          if (!clean.includes('node_modules/')) continue
+          modules.add((isAbsolute(clean) ? relative(at('./'), clean) : clean).replaceAll('\\', '/'))
+        }
+      }
+      const dir = at('./dist/meta')
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(at('./dist/meta/vite-modules.json'),
+        JSON.stringify([...modules].toSorted(), null, 2) + '\n', 'utf8')
+    },
+  }
+}
+
 export default defineConfig(({ command }) => ({
   root: 'app',
   // 打包后 renderer 走 file://，绝对路径会 404。必须相对。
   base: './',
-  plugins: [react(), rendererCsp()],
+  plugins: [react(), rendererCsp(), ...(command === 'build' ? [rendererModulesMeta()] : [])],
   /* **`define` 必须在顶层，不能塞进 `resolve`。**
    * 放错地方时 vite 不报错也不生效——产物里留着字面的 `__APP_VERSION__`，
    * 界面显示「开发中」。**静默失效比报错难查。** */

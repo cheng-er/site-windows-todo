@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { Db } from '../db.ts'
 import type { Clock, ItemService } from '../service/items.ts'
 import { DomainError, type ItemPatch } from '../domain/item.ts'
 import { isDateKey, businessReminderInstant } from '../domain/date.ts'
@@ -21,6 +22,7 @@ const date = (raw: unknown): string => {
 }
 const steps = arrayOf(object({ text: str({ max: 500 }), done: bool() }), { max: 200 })
 const tags = arrayOf(str({ min: 1, max: 40 }), { max: 50 })
+const NOTE_UNDO_REASON = '这一批涉及笔记，请在闪记里撤销'
 /** 本机工具的无偏移时间按设置时区解释；不改同步协议的东八区兜底。 */
 const agentReminder = (raw: unknown): string => {
   const value = str({ max: 40 })(raw)
@@ -40,19 +42,22 @@ const create = object({ type: oneOf(['task', 'issue', 'record']), title: str({ m
 
 /** 本机接口独立白名单；仅调用服务，不把通用 RPC（尤其删除）转发给工具。 */
 export class AgentWriter {
+  readonly #db: Db
   readonly #items: ItemService
   readonly #clock: Clock
   readonly #changed: () => void
-  constructor(items: ItemService, clock: Clock, changed: () => void) {
-    this.#items = items; this.#clock = clock; this.#changed = changed
+  constructor(db: Db, items: ItemService, clock: Clock, changed: () => void) {
+    this.#db = db; this.#items = items; this.#clock = clock; this.#changed = changed
   }
 
   dispatch(method: unknown, params: unknown = {}, actor?: unknown): unknown {
     if (typeof method !== 'string' || !(WRITE_METHODS as readonly string[]).includes(method)) throw new RpcError('UNKNOWN_METHOD', '未知方法')
     try {
       if (method === 'ai.ops') return this.#items.aiOps(object({ limit: optional(int({ min: 0, max: 100 })) })(params).limit)
+        .map(op => this.#involvesNotes(op.opId) ? { ...op, status: 'blocked', canUndo: false, reason: NOTE_UNDO_REASON } : op)
       if (method === 'ai.undo') {
         const p = object({ opId: id })(params)
+        if (this.#involvesNotes(p.opId)) throw new RpcError('BAD_PARAMS', NOTE_UNDO_REASON)
         const result = this.#items.undoAi(p.opId)
         if (result.undone) this.#changed()
         return result
@@ -136,5 +141,20 @@ export class AgentWriter {
       }
       throw new RpcError('INTERNAL', '内部错误')
     }
+  }
+
+  /** HTTP / MCP 共用边界；旧事项写入只记 edit_log，不登记 op_batches。
+   * 不依赖可选笔记服务；关联已移除或批次只剩审计/元数据时仍整体拒绝。 */
+  #involvesNotes(opId: string): boolean {
+    return !!this.#db.get(`SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM op_batches WHERE id=? OR undo_batch_id=?) OR
+      EXISTS (SELECT 1 FROM note_edit_log WHERE batch_id=?) OR
+      EXISTS (SELECT 1 FROM note_links WHERE batch_id=?) OR
+      EXISTS (SELECT 1 FROM request_keys WHERE batch_id=?) OR
+      EXISTS (SELECT 1 FROM note_edit_log e, json_tree(e.meta) j
+        WHERE j.key IN ('opId','batchId','batch_id','undoBatchId') AND j.atom=?) OR
+      EXISTS (SELECT 1 FROM op_batches b, json_tree(b.meta) j
+        WHERE j.key IN ('opId','batchId','batch_id','undoBatchId') AND j.atom=?)`,
+    opId, opId, opId, opId, opId, opId, opId)
   }
 }

@@ -10,6 +10,9 @@ import { Steps } from './Steps'
 import { CompletionButton, type CompletionHandle } from './CompletionButton'
 import { Popover, ConfirmDialog } from './Popover'
 import { DatePanel, RepeatPicker, dueLabel } from './pickers'
+import { ProjectPicker } from '../projects/ProjectPicker'
+import { ItemNoteLinks } from '../notes/split'
+import { useProjectsData } from '../projects/queries'
 import { PhotoThumb } from './PhotoImage'
 import { isComposing } from '../lib/ime'
 
@@ -416,6 +419,7 @@ function DetailItem({
             <PropRow label="重复" value={item.repeat ? repeatLabel(item.repeat) : '不重复'} mute={!item.repeat} kind="repeat" picker={picker} onOpen={open} />
           )}
 
+          <ProjectField itemId={item.id} />
           {/* 归属：问题锁死在工程——`items.setDomain` 在 domain 层就拒掉，
               界面上不给假入口，旁边写明为什么 */}
           {item.type === 'SITE_ISSUE' ? (
@@ -427,6 +431,9 @@ function DetailItem({
             <PropRow label="归属" value={DOMAIN_LABEL[item.domain ?? 'work']} kind="domain" picker={picker} onOpen={open} />
           )}
         </div>
+
+        {/* 1.7：来自哪篇笔记、相关笔记（W3-拆出与关联填充；未接入时不渲染） */}
+        <ItemNoteLinks itemId={item.id} />
 
         {item.photos.length > 0 && (
           <section className="dsec">
@@ -546,6 +553,11 @@ function DetailItem({
       )}
     </>
   )
+}
+
+function ProjectField({ itemId }: { itemId: string }) {
+  const projects = useProjectsData()
+  return projects?.enabled ? <div className="pr"><span className="k">工程</span><ProjectPicker itemId={itemId} /></div> : null
 }
 
 const CHOICE_KINDS: readonly PickerKind[] = ['status', 'category', 'severity', 'priority', 'domain']

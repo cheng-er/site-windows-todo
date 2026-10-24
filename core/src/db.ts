@@ -24,6 +24,8 @@ export interface RunResult {
 
 export interface Db {
   readonly path: string
+  /** 当前连接是否在 db.tx 回调内；供事务内服务接口检查调用边界。 */
+  readonly inTransaction: boolean
   exec(sql: string): void
   all<T>(sql: string, ...params: SqlParam[]): T[]
   get<T>(sql: string, ...params: SqlParam[]): T | undefined
@@ -47,11 +49,15 @@ export interface OpenOptions {
   immutable?: boolean
   /** 锁等待毫秒数。默认 5000。immutable 连接根本不上锁，这项没意义。 */
   busyTimeoutMs?: number
+  /** 仅当前连接 main 库的页面缓存建议上限，单位 KiB；按需分配，不写入库文件。 */
+  cacheSizeKiB?: number
   /** 在任何文件写入 PRAGMA 前核对最终工作连接；抛错会直接关连接。 */
   beforeWrite?: (db: Db) => void
 }
 
 export function openDb(path: string, opts: OpenOptions = {}): Db {
+  if (opts.cacheSizeKiB !== undefined && (!Number.isInteger(opts.cacheSizeKiB) || opts.cacheSizeKiB < 1 || opts.cacheSizeKiB > 2147483647))
+    throw new RangeError('cacheSizeKiB 须为 1–2147483647 的整数')
   // localhost 会被 file URL 规范化为本地路径，必须在 URI 转换前拒绝 UNC。
   const normalized = path.replaceAll('\\', '/')
   if (opts.immutable && normalized.startsWith('//') && !/^\/\/\?\/[a-z]:\//i.test(normalized))
@@ -64,6 +70,7 @@ export function openDb(path: string, opts: OpenOptions = {}): Db {
 
   const db: Db = {
     path,
+    get inTransaction() { return txDepth > 0 },
 
     exec(sql) {
       raw.exec(sql)
@@ -122,6 +129,7 @@ export function openDb(path: string, opts: OpenOptions = {}): Db {
       raw.exec('PRAGMA synchronous = NORMAL')
     }
     raw.exec('PRAGMA foreign_keys = ON')
+    if (opts.cacheSizeKiB !== undefined) raw.exec(`PRAGMA main.cache_size = -${opts.cacheSizeKiB}`)
   } catch (error) {
     raw.close()
     throw error

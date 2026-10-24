@@ -251,9 +251,18 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
        * 延期记录同理：手机只看到新截止日，记录本身是本地审计（阶段 B）。 */
       'items.delay', 'items.delays',
       /* `items.search` 搜时间线——时间线是本地审计数据，不对远程开放（批次 5）。 */
-      'items.search', 'items.setDomain', 'items.setPlanDate',
+      'items.search', 'items.setDomain', 'items.setPlanDate', 'items.setProject',
       'items.undoDone',
+      /* 笔记与模板均只在本机，逐项列出，禁止被误开放到远程。 */
+      'noteTemplates.duplicate', 'noteTemplates.get', 'noteTemplates.list', 'noteTemplates.openFolder',
+      'noteTemplates.restoreBuiltin', 'noteTemplates.save',
+      'notes.create', 'notes.get', 'notes.history', 'notes.links.add', 'notes.links.forItem', 'notes.links.forNote', 'notes.links.remove',
+      'notes.list', 'notes.restore', 'notes.search', 'notes.split.commit', 'notes.split.preview', 'notes.switchTemplate',
+      'notes.today', 'notes.trash', 'notes.trashList', 'notes.update',
       'photos.export',
+      /* 工程（1.7）：本机概念，不进同步、不给远程。 */
+      'projects.archive', 'projects.bindings', 'projects.create', 'projects.list',
+      'projects.remove', 'projects.rename', 'projects.unarchive',
       /* 提醒（P1 批次 6）整套 local-only：设置是本机的、卡片动作是本机的、
        * 「没回应」标记也是本机的——手机上没有这套东西，同步协议里也没有。 */
       'reminders.act', 'reminders.clearUnanswered', 'reminders.configure',
@@ -269,6 +278,7 @@ describe('权限元数据（阶段 4 的远程会用到）', () => {
       'sync.configure', 'sync.runNow', 'sync.settings',
       /* 桌面组件（P4）整套 local-only：偏好/快捷键存在本机 meta，
        * 连同步协议里都没有它们——手机上没有组件这回事。 */
+      'undo.preview', 'undo.run',
       'widget.configure', 'widget.hover', 'widget.record', 'widget.settings',
     ]
     const actual = Object.entries(METHODS)

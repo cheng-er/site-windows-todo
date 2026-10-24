@@ -59,6 +59,9 @@ import { createBundledDatabaseUpgrade } from './bundled-db-upgrade.ts'
 import { readStartupDatabaseUpgradeBlock } from './db-upgrade-block.ts'
 import { createUpgradeExitGuard, upgradeAwareRelaunch } from './db-upgrade-exit-guard.ts'
 import { installUpgradeCloseGuard, openWithUpgradeBlock, wireDatabaseUpgrade } from './db-upgrade-wiring.ts'
+import { createProjectServices } from './project-wiring.ts'
+import { createNoteServices } from './note-wiring.ts'
+import type { ExtraWiringDeps } from './extra-wiring.ts'
 import type { DatabaseUpgradeBlock } from '../../core/src/db-upgrade-result.ts'
 // 环境变量触发的冒烟 / 巡览 / 同步诊断（SHOT、SELFTEST、TOUR、SYNCCHECK）；随包保留，供 accept-1e 跑打包产物。
 import { syncCheck, uiSmoke, uiTour } from './smoke/index.ts'
@@ -685,17 +688,30 @@ async function openDatabase(): Promise<BootResult> {
       onStatus: (st) => tray?.updateRemote(st),
     })
 
+    /* 1.7 工程与笔记：UI RPC 与本机 AI 接口共用同一组服务。 */
+    const extraDeps: ExtraWiringDeps = {
+      db, clock, userDataDir: app.getPath('userData'),
+      newId: prefix => `${prefix}_${Date.now().toString(36)}${(n++).toString(36)}${randomUUID().slice(0, 8)}`,
+      openPath: path => openPath(path),
+      notifyChanged: () => notifyChange(++svcRevisionBump),
+    }
+    const projectExtras = createProjectServices(extraDeps), noteExtras = createNoteServices({ ...extraDeps, items: svc })
+    const extras = [projectExtras, noteExtras]
     agentAccess = new AgentAccess({ db, items: svc, clock, stateDir: app.getPath('userData'),
+      projects: projectExtras.services.projects, notes: noteExtras.services.notes, noteTemplates: noteExtras.services.noteTemplates,
+      noteSplit: noteExtras.services.noteSplit, noteLinks: noteExtras.services.noteLinks,
       openFolder: path => openPath(path),
       photoCache, thumbnail: (path, edge) => agentThumbnail(photoDir, path, edge, bytes => nativeImage.createFromBuffer(bytes)),
       connectionConfig: () => makeMcpConfig({ packaged: app.isPackaged, execPath: process.execPath,
         resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
-      uiState: uiState!, onChange: () => notifyChange(svc.revision),
+      uiState: uiState!, onChange: () => notifyChange(extras.reduce((sum, e) => sum + e.revision(), svc.revision)),
       // 接口状态不修改业务数据；独立推送本机窗口，不能触发自身 SSE 或访问日志循环。
       onStatus: () => broadcastChange(BrowserWindow.getAllWindows(), svc.revision),
     })
 
     const rpc = new Rpc({
+      ...Object.assign({}, ...extras.map(e => e.services)),
+      changeRevision: () => extras.reduce((sum, e) => sum + e.revision(), svc.revision),
       agentAccess,
       items: svc,
       filters,
@@ -736,7 +752,7 @@ async function openDatabase(): Promise<BootResult> {
        * 远程调用在 registry 就被 FORBIDDEN，走不到这里。 */
       data: {
         /* 完整性检查另开只读连接；戳诊断只读查询业务句柄，不执行修复。 */
-        check: () => ({ ...checkDataFile(dbPath), stampDiagnostics: diagnoseSharedStamps(db) }),
+        check: () => ({ ...checkDataFile(dbPath, { templateRoot: join(app.getPath('userData'), '模板') }), stampDiagnostics: diagnoseSharedStamps(db) }),
         exportPackage: () => saveDataPackage({
           defaultName: `闪记-完整数据包-${clock.today()}.zip`,
           exportPackage: target => exportDataPackage({
@@ -745,8 +761,8 @@ async function openDatabase(): Promise<BootResult> {
             /* 数据字典随安装包走 extraResources（electron-builder.yml）；
              * 开发态直接从仓库 docs/ 取。 */
             dictionaryPath: app.isPackaged
-              ? join(process.resourcesPath, '数据字典-v3.md')
-              : join(__dirname, '..', '..', 'docs', 'data', '数据字典-v3.md'),
+              ? join(process.resourcesPath, '数据字典-v6.md')
+              : join(__dirname, '..', '..', 'docs', 'data', '数据字典-v6.md'),
             appVersion: app.getVersion(),
           }, target),
         }),
@@ -856,6 +872,7 @@ async function openDatabase(): Promise<BootResult> {
       finally { remote?.broadcast(revision) }
     })
 
+    for (const extra of extras) extra.start?.()
     startupTiming.mark('main.services-end')
 
     startupTiming.mark('main.openDatabase-end', { ok: true })

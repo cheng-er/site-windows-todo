@@ -6,6 +6,20 @@ import './styles/views.css'
 import './styles/shapes.css'
 import './styles/v3.css'
 import './styles/date-panel.css'
+import './projects/projects.css'
+import { ProjectsContext, projectLabel, useProjects } from './projects/queries'
+import { ProjectNotesSlot } from './projects/ProjectNotesSlot'
+import { ProjectPageActions } from './projects/ProjectPageActions'
+import { NotesClientContext, useNoteTemplates, useNotesSubscription } from './notes/queries'
+import { NoteSidebar } from './notes/pages/NoteSidebar'
+import { NoteListPage } from './notes/pages/NoteListPage'
+import { NoteEditorPage } from './notes/pages/NoteEditorPage'
+import { NoteSplitContext } from './notes/split/client'
+import { NoteTrashPage } from './notes/pages/NoteTrashPage'
+import { NoteTypeMenu } from './notes/pages/NoteNewMenu'
+import { TodayNotes } from './notes/pages/NoteSections'
+import { onOpenNote } from './notes/nav'
+import './notes/pages/notes-pages.css'
 import { writeEditedDateDraft, DATE_FIELDS, sameDateField, type DateDraft, type DateEditContext } from './lib/date-model'
 
 import type { CanonicalStatus, Item } from './types'
@@ -15,8 +29,8 @@ import type { DatabaseUpgradeBlock, DatabaseUpgradeResult } from '@core/db-upgra
 import { typesForSide } from '@core/domain/item-types.ts'
 import { delayOf, doneWord, inDayTodo, isInMyDay, reminderDay, DOMAIN_LABEL, type DelayRecord, type DomainSel } from './lib/item'
 import { filterForSide, matches, type Filter } from './lib/filter'
-import { type Scenario } from './mock/data'
-import { type NetMode } from './lib/mock-transport'
+import type { Scenario } from './mock/data'
+import type { NetMode } from './lib/mock-transport'
 import { createBackend } from './lib/backend'
 import { hasBridge, onFocusItem, onOpenAll, onQuickAdd, onUiWarning } from './lib/ipc-transport'
 
@@ -41,7 +55,7 @@ import { TbContext } from './components/TbContext'
 import { TbSlot } from './components/TbSlot'
 import { ToastStack } from './components/ToastStack'
 import { Icon } from './components/icons'
-import { detailLayout, detailWidth, NARROW_QUERY, resolveNav, showsDetail, type AllView, type Page } from './lib/nav'
+import { detailLayout, detailWidth, hasSideCtx, NARROW_QUERY, resolveNav, showsDetail, type AllView, type Page } from './lib/nav'
 import { FindView } from './components/FindView'
 import { SettingsDialog, type SettingsSection } from './components/SettingsDialog'
 import { useSettingsShortcut } from './lib/use-settings-shortcut'
@@ -670,6 +684,10 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const initialNav = resolveNav(initialUi.prefs)
   const [view, setView] = useState<AllView>(initialNav.view)
   const [page, setPage] = useState<Page>(initialNav.page)
+  const [projectId, setProjectId] = useState<string | null>(null)
+  const [noteRoute, setNoteRoute] = useState<{ id?: string; templateId?: string; newTemplate?: string; key: number }>({ key: 0 })
+  const [noteMenu, setNoteMenu] = useState<HTMLButtonElement | null>(null)
+  const noteBack = useRef<{ page: Page; templateId?: string }>({ page: 'all' })
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
   const [indexCollapsed, setIndexCollapsed] = useState(initialUi.prefs.indexCollapsed ?? false)
@@ -753,6 +771,28 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     [scenario, net])
 
   const qc = useQueryClient()
+
+  const projects = useProjects(backend.client!)
+  const noteTemplates = useNoteTemplates(backend.client)
+  useNotesSubscription(backend.client)
+  useEffect(() => onOpenNote(id => {
+    setNoteRoute(route => ({ id, key: route.key + 1 }))
+    setPage('note'); setSelectedId(null)
+  }), [])
+  const newNote = (templateId: string) => {
+    noteBack.current = { page: 'notes', templateId }
+    setNoteRoute(route => ({ newTemplate: templateId, templateId, key: route.key + 1 }))
+    setPage('note'); setNoteMenu(null); setSelectedId(null)
+  }
+  const noteList = (templateId: string) => {
+    noteBack.current = { page: 'notes', templateId }
+    setNoteRoute(route => ({ templateId, key: route.key + 1 })); setPage('notes'); setSelectedId(null)
+  }
+  const backFromNote = () => {
+    const back = noteBack.current
+    if (back.page === 'notes' && back.templateId) noteList(back.templateId)
+    else setPage(back.page)
+  }
 
   const backupQuery = useQuery({
     queryKey: ['backup-status'],
@@ -879,7 +919,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
     if (prev.page === page && prev.view === view
       && prev.indexCollapsed === indexCollapsed && prev.domain === domain) return
     persistedRef.current = { page, view, indexCollapsed, domain }
-    saveUiPrefs({ page, view, indexCollapsed, domain }, toastError)
+    saveUiPrefs({ page: page === 'find' || page === 'settings' ? page : 'all', view, indexCollapsed, domain }, toastError)
   }, [page, view, indexCollapsed, domain, toastError])
 
   /* 表格偏好：按视图分桶存，保留已有本机表格偏好。
@@ -919,6 +959,12 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
    * 弹层（菜单/查看器/确认框）开着还会把定位遮在后面。
    * 组件内部的弹层（列表的筛选、详情的日期选择器）App 够不着，
    * 统一走 esc-stack 按栈全部关掉（B2）。 */
+  const openItemFromNote = useCallback((id: string) => {
+    dismissAllLayers()
+    setPage('all'); setView('all'); setDomain('all'); setQuery(''); setFilter({})
+    setSelecting(false); setChecked(new Set()); setSelectedId(id); setFlashId(id)
+  }, [])
+
   useEffect(() => onFocusItem(id => {
     dismissAllLayers()
     noticeId.current = id
@@ -1037,14 +1083,14 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const handleOpenPhoto = useCallback((item: Item, index: number) => setViewer({ itemId: item.id, index }), [])
   const handleCreate = useCallback((text: string) => {
     void actRef.current.create({
-      type: composeType(view, domain),
+      type: page === 'project' ? 'WORK_TASK' : composeType(view, domain),
       text,
       /* 「今天」视图里新建 = 安排在今天（规格第 3 条）；其他视图不预设安排日。 */
-      myDayDate: view === 'today' ? todayKey() : undefined,
+      myDayDate: page === 'all' && view === 'today' ? todayKey() : undefined,
     },
     /* 新建事项归当前归属；「全部」视图下归工程（任务单 §3.3） */
-    domain === 'all' ? 'work' : domain)
-  }, [view, domain])
+    domain === 'all' ? 'work' : domain, page === 'project' ? projectId : undefined)
+  }, [view, domain, page, projectId])
   /* 改安排日（详情「安排日」行 / 右键「改日…」/ 右键加入移出 / 批量加到今天共用）。
    * 提醒在原安排日那天的由 core 平移过去；**在别的日子的不动**——
    * 按任务单弹一句「提醒在 M/D，没跟着挪」，不静默跳过。 */
@@ -1144,17 +1190,18 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   // ── 视图筛选 ──
   // 不 memo 的话每次 render 都是新对象，下面 visible 的 useMemo 等于失效
   const activeFilter = useMemo(
-    () => filterForSide(filter, domain),
-    [filter, domain])
+    () => filterForSide(filter, page === 'project' ? 'all' : domain),
+    [filter, domain, page])
 
   const visible = useMemo(() => {
     const t = todayOverride
     let pool: Item[]
 
-    if (page === 'find' || view === 'all' || view === 'today') pool = domItems
+    if (page === 'project') pool = items.filter(it => (projects.bindings[it.id] ?? null) === projectId)
+    else if (page === 'find' || view === 'all' || view === 'today') pool = domItems
     else pool = domItems.filter(it => it.type === view)
-    return page === 'find' ? pool : pool.filter(it => matches(it, activeFilter, t))
-  }, [domItems, page, view, activeFilter, todayOverride])
+    return page === 'find' ? pool : pool.filter(it => matches(it, activeFilter, t, projects.bindings))
+  }, [domItems, items, page, view, activeFilter, todayOverride, projects.bindings, projectId])
 
   const detailScope = page === 'find' ? domItems : visible
 
@@ -1175,8 +1222,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   const viewerItem = viewer ? items.find(it => it.id === viewer.itemId) ?? null : null
   const checkedList = [...checkedIds]
 
-  const title = view === 'all' ? '全部事项' : VIEW_TITLE[view]
-  const tableMode = page === 'all' && (view === 'WORK_TASK' || view === 'today')
+  const title = page === 'project' ? projectLabel(projects.projects, projectId) : view === 'all' ? '全部事项' : VIEW_TITLE[view]
+  const tableMode = page === 'project' || (page === 'all' && (view === 'WORK_TASK' || view === 'today'))
 
   /* 多选态没有详情：进入多选统一收掉选中项，退出也不自动重开——
    * 「多选+详情」是个二义性界面（批量操作对着哪一条？），不收会留脏关联。 */
@@ -1367,18 +1414,26 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
   ) : null
 
   return (
+    <ProjectsContext.Provider value={projects}>
+    <NotesClientContext.Provider value={isRemotePage() ? null : backend.client}>
+    {/* 拆出与关联组件共用这一个客户端（不各自新建后端）。 */}
+    <NoteSplitContext.Provider value={isRemotePage() ? null : backend.client}>
     <TbContext.Provider value={tbHost}>
     <div className={`app app-shell page-${page}${indexCollapsed ? ' side-collapsed' : ''}${detailOpen && !tableMode && layout === 'inline' ? ' detail-inline' : ''}`}>
       {/* v4 §5.1：图标栏 + 索引栏并成一根侧栏；上下文段只「全部」「我的一天」有 */}
       <Sidebar
+        notes={!isRemotePage() && backend.client ? <NoteSidebar client={backend.client} templateId={page === 'notes' || page === 'note' ? noteRoute.templateId ?? null : null} trashActive={page === 'notes-trash'}
+          onTemplate={noteList} onTrash={() => { noteBack.current = { page: 'notes-trash' }; setPage('notes-trash'); setSelectedId(null) }} onNew={setNoteMenu} /> : null}
+        projectId={projectId} unassignedCount={items.filter(it => !projects.bindings[it.id]).length}
+        onProject={id => { setProjectId(id); setPage('project'); setFilter({}); setQuery(''); clearInteraction() }}
         page={page} onPage={p => { setPage(p); setQuery(''); clearInteraction() }}
         domain={domain} onDomain={setDomain}
         /* I3：载入中（以及载入失败）不显示计数——空值不当真值显示成「0」 */
         collapsed={indexCollapsed} onToggleCollapsed={() => setIndexCollapsed(v => !v)}
-        ctx={page === 'all' ? (
-          <AllIndex view={view} counts={counts}
-            hideIssue={!typesForSide(domain).includes('SITE_ISSUE')}
-            onView={v => { setView(v); setQuery(''); clearInteraction() }} />
+        ctx={hasSideCtx(page) ? (
+          <AllIndex view={page === 'all' ? view : null} counts={counts}
+            hideIssue={page !== 'project' && !typesForSide(domain).includes('SITE_ISSUE')}
+            onView={v => { setPage('all'); setView(v); setQuery(''); clearInteraction() }} />
         ) : null}
         sync={syncUi.settings} syncStatus={syncUi.status}
         onOpenSync={openSyncSettings}
@@ -1393,7 +1448,7 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         /* v4 S2：「搜索」标题和说明进标题栏带；内容区只剩搜索框 */
         <TbSlot>
           <h1 className="tb-title">搜索</h1>
-          <span className="tb-sub">全部事项</span>
+          <span className="tb-sub">事项与笔记</span>
         </TbSlot>
       )}
       {page === 'find' && <div className="find-head">
@@ -1413,26 +1468,34 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
         selectedId={selectedId} pendingIds={pendingIds}
         onSelect={handleSelect} onNavigate={handleNavigate}
         onToggle={handleToggle} onMenu={openItemMenu} />}
+      {page === 'notes' && noteRoute.templateId && <NoteListPage key={noteRoute.templateId} client={backend.client!} templateId={noteRoute.templateId} entry={noteTemplates.data?.find(e => e.id === noteRoute.templateId) ?? null} onNew={newNote} />}
+      {page === 'note' && <NoteEditorPage key={noteRoute.key} client={backend.client!} id={noteRoute.id} newTemplate={noteRoute.newTemplate} onBack={backFromNote} onNew={newNote} toast={toast} onOpenItem={openItemFromNote} />}
+      {page === 'notes-trash' && <NoteTrashPage client={backend.client!} />}
       {tableMode && <ItemTable
-        viewKey={view === 'today' ? 'today' : 'WORK_TASK'}
-        dayView={view === 'today'}
+        key={page === 'project' ? `project:${projectId ?? 'unassigned'}` : 'list'}
+        viewKey={page === 'all' && view === 'today' ? 'today' : 'WORK_TASK'}
+        dayView={page === 'all' && view === 'today'}
         title={title}
+        titleSummary={page === 'project' ? `${visible.length} 条事项` : undefined}
+        titleActions={page === 'project' && projectId !== null ? <ProjectPageActions key={projectId} projectId={projectId} /> : undefined}
         items={visible}
-        domain={domain}
+        domain={page === 'project' ? 'all' : domain}
         tags={tags}
         filter={activeFilter}
         editorFilter={filter}
-        hideIssue={!typesForSide(domain).includes('SITE_ISSUE')}
+        hideIssue={page !== 'project' && !typesForSide(domain).includes('SITE_ISSUE')}
         selectedId={selectedId}
         pendingIds={pendingIds}
-        loading={loading}
-        loadError={loadError}
+        loading={loading || (page === 'project' && projects.loading)}
+        loadError={page === 'project' && projects.error ? {
+          reason: rpcErrorText(projects.error, '工程载入失败'), onRetry: projects.retry, retrying: projects.loading,
+        } : loadError}
         selecting={selecting}
         checkedIds={checkedIds}
         flashId={flashId}
         unansweredIds={unansweredIds}
         quickAddNonce={quickAddNonce}
-        prefs={tablePrefsRef.current[view === 'today' ? 'today' : 'WORK_TASK']}
+        prefs={tablePrefsRef.current[page === 'all' && view === 'today' ? 'today' : 'WORK_TASK']}
         onSavePrefs={saveTablePrefs}
         onNavigate={handleNavigate}
         onToggle={handleToggle}
@@ -1499,6 +1562,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           onSwitch: () => setDomain(domain === 'work' ? 'daily' : 'work'),
         } : null}
       />}
+      {page === 'project' && <ProjectNotesSlot projectId={projectId} />}
+      {page === 'all' && view === 'today' && !isRemotePage() && <TodayNotes client={backend.client!} onNew={newNote} />}
             </div>
           </div>
         </div>
@@ -1513,6 +1578,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
           : <aside className={`detail-host ${layout}`}>{detailPane}</aside>
       )}
       </div>
+
+      {noteMenu && <NoteTypeMenu client={backend.client!} onNew={newNote} anchor={noteMenu} onClose={() => setNoteMenu(null)} />}
 
       {settingsOpen && <SettingsDialog
         section={settingsSection} onSectionChange={setSettingsSection} onClose={closeSettings}
@@ -1625,5 +1692,8 @@ function AppInner({ initialUi }: { initialUi: UiPrefsSnapshot }) {
       {import.meta.env.DEV && shapes && <SystemShapes onClose={() => setShapes(false)} />}
     </div>
     </TbContext.Provider>
+    </NoteSplitContext.Provider>
+    </NotesClientContext.Provider>
+    </ProjectsContext.Provider>
   )
 }

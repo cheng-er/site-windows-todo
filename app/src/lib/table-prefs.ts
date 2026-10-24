@@ -12,13 +12,13 @@
 /** 表格里能出现的列。勾选列和标题列不能隐藏；归属列只按归属自动出现。 */
 export const TABLE_COLUMN_KEYS = [
   'check', 'title', 'type', 'status', 'due', 'plan', 'level', 'priority',
-  'steps', 'remind', 'tags', 'domain', 'note',
+  'steps', 'remind', 'tags', 'domain', 'note', 'project',
 ] as const
 export type TableColumnKey = typeof TABLE_COLUMN_KEYS[number]
 
 /** 可以进「列」菜单的列：勾选、标题固定显示，归属由归属选择决定。 */
 export const TABLE_HIDABLE_COLUMNS: readonly TableColumnKey[] = [
-  'type', 'status', 'due', 'plan', 'level', 'priority', 'steps', 'remind', 'tags', 'note',
+  'type', 'status', 'due', 'plan', 'level', 'priority', 'steps', 'remind', 'tags', 'note', 'project',
 ]
 
 export type TableGroup = 'none' | 'due' | 'status' | 'domain'

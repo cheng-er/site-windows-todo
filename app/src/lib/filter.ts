@@ -14,6 +14,8 @@ export interface Filter {
   /** 'has' 有截止 · 'none' 无截止 · 'overdue' 已逾期 */
   due?: 'has' | 'none' | 'overdue'
   tag?: string
+  /** undefined 不限，null 未分配；绑定由 local-only 映射提供，Item 不加字段。 */
+  projectId?: string | null
 }
 
 export interface SavedFilter {
@@ -28,9 +30,10 @@ export const filterForSide = (filter: Filter, side: ItemSide): Filter =>
 
 export const isEmptyFilter = (f: Filter) =>
   !f.types?.length && !f.statuses?.length && !f.categories?.length &&
-  !f.severities?.length && !f.priority && !f.due && !f.tag
+  !f.severities?.length && !f.priority && !f.due && !f.tag && f.projectId === undefined
 
-export function matches(it: Item, f: Filter, today: string): boolean {
+export function matches(it: Item, f: Filter, today: string, bindings: Record<string, string> = {}): boolean {
+  if (f.projectId !== undefined && (bindings[it.id] ?? null) !== f.projectId) return false
   if (f.types?.length && !f.types.includes(it.type)) return false
   if (f.statuses?.length && !f.statuses.includes(it.status)) return false
   if (f.categories?.length && !(it.category && f.categories.includes(it.category))) return false
@@ -43,10 +46,10 @@ export function matches(it: Item, f: Filter, today: string): boolean {
   return true
 }
 
-export type ChipKey = 'types' | 'statuses' | 'categories' | 'severities' | 'priority' | 'due' | 'tag'
+export type ChipKey = 'types' | 'statuses' | 'categories' | 'severities' | 'priority' | 'due' | 'tag' | 'projectId'
 
 /** 和 chips() 同顺序、同文字，多带一个键供「去掉这一条」使用。 */
-export function chipEntries(f: Filter): { key: ChipKey; label: string }[] {
+export function chipEntries(f: Filter, projectNames: Readonly<Record<string, string>> = {}): { key: ChipKey; label: string }[] {
   const out: { key: ChipKey; label: string }[] = []
   if (f.types?.length) out.push({ key: 'types', label: f.types.map(t => TYPE_LABEL[t]).join('／') })
   if (f.statuses?.length) out.push({ key: 'statuses', label: f.statuses.map(s => STATUS_LABEL[s]).join('／') })
@@ -57,6 +60,7 @@ export function chipEntries(f: Filter): { key: ChipKey; label: string }[] {
   if (f.due === 'none') out.push({ key: 'due', label: '无截止' })
   if (f.due === 'overdue') out.push({ key: 'due', label: '已逾期' })
   if (f.tag) out.push({ key: 'tag', label: `#${f.tag}` })
+  if (f.projectId !== undefined) out.push({ key: 'projectId', label: f.projectId === null ? '未分配' : projectNames[f.projectId] ?? '工程不存在' })
   return out
 }
 

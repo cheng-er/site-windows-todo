@@ -1,3 +1,5 @@
+import { migrateV4File } from '../migrate/v4-to-v5.ts'
+import { migrateV5File } from '../migrate/v5-to-v6.ts'
 import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
@@ -133,12 +135,14 @@ test('任一迁移 DDL 失败回滚，原 schema 2 和数据不变', () => {
   assert.equal(db.all('PRAGMA table_info(items)').length,32)
   db.close()
 })
-test('旧 schema 1 经三个独立迁移升级，备份可恢复，重启读取 schema 4', async () => {
+test('旧 schema 1 经五个独立迁移升级，备份可恢复，重启读取 schema 6', async () => {
   const dir=testDirectory('p4-v3-'), path=join(dir,'test.db'), backup=join(dir,'before-v3.db')
   makeV1Db(path)
   assert.equal((await migrateV1ToV2(path,{log:()=>{}})).outcome,'migrated')
   await migrateV2File(path,backup)
   await migrateV3File(path,join(dir,'before-v4.db'))
+  await migrateV4File(path,join(dir,'before-v5.db'))
+  await migrateV5File(path,join(dir,'before-v6.db'))
   const old=openDb(backup,{readonly:true})
   assert.equal(old.get<{v:string}>("SELECT v FROM meta WHERE k='schema_version'")?.v,'2')
   const {db}=openAppDb(path,current)
@@ -147,7 +151,7 @@ test('旧 schema 1 经三个独立迁移升级，备份可恢复，重启读取 
     const after=db.get<Record<string,unknown>>('SELECT * FROM items WHERE id=?',before.id as string)!
     for(const [key,value] of Object.entries(before)) assert.deepEqual(after[key],value,key)
   }
-  assert.equal(db.get<{v:string}>("SELECT v FROM meta WHERE k='schema_version'")?.v,'4')
+  assert.equal(db.get<{v:string}>("SELECT v FROM meta WHERE k='schema_version'")?.v,'6')
   old.close(); db.close()
 })
 

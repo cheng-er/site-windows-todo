@@ -7,7 +7,7 @@ import { WIDGET_CALL_CHANNEL } from '../src/widget-service.ts'
 
 test.each([
   { ok: true, code: 'READY' },
-  { ok: false, code: 'SCHEMA_VERSION', migration: { found: 2, expected: 4, commands: [] } },
+  { ok: false, code: 'SCHEMA_VERSION', migration: { found: 2, expected: 6, commands: [] } },
   { ok: false, code: 'DB_UPGRADE_BLOCKED' },
   { ok: false, code: 'DB_OPEN_FAILED' },
 ])('开库期间 startupStatus 等待最终 $code，首批查询不会越过拒开闸门', async status => {

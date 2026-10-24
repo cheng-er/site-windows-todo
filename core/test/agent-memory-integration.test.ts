@@ -90,7 +90,7 @@ test('完整数据包独立解包含目录、记忆正文、追加日志；拒�
   await memory.dispatch('memory.write', { type: '背景', text: '东区由现场负责人协调。', scope: '东区', basis: '明说', source: '会话' })
   const outside = join(dir, 'outside'); mkdirSync(outside); writeFileSync(join(outside, '秘密.md'), '不能导出')
   symlinkSync(outside, join(dir, '记忆', '越界'), 'junction')
-  const deps = { db, photoRoot: join(dir, '照片'), dictionaryPath: new URL('../../docs/data/数据字典-v3.md', import.meta.url), appVersion: '1.6' }
+  const deps = { db, photoRoot: join(dir, '照片'), dictionaryPath: new URL('../../docs/data/数据字典-v6.md', import.meta.url), appVersion: '1.6' }
   const output = join(dir, 'package.zip'), result = await exportDataPackage(deps, output)
   assert.equal(result.ok, true, result.error)
   if (!result.ok) return

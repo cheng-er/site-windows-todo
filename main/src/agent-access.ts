@@ -3,6 +3,7 @@ import type { Clock, ItemService } from '../../core/src/service/items.ts'
 import { businessDateTimeParts } from '../../core/src/domain/date.ts'
 import { AgentReader, READ_METHODS } from '../../core/src/agent/reader.ts'
 import { AgentWriter } from '../../core/src/agent/writer.ts'
+import { AgentNotes, NOTE_AGENT_METHODS, type AgentNoteServices } from '../../core/src/agent/notes.ts'
 import { AgentMemory, MEMORY_METHODS } from '../../core/src/agent/memory.ts'
 import { AgentPhotos, type Thumbnail } from '../../core/src/agent/photos.ts'
 import type { PhotoCacheService } from '../../core/src/photo-cache.ts'
@@ -31,7 +32,7 @@ export class AgentAccess {
   #todayCalls = 0
   #shutdown = false
 
-  constructor(opts: { db: Db; items: ItemService; clock: Clock; stateDir: string; uiState?: UiStateStore; onStatus(): void; onChange?(): void; connectionConfig?(): AgentConnectionConfig; photoCache?: PhotoCacheService; thumbnail?: Thumbnail; openFolder?(path: string): Promise<unknown> }) {
+  constructor(opts: AgentNoteServices & { db: Db; items: ItemService; clock: Clock; stateDir: string; uiState?: UiStateStore; onStatus(): void; onChange?(): void; connectionConfig?(): AgentConnectionConfig; photoCache?: PhotoCacheService; thumbnail?: Thumbnail; openFolder?(path: string): Promise<unknown> }) {
     this.#clock = opts.clock; this.#onStatus = opts.onStatus
     this.#connectionConfig = opts.connectionConfig
     this.#openFolder = opts.openFolder
@@ -46,8 +47,10 @@ export class AgentAccess {
     this.#enabled = this.#prefs.state.prefs.agentAccessEnabled === true
     const photos = new AgentPhotos(opts.items, opts.photoCache, opts.thumbnail)
     const reader = new AgentReader(opts.items, opts.clock, () => this.#revision, ref => photos.status(ref))
-    const writer = new AgentWriter(opts.items, opts.clock, () => { if (opts.onChange) opts.onChange(); else this.changed() })
+    const writer = new AgentWriter(opts.db, opts.items, opts.clock, () => { if (opts.onChange) opts.onChange(); else this.changed() })
+    const notes = new AgentNotes({ ...opts, onChange: () => { if (opts.onChange) opts.onChange(); else this.changed() } })
     this.#server = new AgentServer({ stateDir: opts.stateDir, dispatch: async (m, p, a) => {
+      if (typeof m === 'string' && (NOTE_AGENT_METHODS as readonly string[]).includes(m)) return notes.dispatch(m, p, a)
       if (typeof m === 'string' && (MEMORY_METHODS as readonly string[]).includes(m)) return this.#memory.dispatch(m, p, a)
       if (m === 'overview') {
         const overview = reader.dispatch(m, p) as object

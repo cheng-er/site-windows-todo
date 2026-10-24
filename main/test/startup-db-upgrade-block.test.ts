@@ -34,7 +34,7 @@ function matchingMarker(path: string, version: number) {
     message: 'verify-failed', backupPaths: ['v1-backup.db'], reportPath: 'upgrade.log' }, 'v1-backup.db')
 }
 
-test.each(['损坏', '匹配哈希'])('r2 v4（本版）+ %s旧标记正常打开，跳过标记读取和整库哈希', kind => {
+test.each(['损坏', '匹配哈希'])('r2 v6（本版）+ %s旧标记正常打开，跳过标记读取和整库哈希', kind => {
   const { dir, path, marker } = fixture(EXPECTED_SCHEMA_VERSION)
   if (kind === '损坏') writeFileSync(marker, '{broken')
   else matchingMarker(path, 2)
@@ -120,7 +120,7 @@ test('r2 版本读不出且标记损坏时保持保守阻止', () => {
   expect(readStartupDatabaseUpgradeBlock(path)).toBeDefined()
 })
 
-test('r2 WAL 中为 v4（本版）、主库仍是 v2：immutable 看到 v2 后继续标记检查，不改伴随文件', () => {
+test('r2 WAL 中为 v6（本版）、主库仍是 v2：immutable 看到 v2 后继续标记检查，不改伴随文件', () => {
   const { dir, path, marker } = fixture(2)
   const live = openDb(path)
   try {

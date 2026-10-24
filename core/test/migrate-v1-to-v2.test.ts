@@ -1,3 +1,5 @@
+import { migrateV4Db } from '../migrate/v4-to-v5.ts'
+import { migrateV5Db } from '../migrate/v5-to-v6.ts'
 import { testTempDir as mkdtempSync } from './temp-dir-node.ts'
 /* 迁移命令 v1 → v2（P1 批次 2，验收标准第 4、6 条）
  *
@@ -166,7 +168,7 @@ describe('迁移 v1 库（命令行，正式迁移）', () => {
   })
 
   test('迁移后的库能被 openAppDb 打开，rowToItem 读出的 domain 是 work；列级 CHECK 与新建的库行为一致', () => {
-    assert.throws(() => openAppDb(path, V2_SCHEMA), /期望 4/)
+    assert.throws(() => openAppDb(path, V2_SCHEMA), /期望 6/)
     const r = { db: openDb(path), fresh: false, schemaVersion: 2 }
     try {
       assert.equal(r.fresh, false)
@@ -525,6 +527,8 @@ describe('升级到 v2 后的备份（验收标准第 6 条）', () => {
       const db = openDb(path)
       migrateV2Db(db)
       migrateV3Db(db)
+      migrateV4Db(db)
+      migrateV5Db(db)
       try {
         const svc = new BackupService({ db, userDataDir: dir, nowMs: () => 1_790_000_000_000, today: () => '2026-09-28' })
         const manual = await svc.run('manual')
@@ -534,7 +538,7 @@ describe('升级到 v2 后的备份（验收标准第 6 条）', () => {
         for (const rel of [manual.relativePath!, auto.relativePath!]) {
           const b = openDb(join(dir, ...rel.split('/')), { readonly: true })
           try {
-            assert.equal(b.get<{ v: string }>("SELECT v FROM meta WHERE k = 'schema_version'")?.v, '4')
+            assert.equal(b.get<{ v: string }>("SELECT v FROM meta WHERE k = 'schema_version'")?.v, '6')
             assert.equal(b.get<{ n: number }>('SELECT COUNT(*) AS n FROM items')?.n, 6)
           } finally {
             b.close()

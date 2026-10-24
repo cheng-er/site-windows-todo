@@ -13,7 +13,7 @@
  */
 
 import {
-  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react'
 import type { CanonicalStatus, Item, Severity } from '../../types'
 import { SEVERITY_LABEL } from '../../types'
@@ -44,6 +44,7 @@ import { TbSlot } from '../TbSlot'
 import { Popover } from '../Popover'
 import { DatePanel } from '../DatePanel'
 import { FilterPopover } from '../FilterPopover'
+import { projectLabel, useProjectsData } from '../../projects/queries'
 import { BatchBar } from '../BatchBar'
 import { EmptyState } from '../EmptyState'
 import { Icon, IconCheck } from '../icons'
@@ -65,6 +66,8 @@ export interface ItemTableProps {
   columns?: readonly TableColumnKey[]
   items: Item[]
   title: string
+  titleSummary?: string
+  titleActions?: ReactNode
   domain: 'work' | 'daily' | 'all'
   tags: string[]
   filter: Filter
@@ -113,7 +116,7 @@ type EditorState = { id: string; key: EditorKey; anchor: HTMLElement }
 type MenuState = { kind: 'sort' | 'group' | 'cols'; anchor: HTMLElement }
 
 export function ItemTable({
-  viewKey, dayView = false, columns: columnOrder, items, title, domain, tags, filter,
+  viewKey, dayView = false, columns: columnOrder, items, title, titleSummary, titleActions, domain, tags, filter,
   editorFilter = filter, hideIssue = false, selectedId, pendingIds, loading, loadError = null,
   selecting, checkedIds, flashId, unansweredIds, quickAddNonce, prefs, domainEmpty = null,
   onSavePrefs, onNavigate, onToggle, onCreate, onFilter,
@@ -121,6 +124,8 @@ export function ItemTable({
   onPatch, onStatus, onDomain, onDates, onPlanAll, onBatchStatus, onBatchPriority, onBatchMyDay,
   onBatchDelete,
 }: ItemTableProps) {
+  const projects = useProjectsData()
+  const labelForProject = (id: string) => projectLabel(projects?.projects ?? [], projects?.bindings[id])
   const columns = columnOrder ?? (dayView ? TODAY_TABLE_COLUMNS : TODO_TABLE_COLUMNS)
   const [initial] = useState(() => tableViewPrefsOrDefault(prefs))
   const [hidden, setHidden] = useState<Set<TableColumnKey>>(() => new Set(initial.hidden))
@@ -184,11 +189,12 @@ export function ItemTable({
   }, [hidden, widthOverrides, sort, group, onSavePrefs, viewKey])
 
   const visibleColumns = useMemo<TableColumnKey[]>(() => columns.filter(k => {
+    if (k === 'project' && !projects?.enabled) return false
     // 归属列只在顶部归属为「全部」时出现，且不进列菜单。
     if (k === 'domain') return domain === 'all'
     if (k === 'check' || k === 'title') return true
     return !hidden.has(k)
-  }), [columns, hidden, domain])
+  }), [columns, hidden, domain, projects?.enabled])
 
   const widthColumns = useMemo<TableWidthColumn[]>(
     () => visibleColumns.map(k => TABLE_COLUMNS[k]), [visibleColumns])
@@ -633,7 +639,7 @@ export function ItemTable({
   const sortLabel = tableSortLabel(sort, k => TABLE_COLUMNS[k].label)
   const groupLabel = group === 'none' ? '无' : group === 'due' ? '截止' : group === 'status' ? '状态' : '归属'
   const filtering = !isEmptyFilter(filter)
-  const entries = chipEntries(filter)
+  const entries = chipEntries(filter, Object.fromEntries((projects?.projects ?? []).map(p => [p.id, p.name])))
   const removable = !isEmptyFilter(editorFilter)
   const filterChipsRef = useRef<HTMLDivElement>(null)
   const filterButtonRef = useRef<HTMLButtonElement>(null)
@@ -669,7 +675,8 @@ export function ItemTable({
   const header = (
     <TbSlot>
       <h1 className="tb-title">{title}</h1>
-      <span className="tb-sub num">{live.length} 条未完成</span>
+      <span className="tb-sub num">{titleSummary ?? `${live.length} 条未完成`}</span>
+      {titleActions}
       <span className="tb-tools">
         {(totalRows > 0 || filtering) && (
           <button ref={filterButtonRef} type="button" className="tbb tool" aria-pressed={filtering}
@@ -841,7 +848,7 @@ export function ItemTable({
                     const sticky = k === 'check' || k === 'title'
                     return (
                       <td key={k} role="gridcell" data-id={item.id} data-k={k}
-                        aria-label={cellAriaLabel(item, k)}
+                        aria-label={cellAriaLabel(item, k, labelForProject(item.id))}
                         className={`it-cell${sticky ? ' it-sticky' : ''}${k === 'check' ? ' it-check-col' : ''}${k === 'title' ? ' it-title-col' : ''}${editable ? ' it-ed' : ''}${isCellEmpty(item, k) && editable ? ' empty' : ''}${fc ? ' fc' : ''}`}
                         style={sticky ? { left: k === 'check' ? 0 : widths['check'] } : undefined}>
                         {k === 'check'
@@ -862,6 +869,7 @@ export function ItemTable({
                                   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); commitTitle(true) }
                                 }} />
                             : renderTableCell(item, k, {
+                              projectLabel: labelForProject(item.id),
                               onOpen: () => onNavigate(item.id),
                               onPhoto: i => onOpenPhoto(item, i),
                               unanswered: unansweredIds?.has(item.id),

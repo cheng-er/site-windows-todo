@@ -4,6 +4,7 @@ import { ISSUE_CATEGORIES, SEVERITY_LABEL, STATUS_LABEL, TYPE_LABEL } from '../t
 import type { Filter } from '../lib/filter'
 import { isEmptyFilter } from '../lib/filter'
 import { Icon } from './icons'
+import { useProjectsData } from '../projects/queries'
 
 const STATUSES: CanonicalStatus[] = ['OPEN', 'FOLLOW_UP', 'DONE']
 const SEVS: Severity[] = ['high', 'mid', 'low']
@@ -25,6 +26,7 @@ export function FilterPopover({
   /** 日常归属下问题不出现——类型选项和问题专属条件都不摆出来 */
   hideIssue?: boolean
 }) {
+  const projects = useProjectsData()
 
   const set = (patch: Partial<Filter>) => onChange({ ...filter, ...patch })
   const seg = (on: boolean) => ({ 'aria-pressed': on })
@@ -108,6 +110,15 @@ export function FilterPopover({
         </div>
       )}
 
+      {projects?.enabled && <div className="filter-group">
+        <label className="filter-label" htmlFor="project-filter">工程</label>
+        <select id="project-filter" className="project-filter" aria-label="按工程筛选" disabled={projects.loading || !!projects.error}
+          value={filter.projectId === undefined ? '' : filter.projectId === null ? '__unassigned' : filter.projectId}
+          onChange={e => set({ projectId: e.target.value === '' ? undefined : e.target.value === '__unassigned' ? null : e.target.value })}>
+          <option value="">全部工程</option><option value="__unassigned">未分配</option>
+          {projects.projects.map(p => <option key={p.id} value={p.id}>{p.name}{p.archivedAtMs !== null ? '（已归档）' : ''}</option>)}
+        </select>
+      </div>}
       <div className="picker-foot filter-foot">
         <button className="linkish" onClick={onClear} disabled={isEmptyFilter(filter)}>清除条件</button>
       </div>

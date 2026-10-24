@@ -515,7 +515,7 @@ test('c2a-r2 R1-N01 核实调用合同逐份显式传 immutable:true（单参数
     const result = await service.recheckBackups();
     assert.equal(result.ok, true, result.error);
     assert.equal(calls.length, 2);
-    for (const call of calls) assert.deepEqual(call.options, { immutable: true }, '核实必须显式传 immutable:true');
+    for (const call of calls) assert.deepEqual(call.options, { immutable: true, templateRoot: join(dir, '模板') }, '核实必须显式传 immutable:true 和 userData 模板路径');
   `
   try {
     const child = spawnSync(process.execPath, ['--experimental-test-module-mocks', '--input-type=module', '-e', code, dir],

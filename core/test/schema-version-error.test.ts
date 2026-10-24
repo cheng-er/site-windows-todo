@@ -41,7 +41,16 @@ const refused = (path: string): SchemaVersionError => {
 }
 
 describe('SchemaVersionError：各种版本各自给出正确命令', () => {
-  test('schema 3 → 一条 v4 迁移命令，路径是真实 dbPath', () => {
+  for (const found of [4,5]) test(`schema ${found} → 逐级迁移命令直到 v6`,()=>{
+    const dir=scratch()
+    try {
+      const path=dbWithVersion(dir,String(found)), error=refused(path)
+      assert.equal(error.expected,6)
+      assert.deepEqual(error.commands,Array.from({length:6-found},(_,i)=>`npm run db:migrate:v${found+i+1} -- "${path}" "${path}.before-v${found+i+1}.db"`))
+      for(const command of error.commands) assert.ok(error.message.includes(command))
+    } finally {cleanup(dir)}
+  })
+  test('schema 3 → v4/v5/v6 迁移命令，路径是真实 dbPath', () => {
     const dir = scratch()
     try {
       const path = dbWithVersion(dir, '3')
@@ -52,13 +61,15 @@ describe('SchemaVersionError：各种版本各自给出正确命令', () => {
       assert.equal(e.dbPath, path)
       assert.deepEqual(e.commands, [
         `npm run db:migrate:v4 -- "${path}" "${path}.before-v4.db"`,
+        `npm run db:migrate:v5 -- "${path}" "${path}.before-v5.db"`,
+        `npm run db:migrate:v6 -- "${path}" "${path}.before-v6.db"`,
       ])
       assert.ok(e.message.includes(e.commands[0]!), e.message)
       assert.match(e.message, /备份并升级/)
     } finally { cleanup(dir) }
   })
 
-  test('schema 2 → 先 v3 再 v4，两条迁移命令按序给出，路径是真实 dbPath', () => {
+  test('schema 2 → v3 至 v6 四条迁移命令按序给出，路径是真实 dbPath', () => {
     const dir = scratch()
     try {
       const path = dbWithVersion(dir, '2')
@@ -70,11 +81,13 @@ describe('SchemaVersionError：各种版本各自给出正确命令', () => {
       assert.deepEqual(e.commands, [
         `npm run db:migrate:v3 -- "${path}" "${path}.before-v3.db"`,
         `npm run db:migrate:v4 -- "${path}" "${path}.before-v4.db"`,
+        `npm run db:migrate:v5 -- "${path}" "${path}.before-v5.db"`,
+        `npm run db:migrate:v6 -- "${path}" "${path}.before-v6.db"`,
       ])
     } finally { cleanup(dir) }
   })
 
-  test('schema 1 → 先 v2（试运行再正式）再 v3、v4，四条命令按序给出', () => {
+  test('schema 1 → 先 v2（试运行再正式）再 v3 至 v6，六条命令按序给出', () => {
     const dir = scratch()
     try {
       const path = dbWithVersion(dir, '1')
@@ -86,6 +99,8 @@ describe('SchemaVersionError：各种版本各自给出正确命令', () => {
         `npm run db:migrate -- "${path}"`,
         `npm run db:migrate:v3 -- "${path}" "${path}.before-v3.db"`,
         `npm run db:migrate:v4 -- "${path}" "${path}.before-v4.db"`,
+        `npm run db:migrate:v5 -- "${path}" "${path}.before-v5.db"`,
+        `npm run db:migrate:v6 -- "${path}" "${path}.before-v6.db"`,
       ])
     } finally { cleanup(dir) }
   })

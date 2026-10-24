@@ -13,8 +13,8 @@
 
 import { context } from 'esbuild'
 import { fileURLToPath } from 'node:url'
-import { dirname, resolve } from 'node:path'
-import { mkdir, copyFile } from 'node:fs/promises'
+import { basename, dirname, extname, resolve } from 'node:path'
+import { mkdir, copyFile, writeFile } from 'node:fs/promises'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const direct = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
@@ -27,6 +27,10 @@ const common = {
   platform: 'node',
   target: 'node24',           // Electron 43 带的是 Node 24.18
   format: 'cjs',
+  /* meta 里记下每个产物实际引用了哪些模块（含 node_modules 下的路径），
+   * 供 build/third-party-notices.mjs 生成第三方声明。metafile 不写进产物本身。 */
+  metafile: true,
+  absWorkingDir: ROOT,        // meta 里的路径统一相对仓库根，换工作目录跑也一致
   outExtension: { '.js': '.cjs' },
   sourcemap: DEV ? 'inline' : false,
   minify: !DEV,
@@ -57,13 +61,31 @@ export const targets = [
   { ...common, entryPoints: [resolve(ROOT, 'main/src/widget-preload.ts')], outdir: resolve(ROOT, 'dist/main') },
 ]
 
+/** 产物名：对象形式取唯一的 entry 名，数组形式取文件名（preload / widget-preload）。 */
+function targetName(target) {
+  const entries = target.entryPoints
+  if (!Array.isArray(entries)) return Object.keys(entries)[0]
+  return basename(entries[0], extname(entries[0]))
+}
+
+/** 把一次构建的 metafile 落到 dist/meta/esbuild-<name>.json（只在 build 里写）。 */
+async function writeMeta(name, metafile) {
+  const dir = resolve(ROOT, 'dist/meta')
+  await mkdir(dir, { recursive: true })
+  await writeFile(resolve(dir, `esbuild-${name}.json`), JSON.stringify(metafile, null, 2) + '\n')
+}
+
 /** 编一次就走。 */
 export async function buildOnce() {
   await mkdir(resolve(ROOT, 'dist/mcp'), { recursive: true })
   await copyFile(resolve(ROOT, 'mcp/shanji-mcp.mjs'), resolve(ROOT, 'dist/mcp/shanji-mcp.mjs'))
   const ctxs = await Promise.all(targets.map(t => context(t)))
-  await Promise.all(ctxs.map(c => c.rebuild()))
+  const results = await Promise.all(ctxs.map(c => c.rebuild()))
   await Promise.all(ctxs.map(c => c.dispose()))
+  await Promise.all(results.map((result, i) => {
+    if (!result.metafile) return undefined
+    return writeMeta(targetName(targets[i]), result.metafile)
+  }))
 }
 
 /** 起 watch，返回停止函数。改 main/core 会重编，但**不会**自动重启 Electron——

@@ -39,6 +39,10 @@ const mutations = [
     tests: ['main/test/db-upgrade.test.ts'], pattern: '原本 v2|原本 v3' },
   { name: 'skip-v3-to-v4', file: service, from: 'await fileStep(3, options.migrateV3 ?? migrateV3File)', to: '// 变异：跳过 3→4',
     tests: ['main/test/db-upgrade.test.ts'], pattern: '一键升级' },
+  { name: 'skip-v4-to-v5', file: service, from: 'await fileStep(4, options.migrateV4 ?? migrateV4File)', to: '// 变异：跳过 4→5',
+    tests: ['main/test/db-upgrade.test.ts'], pattern: '一键升级' },
+  { name: 'skip-v5-to-v6', file: service, from: 'await fileStep(5, options.migrateV5 ?? migrateV5File)', to: '// 变异：跳过 5→6',
+    tests: ['main/test/db-upgrade.test.ts'], pattern: '一键升级' },
   { name: 'exit-intercept', file: exitGuard, from: 'if (forced || running === 0) return false', to: 'if (true) return false',
     tests: ['main/test/db-upgrade-exit-guard.test.ts'], pattern: 'S1' },
   { name: 'timestamp-sequence', file: service, from: 'while (existsSync(candidate)) candidate = `${stem}-${++n}.db`',
@@ -47,7 +51,7 @@ const mutations = [
     to: 'if (!window.api) return', tests: ['app/test/startup-migration.test.tsx'], pattern: 'R11' },
   { name: 'startup-version-gate', file: marker,
     from: 'if (version === EXPECTED_SCHEMA_VERSION || (Number.isInteger(version) && version > EXPECTED_SCHEMA_VERSION)) return undefined',
-    to: '// 变异：取消启动版本前置判断', tests: ['main/test/startup-db-upgrade-block.test.ts'], pattern: 'r2 v4' },
+    to: '// 变异：取消启动版本前置判断', tests: ['main/test/startup-db-upgrade-block.test.ts'], pattern: 'r2 v6' },
 ]
 const originals = new Map([...new Set(mutations.map(m => m.file))].map(file => [file, readFileSync(join(root, file))]))
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')

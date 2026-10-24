@@ -17,8 +17,12 @@ import { openDb, type Db } from './db.ts'
  * `backup.ts` 的备份校验也引用它。
  *
  * v2（P1 批次 2）增加归属；v3（P4-2）增加独立字段版本和同步账本；
- * v4（四象限）增加电脑本地的手动紧急标记。每步迁移各自冻结。 */
-export const EXPECTED_SCHEMA_VERSION = 4
+ * v4（四象限）增加电脑本地的手动紧急标记；v5 加工程，v6 加笔记本地表。每步迁移各自冻结。 */
+export const EXPECTED_SCHEMA_VERSION = 6
+
+/** 主工作连接按需缓存页面，避免 2 万篇搜索反复读取约 80 MB 的库。
+ * 不配置只读探针、备份或迁移连接；不改变 schema、WAL 或同步策略。 */
+export const APP_DB_CACHE_KIB = 128 * 1024
 
 /** 拒开旧库的类型化错误。
  *
@@ -57,27 +61,16 @@ export class NotAppDatabaseError extends Error {
 /** 拒开时给人看的提示 + 给界面用的命令。旧库只允许显式、有备份的逐级迁移。 */
 function refuseDetail(path: string, found: number): { message: string; commands: string[] } {
   const head = `数据库 schema 版本是 ${found}，本版程序期望 ${EXPECTED_SCHEMA_VERSION}。不自动迁移——`
-  const v3 = `npm run db:migrate:v3 -- "${path}" "${path}.before-v3.db"`
-  const v4 = `npm run db:migrate:v4 -- "${path}" "${path}.before-v4.db"`
-  if (found === 1) {
-    const commands = [
+  if (found >= 1 && found < EXPECTED_SCHEMA_VERSION) {
+    const commands = found === 1 ? [
       `npm run db:migrate -- "${path}" --dry-run`,
       `npm run db:migrate -- "${path}"`,
-      v3, v4,
-    ]
-    return { commands, message: head +
-      '请先完全退出工程记录（包括托盘图标），在项目目录用迁移命令升级（命令会先自动备份）。' +
-      `先用 --dry-run 试一遍：${commands[0]} ；` +
-      `试运行报告无误后再正式迁移：${commands[1]}；` +
-      `然后依次运行 ${commands[2]}、${commands[3]} 升到本版。也可在闪记的提示页点「备份并升级」。` }
-  }
-  if (found === 2) {
-    const commands = [v3, v4]
-    return { commands, message: head + `请完全退出工程记录后依次运行 ${commands[0]}、${commands[1]}；每条的第二个路径都必须不存在，命令先备份再迁移。也可在闪记的提示页点「备份并升级」。` }
-  }
-  if (found === 3) {
-    const commands = [v4]
-    return { commands, message: head + `请完全退出工程记录后运行 ${commands[0]}；第二个路径必须不存在，命令先备份再迁移。也可在闪记的提示页点「备份并升级」。` }
+    ] : []
+    for (let to = Math.max(3, found + 1); to <= EXPECTED_SCHEMA_VERSION; to++) {
+      commands.push(`npm run db:migrate:v${to} -- "${path}" "${path}.before-v${to}.db"`)
+    }
+    return { commands, message: head + '请完全退出工程记录（包括托盘图标），在项目目录依次运行：' +
+      commands.join('；') + '。v1 先用 --dry-run 试一遍，确认报告后正式迁移；每步先备份，备份路径必须不存在。也可在闪记的提示页点「备份并升级」。' }
   }
   return { commands: [], message: head +
     `迁移命令 npm run db:migrate 只支持 v1 → v2，处理不了 v${found}。` +
@@ -163,6 +156,7 @@ function openExistingDatabase(path: string, options: OpenAppDbOptions): Db {
   let guard: Db | undefined
   try {
     return openDb(path, {
+      cacheSizeKiB: APP_DB_CACHE_KIB,
       beforeWrite: writable => {
         // 拒开的可写连接关闭时也可能 checkpoint。保留一个已读过的只读连接，
         // 直到可写连接关闭，防止它成为最后一个 WAL 连接而改写被拒主文件。

@@ -64,11 +64,11 @@ describe('b3 设置对话框', () => {
     expect(dialog()).toHaveAccessibleName('常规')
     expect(dialog()).toHaveAttribute('data-section', 'general')
     /* AI 工具接入紧随远程访问；留白仍在运行状态前。 */
-    const names = ['常规', '桌面组件', '提醒', '同步', '备份与数据', '远程访问', 'AI 工具接入', '运行状态', '高级']
+    const names = ['常规', '桌面组件', '提醒', '同步', '备份与数据', '笔记模板', '远程访问', 'AI 工具接入', '运行状态', '高级']
     const buttons = within(nav()).getAllByRole('button')
     expect(buttons.map(b => b.textContent)).toEqual(names)
     expect(buttons.every(b => b.querySelector('svg') === null)).toBe(true)
-    expect(nav().querySelector('.sep')?.nextElementSibling).toBe(buttons[7])
+    expect(nav().querySelector('.sep')?.nextElementSibling).toBe(buttons[8])
     expect(dialog().querySelector('#set-danger')).toBeNull()
     expect(buttons[0]).toHaveFocus()
     expect(visibleGroups().map(g => g.id)).toEqual(['set-general'])
@@ -76,7 +76,7 @@ describe('b3 设置对话框', () => {
     expect(dialog().querySelectorAll('.set-scroll')).toHaveLength(1)
   })
 
-  test('九组切换更新标题和当前项、保留 h2，滚动回顶且只有当前组可见', () => {
+  test('十组切换更新标题和当前项、保留 h2，滚动回顶且只有当前组可见', () => {
     render(<Host />)
     open()
     const scroller = dialog().querySelector<HTMLElement>('.set-scroll')!
