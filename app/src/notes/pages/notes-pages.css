@@ -118,6 +118,7 @@
 .page-notes .sheet, .page-note .sheet, .page-notes-trash .sheet { padding: 0; max-width: none; }
 @media (max-width: 1199px) {
   .notes-editor-layout.with-rail { grid-template-columns: minmax(0, 1fr) 220px; }
+  .notes-links-rail .note-links-rail { min-width: 0; padding: 0; overflow-wrap: anywhere; }
   .notes-editor-main { padding: var(--sp-4); }
   .notes-field { grid-template-columns: 110px minmax(0, 1fr); }
   .notes-compare { grid-template-columns: 1fr; }
